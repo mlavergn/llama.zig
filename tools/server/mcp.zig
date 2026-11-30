@@ -22,17 +22,66 @@
 //! error with its `what()` in `common.what` (`error.JsonError` in
 //! `cli/json`'s buffer).
 //!
-//! # POSIX only
+//! # Windows
 //!
-//! The pumps' Windows arms (`PeekNamedPipe`, `PIPE_NOWAIT`) and
-//! `mcp_resolve_command`'s `SearchPathA` are not ported: on POSIX the
-//! command is spawned as given, through `PATH`.
+//! The pumps take their `_WIN32` arms there (`PeekNamedPipe` then
+//! `ReadFile`; `PIPE_NOWAIT` then `WriteFile`), `mcp_resolve_command`
+//! searches with `SearchPathA` over `PATHEXT`, and `mcp_parent_env` reads
+//! `GetEnvironmentStringsW`. On POSIX the command is spawned as given,
+//! through `PATH`.
 
 const std = @import("std");
 const common_chat = @import("common_chat");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const json = @import("json");
+const builtin = @import("builtin");
+
+const is_windows = builtin.os.tag == .windows;
+
+/// The Win32 calls `server-mcp.cpp`'s `_WIN32` arms make, with their
+/// documented signatures; std's `kernel32` declares none of them. Their
+/// constants are the MinGW headers' (`winbase.h`, `winerror.h`).
+const win = struct {
+    const HANDLE = std.os.windows.HANDLE;
+    const BOOL = c_int;
+    const DWORD = u32;
+
+    /// `PIPE_NOWAIT` (MinGW's `winbase.h`).
+    const pipe_nowait: DWORD = 0x00000001;
+    /// `ERROR_PIPE_BUSY` (MinGW's `winerror.h`).
+    const error_pipe_busy: DWORD = 231;
+    /// `ERROR_NO_DATA` (MinGW's `winerror.h`).
+    const error_no_data: DWORD = 232;
+
+    extern "kernel32" fn PeekNamedPipe(pipe: HANDLE, buffer: ?*anyopaque, size: DWORD, read: ?*DWORD, available: ?*DWORD, left: ?*DWORD) callconv(.winapi) BOOL;
+    extern "kernel32" fn ReadFile(file: HANDLE, buffer: [*]u8, size: DWORD, read: ?*DWORD, overlapped: ?*anyopaque) callconv(.winapi) BOOL;
+    extern "kernel32" fn WriteFile(file: HANDLE, buffer: [*]const u8, size: DWORD, written: ?*DWORD, overlapped: ?*anyopaque) callconv(.winapi) BOOL;
+    extern "kernel32" fn SetNamedPipeHandleState(pipe: HANDLE, mode: ?*DWORD, max_collection: ?*DWORD, timeout: ?*DWORD) callconv(.winapi) BOOL;
+    extern "kernel32" fn SearchPathA(path: ?[*:0]const u8, file: [*:0]const u8, extension: ?[*:0]const u8, size: DWORD, buffer: ?[*]u8, file_part: ?*?[*:0]u8) callconv(.winapi) DWORD;
+    extern "kernel32" fn GetEnvironmentStringsW() callconv(.winapi) ?[*:0]u16;
+    extern "kernel32" fn FreeEnvironmentStringsW(block: [*:0]u16) callconv(.winapi) BOOL;
+    extern "kernel32" fn GetLastError() callconv(.winapi) DWORD;
+};
+
+/// One chunk off a child pipe, as the `_WIN32` arm of `mcp_pump_ndjson`
+/// (server-mcp.cpp:27 @b1b770d90) reads it: what `PeekNamedPipe` says is there, read
+/// with `ReadFile`, after a `poll_ms` sleep when nothing is.
+///
+/// Return: the bytes read, 0 for nothing yet, or null once the pipe broke,
+/// the child is gone, or a read failed.
+fn readChunkWindows(handle: win.HANDLE, chunk: []u8, poll_ms: u64) ?usize {
+    var avail: win.DWORD = 0;
+    if (win.PeekNamedPipe(handle, null, 0, null, &avail, null) == 0) return null; // pipe broken / child gone
+    if (avail == 0) {
+        stdlib.clock.sleepMs(poll_ms);
+        return 0;
+    }
+    const to_read: win.DWORD = @min(avail, @as(win.DWORD, @intCast(chunk.len)));
+    var got: win.DWORD = 0;
+    if (win.ReadFile(handle, chunk.ptr, to_read, &got, null) == 0 or got == 0) return null;
+    return got;
+}
 
 /// `poll(fds, 1, timeout_ms)`, the C library's on Darwin and the system
 /// call on Linux, as `std.posix.system` resolves it.
@@ -72,23 +121,29 @@ fn pumpNdjson(f: ?std.Io.File, running: *std.atomic.Value(bool), ctx: anytype, c
     const poll_ms: c_int = 50;
     const max_line: usize = 8 * 1024 * 1024; // drop any single NDJSON line larger than this, so a child that never emits '\n' can't grow buf without bound
     const fd = file.handle;
-    stdlib.subproc.setNonBlocking(fd);
+    if (comptime !is_windows) stdlib.subproc.setNonBlocking(fd);
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(std.heap.c_allocator);
     var skipping = false; // discarding an over-long line until its terminating newline
     var chunk: [4096]u8 = undefined;
     while (running.load(.seq_cst)) {
-        var pfd = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
-        const pr = switch (pollOne(&pfd, poll_ms)) {
-            .ready => |n| n,
-            .err => |e| if (e == .INTR) continue else break,
-        };
-        if (pr == 0) continue; // timeout -> re-check running
-        if ((pfd[0].revents & (std.posix.POLL.ERR | std.posix.POLL.NVAL)) != 0) break;
-        // EINTR is retried; EOF means the child (and any pipe writers) closed the stream
-        const r = file.readStreaming(io, &.{&chunk}) catch |err| switch (err) {
-            error.WouldBlock => continue,
-            else => break,
+        const r = if (comptime is_windows) win: {
+            const n = readChunkWindows(fd, &chunk, poll_ms) orelse break;
+            if (n == 0) continue;
+            break :win n;
+        } else posix: {
+            var pfd = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
+            const pr = switch (pollOne(&pfd, poll_ms)) {
+                .ready => |n| n,
+                .err => |e| if (e == .INTR) continue else break,
+            };
+            if (pr == 0) continue; // timeout -> re-check running
+            if ((pfd[0].revents & (std.posix.POLL.ERR | std.posix.POLL.NVAL)) != 0) break;
+            // EINTR is retried; EOF means the child (and any pipe writers) closed the stream
+            break :posix file.readStreaming(io, &.{&chunk}) catch |err| switch (err) {
+                error.WouldBlock => continue,
+                else => break,
+            };
         };
         buf.appendSlice(std.heap.c_allocator, chunk[0..r]) catch break;
 
@@ -123,11 +178,32 @@ fn pumpNdjson(f: ?std.Io.File, running: *std.atomic.Value(bool), ctx: anytype, c
 
 /// Ports `mcp_write_all` (server-mcp.cpp:526 @b1b770d90): writes all of
 /// `data` to the child's stdin, non-blocking and polled so teardown never
-/// hangs.
+/// hangs. On `_WIN32` the pipe is set `PIPE_NOWAIT` and a full one is
+/// waited out in 10 ms sleeps, as no writable-wait exists for it.
 ///
 /// Return: false on an error, a close or shutdown.
 fn writeAll(f: ?std.Io.File, data: []const u8, running: *std.atomic.Value(bool)) bool {
     const file = f orelse return false;
+    if (comptime is_windows) {
+        var total: usize = 0;
+        var nowait: win.DWORD = win.pipe_nowait;
+        _ = win.SetNamedPipeHandleState(file.handle, &nowait, null, null);
+        while (total < data.len and running.load(.seq_cst)) {
+            var written: win.DWORD = 0;
+            const ok = win.WriteFile(file.handle, data[total..].ptr, @intCast(data.len - total), &written, null) != 0;
+            if (ok and written > 0) {
+                total += written;
+                continue;
+            }
+            if (!ok) {
+                const err = win.GetLastError();
+                if (err != win.error_no_data and err != win.error_pipe_busy) return false;
+            }
+            // backpressure (pipe full) is rare for small JSON-RPC frames; sleep rather than spin.
+            stdlib.clock.sleepMs(10);
+        }
+        return total == data.len;
+    }
     const io = stdlib.file.defaultIo();
     var total: usize = 0;
     const fd = file.handle;
@@ -578,7 +654,9 @@ pub const Transport = struct {
         const config = self.config;
         var argv_s: std.ArrayList([]const u8) = .empty;
         defer argv_s.deinit(std.heap.c_allocator);
-        argv_s.append(std.heap.c_allocator, config.command) catch return false; // mcp_resolve_command: the command as given on POSIX
+        var resolve_arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+        defer resolve_arena.deinit();
+        argv_s.append(std.heap.c_allocator, resolveCommand(resolve_arena.allocator(), config.command) catch return false) catch return false;
         argv_s.appendSlice(std.heap.c_allocator, config.args.items) catch return false;
 
         var options = stdlib.subproc.option_no_window | stdlib.subproc.option_search_user_path;
@@ -736,16 +814,74 @@ pub const Transport = struct {
     }
 };
 
-/// Ports `mcp_build_env` (server-mcp.cpp:435 @b1b770d90) over
-/// `mcp_parent_env` (server-mcp.cpp:414 @b1b770d90): the parent's
-/// environment with the configured overrides applied, `KEY=VALUE`.
-fn buildEnv(a: std.mem.Allocator, config: *const ServerConfig) ![]const []const u8 {
+/// Ports `mcp_resolve_command` (server-mcp.cpp:367 @b1b770d90): on `_WIN32`
+/// the command as `SearchPathA` finds it -- exactly, already extensioned,
+/// or as an `.exe` on `PATH` -- else with each `PATHEXT` extension in turn
+/// (`.COM;.EXE;.BAT;.CMD` when unset), else as given, for the spawn to
+/// report; elsewhere as given.
+///
+/// Return: the command, owned by `a` or borrowed from `command`.
+fn resolveCommand(a: std.mem.Allocator, command: []const u8) ![]const u8 {
+    if (comptime !is_windows) return command;
+    const command_z = try a.dupeSentinel(u8, command, 0);
+    const Search = struct {
+        fn search(arena: std.mem.Allocator, file: [:0]const u8, ext: ?[*:0]const u8) !?[]const u8 {
+            var result: []u8 = &.{};
+            while (true) {
+                const n = win.SearchPathA(null, file.ptr, ext, @intCast(result.len), if (result.len == 0) null else result.ptr, null);
+                if (n == 0) return null;
+                if (n < result.len) return result[0..n];
+                result = try arena.alloc(u8, @as(usize, n) + 1);
+            }
+        }
+    };
+    // exact path / already-extensioned / .exe on PATH
+    if (try Search.search(a, command_z, null)) |found| return found;
+    const pathext_env = stdlib.env.getenv("PATHEXT");
+    const pathext: []const u8 = if (pathext_env) |p| (if (std.mem.span(p).len == 0) ".COM;.EXE;.BAT;.CMD" else std.mem.span(p)) else ".COM;.EXE;.BAT;.CMD";
+    var exts = std.mem.splitScalar(u8, pathext, ';');
+    while (exts.next()) |ext| {
+        if (ext.len == 0) continue;
+        const ext_z = try a.dupeSentinel(u8, ext, 0);
+        if (try Search.search(a, command_z, ext_z.ptr)) |found| return found;
+    }
+    return command; // give up and let subprocess.h report the spawn error
+}
+
+/// Ports `mcp_parent_env` (server-mcp.cpp:414 @b1b770d90): the process's
+/// environment, `KEY=VALUE` -- on `_WIN32` the block
+/// `GetEnvironmentStringsW` returns, each string through
+/// `wstring_to_utf8`; elsewhere the C library's, as `stdlib.env` copied it.
+///
+/// Return: the strings, owned by `a`.
+fn parentEnv(a: std.mem.Allocator) ![]const []const u8 {
     var env: std.ArrayList([]const u8) = .empty;
+    if (comptime is_windows) {
+        const block = win.GetEnvironmentStringsW() orelse return env.items;
+        defer _ = win.FreeEnvironmentStringsW(block);
+        var e: [*:0]const u16 = block;
+        while (e[0] != 0) {
+            const wide = std.mem.span(e);
+            try env.append(a, try std.unicode.utf16LeToUtf8Alloc(a, wide));
+            e += wide.len + 1;
+        }
+        return env.items;
+    }
     if (stdlib.env.map()) |inherited| {
         var it = inherited.iterator();
-        while (it.next()) |e| {
-            if (!config.findEnv(e.key_ptr.*)) try env.append(a, try std.mem.concat(a, u8, &.{ e.key_ptr.*, "=", e.value_ptr.* }));
-        }
+        while (it.next()) |e| try env.append(a, try std.mem.concat(a, u8, &.{ e.key_ptr.*, "=", e.value_ptr.* }));
+    }
+    return env.items;
+}
+
+/// Ports `mcp_build_env` (server-mcp.cpp:435 @b1b770d90): the parent's
+/// environment (`mcp_parent_env`) with the configured overrides applied,
+/// `KEY=VALUE`.
+fn buildEnv(a: std.mem.Allocator, config: *const ServerConfig) ![]const []const u8 {
+    var env: std.ArrayList([]const u8) = .empty;
+    for (try parentEnv(a)) |e| {
+        const eq = std.mem.findScalar(u8, e, '=') orelse e.len;
+        if (!config.findEnv(e[0..eq])) try env.append(a, e);
     }
     for (config.env.items) |kv| try env.append(a, try std.mem.concat(a, u8, &.{ kv.key, "=", kv.value }));
     return env.items;

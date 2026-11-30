@@ -73,13 +73,15 @@ pub fn ggml_graph_next_uid() callconv(.c) u64 {
 var abort_callback: mod.impl.ggml_c.ggml_abort_callback_t = null;
 
 /// Ports `ggml_print_backtrace_symbols` (ggml.c:147 @b1b770d90) -- the `__APPLE__`
-/// variant, and the `__linux__ && __GLIBC__` one at ggml.c:139, which is the
-/// same body.
+/// variant, the `__linux__ && __GLIBC__` one at ggml.c:139, which is the
+/// same body, and the `#else` at ggml.c:152, which prints nothing: Linux
+/// on another C library (musl) has no `backtrace`.
 ///
 /// The C file has four variants of this; macOS uses `backtrace` directly
 /// rather than forking a debugger, because libdispatch does not survive a fork
 /// and lldb attaching to its own parent crashes Terminal.
 fn printBacktraceSymbols() void {
+    if (comptime builtin.os.tag == .linux and !builtin.abi.isGnu()) return;
     var trace: [100]?*anyopaque = undefined;
     const nptrs = stdlib.libc.backtrace(&trace, trace.len);
     stdlib.libc.backtrace_symbols_fd(&trace, nptrs, std.posix.STDERR_FILENO);

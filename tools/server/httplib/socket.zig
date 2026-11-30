@@ -6,15 +6,18 @@
 //!
 //! Ports parts of `llama.cpp/vendor/cpp-httplib/httplib.cpp` (cpp-httplib
 //! 0.66.0, vendored at v1.0.0, `b1b770d90`): the POSIX arm of each `#if
-//! _WIN32`. Each declaration names what it ports and the line it began at.
+//! _WIN32`, and the `_WIN32` arm of each call the client reaches. Each
+//! declaration names what it ports and the line it began at.
 //!
 //! # The C library, called directly
 //!
 //! The BSD socket calls are declared here against libc with the C's types,
 //! and their constants written out per OS, rather than taken from `std.c`:
 //! the port has to make exactly the calls the C makes, in the C's order,
-//! with the C's `errno` afterwards. Darwin and Linux are covered; Windows
-//! (Winsock) is not yet.
+//! with the C's `errno` afterwards. Darwin and Linux are covered. On
+//! Windows the client's calls go to Winsock (`ws2`, which std declares no
+//! functions of); the server's -- accept, bind, listen, keep-alive -- stay
+//! POSIX only, as llama-server's HTTP front is out of scope there.
 
 const std = @import("std");
 const mod = @import("module.zig");
@@ -22,11 +25,63 @@ const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 
 const is_darwin = builtin.os.tag.isDarwin();
+const is_windows = builtin.os.tag == .windows;
 
-/// `socket_t`.
-pub const Socket = c_int;
-/// `INVALID_SOCKET`.
-pub const invalid_socket: Socket = -1;
+/// `socket_t`: Winsock's `SOCKET`, a `UINT_PTR`, on Windows.
+pub const Socket = if (is_windows) usize else c_int;
+/// `INVALID_SOCKET`: `~0` on Windows.
+pub const invalid_socket: Socket = if (is_windows) std.math.maxInt(usize) else -1;
+
+/// The Winsock calls `httplib.h` makes on `_WIN32` (`<winsock2.h>`,
+/// `<ws2tcpip.h>`), with the C's types; std's `ws2_32` declares none.
+pub const ws2 = struct {
+    /// `WSADATA` as `_WIN64` lays it out.
+    pub const WSADATA = extern struct {
+        wVersion: u16,
+        wHighVersion: u16,
+        iMaxSockets: u16,
+        iMaxUdpDg: u16,
+        lpVendorInfo: ?[*]u8,
+        szDescription: [257]u8,
+        szSystemStatus: [129]u8,
+    };
+    pub extern "ws2_32" fn WSAStartup(version: u16, data: *WSADATA) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn WSAGetLastError() callconv(.winapi) c_int;
+    pub extern "ws2_32" fn WSASocketW(af: c_int, kind: c_int, protocol: c_int, info: ?*anyopaque, group: u32, flags: u32) callconv(.winapi) Socket;
+    pub extern "ws2_32" fn WSAPoll(fds: [*]PollFd, nfds: c_ulong, timeout: c_int) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn socket(af: c_int, kind: c_int, protocol: c_int) callconv(.winapi) Socket;
+    pub extern "ws2_32" fn closesocket(s: Socket) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn shutdown(s: Socket, how: c_int) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn connect(s: Socket, name: *const anyopaque, namelen: c_int) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn recv(s: Socket, buf: [*]u8, len: c_int, flags: c_int) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn send(s: Socket, buf: [*]const u8, len: c_int, flags: c_int) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn setsockopt(s: Socket, level: c_int, optname: c_int, optval: [*]const u8, optlen: c_int) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn getsockopt(s: Socket, level: c_int, optname: c_int, optval: [*]u8, optlen: *c_int) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn ioctlsocket(s: Socket, cmd: c_long, argp: *c_ulong) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn getaddrinfo(node: ?[*:0]const u8, service: ?[*:0]const u8, hints: *const Addrinfo, res: *?*Addrinfo) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn freeaddrinfo(ai: *Addrinfo) callconv(.winapi) void;
+    pub extern "ws2_32" fn getnameinfo(sa: *const anyopaque, salen: c_int, host: [*]u8, hostlen: u32, serv: ?[*]u8, servlen: u32, flags: c_int) callconv(.winapi) c_int;
+    pub extern "ws2_32" fn inet_pton(family: c_int, src: [*:0]const u8, dst: *anyopaque) callconv(.winapi) c_int;
+};
+
+/// `struct addrinfo`: Winsock's `ADDRINFOA` on Windows, where std has none.
+pub const Addrinfo = if (is_windows) extern struct {
+    flags: c_int,
+    family: c_int,
+    socktype: c_int,
+    protocol: c_int,
+    addrlen: usize,
+    canonname: ?[*:0]u8,
+    addr: ?*anyopaque,
+    next: ?*Addrinfo,
+} else std.c.addrinfo;
+
+/// `struct pollfd`: Winsock's `WSAPOLLFD` on Windows.
+pub const PollFd = if (is_windows) extern struct {
+    fd: Socket,
+    events: c_short,
+    revents: c_short,
+} else std.c.pollfd;
 
 /// The `<sys/socket.h>`, `<netinet/*.h>`, `<poll.h>`, `<errno.h>` and
 /// `<netdb.h>` constants the C passes, by OS.
@@ -67,6 +122,41 @@ pub const k = if (is_darwin) struct {
     pub const FD_CLOEXEC: c_int = 1;
     pub const SIGPIPE: c_int = 13;
     pub const sun_path_len: usize = 104;
+} else if (is_windows) struct {
+    // `<winsock2.h>`, `<ws2def.h>` and `<ws2ipdef.h>`; the `E*` values are
+    // the UCRT's `<errno.h>`, which `handle_EINTR` reads there too.
+    pub const SOL_SOCKET: c_int = 0xffff;
+    pub const SO_REUSEADDR: c_int = 0x4;
+    pub const SO_SNDTIMEO: c_int = 0x1005;
+    pub const SO_RCVTIMEO: c_int = 0x1006;
+    pub const SO_ERROR: c_int = 0x1007;
+    pub const IPPROTO_TCP: c_int = 6;
+    pub const TCP_NODELAY: c_int = 1;
+    pub const IPPROTO_IPV6: c_int = 41;
+    pub const IPV6_V6ONLY: c_int = 27;
+    pub const AF_UNSPEC: c_int = 0;
+    pub const AF_UNIX: c_int = 1;
+    pub const AF_INET: c_int = 2;
+    pub const AF_INET6: c_int = 23;
+    pub const SOCK_STREAM: c_int = 1;
+    pub const SOCK_CLOEXEC: ?c_int = null;
+    /// `POLLRDNORM | POLLRDBAND`.
+    pub const POLLIN: c_short = 0x300;
+    /// `POLLWRNORM`.
+    pub const POLLOUT: c_short = 0x10;
+    pub const MSG_PEEK: c_int = 0x2;
+    /// `SD_SEND` and `SD_BOTH`, which the C passes on `_WIN32`.
+    pub const SHUT_WR: c_int = 1;
+    pub const SHUT_RDWR: c_int = 2;
+    pub const EINTR: c_int = 4;
+    pub const EBADF: c_int = 9;
+    pub const NI_NUMERICHOST: c_int = 0x2;
+    pub const AI_NUMERICHOST: c_int = 0x4;
+    pub const NI_MAXHOST: usize = 1025;
+    pub const FIONBIO: c_long = @bitCast(@as(u32, 0x8004667e));
+    pub const WSAEWOULDBLOCK: c_int = 10035;
+    pub const WSA_FLAG_OVERLAPPED: u32 = 0x01;
+    pub const WSA_FLAG_NO_HANDLE_INHERIT: u32 = 0x80;
 } else struct {
     pub const SOL_SOCKET: c_int = 1;
     pub const SO_REUSEADDR: c_int = 2;
@@ -107,7 +197,7 @@ pub const k = if (is_darwin) struct {
 };
 
 /// `struct sockaddr_storage`: 128 bytes; the family is a byte after the
-/// length on Darwin and a `u16` on Linux.
+/// length on Darwin and a `u16` on Linux and Windows.
 const SockaddrStorage = extern struct {
     bytes: [128]u8 align(8) = @splat(0),
 
@@ -132,13 +222,52 @@ pub fn ignoreSigpipe() void {
     _ = stdlib.libc.signal(k.SIGPIPE, 1); // SIG_IGN
 }
 
-/// Ports `set_socket_opt_impl` (httplib.cpp:515 @b1b770d90).
+/// Ports `WSInit` (httplib.cpp:5557 @b1b770d90), the `_WIN32` static whose
+/// constructor calls `WSAStartup`: Zig runs no static constructors, so the
+/// process's first resolve or socket starts Winsock instead. The
+/// destructor's `WSACleanup` at exit is not ported; the process's end
+/// releases Winsock as it would. Nothing elsewhere.
+fn wsInit() void {
+    if (comptime !is_windows) return;
+    ws_init_mutex.lock();
+    defer ws_init_mutex.unlock();
+    if (ws_init_done) return;
+    ws_init_done = true;
+    var data: ws2.WSADATA = undefined;
+    _ = ws2.WSAStartup(0x0002, &data);
+}
+
+/// Guards `ws_init_done`.
+var ws_init_mutex: stdlib.sync.Mutex = .{};
+/// Whether `wsInit` has called `WSAStartup`.
+var ws_init_done = false;
+
+/// `getaddrinfo`, Winsock's on Windows.
+fn getaddrinfo(node: ?[*:0]const u8, service: ?[*:0]const u8, hints: *const Addrinfo, res: *?*Addrinfo) c_int {
+    if (comptime is_windows) return ws2.getaddrinfo(node, service, hints, res);
+    return @backingInt(std.c.getaddrinfo(node, service, hints, res));
+}
+
+/// `freeaddrinfo`, Winsock's on Windows.
+fn freeaddrinfo(ai: *Addrinfo) void {
+    if (comptime is_windows) return ws2.freeaddrinfo(ai);
+    std.c.freeaddrinfo(ai);
+}
+
+/// Ports `set_socket_opt_impl` (httplib.cpp:515 @b1b770d90); the `_WIN32`
+/// arm passes the value as `const char *`.
 fn setSocketOptImpl(sock: Socket, level: c_int, optname: c_int, optval: *const anyopaque, optlen: u32) bool {
+    if (comptime is_windows) return ws2.setsockopt(sock, level, optname, @ptrCast(optval), @intCast(optlen)) == 0;
     return std.c.setsockopt(sock, level, @intCast(optname), optval, optlen) == 0;
 }
 
-/// Ports `set_socket_opt_time` (httplib.cpp:526 @b1b770d90).
+/// Ports `set_socket_opt_time` (httplib.cpp:526 @b1b770d90); the `_WIN32`
+/// arm gives Winsock milliseconds in a `uint32_t`.
 pub fn setSocketOptTime(sock: Socket, level: c_int, optname: c_int, sec: i64, usec: i64) bool {
+    if (comptime is_windows) {
+        const timeout: u32 = @truncate(@as(u64, @bitCast(sec * 1000 + @divTrunc(usec, 1000))));
+        return setSocketOptImpl(sock, level, optname, &timeout, @sizeOf(u32));
+    }
     const timeout: std.c.timeval = .{ .sec = @intCast(sec), .usec = @intCast(usec) };
     return setSocketOptImpl(sock, level, optname, &timeout, @sizeOf(std.c.timeval));
 }
@@ -148,22 +277,26 @@ pub fn setSocketOpt(sock: Socket, level: c_int, optname: c_int, optval: c_int) b
     return setSocketOptImpl(sock, level, optname, &optval, @sizeOf(c_int));
 }
 
-/// Ports `close_socket` (httplib.cpp:1795 @b1b770d90).
+/// Ports `close_socket` (httplib.cpp:1795 @b1b770d90): `closesocket` on
+/// `_WIN32`.
 pub fn closeSocket(sock: Socket) c_int {
+    if (comptime is_windows) return ws2.closesocket(sock);
     return std.c.close(sock);
 }
 
-/// Ports `shutdown_socket` (httplib.cpp:2118 @b1b770d90).
+/// Ports `shutdown_socket` (httplib.cpp:2118 @b1b770d90): `SD_BOTH` on
+/// `_WIN32`.
 pub fn shutdownSocket(sock: Socket) c_int {
+    if (comptime is_windows) return ws2.shutdown(sock, k.SHUT_RDWR);
     return std.c.shutdown(sock, k.SHUT_RDWR);
 }
 
 /// Ports `read_socket` (httplib.cpp:1830 @b1b770d90), with `handle_EINTR`
 /// (httplib.cpp:1803 @b1b770d90): retried after a microsecond while
-/// interrupted.
+/// interrupted. The `_WIN32` arm passes the size as an `int`.
 pub fn readSocket(sock: Socket, ptr: [*]u8, size: usize, flags: c_int) isize {
     while (true) {
-        const res = std.c.recv(sock, ptr, size, flags);
+        const res: isize = if (comptime is_windows) ws2.recv(sock, ptr, @intCast(size), flags) else std.c.recv(sock, ptr, size, flags);
         if (res < 0 and errno() == k.EINTR) {
             stdlib.clock.sleepUs(1);
             continue;
@@ -173,9 +306,10 @@ pub fn readSocket(sock: Socket, ptr: [*]u8, size: usize, flags: c_int) isize {
 }
 
 /// Ports `send_socket` (httplib.cpp:1842 @b1b770d90), under `handle_EINTR`.
+/// The `_WIN32` arm passes the size as an `int`.
 pub fn sendSocket(sock: Socket, ptr: [*]const u8, size: usize, flags: c_int) isize {
     while (true) {
-        const res = std.c.send(sock, ptr, size, @bitCast(flags));
+        const res: isize = if (comptime is_windows) ws2.send(sock, ptr, @intCast(size), flags) else std.c.send(sock, ptr, size, @bitCast(flags));
         if (res < 0 and errno() == k.EINTR) {
             stdlib.clock.sleepUs(1);
             continue;
@@ -184,13 +318,20 @@ pub fn sendSocket(sock: Socket, ptr: [*]const u8, size: usize, flags: c_int) isi
     }
 }
 
+/// Ports `poll_wrapper` (httplib.cpp:1855 @b1b770d90): `WSAPoll` on
+/// `_WIN32`.
+pub fn pollWrapper(fds: []PollFd, timeout: c_int) c_int {
+    if (comptime is_windows) return ws2.WSAPoll(fds.ptr, @intCast(fds.len), timeout);
+    return std.c.poll(fds.ptr, @intCast(fds.len), timeout);
+}
+
 /// Ports `select_impl` (httplib.cpp:1863 @b1b770d90): `poll` on one socket;
 /// a negative `sec` waits forever.
 fn selectImpl(sock: Socket, events: c_short, sec: i64, usec: i64) isize {
-    var pfd: std.c.pollfd = .{ .fd = sock, .events = events, .revents = 0 };
+    var pfd: PollFd = .{ .fd = sock, .events = events, .revents = 0 };
     const timeout: c_int = if (sec < 0) -1 else @intCast(sec * 1000 + @divTrunc(usec, 1000));
     while (true) {
-        const res = std.c.poll((&pfd)[0..1], 1, timeout);
+        const res = pollWrapper((&pfd)[0..1], timeout);
         if (res < 0 and errno() == k.EINTR) {
             stdlib.clock.sleepUs(1);
             continue;
@@ -269,7 +410,7 @@ pub fn acceptSocket(sock: Socket) Socket {
 /// read off what the peer still sends for up to 100 ms or 1 MiB, then shut
 /// down and close, so the peer sees a FIN rather than a reset.
 pub fn drainAndCloseSocket(sock: Socket) void {
-    _ = std.c.shutdown(sock, k.SHUT_WR);
+    _ = if (comptime is_windows) ws2.shutdown(sock, k.SHUT_WR) else std.c.shutdown(sock, k.SHUT_WR);
     var buf: [mod.detail.recv_bufsiz]u8 = undefined;
     var total: usize = 0;
     const deadline = stdlib.clock.steadyUs() + 100 * 1000;
@@ -291,7 +432,11 @@ fn getIpAndPort(a: std.mem.Allocator, addr: *const SockaddrStorage, addr_len: u3
     if (fam != k.AF_INET and fam != k.AF_INET6) return false;
     port.* = addr.port();
     var ipstr: [k.NI_MAXHOST]u8 = @splat(0);
-    if (@backingInt(std.c.getnameinfo(@ptrCast(addr), addr_len, &ipstr, ipstr.len, null, 0, .{ .NUMERICHOST = true })) != 0) return false;
+    const res = if (comptime is_windows)
+        ws2.getnameinfo(addr, @intCast(addr_len), &ipstr, ipstr.len, null, 0, k.NI_NUMERICHOST)
+    else
+        @backingInt(std.c.getnameinfo(@ptrCast(addr), addr_len, &ipstr, ipstr.len, null, 0, .{ .NUMERICHOST = true }));
+    if (res != 0) return false;
     ip.* = try a.dupe(u8, std.mem.sliceTo(&ipstr, 0));
     return true;
 }
@@ -303,6 +448,7 @@ pub fn isIpAddress(a: std.mem.Allocator, host: []const u8) error{OutOfMemory}!bo
     defer a.free(hz);
     var addr4: [4]u8 = undefined;
     var addr6: [16]u8 = undefined;
+    if (comptime is_windows) return ws2.inet_pton(k.AF_INET, hz.ptr, &addr4) == 1 or ws2.inet_pton(k.AF_INET6, hz.ptr, &addr6) == 1;
     return stdlib.libc.inet_pton(k.AF_INET, hz.ptr, &addr4) == 1 or stdlib.libc.inet_pton(k.AF_INET6, hz.ptr, &addr6) == 1;
 }
 
@@ -310,7 +456,8 @@ pub fn isIpAddress(a: std.mem.Allocator, host: []const u8) error{OutOfMemory}!bo
 /// vector: every address `hostname` resolves to over `SOCK_STREAM`, as
 /// `get_ip_and_port` spells it, appended to `addrs`. A failed lookup
 /// appends nothing and, on Linux other than Android, calls `res_init` so
-/// that a changed `resolv.conf` is read next time. `getaddrinfo_with_timeout`
+/// that a changed `resolv.conf` is read next time (glibc's `<resolv.h>`
+/// renames it `__res_init`; musl's does not). `getaddrinfo_with_timeout`
 /// with no timeout is `getaddrinfo`.
 ///
 /// Parameters:
@@ -318,19 +465,20 @@ pub fn isIpAddress(a: std.mem.Allocator, host: []const u8) error{OutOfMemory}!bo
 ///   hostname: the name or literal to resolve.
 ///   addrs: appended to.
 pub fn hostedAt(a: std.mem.Allocator, hostname: []const u8, addrs: *std.ArrayList([]const u8)) error{OutOfMemory}!void {
-    var hints: std.c.addrinfo = std.mem.zeroes(std.c.addrinfo);
+    wsInit();
+    var hints: Addrinfo = std.mem.zeroes(Addrinfo);
     hints.family = k.AF_UNSPEC;
     hints.socktype = k.SOCK_STREAM;
     hints.protocol = 0;
 
     const hz = try a.dupeSentinel(u8, hostname, 0);
     defer a.free(hz);
-    var result: ?*std.c.addrinfo = null;
-    if (@backingInt(std.c.getaddrinfo(hz.ptr, null, &hints, &result)) != 0) {
-        if (builtin.os.tag == .linux and !builtin.abi.isAndroid()) _ = stdlib.libc.__res_init();
+    var result: ?*Addrinfo = null;
+    if (getaddrinfo(hz.ptr, null, &hints, &result) != 0) {
+        if (builtin.os.tag == .linux and !builtin.abi.isAndroid()) _ = if (builtin.abi.isGnu()) stdlib.libc.__res_init() else stdlib.libc.res_init();
         return;
     }
-    defer if (result) |r| std.c.freeaddrinfo(r);
+    defer if (result) |r| freeaddrinfo(r);
 
     var rp = result;
     while (rp) |ai| : (rp = ai.next) {
@@ -397,7 +545,10 @@ pub const BindOrConnect = struct {
 /// non-empty `ip` (a client's address map naming an IP literal) is
 /// converted with `AI_NUMERICHOST` over `AF_UNSPEC` instead. No DNS timeout
 /// is passed: `CPPHTTPLIB_USE_NON_BLOCKING_GETADDRINFO` is not defined, so
-/// `getaddrinfo_with_timeout` is `getaddrinfo`.
+/// `getaddrinfo_with_timeout` is `getaddrinfo`. On `_WIN32` there is no
+/// `AF_UNIX` arm (`CPPHTTPLIB_HAVE_AFUNIX_H` is not defined), and each
+/// socket comes from `WSASocketW` without handle inheritance, or from
+/// `socket` where that flag is refused.
 ///
 /// Return: the bound socket, or `invalid_socket`.
 pub fn createSocket(
@@ -411,7 +562,8 @@ pub fn createSocket(
     socket_options: ?SocketOptions,
     bind_or_connect: BindOrConnect,
 ) Socket {
-    var hints: std.c.addrinfo = std.mem.zeroes(std.c.addrinfo);
+    wsInit();
+    var hints: Addrinfo = std.mem.zeroes(Addrinfo);
     hints.socktype = k.SOCK_STREAM;
     hints.protocol = 0; // IPPROTO_IP
     var node: ?[*:0]const u8 = null;
@@ -426,7 +578,7 @@ pub fn createSocket(
         hints.flags = @bitCast(@as(u32, @bitCast(socket_flags)));
     }
 
-    if (hints.family == k.AF_UNIX) {
+    if (!is_windows and hints.family == k.AF_UNIX) {
         const addrlen = host.len;
         if (addrlen > k.sun_path_len) return invalid_socket;
         var sock = std.c.socket(@intCast(hints.family), @intCast(hints.socktype | (k.SOCK_CLOEXEC orelse 0)), @intCast(hints.protocol));
@@ -457,15 +609,18 @@ pub fn createSocket(
     }).len;
     const service: [:0]const u8 = service_buf[0..service_len :0];
 
-    var result: ?*std.c.addrinfo = null;
-    if (@backingInt(std.c.getaddrinfo(node, service.ptr, &hints, &result)) != 0) return invalid_socket;
-    defer if (result) |r| std.c.freeaddrinfo(r);
+    var result: ?*Addrinfo = null;
+    if (getaddrinfo(node, service.ptr, &hints, &result) != 0) return invalid_socket;
+    defer if (result) |r| freeaddrinfo(r);
 
     var rp = result;
     while (rp) |ai| : (rp = ai.next) {
-        const sock = std.c.socket(@intCast(ai.family), @intCast(ai.socktype | (k.SOCK_CLOEXEC orelse 0)), @intCast(ai.protocol));
+        const sock = if (comptime is_windows) win: {
+            const s = ws2.WSASocketW(ai.family, ai.socktype, ai.protocol, null, 0, k.WSA_FLAG_NO_HANDLE_INHERIT | k.WSA_FLAG_OVERLAPPED);
+            break :win if (s == invalid_socket) ws2.socket(ai.family, ai.socktype, ai.protocol) else s;
+        } else std.c.socket(@intCast(ai.family), @intCast(ai.socktype | (k.SOCK_CLOEXEC orelse 0)), @intCast(ai.protocol));
         if (sock == invalid_socket) continue;
-        if (k.SOCK_CLOEXEC == null) {
+        if (!is_windows and k.SOCK_CLOEXEC == null) {
             if (std.c.fcntl(sock, k.F_SETFD, k.FD_CLOEXEC) == -1) {
                 _ = closeSocket(sock);
                 continue;
@@ -475,7 +630,7 @@ pub fn createSocket(
         if (ai.family == k.AF_INET6) _ = setSocketOpt(sock, k.IPPROTO_IPV6, k.IPV6_V6ONLY, if (ipv6_v6only) 1 else 0);
         if (socket_options) |so| so.call(sock);
         var quit = false;
-        if (bind_or_connect.func(bind_or_connect.ctx, sock, ai.addr, ai.addrlen, &quit)) return sock;
+        if (bind_or_connect.func(bind_or_connect.ctx, sock, ai.addr, @intCast(ai.addrlen), &quit)) return sock;
         _ = closeSocket(sock);
         if (quit) break;
     }
@@ -606,13 +761,13 @@ pub const SocketStream = struct {
     }
 
     /// Ports `read` (httplib.cpp:7889 @b1b770d90), a member of
-    /// `SocketStream`: buffered bytes first; otherwise, for a small read, a
+    /// `SocketStream`, its size clamped to `INT_MAX` on `_WIN32`: buffered bytes first; otherwise, for a small read, a
     /// 4 KiB `recv` into the buffer, and for a large one straight into
     /// `ptr`.
     ///
     /// Return: bytes read, 0 at end of stream, -1 on a timeout or error.
     pub fn read(self: *SocketStream, ptr: []u8) isize {
-        const size = @min(ptr.len, @as(usize, std.math.maxInt(isize)));
+        const size = @min(ptr.len, @as(usize, if (comptime is_windows) std.math.maxInt(c_int) else std.math.maxInt(isize)));
         if (self.read_buff_off < self.read_buff_content_size) {
             const remaining_size = self.read_buff_content_size - self.read_buff_off;
             const n = @min(size, remaining_size);
@@ -649,14 +804,14 @@ pub const SocketStream = struct {
     }
 
     /// Ports `write` (httplib.cpp:7951 @b1b770d90), a member of
-    /// `SocketStream`: one `send` once the socket polls writable. The
-    /// `_WIN32` clamp to `INT_MAX` is not here: this file is the POSIX arm,
-    /// and llama-server is not built for Windows.
+    /// `SocketStream`: one `send` once the socket polls writable, clamped
+    /// to `INT_MAX` on `_WIN32`, where Winsock's `send` takes an `int`.
     ///
     /// Return: bytes sent, or -1.
     pub fn write(self: *SocketStream, data: []const u8) isize {
         if (!self.waitWritable()) return -1;
-        return sendSocket(self.sock, data.ptr, data.len, 0);
+        const size = if (comptime is_windows) @min(data.len, @as(usize, std.math.maxInt(c_int))) else data.len;
+        return sendSocket(self.sock, data.ptr, size, 0);
     }
 };
 

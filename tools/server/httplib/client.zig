@@ -36,11 +36,12 @@ const builtin = @import("builtin");
 const Oom = error{OutOfMemory};
 
 const is_darwin = builtin.os.tag.isDarwin();
+const is_windows = builtin.os.tag == .windows;
 const F_GETFL: c_int = 3;
 const F_SETFL: c_int = 4;
 const O_NONBLOCK: c_int = if (is_darwin) 0x0004 else 0o4000;
 const EINPROGRESS: c_int = if (is_darwin) 36 else 115;
-const SO_ERROR: c_int = if (is_darwin) 0x1007 else 4;
+const SO_ERROR: c_int = if (is_windows) mod.socket.k.SO_ERROR else if (is_darwin) 0x1007 else 4;
 
 /// Ports `CPPHTTPLIB_VERSION` (httplib.h:11 @b1b770d90).
 pub const cpphttplib_version = "0.66.0";
@@ -523,8 +524,14 @@ fn hasConflictingContentLength(headers: *const mod.detail.Headers) bool {
     return mod.detail.hasHeader(headers, "Transfer-Encoding") and mod.detail.getHeaderValueU64(headers, "Content-Length", 0, &invalid) > 0;
 }
 
-/// Ports `set_nonblocking` (httplib.cpp:2655 @b1b770d90).
+/// Ports `set_nonblocking` (httplib.cpp:2655 @b1b770d90): `ioctlsocket`'s
+/// `FIONBIO` on `_WIN32`.
 fn setNonblocking(sock: mod.socket.Socket, nonblocking: bool) void {
+    if (comptime is_windows) {
+        var flags: c_ulong = if (nonblocking) 1 else 0;
+        _ = mod.socket.ws2.ioctlsocket(sock, mod.socket.k.FIONBIO, &flags);
+        return;
+    }
     const flags = std.c.fcntl(sock, F_GETFL, @as(c_int, 0));
     _ = std.c.fcntl(sock, F_SETFL, if (nonblocking) flags | O_NONBLOCK else flags & ~O_NONBLOCK);
 }
@@ -532,22 +539,34 @@ fn setNonblocking(sock: mod.socket.Socket, nonblocking: bool) void {
 /// Ports `wait_until_socket_is_ready` (httplib.cpp:1933 @b1b770d90): a non-blocking
 /// connect's outcome, within the connection timeout.
 fn waitUntilSocketIsReady(sock: mod.socket.Socket, sec: i64, usec: i64) Error {
-    var pfd = [_]std.posix.pollfd{.{ .fd = sock, .events = mod.socket.k.POLLIN | mod.socket.k.POLLOUT, .revents = 0 }};
+    var pfd = [_]mod.socket.PollFd{.{ .fd = sock, .events = mod.socket.k.POLLIN | mod.socket.k.POLLOUT, .revents = 0 }};
     const timeout: c_int = @intCast(sec * 1000 + @divTrunc(usec, 1000));
     var poll_res: c_int = undefined;
     while (true) {
-        poll_res = std.c.poll(&pfd, 1, timeout);
+        poll_res = mod.socket.pollWrapper(&pfd, timeout);
         if (poll_res < 0 and mod.socket.errno() == mod.socket.k.EINTR) continue;
         break;
     }
     if (poll_res == 0) return .connection_timeout;
     if (poll_res > 0 and (pfd[0].revents & (mod.socket.k.POLLIN | mod.socket.k.POLLOUT)) != 0) {
         var err: c_int = 0;
-        var len: u32 = @sizeOf(c_int);
-        const res = std.c.getsockopt(sock, mod.socket.k.SOL_SOCKET, @intCast(SO_ERROR), &err, &len);
+        const res = if (comptime is_windows) win: {
+            var len: c_int = @sizeOf(c_int);
+            break :win mod.socket.ws2.getsockopt(sock, mod.socket.k.SOL_SOCKET, SO_ERROR, @ptrCast(&err), &len);
+        } else posix: {
+            var len: u32 = @sizeOf(c_int);
+            break :posix std.c.getsockopt(sock, mod.socket.k.SOL_SOCKET, @intCast(SO_ERROR), &err, &len);
+        };
         return if (res >= 0 and err == 0) .success else .connection;
     }
     return .connection;
+}
+
+/// Ports `is_connection_error` (httplib.cpp:2666 @b1b770d90): a connect
+/// that failed outright rather than being under way.
+fn isConnectionError() bool {
+    if (comptime is_windows) return mod.socket.ws2.WSAGetLastError() != mod.socket.k.WSAEWOULDBLOCK;
+    return mod.socket.errno() != EINPROGRESS;
 }
 
 /// Ports `is_redirect` (httplib.cpp:11398 @b1b770d90): only 301, 302, 303,
@@ -768,10 +787,12 @@ pub const ClientImpl = struct {
             fn bindOrConnect(ctx: ?*anyopaque, sock2: mod.socket.Socket, addr: ?*const anyopaque, addrlen: u32, quit: *bool) bool {
                 const c: *@This() = @ptrCast(@alignCast(ctx.?));
                 setNonblocking(sock2, true);
-                const ret = std.c.connect(sock2, @ptrCast(@alignCast(addr.?)), addrlen);
+                const ret = if (comptime is_windows)
+                    mod.socket.ws2.connect(sock2, addr.?, @intCast(addrlen))
+                else
+                    std.c.connect(sock2, @ptrCast(@alignCast(addr.?)), addrlen);
                 if (ret < 0) {
-                    // is_connection_error
-                    if (mod.socket.errno() != EINPROGRESS) {
+                    if (isConnectionError()) {
                         c.err.* = .connection;
                         return false;
                     }

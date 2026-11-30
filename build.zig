@@ -180,6 +180,26 @@ fn appleSdk(b: *std.Build, target: std.Target) !?[]const u8 {
     return xcode.sdk;
 }
 
+/// The target the port builds for: `requested`, with an x86_64 CPU below
+/// `x86_64_v3` raised to it. x86 below v3 is out of scope (the AVX2-with-FMA
+/// arms are the only x86 ones ported), so a host that links the port at the
+/// x86_64 baseline, as a consumer's `-Dtarget=x86_64-windows` does, gets the
+/// v3 port instead of a compile error. Zig takes the CPU per module, so the
+/// host's own modules, and `zigjinja`, stay at what it asked for.
+///
+/// Parameters:
+/// - `b`: the build graph, which resolves the raised query.
+/// - `requested`: the target `-Dtarget` and `-Dcpu` gave.
+///
+/// Return: `requested`, or the same target at `x86_64_v3`.
+fn portTarget(b: *std.Build, requested: std.Build.ResolvedTarget) std.Build.ResolvedTarget {
+    const cpu = requested.result.cpu;
+    if (cpu.arch != .x86_64 or cpu.hasAll(.x86, &.{ .avx2, .fma, .f16c, .bmi2 })) return requested;
+    var query = requested.query;
+    query.cpu_model = .{ .explicit = &std.Target.x86.cpu.x86_64_v3 };
+    return b.resolveTargetQuery(query);
+}
+
 const Config = struct {
     name: []const u8,
     mod_name: []const u8,
@@ -351,17 +371,19 @@ pub fn build(b: *std.Build) !void {
     // Pre-flight: ensure any local dependencies are cloned
     Git.cloneDeps(b);
 
+    // Zig 0.17 recognises the M5 as `apple_m5`, with i8mm and SME, where
+    // 0.16 fell back to the macOS baseline (`apple_m1`). The ported ARM
+    // kernels are the non-i8mm arms only -- see `has_matmul_int8` in
+    // src/ggml/cpu/traits.zig -- so the default stays at the baseline the
+    // port was built and gated on. `-Dcpu` overrides it.
+    const requested_target = b.standardTargetOptions(.{ .default_target = .{ .cpu_model = .baseline } });
+
     // Build config
     const cfg = Config{
         .name = @tagName(zon.name),
         .mod_name = @tagName(zon.name),
         .cli_name = "llama-cli",
-        // Zig 0.17 recognises the M5 as `apple_m5`, with i8mm and SME, where
-        // 0.16 fell back to the macOS baseline (`apple_m1`). The ported ARM
-        // kernels are the non-i8mm arms only -- see `has_matmul_int8` in
-        // src/ggml/cpu/traits.zig -- so the default stays at the baseline the
-        // port was built and gated on. `-Dcpu` overrides it.
-        .target = b.standardTargetOptions(.{ .default_target = .{ .cpu_model = .baseline } }),
+        .target = portTarget(b, requested_target),
         .optimize = b.standardOptimizeOption(.{}),
         .module_source_file = b.path("src/module.zig"),
         .cli_source_file = b.path("cli/main.zig"),
@@ -570,8 +592,10 @@ pub fn build(b: *std.Build) !void {
     // Chat templates are Jinja, so the CLI takes the project's one permitted
     // dependency. `b.dependency` runs its `build.zig`, which is what declares
     // the module.
+    // Requested at the host's own target, not `portTarget`'s: a host that
+    // also takes zigjinja (zigagent, through zigplan) then shares one copy.
     const jinja_module = b.dependency("zigjinja", .{
-        .target = cfg.target,
+        .target = requested_target,
         .optimize = cfg.optimize,
     }).module("zigjinja");
 

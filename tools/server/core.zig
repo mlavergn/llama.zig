@@ -27,6 +27,9 @@ pub const schema = @import("schema.zig");
 pub const tools = @import("tools.zig");
 pub const mcp = @import("mcp.zig");
 pub const subproc = @import("subproc.zig");
+/// Remote fetches over httplib's plain-HTTP client: what `oaicompat` loads a
+/// media URL with.
+pub const download = @import("download.zig");
 
 /// `tools/common/`: `Params`, argument parsing, logging and `llama.h`.
 pub const tools_common = @import("tools_common");

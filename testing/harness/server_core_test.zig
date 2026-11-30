@@ -22,30 +22,72 @@ test "the in-process API compiles" {
     const SC = llama_server.context.ServerContext;
     const Reader = llama_server.context.Reader;
     inline for (.{
-        &SC.init,                                      &SC.deinit,                                &SC.loadModel,
-        &SC.startLoop,                                 &SC.terminate,                             &SC.getLlamaContext,
-        &SC.setStateCallback,                          &SC.getMeta,                               &llama_server.context.installChat,
-        &Reader.init,                                  &Reader.deinit,                            &Reader.getNewId,
-        &Reader.postTask,                              &Reader.postTasks,                         &Reader.hasNext,
-        &Reader.stop,                                  &llama_server.task.Task.arenaAlloc,        &llama_server.task.Task.deinit,
-        &llama_server.result.Result.toJson,            &llama_server.result.Result.destroy,       &llama_server.tokens.tokenizeInputPrompts,
-        &llama_server.schema.evalLlamaCmplSchema,      &llama_server.convert.responsesToChatcmpl, &llama_server.convert.anthropicToOai,
-        &llama_server.decision.groupTasks,             &llama_server.tools_common.arg.parse,      &llama_server.tools_common.common.init,
-        &llama_server.tools_common.params.Params.init,
+        &SC.init,                                      &SC.deinit,                                       &SC.loadModel,
+        &SC.startLoop,                                 &SC.terminate,                                    &SC.getLlamaContext,
+        &SC.setStateCallback,                          &SC.getMeta,                                      &llama_server.context.installChat,
+        &Reader.init,                                  &Reader.deinit,                                   &Reader.getNewId,
+        &Reader.postTask,                              &Reader.postTasks,                                &Reader.hasNext,
+        &Reader.stop,                                  &llama_server.task.Task.arenaAlloc,               &llama_server.task.Task.deinit,
+        &llama_server.result.Result.toJson,            &llama_server.result.Result.destroy,              &llama_server.tokens.tokenizeInputPrompts,
+        &llama_server.schema.evalLlamaCmplSchema,      &llama_server.convert.responsesToChatcmpl,        &llama_server.convert.anthropicToOai,
+        &llama_server.decision.groupTasks,             &llama_server.tools_common.arg.parse,             &llama_server.tools_common.common.init,
+        &llama_server.tools_common.params.Params.init, &llama_server.oaicompat.oaicompatChatParamsParse,
     }) |f| std.mem.doNotOptimizeAway(f);
-    // POSIX only for now: MCP, the server-side tools, `subproc`'s waiter
-    // (a self-pipe), and the chat parser, whose media loading fetches URLs
-    // through `download.zig` and httplib's client.
+    // MCP over stdio children: their Windows arms are ported too.
+    inline for (.{
+        &llama_server.mcp.Mcp.start,        &llama_server.mcp.Mcp.listTools,
+        &llama_server.mcp.Mcp.callTool,     &llama_server.mcp.Mcp.deinit,
+        &llama_server.mcp.Transport.create,
+    }) |f| std.mem.doNotOptimizeAway(f);
+    // POSIX only for now: the server-side tools and `subproc`'s waiter (a
+    // self-pipe), which only the server's own front and router reach.
     if (builtin.os.tag != .windows) {
         inline for (.{
-            &llama_server.subproc.Waiter.init,                &llama_server.subproc.Waiter.deinit,
-            &llama_server.oaicompat.oaicompatChatParamsParse, &llama_server.mcp.Mcp.start,
-            &llama_server.mcp.Mcp.listTools,                  &llama_server.mcp.Mcp.callTool,
-            &llama_server.mcp.Mcp.deinit,                     &llama_server.mcp.Transport.create,
-            &llama_server.tools.Tools.init,                   &llama_server.tools.Tools.setup,
+            &llama_server.subproc.Waiter.init, &llama_server.subproc.Waiter.deinit,
+            &llama_server.tools.Tools.init,    &llama_server.tools.Tools.setup,
             &llama_server.tools.Tools.deinit,
         }) |f| std.mem.doNotOptimizeAway(f);
     }
+}
+
+// The chat parser's media loading, which fetches a URL through
+// `download.zig` and httplib's client: over Winsock on Windows, so this runs
+// there what the POSIX build has always run.
+test "a media URL is fetched over plain HTTP through httplib's client" {
+    const io = std.testing.io;
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const address = try std.Io.net.IpAddress.parse("127.0.0.1", 0);
+    var server = try address.listen(io, .{ .reuse_address = true });
+    defer server.deinit(io);
+    const port = server.socket.address.getPort();
+
+    const Serve = struct {
+        fn run(listener: *std.Io.net.Server, serve_io: std.Io) void {
+            const stream = listener.accept(serve_io) catch return;
+            defer stream.close(serve_io);
+            var in_buffer: [4096]u8 = undefined;
+            var reader = stream.reader(serve_io, &in_buffer);
+            // The request's head, up to its blank line.
+            while (true) {
+                const line = reader.interface.takeDelimiterInclusive('\n') catch return;
+                if (std.mem.eql(u8, line, "\r\n")) break;
+            }
+            var out_buffer: [256]u8 = undefined;
+            var writer = stream.writer(serve_io, &out_buffer);
+            writer.interface.writeAll("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello") catch return;
+            writer.interface.flush() catch return;
+        }
+    };
+    const thread = try std.Thread.spawn(.{}, Serve.run, .{ &server, io });
+    defer thread.join();
+
+    const url = try std.fmt.allocPrint(arena, "http://127.0.0.1:{d}/image.png", .{port});
+    const got = try llama_server.download.remoteGetContent(arena, url, &.{});
+    try std.testing.expectEqual(@as(c_long, 200), got.status);
+    try std.testing.expectEqualStrings("hello", got.body);
 }
 
 // Two translations of `llama.h` would give a consumer two incompatible

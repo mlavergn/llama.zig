@@ -159,8 +159,10 @@ pub extern "c" fn posix_madvise(addr: ?*anyopaque, len: usize, advice: c_int) c_
 /// C's takes any.
 pub extern "c" fn mlock(addr: ?*const anyopaque, len: usize) c_int;
 pub extern "c" fn execlp(file: [*:0]const u8, arg0: [*:0]const u8, ...) c_int;
-/// glibc's resolver reset, which httplib calls before `getaddrinfo`.
+/// glibc's resolver reset, which httplib calls after a failed `getaddrinfo`.
 pub extern "c" fn __res_init() c_int;
+/// musl's spelling of the same reset, where `<resolv.h>` does not rename it.
+pub extern "c" fn res_init() c_int;
 /// Darwin's `vm_allocate`; `vm_deallocate` is std's.
 pub extern "c" fn vm_allocate(target: c_uint, address: *usize, size: usize, flags: c_int) c_int;
 pub extern "c" fn backtrace(buffer: [*]?*anyopaque, size: c_int) c_int;
