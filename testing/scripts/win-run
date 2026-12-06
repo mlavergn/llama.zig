@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run a cross-built program on the Windows laptop and print what it printed.
 #
-# Pushes the .exe through `ziglink push --run`, which starts it with
+# Pushes the .exe through `linksvc push --run`, which starts it with
 # the given arguments and streams its console back through ConPTY. ConPTY
 # re-renders the screen rather than passing bytes through: it draws a blank
 # line as a cursor move and wraps at the console's width. So the stream is
@@ -12,7 +12,7 @@
 # Usage: testing/scripts/win-run <program.exe> <package name> [args...]
 #   X86_AGENT=<name>         the agent to run on (DESKTOP-BR7J5S9)
 #   ZIGLINK=<path>           the link binary
-#                            (../ziglink/zig-out/bin/ziglink); zigupdater's
+#                            (../ziglink/zig-out/bin/linksvc); zigupdater's
 #                            link is retired
 #   WIN_RUN_TRIES=<n>        attempts while the link is busy (60, 10 s apart)
 # The agent's window must be open on the laptop. The raw stream is kept
@@ -20,7 +20,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 X86_AGENT="${X86_AGENT:-DESKTOP-BR7J5S9}"
-ZIGLINK="${ZIGLINK:-$ROOT/../ziglink/zig-out/bin/ziglink}"
+ZIGLINK="${ZIGLINK:-$ROOT/../ziglink/zig-out/bin/linksvc}"
 TRIES="${WIN_RUN_TRIES:-60}"
 
 exe="${1:?usage: testing/scripts/win-run <program.exe> <package name> [args...]}"
@@ -33,7 +33,7 @@ shift 2
 # running", and a busy laptop agent can answer "could not open a terminal".
 # Both are transient, so retry them; neither means the window is closed.
 # An .exe the laptop's Application Control policy blocks gives the second
-# message too, every time: run it from `ziglink tty` to see the real reason.
+# message too, every time: run it from `linksvc tty` to see the real reason.
 for try in $(seq 1 "$TRIES"); do
     "$ZIGLINK" push "$X86_AGENT" "$exe" --name "$name" --run -- "$@" > "$exe.log" 2>&1
     grep -aq 'another Host is already running\|could not open a terminal' "$exe.log" || break

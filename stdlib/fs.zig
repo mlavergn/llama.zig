@@ -396,7 +396,7 @@ pub fn equivalent(a: [:0]const u8, b: [:0]const u8) bool {
     }
     var sa: std.c.Stat = undefined;
     var sb: std.c.Stat = undefined;
-    if (std.c.stat(a.ptr, &sa) != 0 or std.c.stat(b.ptr, &sb) != 0) return false;
+    if (mod.libc.stat(a.ptr, &sa) != 0 or mod.libc.stat(b.ptr, &sb) != 0) return false;
     return sa.dev == sb.dev and sa.ino == sb.ino;
 }
 

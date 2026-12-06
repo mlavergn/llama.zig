@@ -420,7 +420,9 @@ fn addGgml(b: *std.Build, opts: Options) !*std.Build.Step.Compile {
         .target = opts.target,
         .optimize = opts.optimize,
         .link_libc = true,
-        .link_libcpp = if (opts.vulkan) |vk| !vk.port else false,
+        // Only the reference arms compile upstream's C++ into ggml.
+        .link_libcpp = (if (opts.vulkan) |vk| !vk.port else false) or
+            (if (opts.blas) |bl| !bl.port else false),
         // Upstream is not UBSan-clean -- it relies on pointer arithmetic that
         // is technically undefined but universally works, and Zig enables the
         // C sanitizers in Debug by default. This is reference code we compile

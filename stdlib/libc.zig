@@ -158,6 +158,19 @@ pub extern "c" fn posix_madvise(addr: ?*anyopaque, len: usize, advice: c_int) c_
 /// `mlock`, declared here because std's demands a page-aligned address and
 /// C's takes any.
 pub extern "c" fn mlock(addr: ?*const anyopaque, len: usize) c_int;
+/// `readdir` and `stat`, declared here for the x86_64 simulators: std binds
+/// `readdir$INODE64` and `stat$INODE64` on every x86_64 Darwin target, and
+/// only macOS's libSystem defines them. The iOS, tvOS and visionOS
+/// simulators are 64-bit-inode only (`__DARWIN_ONLY_64_BIT_INO_T`) and
+/// export the plain names, so the xcframework's x86_64 simulator slices
+/// failed to link.
+pub const readdir = if (darwin_ino64_only) inode64_only.readdir else std.c.readdir;
+pub const stat = if (darwin_ino64_only) inode64_only.stat else std.c.stat;
+const darwin_ino64_only = builtin.cpu.arch == .x86_64 and builtin.os.tag.isDarwin() and builtin.os.tag != .macos;
+const inode64_only = struct {
+    extern "c" fn readdir(dir: *std.c.DIR) ?*std.c.dirent;
+    extern "c" fn stat(noalias path: [*:0]const u8, noalias buf: *std.c.Stat) c_int;
+};
 pub extern "c" fn execlp(file: [*:0]const u8, arg0: [*:0]const u8, ...) c_int;
 /// glibc's resolver reset, which httplib calls after a failed `getaddrinfo`.
 pub extern "c" fn __res_init() c_int;

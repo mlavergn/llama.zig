@@ -7,17 +7,18 @@
 #
 # Why this exists alongside testing/scripts/vecdot-golden
 # -----------------------------------------------
-# That script covers the *quantized* kernels. These are the three float dot
+# That script covers the *quantized* kernels. These are the four float dot
 # products in ggml-cpu/vec.cpp, and nothing else in the project can check them:
 # `make backend-ops` compares CPU against Metal with a tolerance, and on a Metal
 # machine they never run under `make port` at all -- measured, by putting an
 # abort in a CPU kernel and watching inference finish without hitting it.
 #
 # They are accumulating reductions, so the answer depends on accumulator
-# structure and summation order. All three differ: f32 uses four NEON
+# structure and summation order. All four differ: f32 uses four NEON
 # accumulators and a tree reduction ending in the *pairwise* `vaddvq_f32`; f16
 # accumulates in half precision; bf16 has no SIMD arm here at all and sums in
-# double.
+# double; f16_f32 widens x in 64-element chunks through the f32 kernel and sums
+# the chunks in double.
 #
 # Contraction: on
 # ---------------

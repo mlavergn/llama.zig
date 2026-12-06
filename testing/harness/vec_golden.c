@@ -1,6 +1,6 @@
-// Capture the reference behaviour of the three float dot products in
-// ggml-cpu/vec.cpp: `ggml_vec_dot_f32`, `ggml_vec_dot_f16` and
-// `ggml_vec_dot_bf16`.
+// Capture the reference behaviour of the four float dot products in
+// ggml-cpu/vec.cpp: `ggml_vec_dot_f32`, `ggml_vec_dot_f16`,
+// `ggml_vec_dot_bf16` and `ggml_vec_dot_f16_f32`.
 //
 // Emits a Zig source file of golden values: the exact bits of the float each
 // kernel writes, for each of several input patterns.
@@ -9,7 +9,7 @@
 // ----------------------
 // They are accumulating reductions, so the answer depends on the accumulator
 // structure and the summation order, not just the arithmetic. Measured, the
-// three differ from each other:
+// first three differ from each other:
 //
 //   f32   four NEON accumulators, FMA per step, tree reduction (offset 2 then
 //         1), finishing with `vaddvq_f32` -- which is a *pairwise* reduce, not
@@ -17,6 +17,9 @@
 //   f16   eight-wide *half precision* accumulators (`vaddq_f16`), reduced
 //         through f32, with a `ggml_float` (double) scalar tail.
 //   bf16  no SIMD arm on this target at all: a plain double accumulation.
+//
+//   f16_f32 (NEON) x widened in 64-element chunks and handed to the f32 kernel,
+//         each chunk's result summed in double.
 //
 // Nothing else in this project would catch getting one of those wrong.
 // `make backend-ops` compares CPU against Metal with a *tolerance*, and on a
@@ -49,10 +52,11 @@
 #include <stdint.h>
 
 // Declared rather than included: `ggml-cpu/vec.h` pulls in the SIMD mapping
-// headers, and only these three signatures are needed.
+// headers, and only these four signatures are needed.
 void ggml_vec_dot_f32 (int n, float * s, size_t bs, const float      * x, size_t bx, const float      * y, size_t by, int nrc);
 void ggml_vec_dot_f16 (int n, float * s, size_t bs,       ggml_fp16_t * x, size_t bx,       ggml_fp16_t * y, size_t by, int nrc);
 void ggml_vec_dot_bf16(int n, float * s, size_t bs,       ggml_bf16_t * x, size_t bx,       ggml_bf16_t * y, size_t by, int nrc);
+void ggml_vec_dot_f16_f32(int n, float * s, size_t bs, const ggml_fp16_t * x, size_t bx, const float * y, size_t by, int nrc);
 
 // 512 elements: a multiple of the f32 step (16) and the f16 step (32), with
 // several whole iterations of each so a bug in the accumulator loop shows up
@@ -237,8 +241,8 @@ int main(void) {
     for (int li = 0; li < 2 + NSHORT; li++) {
         const int n = lens[li];
 
-        for (int k = 0; k < 3; k++) {
-            const char * name = (k == 0) ? "f32" : (k == 1) ? "f16" : "bf16";
+        for (int k = 0; k < 4; k++) {
+            const char * name = (k == 0) ? "f32" : (k == 1) ? "f16" : (k == 2) ? "bf16" : "f16_f32";
             // `f32` and `f16` are Zig primitive type names, so the
             // constants carry a `dot_` prefix rather than shadowing them.
             printf("pub const dot_%s%s = Dot{\n", name, sufs[li]);
@@ -255,12 +259,17 @@ int main(void) {
                         yh[i] = ggml_fp32_to_fp16(yf[i]);
                     }
                     ggml_vec_dot_f16(n, &s, 0, xh, 0, yh, 0, 1);
-                } else {
+                } else if (k == 2) {
                     for (int i = 0; i < n; i++) {
                         xb[i] = ggml_fp32_to_bf16(xf[i]);
                         yb[i] = ggml_fp32_to_bf16(yf[i]);
                     }
                     ggml_vec_dot_bf16(n, &s, 0, xb, 0, yb, 0, 1);
+                } else {
+                    for (int i = 0; i < n; i++) {
+                        xh[i] = ggml_fp32_to_fp16(xf[i]);
+                    }
+                    ggml_vec_dot_f16_f32(n, &s, 0, xh, 0, yf, 0, 1);
                 }
 
                 printf("    .%s = 0x%08X, // % .9g\n", pattern_names[p], bits_of(s), (double) s);

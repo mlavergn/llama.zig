@@ -94,7 +94,7 @@ Exactly four markdown files. Never add another.
 | DESKTOP-BR7J5S9 (Windows, Haswell) | x86 AVX2 gates via `testing/scripts/win-run` | everything else |
 | JWHLPTOP (Windows, Tiger Lake) | AVX-512; **excluded** (no access) | |
 
-- Reached through `../zigupdater` (`SYNC.md`, Step 8). Work a machine cannot finish goes on `SYNC.md`'s open pickups, never skipped silently.
+- Reached through `../ziglink`'s `linksvc` (`SYNC.md`, Step 8). Work a machine cannot finish goes on `SYNC.md`'s open pickups, never skipped silently.
 - A Linux arm64 podman container on the Mac (glibc 2.41, 2 GB, no model) runs the driver-twice gates natively before the GB10.
 
 ## Backends in brief

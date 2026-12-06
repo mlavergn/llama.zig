@@ -754,10 +754,19 @@ pub fn build(b: *std.Build) !void {
     // One slice of `xcframework/`'s `llama.framework`, the drop-in for
     // upstream's `build-xcframework.sh`: `libggml.a` with the BLAS backend
     // upstream's Apple build turns on, and `libmtmd.a` -- libmtmd's port,
-    // which imports libllama's module and so carries libllama, `llama.h`'s
-    // exports included. The two are the whole framework; `libllama.a` beside
-    // them would define every `llama_*` twice.
-    const mtmd_lib = b.addLibrary(.{ .name = "mtmd", .root_module = mtmd_module, .linkage = .static });
+    // which imports libllama's module and so carries libllama, rooted at
+    // `xcframework/framework.zig` so both `lib.zig`s export. The two are the
+    // whole framework; `libllama.a` beside them would define every `llama_*`
+    // twice.
+    const framework_module = b.createModule(.{
+        .root_source_file = b.path("xcframework/framework.zig"),
+        .target = cfg.target,
+        .optimize = cfg.optimize,
+        .link_libc = true,
+    });
+    framework_module.addImport("mtmd", mtmd_module);
+    framework_module.addImport("llama", reference.llama.root_module);
+    const mtmd_lib = b.addLibrary(.{ .name = "mtmd", .root_module = framework_module, .linkage = .static });
     mtmd_lib.setLibCFile(libc_file);
     const xcframework_step = b.step("xcframework", "Build one slice of xcframework/'s llama.framework (libggml, libmtmd) for -Dtarget; needs -Dblas");
     if (blas == null) xcframework_step.dependOn(&b.addFail("xcframework: upstream's Apple framework has the BLAS backend; pass -Dblas").step);

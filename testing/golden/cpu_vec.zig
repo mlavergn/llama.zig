@@ -1,4 +1,4 @@
-//! Checks the three float dot products against `vec_golden.zig`, on bits.
+//! Checks the four float dot products against `vec_golden.zig`, on bits.
 //!
 //! # Provenance
 //!
@@ -10,7 +10,7 @@
 //!
 //! # Why this exists
 //!
-//! `ggml_vec_dot_f32`, `_f16` and `_bf16` are accumulating reductions, and no
+//! `ggml_vec_dot_f32`, `_f16`, `_bf16` and `_f16_f32` are accumulating reductions, and no
 //! other gate in this project can see them:
 //!
 //! - **`make parity-cli` and `make port` never reach them.** On a Metal
@@ -61,7 +61,6 @@ const ggml = @import("ggml");
 const mod = @import("module.zig");
 const golden = if (mod.features.golden_generic) mod.cpu_vec_golden_generic else mod.cpu_vec_golden;
 
-/// The three kernels, by their C names.
 /// Mirrors the `pattern` enum of `testing/harness/vec_golden.c`.
 const Pattern = enum { random, zeros, signs, opposed, lopsided, ties, skewed };
 
@@ -140,7 +139,7 @@ const all_patterns = [_]Pattern{ .random, .zeros, .signs, .opposed, .lopsided, .
 
 /// Runs one kernel over every pattern at one length and compares on bits.
 fn checkKernel(
-    comptime which: enum { f32_, f16_, bf16_ },
+    comptime which: enum { f32_, f16_, bf16_, f16_f32_ },
     n: usize,
     want: golden.Dot,
 ) !void {
@@ -183,6 +182,12 @@ fn checkKernel(
                 }
                 ggml.cpu.vec.ggml_vec_dot_bf16(@intCast(n), &s, 0, xb.ptr, 0, yb.ptr, 0, 1);
             },
+            .f16_f32_ => {
+                const xh = try alloc.alloc(ggml.impl.ggml_c.ggml_fp16_t, n);
+                defer alloc.free(xh);
+                for (0..n) |i| xh[i] = ggml.impl.fp32ToFp16(xf[i]);
+                ggml.cpu.vec.ggml_vec_dot_f16_f32(@intCast(n), &s, 0, xh.ptr, 0, yf.ptr, 0, 1);
+            },
         }
 
         const got: u32 = @bitCast(s);
@@ -217,6 +222,7 @@ test "the float dot products match the C, bit for bit" {
     try checkKernel(.f32_, golden.nelem, golden.dot_f32);
     try checkKernel(.f16_, golden.nelem, golden.dot_f16);
     try checkKernel(.bf16_, golden.nelem, golden.dot_bf16);
+    try checkKernel(.f16_f32_, golden.nelem, golden.dot_f16_f32);
 }
 
 test "the float dot products match the C on a length with a scalar tail" {
@@ -230,6 +236,7 @@ test "the float dot products match the C on a length with a scalar tail" {
     try checkKernel(.f32_, golden.nelem_tail, golden.dot_f32_tail);
     try checkKernel(.f16_, golden.nelem_tail, golden.dot_f16_tail);
     try checkKernel(.bf16_, golden.nelem_tail, golden.dot_bf16_tail);
+    try checkKernel(.f16_f32_, golden.nelem_tail, golden.dot_f16_f32_tail);
 }
 
 test "the float dot products match the C on short lengths" {
@@ -245,5 +252,6 @@ test "the float dot products match the C on short lengths" {
         try checkKernel(.f32_, n, @field(golden, "dot_f32" ++ suf));
         try checkKernel(.f16_, n, @field(golden, "dot_f16" ++ suf));
         try checkKernel(.bf16_, n, @field(golden, "dot_bf16" ++ suf));
+        try checkKernel(.f16_f32_, n, @field(golden, "dot_f16_f32" ++ suf));
     }
 }
