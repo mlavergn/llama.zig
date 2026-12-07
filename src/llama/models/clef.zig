@@ -12,7 +12,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/clef.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/clef.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_clef`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, `clef_spans` and `clef_get_spans`, the graph inputs
 //! `input_decision` and `llm_graph_input_attn_clef`, and its `graph` with
@@ -30,7 +30,7 @@ fn oom() noreturn {
     llama.impl.abort("models/clef.cpp", 0, "out of memory");
 }
 
-/// Ports `llama_decision_order` (llama-ext.h:130 @b1b770d90): what the
+/// Ports `llama_decision_order` (llama-ext.h:132 @171527522): what the
 /// decision head reads an entry as.
 const decision_order_none: i32 = 0;
 const decision_order_question_noul: i32 = 1;
@@ -38,10 +38,10 @@ const decision_order_question_choice: i32 = 2;
 const decision_order_question_score: i32 = 3;
 const decision_order_option: i32 = 4;
 
-/// `LLAMA_MAX_LAYERS` (llama-hparams.h:11 @b1b770d90).
+/// `LLAMA_MAX_LAYERS` (llama-hparams.h:11 @171527522).
 const max_layers: u32 = 512;
 
-/// Mirrors `llama_model_clef`'s `attn` (src/models/models.h:2602 @b1b770d90):
+/// Mirrors `llama_model_clef`'s `attn` (src/models/models.h:2997 @171527522):
 /// one attention of the head, every projection with a bias.
 pub const Attn = struct {
     wq: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -54,15 +54,15 @@ pub const Attn = struct {
     bo: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// Mirrors `llama_model_clef`'s `norm` (src/models/models.h:2613 @b1b770d90): a
+/// Mirrors `llama_model_clef`'s `norm` (src/models/models.h:3008 @171527522): a
 /// LayerNorm with a bias.
 pub const Norm = struct {
     w: ?*llama.impl.llama_c.ggml_tensor = null,
     b: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// Mirrors `llama_model_clef`'s `head_layer` (src/models/models.h:2619
-/// @b1b770d90): one block of the head. The first `n_layer_routing` blocks
+/// Mirrors `llama_model_clef`'s `head_layer` (src/models/models.h:3014
+/// @171527522): one block of the head. The first `n_layer_routing` blocks
 /// have no self-attention, and only they have `cross_norm_kv`.
 pub const HeadLayer = struct {
     self_norm: Norm = .{},
@@ -77,8 +77,8 @@ pub const HeadLayer = struct {
     ffn_down_b: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// The members `llama_model_clef` adds to its base (src/models/models.h:2597
-/// @b1b770d90), kept on the `Model` as `clef`, which only this file reads
+/// The members `llama_model_clef` adds to its base (src/models/models.h:2992
+/// @171527522), kept on the `Model` as `clef`, which only this file reads
 /// or writes.
 pub const State = struct {
     n_layer_routing: u32 = 0,
@@ -115,7 +115,7 @@ pub const State = struct {
     }
 };
 
-/// Ports `llama_model_clef`'s `load_arch_hparams` (models/clef.cpp:8 @b1b770d90).
+/// Ports `llama_model_clef`'s `load_arch_hparams` (models/clef.cpp:8 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     try llama.models.qwen35.loadArchHparams(self, ml, exc);
 
@@ -156,7 +156,7 @@ fn loadAttn(self: *llama.model.Model, a: *Attn, q: llama.arch_table.Tensor, k: l
     a.bo = try self.createTensor(.{ .tensor = o, .suffix = "bias", .bid = il }, &.{n_embd_h}, 0, exc);
 }
 
-/// Ports `llama_model_clef`'s `load_arch_tensors` (models/clef.cpp:26 @b1b770d90).
+/// Ports `llama_model_clef`'s `load_arch_tensors` (models/clef.cpp:26 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     try llama.models.qwen35.loadArchTensors(self, ml, exc);
 
@@ -224,7 +224,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
     st.scorer_out_b = try self.createTensor(.{ .tensor = .decision_scorer_out, .suffix = "bias" }, &.{1}, 0, exc);
 }
 
-/// Ports `llama_model_clef`'s `build_arch_graph` (models/clef.cpp:101 @b1b770d90).
+/// Ports `llama_model_clef`'s `build_arch_graph` (models/clef.cpp:101 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
@@ -232,7 +232,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 // -----------------------------------------------------------------------------
 // The spans the head reads
 
-/// Ports `clef_spans` (models/clef.cpp:106 @b1b770d90): the spans the head
+/// Ports `clef_spans` (models/clef.cpp:106 @171527522): the spans the head
 /// reads, `[start, end)` in ubatch token indices.
 const Spans = struct {
     const Question = struct {
@@ -257,7 +257,7 @@ const Spans = struct {
     }
 };
 
-/// Ports `clef_get_spans` (models/clef.cpp:124 @b1b770d90): the spans of the
+/// Ports `clef_get_spans` (models/clef.cpp:124 @171527522): the spans of the
 /// batch's decision order (see `llama_batch_ext_set_decision_order`). A
 /// batch with no usable order gets one empty question with one empty
 /// option.
@@ -312,8 +312,21 @@ fn getSpans(ubatch: *const llama.batch.Ubatch) Spans {
     return res;
 }
 
-/// Ports `input_decision` (models/clef.cpp:177
-/// @b1b770d90): the pooling matrices and indices computed from the spans.
+/// Ports `clef_n_questions` (models/clef.cpp:178 @171527522): the head
+/// always has the most spans a ubatch can hold, so its graph depends only on
+/// `n_tokens`. Each span has a token or more and each question has an
+/// option, so there is always a spare question for the padding options.
+fn nQuestions(n_tokens: i64) usize {
+    return @intCast(@divTrunc(n_tokens, 2) + 1);
+}
+
+/// Ports `clef_n_options` (models/clef.cpp:179 @171527522).
+fn nOptions(n_tokens: i64) usize {
+    return @intCast(@max(n_tokens - 1, 1));
+}
+
+/// Ports `input_decision` (models/clef.cpp:182
+/// @171527522): the pooling matrices and indices computed from the spans.
 const InpDecision = struct {
     /// I32 `[n_tokens]`.
     tokens: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -328,6 +341,8 @@ const InpDecision = struct {
     /// F32 `[n_options, n_questions]`: 0 where the option belongs to the
     /// question, -inf elsewhere.
     option_mask: ?*llama.impl.llama_c.ggml_tensor = null,
+    /// F32 `[n_questions, n_questions]`: -inf for the padding questions.
+    question_mask: ?*llama.impl.llama_c.ggml_tensor = null,
     /// F32 `[1]`, added to the scores: 0, or NaN on unusable input.
     status: ?*llama.impl.llama_c.ggml_tensor = null,
 
@@ -335,14 +350,13 @@ const InpDecision = struct {
     n_questions: usize,
     n_options: usize,
 
-    /// Ports `input_decision`'s constructor (models/clef.cpp:179 @b1b770d90).
+    /// Ports `input_decision`'s constructor (models/clef.cpp:184 @171527522).
     fn init(ubatch: *const llama.batch.Ubatch) InpDecision {
-        var spans = getSpans(ubatch);
-        defer spans.deinit();
-        return .{ .n_tokens = ubatch.n_tokens, .n_questions = spans.questions.items.len, .n_options = spans.options.items.len };
+        const n_tokens: i64 = ubatch.n_tokens;
+        return .{ .n_tokens = n_tokens, .n_questions = nQuestions(n_tokens), .n_options = nOptions(n_tokens) };
     }
 
-    /// Ports `input_decision`'s `set_input` (models/clef.cpp:185 @b1b770d90).
+    /// Ports `input_decision`'s `set_input` (models/clef.cpp:187 @171527522).
     pub fn setInput(self: *InpDecision, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const n_tokens: usize = @intCast(self.n_tokens);
@@ -358,7 +372,21 @@ const InpDecision = struct {
 
         var spans = getSpans(ubatch);
         defer spans.deinit();
-        llama.impl.assert(spans.questions.items.len == nq and spans.options.items.len == no, "models/clef.cpp", 191, "spans.questions.size() == n_questions && spans.options.size() == n_options");
+        const n_q_used: i32 = @intCast(spans.questions.items.len);
+        llama.impl.assert(@as(usize, @intCast(n_q_used)) < nq and spans.options.items.len <= no, "models/clef.cpp", 194, "(size_t) n_q_used < n_questions && spans.options.size() <= n_options");
+
+        // The padding options belong to the first padding question, the
+        // questions do not read the padding questions.
+        spans.questions.appendNTimes(std.heap.c_allocator, .{ .type = 0, .start = 0, .end = 0 }, nq - spans.questions.items.len) catch oom();
+        spans.options.appendNTimes(std.heap.c_allocator, .{ .question = n_q_used, .start = 0, .end = 0 }, no - spans.options.items.len) catch oom();
+
+        const q_mask = std.heap.c_allocator.alloc(f32, nq * nq) catch oom();
+        defer std.heap.c_allocator.free(q_mask);
+        @memset(q_mask, 0.0);
+        for (0..nq) |i| {
+            @memset(q_mask[i * nq + @as(usize, @intCast(n_q_used)) .. (i + 1) * nq], -std.math.inf(f32));
+        }
+        llama.impl.llama_c.ggml_backend_tensor_set(self.question_mask, q_mask.ptr, 0, llama.impl.llama_c.ggml_nbytes(self.question_mask));
 
         // The scores are NaN if the batch has a decision order that cannot be used.
         const status_data: f32 = if (spans.valid or ubatch.decision_order == null) 0.0 else std.math.nan(f32);
@@ -393,6 +421,8 @@ const InpDecision = struct {
             owner[i] = o.question;
             mask[@as(usize, @intCast(o.question)) * no + i] = 0.0;
         }
+        // A padding question reads all options, a row of -inf gives NaN.
+        @memset(mask[@as(usize, @intCast(n_q_used)) * no ..], 0.0);
 
         llama.impl.llama_c.ggml_backend_tensor_set(self.pool_q, pool_q_data.ptr, 0, llama.impl.llama_c.ggml_nbytes(self.pool_q));
         llama.impl.llama_c.ggml_backend_tensor_set(self.pool_o, pool_o_data.ptr, 0, llama.impl.llama_c.ggml_nbytes(self.pool_o));
@@ -401,16 +431,14 @@ const InpDecision = struct {
         llama.impl.llama_c.ggml_backend_tensor_set(self.option_mask, mask.ptr, 0, llama.impl.llama_c.ggml_nbytes(self.option_mask));
     }
 
-    /// Ports `input_decision`'s `can_reuse` (models/clef.cpp:226 @b1b770d90):
+    /// Ports `input_decision`'s `can_reuse` (models/clef.cpp:241 @171527522):
     /// `set_input` computes the values again, so only the shapes must match.
     pub fn canReuse(self: *InpDecision, params: *const llama.graph.Params) bool {
-        var spans = getSpans(&params.ubatch);
-        defer spans.deinit();
-        return spans.questions.items.len == self.n_questions and spans.options.items.len == self.n_options;
+        return params.ubatch.n_tokens == @as(u32, @intCast(self.n_tokens));
     }
 };
 
-/// Ports `llm_graph_input_attn_clef` (models/clef.cpp:316 @b1b770d90): a
+/// Ports `llm_graph_input_attn_clef` (models/clef.cpp:331 @171527522): a
 /// causal mask by batch order, since the tokens of an image share one
 /// position. The C++ derives from `llm_graph_input_attn_no_cache` and
 /// overrides `set_input`; here the base is a member the attention reads.
@@ -427,13 +455,13 @@ const InpAttnClef = struct {
         }
     }
 
-    /// Ports `llm_graph_input_attn_clef`'s `set_input` (models/clef.cpp:320
-    /// @b1b770d90): the mask is `n_kv` wide, padded past the batch.
+    /// Ports `llm_graph_input_attn_clef`'s `set_input` (models/clef.cpp:335
+    /// @171527522): the mask is `n_kv` wide, padded past the batch.
     pub fn setInput(self: *InpAttnClef, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const m = self.base.self_attn_mask.raw.?;
         const n_kv: usize = @intCast(m.ne[0]);
-        llama.impl.assert(llama.impl.llama_c.ggml_backend_buffer_is_host(m.buffer), "models/clef.cpp", 333, "ggml_backend_buffer_is_host(self_attn_mask.raw->buffer)");
+        llama.impl.assert(llama.impl.llama_c.ggml_backend_buffer_is_host(m.buffer), "models/clef.cpp", 348, "ggml_backend_buffer_is_host(self_attn_mask.raw->buffer)");
         if (m.type == llama.impl.llama_c.GGML_TYPE_F16) {
             fillMask(u16, @ptrCast(@alignCast(m.data)), ubatch, n_kv, llama.impl.llama_c.ggml_fp32_to_fp16(0.0), llama.impl.llama_c.ggml_fp32_to_fp16(-std.math.inf(f32)));
         } else {
@@ -446,7 +474,7 @@ const InpAttnClef = struct {
 // The graph
 
 /// Ports `llama_model_clef::graph`'s `build_attn_inp_causal`
-/// (models/clef.cpp:343 @b1b770d90): `build_attn_inp_no_cache` with a
+/// (models/clef.cpp:358 @171527522): `build_attn_inp_no_cache` with a
 /// causal mask even when the batch takes the encoder path.
 fn buildAttnInpCausal(b: *const llama.graph.Builder) *llama.graph.InpAttnNoCache {
     const inp = std.heap.c_allocator.create(InpAttnClef) catch oom();
@@ -464,7 +492,7 @@ fn buildAttnInpCausal(b: *const llama.graph.Builder) *llama.graph.InpAttnNoCache
 }
 
 /// Ports the constructor of `llama_model_clef`'s `graph`
-/// (models/clef.cpp:246 @b1b770d90): the backbone is
+/// (models/clef.cpp:261 @171527522): the backbone is
 /// `llama_model_qwen35::graph`'s without the memory module, and the head is
 /// always evaluated.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
@@ -472,7 +500,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/clef.cpp", 250, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/clef.cpp", 265, "n_embd_head == hparams.n_embd_head_k()");
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 
@@ -531,8 +559,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     llama.impl.llama_c.ggml_build_forward_expand(b.gf, cur);
 }
 
-/// Ports `llama_model_clef::graph`'s `build_layer_attn` (models/clef.cpp:355
-/// @b1b770d90): Qwen3.5's gated full attention, over the batch alone.
+/// Ports `llama_model_clef::graph`'s `build_layer_attn` (models/clef.cpp:370
+/// @171527522): Qwen3.5's gated full attention, over the batch alone.
 fn buildLayerAttn(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *llama.graph.InpAttnNoCache, cur_: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const layer = &model.layers[@intCast(il)];
@@ -581,7 +609,7 @@ fn buildLayerAttn(model: *const llama.model.Model, b: *const llama.graph.Builder
 }
 
 /// Ports `llama_model_clef::graph`'s `build_layer_attn_linear`
-/// (models/clef.cpp:407 @b1b770d90): the gated delta net over the whole
+/// (models/clef.cpp:422 @171527522): the gated delta net over the whole
 /// batch, its conv and recurrent states starting from zero and not kept.
 fn buildLayerAttnLinear(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -651,16 +679,16 @@ fn buildLayerAttnLinear(model: *const llama.model.Model, b: *const llama.graph.B
     return llama.impl.llama_c.ggml_reshape_2d(ctx, cur, b.n_embd, n_tokens);
 }
 
-/// Ports `llama_model_clef::graph`'s `build_head_norm` (models/clef.cpp:478
-/// @b1b770d90).
+/// Ports `llama_model_clef::graph`'s `build_head_norm` (models/clef.cpp:493
+/// @171527522).
 fn buildHeadNorm(b: *const llama.graph.Builder, cur: *llama.impl.llama_c.ggml_tensor, n: *const Norm) *llama.impl.llama_c.ggml_tensor {
     return b.buildNorm(cur, n.w, n.b, .norm, -1);
 }
 
-/// Ports `llama_model_clef::graph`'s `build_head_attn` (models/clef.cpp:483
-/// @b1b770d90): multi-head attention of `q` `[n_embd_h, n_q]` over `kv`
-/// `[n_embd_h, n_kv]`, without a mask.
-fn buildHeadAttn(model: *const llama.model.Model, b: *const llama.graph.Builder, q: *llama.impl.llama_c.ggml_tensor, kv: *llama.impl.llama_c.ggml_tensor, a: *const Attn) *llama.impl.llama_c.ggml_tensor {
+/// Ports `llama_model_clef::graph`'s `build_head_attn` (models/clef.cpp:498
+/// @171527522): multi-head attention of `q` `[n_embd_h, n_q]` over `kv`
+/// `[n_embd_h, n_kv]`, with `kq_mask` `[n_kv, n_q]` or none.
+fn buildHeadAttn(model: *const llama.model.Model, b: *const llama.graph.Builder, q: *llama.impl.llama_c.ggml_tensor, kv: *llama.impl.llama_c.ggml_tensor, a: *const Attn, kq_mask: ?*llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const n_embd_h = q.ne[0];
     const n_head_h: i64 = model.clef.n_head_decision;
@@ -678,7 +706,7 @@ fn buildHeadAttn(model: *const llama.model.Model, b: *const llama.graph.Builder,
     Vcur = llama.impl.llama_c.ggml_cont(ctx, Vcur);
 
     var kq = llama.impl.llama_c.ggml_mul_mat(ctx, Kcur, Qcur); // [n_kv, n_q, n_head]
-    kq = llama.impl.llama_c.ggml_soft_max_ext(ctx, kq, null, 1.0 / stdlib.libm.sqrtfInt(d_head), 0.0);
+    kq = llama.impl.llama_c.ggml_soft_max_ext(ctx, kq, kq_mask, 1.0 / stdlib.libm.sqrtfInt(d_head), 0.0);
 
     var cur = llama.impl.llama_c.ggml_mul_mat(ctx, Vcur, kq); // [d_head, n_q, n_head]
     cur = llama.impl.llama_c.ggml_cont_2d(ctx, llama.impl.llama_c.ggml_permute(ctx, cur, 0, 2, 1, 3), n_embd_h, n_q);
@@ -686,8 +714,8 @@ fn buildHeadAttn(model: *const llama.model.Model, b: *const llama.graph.Builder,
     return llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, a.wo, cur), a.bo);
 }
 
-/// Ports `llama_model_clef::graph`'s `build_head_ffn` (models/clef.cpp:508
-/// @b1b770d90).
+/// Ports `llama_model_clef::graph`'s `build_head_ffn` (models/clef.cpp:523
+/// @171527522).
 fn buildHeadFfn(b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, layer: *const HeadLayer) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     var cur = buildHeadNorm(b, cur_, &layer.ffn_norm);
@@ -696,8 +724,8 @@ fn buildHeadFfn(b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_te
     return llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_down, cur), layer.ffn_down_b);
 }
 
-/// Ports `llama_model_clef::graph`'s `build_head` (models/clef.cpp:516
-/// @b1b770d90), `JointSchemaHead` in the model repository's
+/// Ports `llama_model_clef::graph`'s `build_head` (models/clef.cpp:531
+/// @171527522), `JointSchemaHead` in the model repository's
 /// `joint_schema_model.py`: `hidden` `[n_embd, n_tokens]` in, one score
 /// per option `[1, n_options]` out.
 fn buildHead(model: *const llama.model.Model, b: *const llama.graph.Builder, hidden_: *llama.impl.llama_c.ggml_tensor, inp: *InpDecision) *llama.impl.llama_c.ggml_tensor {
@@ -714,8 +742,9 @@ fn buildHead(model: *const llama.model.Model, b: *const llama.graph.Builder, hid
     inp.question_type = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, n_questions);
     inp.option_question = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, n_options);
     inp.option_mask = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_options, n_questions);
+    inp.question_mask = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_questions, n_questions);
     inp.status = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_F32, 1);
-    for ([_]?*llama.impl.llama_c.ggml_tensor{ inp.tokens, inp.pool_q, inp.pool_o, inp.question_type, inp.option_question, inp.option_mask, inp.status }) |t| {
+    for ([_]?*llama.impl.llama_c.ggml_tensor{ inp.tokens, inp.pool_q, inp.pool_o, inp.question_type, inp.option_question, inp.option_mask, inp.question_mask, inp.status }) |t| {
         llama.impl.llama_c.ggml_set_input(t);
     }
 
@@ -747,7 +776,7 @@ fn buildHead(model: *const llama.model.Model, b: *const llama.graph.Builder, hid
     while (il < st.n_layer_routing) : (il += 1) {
         const layer = &st.head_layers[il];
 
-        const cur = buildHeadAttn(model, b, buildHeadNorm(b, options, &layer.cross_norm), buildHeadNorm(b, memory, &layer.cross_norm_kv), &layer.cross_attn);
+        const cur = buildHeadAttn(model, b, buildHeadNorm(b, options, &layer.cross_norm), buildHeadNorm(b, memory, &layer.cross_norm_kv), &layer.cross_attn, null);
         options = llama.impl.llama_c.ggml_add(ctx, options, cur);
         options = llama.impl.llama_c.ggml_add(ctx, options, buildHeadFfn(b, options, layer));
     }
@@ -775,10 +804,10 @@ fn buildHead(model: *const llama.model.Model, b: *const llama.graph.Builder, hid
         const layer = &st.head_layers[il];
 
         var cur = buildHeadNorm(b, fields, &layer.self_norm);
-        fields = llama.impl.llama_c.ggml_add(ctx, fields, buildHeadAttn(model, b, cur, cur, &layer.self_attn));
+        fields = llama.impl.llama_c.ggml_add(ctx, fields, buildHeadAttn(model, b, cur, cur, &layer.self_attn, inp.question_mask));
 
         cur = buildHeadNorm(b, fields, &layer.cross_norm);
-        fields = llama.impl.llama_c.ggml_add(ctx, fields, buildHeadAttn(model, b, cur, memory, &layer.cross_attn));
+        fields = llama.impl.llama_c.ggml_add(ctx, fields, buildHeadAttn(model, b, cur, memory, &layer.cross_attn, null));
 
         fields = llama.impl.llama_c.ggml_add(ctx, fields, buildHeadFfn(b, fields, layer));
     }
@@ -815,6 +844,14 @@ fn buildHead(model: *const llama.model.Model, b: *const llama.graph.Builder, hid
 /// The `scale` lambda of `build_head`: element `i` of `scales`.
 fn scaleAt(b: *const llama.graph.Builder, st: *const State, i: usize) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_1d(b.ctx0, st.scales, 1, i * llama.impl.llama_c.ggml_element_size(st.scales));
+}
+
+/// Ports `llama_model_qwen35`'s `graph_nodes_per_tensor` (src/models/models.h:2952
+/// @171527522), which `llama_model_clef` inherits: the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
 }
 
 // -----------------------------------------------------------------------------

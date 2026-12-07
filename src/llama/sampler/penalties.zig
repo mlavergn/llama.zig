@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.0.0, `b1b770d90`).
+//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.1.0, `171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Hash containers whose order is not observable
@@ -37,7 +37,7 @@ const stdlib = @import("stdlib");
 // -----------------------------------------------------------------------------
 // penalties
 
-/// Ports `llama_sampler_penalties` (llama-sampler.cpp:2829 @b1b770d90).
+/// Ports `llama_sampler_penalties` (llama-sampler.cpp:2829 @171527522).
 const Penalties = struct {
     base: llama.sampler.core.Backend,
 
@@ -62,7 +62,7 @@ const Penalties = struct {
     host_token_ids: std.ArrayList(i32) = .empty,
     host_counts: std.ArrayList(i32) = .empty,
 
-    /// Ports `llama_sampler_penalties`'s `copy_state` (llama-sampler.cpp:2852 @b1b770d90).
+    /// Ports `llama_sampler_penalties`'s `copy_state` (llama-sampler.cpp:2852 @171527522).
     fn copyState(self: *Penalties, other: *const Penalties) void {
         self.prev.assign(&other.prev);
         self.copyCounts(other);
@@ -73,24 +73,24 @@ const Penalties = struct {
         self.token_count = other.token_count.clone(std.heap.c_allocator) catch llama.impl.abort(llama.sampler.core.src, 2882, "out of memory");
     }
 
-    /// Ports `llama_sampler_penalties`'s static `is_disabled` (llama-sampler.cpp:2858 @b1b770d90).
+    /// Ports `llama_sampler_penalties`'s static `is_disabled` (llama-sampler.cpp:2858 @171527522).
     fn isDisabledParams(penalty_last_n: i32, penalty_repeat: f32, penalty_freq: f32, penalty_present: f32) bool {
         return penalty_last_n == 0 or
             (penalty_repeat == 1.0 and penalty_freq == 0.0 and penalty_present == 0.0);
     }
 
-    /// Ports `llama_sampler_penalties`'s member `is_disabled` (llama-sampler.cpp:2867 @b1b770d90).
+    /// Ports `llama_sampler_penalties`'s member `is_disabled` (llama-sampler.cpp:2867 @171527522).
     fn isDisabled(self: *const Penalties) bool {
         return isDisabledParams(self.penalty_last_n, self.penalty_repeat, self.penalty_freq, self.penalty_present);
     }
 };
 
-/// Ports `llama_sampler_penalties_name` (llama-sampler.cpp:2887 @b1b770d90).
+/// Ports `llama_sampler_penalties_name` (llama-sampler.cpp:2887 @171527522).
 fn penaltiesName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     return llama.sampler.core.ctxOf(Penalties, smpl).base.getName();
 }
 
-/// Ports `llama_sampler_penalties_accept` (llama-sampler.cpp:2892 @b1b770d90).
+/// Ports `llama_sampler_penalties_accept` (llama-sampler.cpp:2892 @171527522).
 ///
 /// Counts the token in, and the token falling out of the window out.
 fn penaltiesAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
@@ -116,7 +116,7 @@ fn penaltiesAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: lla
     ctx.prev.pushBack(token);
 }
 
-/// Ports `llama_sampler_penalties_apply` (llama-sampler.cpp:2923 @b1b770d90).
+/// Ports `llama_sampler_penalties_apply` (llama-sampler.cpp:2923 @171527522).
 ///
 /// The repeat penalty multiplies a non-positive logit and divides a positive
 /// one; the frequency and presence terms are fused -- see the file header.
@@ -141,14 +141,14 @@ fn penaltiesApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]
     cur_p.*.sorted = false;
 }
 
-/// Ports `llama_sampler_penalties_reset` (llama-sampler.cpp:2955 @b1b770d90).
+/// Ports `llama_sampler_penalties_reset` (llama-sampler.cpp:2955 @171527522).
 fn penaltiesReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Penalties, smpl);
     ctx.prev.clear();
     ctx.token_count.clearRetainingCapacity();
 }
 
-/// Ports `llama_sampler_penalties_clone` (llama-sampler.cpp:2961 @b1b770d90).
+/// Ports `llama_sampler_penalties_clone` (llama-sampler.cpp:2961 @171527522).
 fn penaltiesClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(Penalties, smpl);
     const result = llama_sampler_init_penalties(ctx.n_vocab, ctx.penalty_last_n, ctx.penalty_repeat, ctx.penalty_freq, ctx.penalty_present);
@@ -160,7 +160,7 @@ fn penaltiesClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callc
     return result;
 }
 
-/// Ports `llama_sampler_penalties_free` (llama-sampler.cpp:2981 @b1b770d90).
+/// Ports `llama_sampler_penalties_free` (llama-sampler.cpp:2981 @171527522).
 fn penaltiesFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Penalties, smpl);
     ctx.prev.deinit();
@@ -170,7 +170,7 @@ fn penaltiesFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c)
     llama.sampler.core.destroy(Penalties, ctx);
 }
 
-/// Ports `llama_sampler_penalties_backend_init` (llama-sampler.cpp:2985 @b1b770d90).
+/// Ports `llama_sampler_penalties_backend_init` (llama-sampler.cpp:2985 @171527522).
 ///
 /// Declines the backend when a sequence can have more than one output: the
 /// counts would have to advance between outputs inside one graph.
@@ -189,7 +189,7 @@ fn penaltiesBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft:
     return res;
 }
 
-/// Ports `llama_sampler_penalties_backend_apply` (llama-sampler.cpp:3003 @b1b770d90).
+/// Ports `llama_sampler_penalties_backend_apply` (llama-sampler.cpp:3003 @171527522).
 fn penaltiesBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data) callconv(.c) void {
     _ = gf;
 
@@ -279,13 +279,13 @@ fn penaltiesBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx:
 
 const IdCount = struct { id: i32, count: i32 };
 
-/// The comparator of the `sort` (llama-sampler.cpp:3123 @b1b770d90) in
+/// The comparator of the `sort` (llama-sampler.cpp:3123 @171527522) in
 /// `llama_sampler_penalties_backend_set_input`.
 fn lessId(_: void, a: IdCount, b: IdCount) bool {
     return a.id < b.id;
 }
 
-/// Ports `llama_sampler_penalties_backend_set_input` (llama-sampler.cpp:3096 @b1b770d90).
+/// Ports `llama_sampler_penalties_backend_set_input` (llama-sampler.cpp:3096 @171527522).
 ///
 /// Writes the active ids, sorted, and pads to `n_max` with a filler id that
 /// is not active, so `ggml_set_rows` never sees a duplicate index.
@@ -331,7 +331,7 @@ fn penaltiesBackendSetInput(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) c
     llama.impl.llama_c.ggml_backend_tensor_set(sctx.inp_counts, sctx.host_counts.items.ptr, 0, @as(usize, @intCast(sctx.n_max)) * @sizeOf(i32));
 }
 
-/// Ports `llama_sampler_penalties_backend_reset` (llama-sampler.cpp:3155 @b1b770d90).
+/// Ports `llama_sampler_penalties_backend_reset` (llama-sampler.cpp:3155 @171527522).
 fn penaltiesBackendReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const sctx = llama.sampler.core.ctxOf(Penalties, smpl);
     sctx.inp_token_ids = null;
@@ -342,7 +342,7 @@ fn penaltiesCopyState(src_smpl: [*c]const llama.impl.llama_c.struct_llama_sample
     llama.sampler.core.ctxOf(Penalties, dst_smpl).copyState(llama.sampler.core.ctxOf(Penalties, src_smpl));
 }
 
-/// Ports `llama_sampler_penalties_i` (llama-sampler.cpp:3161 @b1b770d90).
+/// Ports `llama_sampler_penalties_i` (llama-sampler.cpp:3161 @171527522).
 var penalties_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = penaltiesName,
     .accept = penaltiesAccept,
@@ -358,7 +358,7 @@ var penalties_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .copy_state = penaltiesCopyState,
 };
 
-/// Ports `llama_sampler_init_penalties` (llama-sampler.cpp:3176 @b1b770d90).
+/// Ports `llama_sampler_init_penalties` (llama-sampler.cpp:3176 @171527522).
 ///
 /// Parameters:
 /// - `n_vocab`: the vocabulary size; the backend graph needs it.
@@ -428,7 +428,7 @@ fn addBreaker(b: *Breakers, head: llama.impl.llama_c.llama_token, tail: []const 
     gop.value_ptr.append(std.heap.c_allocator, t) catch llama.impl.abort(llama.sampler.core.src, 3334, "out of memory");
 }
 
-/// Ports `llama_sampler_dry` (llama-sampler.cpp:3290 @b1b770d90).
+/// Ports `llama_sampler_dry` (llama-sampler.cpp:3290 @171527522).
 const Dry = struct {
     dry_multiplier: f32,
     dry_base: f32,
@@ -445,7 +445,7 @@ const Dry = struct {
 /// tokens removed, special tokens rendered.
 fn detokenizeOne(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, token: llama.impl.llama_c.llama_token, buf: *std.ArrayList(u8)) []const u8 {
     // Mirrors the vector overload of `llama_vocab`'s `detokenize`
-    // (llama-vocab.cpp:4695 @b1b770d90): start at max(capacity, n_tokens).
+    // (llama-vocab.cpp:4701 @171527522): start at max(capacity, n_tokens).
     var text_len: usize = @max(buf.capacity, 1);
     buf.resize(std.heap.c_allocator, text_len) catch llama.impl.abort(llama.sampler.core.src, 3332, "out of memory");
     var n_chars = llama.api.vocab.llama_detokenize(vocab, &token, 1, buf.items.ptr, @intCast(text_len), false, true);
@@ -453,7 +453,7 @@ fn detokenizeOne(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, token: ll
         text_len = @intCast(-n_chars);
         buf.resize(std.heap.c_allocator, text_len) catch llama.impl.abort(llama.sampler.core.src, 3332, "out of memory");
         n_chars = llama.api.vocab.llama_detokenize(vocab, &token, 1, buf.items.ptr, @intCast(text_len), false, true);
-        llama.impl.assert(n_chars <= @as(i32, @intCast(text_len)), "llama-vocab.cpp", 4702, "n_chars <= (int32_t)text.size()");
+        llama.impl.assert(n_chars <= @as(i32, @intCast(text_len)), "llama-vocab.cpp", 4708, "n_chars <= (int32_t)text.size()");
     }
     return buf.items[0..@intCast(n_chars)];
 }
@@ -503,7 +503,7 @@ const VocabWords = struct {
     }
 };
 
-/// Ports `get_overlapping_token_sequences` (llama-sampler.cpp:3303 @b1b770d90).
+/// Ports `get_overlapping_token_sequences` (llama-sampler.cpp:3303 @171527522).
 ///
 /// For a breaker string, records every token whose text contains it -- a
 /// single-token breaker -- and every token whose text ends with a prefix of
@@ -566,13 +566,13 @@ fn getOverlappingTokenSequences(vocab: ?*const llama.impl.llama_c.struct_llama_v
     }
 }
 
-/// Ports `llama_sampler_dry_name` (llama-sampler.cpp:3353 @b1b770d90).
+/// Ports `llama_sampler_dry_name` (llama-sampler.cpp:3353 @171527522).
 fn dryName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "dry";
 }
 
-/// Ports `llama_sampler_dry_accept` (llama-sampler.cpp:3357 @b1b770d90).
+/// Ports `llama_sampler_dry_accept` (llama-sampler.cpp:3357 @171527522).
 fn dryAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Dry, smpl);
     if (ctx.dry_multiplier == 0.0 or ctx.dry_base < 1.0 or ctx.dry_penalty_last_n == 0) return;
@@ -580,7 +580,7 @@ fn dryAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.imp
     ctx.last_tokens.pushBack(token);
 }
 
-/// Ports `llama_sampler_dry_apply` (llama-sampler.cpp:3367 @b1b770d90).
+/// Ports `llama_sampler_dry_apply` (llama-sampler.cpp:3367 @171527522).
 ///
 /// Penalises the tokens that would extend a repeat of the recent context,
 /// by `multiplier * base^(length - allowed)`. Restart sequences cap how far
@@ -714,7 +714,7 @@ fn dryApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.
     cur_p.*.sorted = false;
 }
 
-/// Ports `llama_sampler_dry_reset` (llama-sampler.cpp:3574 @b1b770d90).
+/// Ports `llama_sampler_dry_reset` (llama-sampler.cpp:3574 @171527522).
 fn dryReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Dry, smpl);
     ctx.last_tokens.clear();
@@ -722,7 +722,7 @@ fn dryReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void
     ctx.dry_max_token_repeat.clearRetainingCapacity();
 }
 
-/// Ports `llama_sampler_dry_clone` (llama-sampler.cpp:3581 @b1b770d90).
+/// Ports `llama_sampler_dry_clone` (llama-sampler.cpp:3581 @171527522).
 ///
 /// The C++ builds the clone through `llama_sampler_init_dry` with a dummy,
 /// empty `llama_vocab` and no breakers, only to overwrite every field. The
@@ -745,7 +745,7 @@ fn dryClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c
     return result;
 }
 
-/// Ports `llama_sampler_dry_free` (llama-sampler.cpp:3601 @b1b770d90).
+/// Ports `llama_sampler_dry_free` (llama-sampler.cpp:3601 @171527522).
 fn dryFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Dry, smpl);
     freeBreakers(&ctx.dry_processed_breakers);
@@ -755,7 +755,7 @@ fn dryFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void 
     llama.sampler.core.destroy(Dry, ctx);
 }
 
-/// Ports `llama_sampler_dry_i` (llama-sampler.cpp:3605 @b1b770d90).
+/// Ports `llama_sampler_dry_i` (llama-sampler.cpp:3605 @171527522).
 var dry_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = dryName,
     .accept = dryAccept,
@@ -781,7 +781,7 @@ fn initDry(dry_multiplier: f32, dry_base: f32, dry_allowed_length: i32, dry_pena
     }));
 }
 
-/// Ports `llama_sampler_init_dry` (llama-sampler.cpp:3620 @b1b770d90).
+/// Ports `llama_sampler_init_dry` (llama-sampler.cpp:3620 @171527522).
 ///
 /// Each breaker is truncated to 40 bytes and matched against every token's
 /// text; tails are cut to 20 tokens. Each distinct breaker costs a full

@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/k2-horizon.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/k2-horizon.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -52,7 +52,7 @@ const Build = struct {
     fn thinkBlock(self: *Build, body: peg.ParserId) peg.Error!peg.ParserId {
         const b = &self.cb.b;
         const head = try b.litPlus(self.think_start, try b.space());
-        return b.optional(try b.plus(head, try b.ac(try b.plus(body, self.think_end), self.data.thinking_end_tags.items)));
+        return b.optional(try b.plus(head, try b.throughOne(body, self.think_end)));
     }
 
     fn parser(self: *Build, p: *common_chat.chat_peg.ChatBuilder) peg.Error!peg.ParserId {
@@ -74,7 +74,7 @@ const Build = struct {
             return b.plus(generation_prompt, try b.shl(thoughts, answer));
         }
 
-        if (!self.has_tools or self.inputs.tool_choice == .none) {
+        if (!self.has_tools or self.inputs.tool_choice.mode == .none) {
             return b.plus(generation_prompt, try b.shl(reasoning, try p.content(try b.rest())));
         }
 
@@ -83,7 +83,7 @@ const Build = struct {
             self.tool_choice = try p.standardJsonTools(CALL_START, CALL_END, &self.inputs.tools, false, true, .{});
         } else {
             self.arg_close = try p.toolArgClose(try b.literal(ARG_VAL_END));
-            self.arg_string = try b.rule("xml-arg-string", try b.acOne(try b.plus(try p.toolArgStringValue(try b.until(ARG_VAL_END)), self.arg_close), ARG_VAL_END), false);
+            self.arg_string = try b.rule("xml-arg-string", try b.throughOne(try p.toolArgStringValue(try b.until(ARG_VAL_END)), self.arg_close), false);
 
             // The models leave out <ifm|arg_type> even when asked for xml_typed
             self.arg_type = if (std.mem.eql(u8, self.call_format, "xml_typed"))
@@ -94,7 +94,7 @@ const Build = struct {
             common_chat.parsers.foreachFunction(&self.inputs.tools, self, tool) catch |e| return common_chat.util.toPeg(e);
         }
 
-        const required = self.inputs.tool_choice == .required;
+        const required = self.inputs.tool_choice.mode == .required;
         const calls = if (self.inputs.parallel_tool_calls)
             try b.plus(self.tool_choice, try b.zeroOrMore(try b.plus(try b.space(), self.tool_choice)))
         else
@@ -186,7 +186,7 @@ const Build = struct {
 };
 
 /// Ports `common_chat_params_init_k2_horizon` (parsers/k2-horizon.cpp:8
-/// @b1b770d90).
+/// @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -248,7 +248,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = common_chat.parsers.hasResponseFormat(&inputs.json_schema);
     const extract_reasoning = inputs.reasoning_format != .none;
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
     if (inputs.hasContinuation()) {
         const m = &inputs.continue_msg;
@@ -281,7 +281,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !(has_response_format or inputs.tool_choice == .required);
+        data.grammar_lazy = !(has_response_format or inputs.tool_choice.mode == .required);
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
 
         if (data.grammar_lazy) {

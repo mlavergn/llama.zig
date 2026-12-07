@@ -36,6 +36,7 @@ pub const num = @import("num.zig");
 pub const strings = @import("strings.zig");
 pub const libcxx = @import("libcxx.zig");
 pub const libm = @import("libm.zig");
+pub const strict = @import("strict.zig");
 pub const libc = @import("libc.zig");
 pub const thread = @import("thread.zig");
 pub const tty = @import("tty.zig");

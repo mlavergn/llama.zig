@@ -65,7 +65,10 @@ fi
 # are configured here from build/upstream.zig, as the build does.
 VERSION_DIR="$(mktemp -d)"
 _pin() { sed -n "s/^pub const $1 = \"\{0,1\}\([^\";]*\)\"\{0,1\};$/\1/p" build/upstream.zig; }
+# ggml/CMakeLists.txt sets GGML_VERSION_MAJOR/MINOR/PATCH and joins them.
+IFS=. read -r _gmaj _gmin _gpat <<< "$(_pin ggml_version)"
 sed -e "s/@GGML_VERSION@/$(_pin ggml_version)/" -e "s/@GGML_BUILD_COMMIT@/$(_pin commit)/" \
+    -e "s/@GGML_VERSION_MAJOR@/$_gmaj/" -e "s/@GGML_VERSION_MINOR@/$_gmin/" -e "s/@GGML_VERSION_PATCH@/$_gpat/" \
     llama.cpp/ggml/src/ggml-version.h.in > "$VERSION_DIR/ggml-version.h"
 sed -e "s/@LLAMA_VERSION@/$(_pin version)/" -e "s/@LLAMA_BUILD_COMMIT@/$(_pin commit)/" \
     llama.cpp/src/llama-version.h.in > "$VERSION_DIR/llama-version.h"

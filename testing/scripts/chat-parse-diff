@@ -379,6 +379,8 @@ def gen_inputs(rng):
     grammar = ""
     if rng.random() < 0.06:
         grammar = "root ::= \"yes\" | \"no\""
+    # tool_choice's allowed tools: the parser's tool set restricted to them
+    allowed = sorted({t[0] for t in rng.sample(tools, rng.randint(1, len(tools)))}) if tools and rng.random() < 0.2 else []
     return {
         "messages": conversation(rng, cont != 0),
         "grammar": grammar,
@@ -388,6 +390,7 @@ def gen_inputs(rng):
         "use_jinja": rng.random() > 0.03,
         "tools": tools,
         "tool_choice": rng.choice([0, 0, 1, 2]),
+        "tool_choice_allowed": allowed,
         "parallel": rng.random() < 0.5,
         "reasoning_format": rng.choice([0, 1, 1, 2, 3]),
         "enable_thinking": rng.random() < 0.7,
@@ -548,8 +551,10 @@ def make_records(rec_path, out):
         records.append(r)
         return len(records) - 1
 
-    def tmpl(src, bos, eos, model=None):
-        key = (src, bos, eos, model)
+    def tmpl(src, bos, eos, model=None, specials=None):
+        # templates given special tokens (a test's `specials`) are templates
+        # of their own: the same source without them builds other parsers
+        key = (src, bos, eos, model, json.dumps(specials, sort_keys=True) if specials else None)
         if key not in tmpl_ids:
             tmpl_ids[key] = len(tmpl_ids)
             rec = {"op": "tmpl", "id": tmpl_ids[key], "src": src, "bos": bos, "eos": eos}
@@ -557,28 +562,44 @@ def make_records(rec_path, out):
                 rec["model"] = model
             add(rec)
             stats["tmpl"] += 1
+            if specials:
+                add({"op": "specials", "t": tmpl_ids[key], "ids": specials["ids"], "tokens": specials["tokens"]})
         return tmpl_ids[key]
 
-    def parse(idx, data, partial):
+    def parse(idx, data, partial, tokens=None, gen_tokens=None):
         # a parser cannot be loaded: every parse names the
         # apply whose parser and parser params it uses
-        key = ("parse", idx, data, partial)
+        key = ("parse", idx, data, partial, json.dumps(tokens), json.dumps(gen_tokens))
         if key in seen:
             return
         seen.add(key)
         records[idx]["keep"] = True
-        add({"op": "parse", "a": idx, "input_hex": hexs(data), "partial": partial})
+        r = {"op": "parse", "a": idx, "input_hex": hexs(data), "partial": partial}
+        # the reply's tokens, as a test's session had them, only with its own bytes
+        if tokens is not None and len(tokens) == len(data):
+            r["tokens"] = tokens
+        if gen_tokens is not None:
+            r["gen_tokens"] = gen_tokens
+        add(r)
         stats["parse"] += 1
 
     if rec_path:
         old_ids = {}
         old_src = {}
+        old_tmpl = {}
+        gen_tokens_of = {}        # apply index -> the generation prompt's tokens
         for text in open(rec_path, encoding="utf-8"):
             r = json.loads(text)
             op = r["op"]
             if op == "tmpl":
                 old_ids[r["id"]] = tmpl(r["src"], r["bos"], r["eos"])
                 old_src[r["id"]] = r["src"]
+                old_tmpl[r["id"]] = (r["src"], r["bos"], r["eos"])
+            elif op == "specials":
+                if r["t"] not in old_ids:
+                    continue
+                src, bos, eos = old_tmpl[r["t"]]
+                old_ids[r["t"]] = tmpl(src, bos, eos, None, {"ids": r["ids"], "tokens": r["tokens"]})
             elif op == "apply":
                 if r["t"] not in old_ids:
                     continue
@@ -600,7 +621,9 @@ def make_records(rec_path, out):
                     stats["unmatched"] += 1
                     continue
                 data = bytes.fromhex(r["input_hex"])
-                parse(idx, data, r["partial"])
+                parse(idx, data, r["partial"], r.get("tokens"), r.get("gen_tokens"))
+                if r.get("gen_tokens") is not None:
+                    gen_tokens_of[idx] = r["gen_tokens"]
                 recorded_inputs.append((idx, r["format"], data))
                 src = src_of_apply.get(idx)
                 if src is not None and not r["partial"]:
@@ -618,13 +641,14 @@ def make_records(rec_path, out):
             by_format = {}
             for item in recorded_inputs:
                 by_format.setdefault(item[1], set()).add(item[0])
+            # a mutated reply is plain text; the generation prompt keeps its tokens
             for _ in range(MUT):
                 idx, fmt, data = rng.choice(recorded_inputs)
-                parse(idx, mutate(rng, data), rng.random() < 0.5)
+                parse(idx, mutate(rng, data), rng.random() < 0.5, None, gen_tokens_of.get(idx))
             for _ in range(MUT // 4):
                 idx, fmt, data = rng.choice(recorded_inputs)
                 other = rng.choice(sorted(by_format[fmt]))
-                parse(other, data, rng.random() < 0.3)
+                parse(other, data, rng.random() < 0.3, None, gen_tokens_of.get(other))
 
     # every template in models/templates, and a few made up for the arms
     # no real one reaches

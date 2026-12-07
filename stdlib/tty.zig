@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ports `common_is_tty`, `tty_can_use_colors` and `tty_enable_ansi` from
-//! `llama.cpp/common/common.cpp` (v1.0.0, `b1b770d90`), which the CLI and
+//! `llama.cpp/common/common.cpp` (v1.1.0, `171527522`), which the CLI and
 //! the tools both call. Each declaration names what it ports and the line
 //! it began at. `NO_COLOR` and `TERM` are read from `env`, the environment
 //! `main` handed over.
@@ -12,7 +12,7 @@ const std = @import("std");
 const mod = @import("module.zig");
 const builtin = @import("builtin");
 
-/// Ports `common_is_tty` (common/common.cpp:1032 @b1b770d90): whether
+/// Ports `common_is_tty` (common/common.cpp:1032 @171527522): whether
 /// `f` is attached to a terminal.
 pub fn isTty(f: std.Io.File) bool {
     return f.isTty(mod.file.defaultIo()) catch false;
@@ -28,7 +28,7 @@ const win = struct {
     const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
 };
 
-/// Ports `tty_enable_ansi` (common/common.cpp:1060 @b1b770d90): false when
+/// Ports `tty_enable_ansi` (common/common.cpp:1060 @171527522): false when
 /// stdout or stderr is a console that cannot render ANSI sequences.
 pub fn enableAnsi() bool {
     if (comptime builtin.os.tag == .windows) {
@@ -44,7 +44,7 @@ pub fn enableAnsi() bool {
     return true;
 }
 
-/// Ports `tty_can_use_colors` (common/common.cpp:1040 @b1b770d90).
+/// Ports `tty_can_use_colors` (common/common.cpp:1040 @171527522).
 pub fn canUseColors() bool {
     // Check NO_COLOR environment variable (https://no-color.org/)
     if (mod.env.get("NO_COLOR")) |no_color| {

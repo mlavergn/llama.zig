@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.cpp` at v1.1.0
+//! (`171527522`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # Not to be confused with `ggml-cpu.c`
@@ -40,7 +40,7 @@ const builtin = @import("builtin");
 // The extra buffer types
 
 /// Storage for `ggml_backend_cpu_get_extra_buffer_types` (ggml-cpu.cpp:42
-/// @b1b770d90).
+/// @171527522).
 ///
 /// Only the repack entry compiles on this target: the AMX, SpaceMIT and
 /// KleidiAI arms are behind `__AMX_INT8__`, `GGML_USE_CPU_RISCV64_SPACEMIT`
@@ -69,7 +69,7 @@ fn ensureExtraBufts() void {
 }
 
 /// Ports `ggml_backend_cpu_get_extra_buffer_types` (ggml-cpu.cpp:42
-/// @b1b770d90).
+/// @171527522).
 ///
 /// Return: the extra buffer types, borrowed for the life of the process.
 pub fn getExtraBufferTypes() []const ggml.impl.ggml_c.ggml_backend_buffer_type_t {
@@ -78,7 +78,7 @@ pub fn getExtraBufferTypes() []const ggml.impl.ggml_c.ggml_backend_buffer_type_t
 }
 
 /// Ports `ggml_backend_cpu_device_get_extra_buffers_type` (ggml-cpu.cpp:76
-/// @b1b770d90): the same list, null-terminated, as the proc-address export
+/// @171527522): the same list, null-terminated, as the proc-address export
 /// hands to `llama.cpp`.
 fn deviceGetExtraBuffersType(device: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]ggml.impl.ggml_c.ggml_backend_buffer_type_t {
     _ = device;
@@ -90,7 +90,7 @@ fn deviceGetExtraBuffersType(device: ggml.impl.ggml_c.ggml_backend_dev_t) callco
 }
 
 /// Ports `ggml_backend_cpu_is_extra_buffer_type` (ggml-cpu.cpp:88
-/// @b1b770d90).
+/// @171527522).
 fn isExtraBufferType(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) bool {
     for (getExtraBufferTypes()) |e| {
         if (e == buft) return true;
@@ -101,7 +101,7 @@ fn isExtraBufferType(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) bool {
 // -----------------------------------------------------------------------------
 // The backend (stream)
 
-/// Ports `struct ggml_backend_cpu_context` (ggml-cpu.cpp:99 @b1b770d90).
+/// Ports `struct ggml_backend_cpu_context` (ggml-cpu.cpp:99 @171527522).
 const Context = struct {
     n_threads: c_int,
     threadpool: ?*ggml.cpu.defs.Threadpool,
@@ -113,13 +113,13 @@ const Context = struct {
     use_ref: bool,
 };
 
-/// Ports `ggml_backend_cpu_get_name` (ggml-cpu.cpp:112 @b1b770d90).
+/// Ports `ggml_backend_cpu_get_name` (ggml-cpu.cpp:112 @171527522).
 fn getName(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) [*c]const u8 {
     _ = backend;
     return "CPU";
 }
 
-/// Ports `ggml_backend_cpu_free` (ggml-cpu.cpp:118 @b1b770d90).
+/// Ports `ggml_backend_cpu_free` (ggml-cpu.cpp:118 @171527522).
 fn backendFree(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) void {
     const b = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend);
     const ctx: *Context = @ptrCast(@alignCast(b.context.?));
@@ -128,13 +128,13 @@ fn backendFree(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) void {
     std.heap.c_allocator.destroy(b);
 }
 
-/// Ports `struct ggml_backend_plan_cpu` (ggml-cpu.cpp:125 @b1b770d90).
+/// Ports `struct ggml_backend_plan_cpu` (ggml-cpu.cpp:125 @171527522).
 const PlanCpu = struct {
     cplan: ggml.impl.ggml_c.struct_ggml_cplan,
     cgraph: ggml.impl.CGraph,
 };
 
-/// Ports `ggml_backend_cpu_graph_plan_create` (ggml-cpu.cpp:130 @b1b770d90).
+/// Ports `ggml_backend_cpu_graph_plan_create` (ggml-cpu.cpp:130 @171527522).
 fn graphPlanCreate(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: *const ggml.impl.CGraph) callconv(.c) ggml.impl.ggml_c.ggml_backend_graph_plan_t {
     const b = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend);
     const ctx: *Context = @ptrCast(@alignCast(b.context.?));
@@ -160,7 +160,7 @@ fn graphPlanCreate(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: *const ggml
     return plan;
 }
 
-/// Ports `ggml_backend_cpu_graph_plan_free` (ggml-cpu.cpp:153 @b1b770d90).
+/// Ports `ggml_backend_cpu_graph_plan_free` (ggml-cpu.cpp:153 @171527522).
 fn graphPlanFree(backend: ggml.impl.ggml_c.ggml_backend_t, plan_in: ggml.impl.ggml_c.ggml_backend_graph_plan_t) callconv(.c) void {
     _ = backend;
     const plan: *PlanCpu = @ptrCast(@alignCast(plan_in.?));
@@ -168,14 +168,14 @@ fn graphPlanFree(backend: ggml.impl.ggml_c.ggml_backend_t, plan_in: ggml.impl.gg
     std.heap.c_allocator.destroy(plan);
 }
 
-/// Ports `ggml_backend_cpu_graph_plan_compute` (ggml-cpu.cpp:162 @b1b770d90).
+/// Ports `ggml_backend_cpu_graph_plan_compute` (ggml-cpu.cpp:162 @171527522).
 fn graphPlanCompute(backend: ggml.impl.ggml_c.ggml_backend_t, plan_in: ggml.impl.ggml_c.ggml_backend_graph_plan_t) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
     _ = backend;
     const plan: *PlanCpu = @ptrCast(@alignCast(plan_in.?));
     return ggml.cpu.threading.ggml_graph_compute(@ptrCast(&plan.cgraph), &plan.cplan);
 }
 
-/// Ports `ggml_backend_cpu_graph_compute` (ggml-cpu.cpp:170 @b1b770d90).
+/// Ports `ggml_backend_cpu_graph_compute` (ggml-cpu.cpp:170 @171527522).
 fn graphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: *ggml.impl.CGraph) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
     const b = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend);
     const ctx: *Context = @ptrCast(@alignCast(b.context.?));
@@ -201,7 +201,7 @@ fn graphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: *ggml.impl.CGr
     return ggml.cpu.threading.ggml_graph_compute(@ptrCast(cgraph), &cplan);
 }
 
-/// Ports `ggml_backend_cpu_i` (ggml-cpu.cpp:193 @b1b770d90).
+/// Ports `ggml_backend_cpu_i` (ggml-cpu.cpp:193 @171527522).
 const backend_i = ggml.impl.ggml_c.struct_ggml_backend_i{
     .get_name = getName,
     .free = backendFree,
@@ -221,14 +221,14 @@ const backend_i = ggml.impl.ggml_c.struct_ggml_backend_i{
     .graph_optimize = null,
 };
 
-/// Ports `ggml_backend_cpu_guid` (ggml-cpu.cpp:212 @b1b770d90).
+/// Ports `ggml_backend_cpu_guid` (ggml-cpu.cpp:212 @171527522).
 var cpu_guid: ggml.impl.ggml_c.ggml_guid = .{ 0xaa, 0x67, 0xc7, 0x43, 0x96, 0xe6, 0xa3, 0x8a, 0xe3, 0xaf, 0xea, 0x92, 0x36, 0xbc, 0xfc, 0x89 };
 
 fn guid() ggml.impl.ggml_c.ggml_guid_t {
     return &cpu_guid;
 }
 
-/// Ports `ggml_backend_cpu_init` (ggml-cpu.cpp:217 @b1b770d90).
+/// Ports `ggml_backend_cpu_init` (ggml-cpu.cpp:217 @171527522).
 ///
 /// Return: a new CPU backend, or null if allocation failed. The caller owns
 /// it and frees it with `ggml_backend_free`.
@@ -260,7 +260,7 @@ pub fn ggml_backend_cpu_init() callconv(.c) ggml.impl.ggml_c.ggml_backend_t {
     return backend;
 }
 
-/// Ports `ggml_backend_is_cpu` (ggml-cpu.cpp:249 @b1b770d90).
+/// Ports `ggml_backend_is_cpu` (ggml-cpu.cpp:249 @171527522).
 pub fn ggml_backend_is_cpu(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) bool {
     return backend != null and ggml.runtime.ggml_guid_matches(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend).guid, guid());
 }
@@ -270,12 +270,12 @@ inline fn contextOf(backend_cpu: ggml.impl.ggml_c.ggml_backend_t) *Context {
     return @ptrCast(@alignCast(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend_cpu).context.?));
 }
 
-/// Ports `ggml_backend_cpu_set_n_threads` (ggml-cpu.cpp:253 @b1b770d90).
+/// Ports `ggml_backend_cpu_set_n_threads` (ggml-cpu.cpp:253 @171527522).
 pub fn ggml_backend_cpu_set_n_threads(backend_cpu: ggml.impl.ggml_c.ggml_backend_t, n_threads: c_int) callconv(.c) void {
     contextOf(backend_cpu).n_threads = n_threads;
 }
 
-/// Ports `ggml_backend_cpu_set_threadpool` (ggml-cpu.cpp:260 @b1b770d90).
+/// Ports `ggml_backend_cpu_set_threadpool` (ggml-cpu.cpp:260 @171527522).
 pub fn ggml_backend_cpu_set_threadpool(backend_cpu: ggml.impl.ggml_c.ggml_backend_t, threadpool: ggml.impl.ggml_c.ggml_threadpool_t) callconv(.c) void {
     const ctx = contextOf(backend_cpu);
     const tp: ?*ggml.cpu.defs.Threadpool = @ptrCast(@alignCast(threadpool));
@@ -286,14 +286,14 @@ pub fn ggml_backend_cpu_set_threadpool(backend_cpu: ggml.impl.ggml_c.ggml_backen
     ctx.threadpool = tp;
 }
 
-/// Ports `ggml_backend_cpu_set_abort_callback` (ggml-cpu.cpp:272 @b1b770d90).
+/// Ports `ggml_backend_cpu_set_abort_callback` (ggml-cpu.cpp:272 @171527522).
 pub fn ggml_backend_cpu_set_abort_callback(backend_cpu: ggml.impl.ggml_c.ggml_backend_t, abort_callback: ggml.impl.ggml_c.ggml_abort_callback, abort_callback_data: ?*anyopaque) callconv(.c) void {
     const ctx = contextOf(backend_cpu);
     ctx.abort_callback = abort_callback;
     ctx.abort_callback_data = abort_callback_data;
 }
 
-/// Ports `ggml_backend_cpu_set_use_ref` (ggml-cpu.cpp:280 @b1b770d90).
+/// Ports `ggml_backend_cpu_set_use_ref` (ggml-cpu.cpp:280 @171527522).
 pub fn ggml_backend_cpu_set_use_ref(backend_cpu: ggml.impl.ggml_c.ggml_backend_t, use_ref: bool) callconv(.c) void {
     contextOf(backend_cpu).use_ref = use_ref;
 }
@@ -302,7 +302,7 @@ pub fn ggml_backend_cpu_set_use_ref(backend_cpu: ggml.impl.ggml_c.ggml_backend_t
 // The device
 
 /// Ports `struct ggml_backend_cpu_device_context` (ggml-cpu.cpp:289
-/// @b1b770d90), the `__APPLE__`, `__linux__` and `_WIN32` arms of its
+/// @171527522), the `__APPLE__`, `__linux__` and `_WIN32` arms of its
 /// constructor.
 ///
 /// The C holds a `std::string` and resizes it around `sysctlbyname`; here it
@@ -331,7 +331,7 @@ const DeviceContext = struct {
     }
 
     /// The `_WIN32` arm of `ggml_backend_cpu_device_context`
-    /// (ggml-cpu.cpp:292 @b1b770d90): the first processor's
+    /// (ggml-cpu.cpp:292 @171527522): the first processor's
     /// `ProcessorNameString` from the registry, cut at its first NUL.
     ///
     /// The C resizes "CPU" to the size the first query reports before the
@@ -391,14 +391,14 @@ fn deviceGetName(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]cons
 }
 
 /// Ports `ggml_backend_cpu_device_get_description` (ggml-cpu.cpp:359
-/// @b1b770d90).
+/// @171527522).
 fn deviceGetDescription(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     const d = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_device, dev);
     const ctx: *DeviceContext = @ptrCast(@alignCast(d.context.?));
     return &ctx.description;
 }
 
-/// Ports `ggml_backend_cpu_device_get_memory` (ggml-cpu.cpp:365 @b1b770d90),
+/// Ports `ggml_backend_cpu_device_get_memory` (ggml-cpu.cpp:365 @171527522),
 /// both arms. Windows reports the physical memory available as free; every
 /// other platform reports all of it.
 fn deviceGetMemory(dev: ggml.impl.ggml_c.ggml_backend_dev_t, free: *usize, total: *usize) callconv(.c) void {
@@ -424,7 +424,7 @@ fn deviceGetType(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ggml.imp
     return ggml.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_CPU;
 }
 
-/// Ports `ggml_backend_cpu_device_get_props` (ggml-cpu.cpp:390 @b1b770d90).
+/// Ports `ggml_backend_cpu_device_get_props` (ggml-cpu.cpp:390 @171527522).
 fn deviceGetProps(dev: ggml.impl.ggml_c.ggml_backend_dev_t, props: *ggml.impl.ggml_c.struct_ggml_backend_dev_props) callconv(.c) void {
     props.name = deviceGetName(dev);
     props.description = deviceGetDescription(dev);
@@ -436,6 +436,7 @@ fn deviceGetProps(dev: ggml.impl.ggml_c.ggml_backend_dev_t, props: *ggml.impl.gg
         .buffer_from_host_ptr = true,
         .events = false,
         .mmap_support = true,
+        .fast_async_host_input = false,
     };
 }
 
@@ -456,7 +457,7 @@ fn deviceBufferFromHostPtr(dev: ggml.impl.ggml_c.ggml_backend_dev_t, ptr: ?*anyo
     return ggml.backend.ggml_backend_cpu_buffer_from_ptr(ptr, size);
 }
 
-/// Ports `ggml_backend_cpu_device_supports_op` (ggml-cpu.cpp:424 @b1b770d90).
+/// Ports `ggml_backend_cpu_device_supports_op` (ggml-cpu.cpp:425 @171527522).
 /// `op->src[i]` narrowed, or null.
 ///
 /// Ports nothing by itself — the C writes `const struct ggml_tensor * src0
@@ -547,14 +548,14 @@ fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggml.im
     }
 }
 
-/// Ports `ggml_backend_cpu_device_supports_buft` (ggml-cpu.cpp:490
-/// @b1b770d90).
+/// Ports `ggml_backend_cpu_device_supports_buft` (ggml-cpu.cpp:491
+/// @171527522).
 fn deviceSupportsBuft(dev: ggml.impl.ggml_c.ggml_backend_dev_t, buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
     _ = dev;
     return ggml.backend.ggml_backend_buft_is_host(buft) or isExtraBufferType(buft);
 }
 
-/// Ports `ggml_backend_cpu_device_i` (ggml-cpu.cpp:495 @b1b770d90).
+/// Ports `ggml_backend_cpu_device_i` (ggml-cpu.cpp:496 @171527522).
 const device_i = ggml.impl.ggml_c.struct_ggml_backend_device_i{
     .get_name = deviceGetName,
     .get_description = deviceGetDescription,
@@ -601,7 +602,7 @@ fn ensureDevice(reg: ggml.impl.ggml_c.ggml_backend_reg_t) void {
     device_ready.store(true, .release);
 }
 
-/// Ports `ggml_backend_cpu_reg_get_device` (ggml-cpu.cpp:527 @b1b770d90).
+/// Ports `ggml_backend_cpu_reg_get_device` (ggml-cpu.cpp:528 @171527522).
 ///
 /// The C's two `static` locals are initialised on first call; `std.once`
 /// is the same guarantee, and the device's `reg` back-pointer is captured
@@ -612,7 +613,7 @@ fn regGetDevice(reg: ggml.impl.ggml_c.ggml_backend_reg_t, index: usize) callconv
     return &cpu_device;
 }
 
-/// Ports `ggml_backend_cpu_get_features` (ggml-cpu.cpp:542 @b1b770d90).
+/// Ports `ggml_backend_cpu_get_features` (ggml-cpu.cpp:543 @171527522).
 ///
 /// Only the entries whose predicate can be true on this target are kept:
 /// the x86, RISC-V, POWER, s390x and WASM arms are all compiled out. SVE,
@@ -654,7 +655,7 @@ fn regGetFeatures(reg: ggml.impl.ggml_c.ggml_backend_reg_t) callconv(.c) [*c]ggm
     return &features;
 }
 
-/// Ports `ggml_backend_cpu_get_proc_address` (ggml-cpu.cpp:659 @b1b770d90).
+/// Ports `ggml_backend_cpu_get_proc_address` (ggml-cpu.cpp:660 @171527522).
 fn regGetProcAddress(reg: ggml.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque {
     _ = reg;
     const n = std.mem.span(@as([*:0]const u8, @ptrCast(name)));
@@ -669,6 +670,7 @@ fn regGetProcAddress(reg: ggml.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u
         // threadpool - the C's own TODO: move to ggml-base
         .{ "ggml_threadpool_new", @as(?*anyopaque, @ptrCast(@constCast(&ggml.cpu.threading.ggml_threadpool_new))) },
         .{ "ggml_threadpool_free", @as(?*anyopaque, @ptrCast(@constCast(&ggml.cpu.threading.ggml_threadpool_free))) },
+        .{ "ggml_threadpool_pause", @as(?*anyopaque, @ptrCast(@constCast(&ggml.cpu.threading.ggml_threadpool_pause))) },
         .{ "ggml_backend_cpu_set_threadpool", @as(?*anyopaque, @ptrCast(@constCast(&ggml_backend_cpu_set_threadpool))) },
     };
     inline for (table) |entry| {
@@ -677,7 +679,7 @@ fn regGetProcAddress(reg: ggml.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u
     return null;
 }
 
-/// Ports `ggml_backend_cpu_reg_i` (ggml-cpu.cpp:700 @b1b770d90).
+/// Ports `ggml_backend_cpu_reg_i` (ggml-cpu.cpp:704 @171527522).
 const reg_i = ggml.impl.ggml_c.struct_ggml_backend_reg_i{
     .get_name = regGetName,
     .get_device_count = regGetDeviceCount,
@@ -691,7 +693,7 @@ var cpu_reg = ggml.impl.ggml_c.struct_ggml_backend_reg{
     .context = null,
 };
 
-/// Ports `ggml_backend_cpu_reg` (ggml-cpu.cpp:707 @b1b770d90).
+/// Ports `ggml_backend_cpu_reg` (ggml-cpu.cpp:711 @171527522).
 ///
 /// Return: the CPU registration, a process-lifetime singleton.
 pub fn ggml_backend_cpu_reg() callconv(.c) ggml.impl.ggml_c.ggml_backend_reg_t {

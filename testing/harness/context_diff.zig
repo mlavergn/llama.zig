@@ -154,7 +154,7 @@ var scratch: std.ArrayList(u8) = .empty;
 fn writtenBytes(t: *const llama.impl.llama_c.ggml_tensor) usize {
     const n = llama.impl.llama_c.ggml_nbytes(t);
     // SSM_SCAN's result is `y` then K state snapshots, snapshot-major
-    // (ggml.c:5677 @b1b770d90), of which a ubatch shorter than K writes only
+    // (ggml.c:5729 @171527522), of which a ubatch shorter than K writes only
     // the first min(n_seq_tokens, K) -- mamba-base.cpp:255's `n_written`.
     // The rest is unwritten, so on the CPU it differs run to run.
     if (t.op == llama.impl.llama_c.GGML_OP_SSM_SCAN) {
@@ -429,10 +429,14 @@ fn batchAdd(b: *llama.impl.llama_c.llama_batch, tok: i32, pos: i32, seqs: []cons
 // eagle3's decoder batches carry the g embeddings beside the tokens; and a
 // DFlash round ends by injecting target features into the cache -- the
 // raw n_embd_inp_enc-wide ones, which the decoder fuses -- and
-// decoding a token over them.
+// decoding a token over them. A DFlash draft without `fc.weight`, whose
+// layers each mix the target features themselves (Inkling2's DSpark,
+// `build_inject_ctx_mix`, models/dflash.cpp:390 @171527522), is not encoded:
+// its encoder graph would multiply by the missing fc on both sides, and
+// common/speculative.cpp only injects.
 var model_path: [:0]const u8 = "";
 const DraftKind = enum { none, eagle3, dflash };
-const Draft = struct { kind: DraftKind = .none, n_enc: usize = 0, n_embd: usize = 0 };
+const Draft = struct { kind: DraftKind = .none, n_enc: usize = 0, n_embd: usize = 0, encodes: bool = true };
 
 fn metaStr(comptime MA: type, model: ?*llama.impl.llama_c.struct_llama_model, key: [*:0]const u8, buf: []u8) []const u8 {
     const n = MA.llama_model_meta_val_str(@ptrCast(model), key, buf.ptr, buf.len);
@@ -457,7 +461,8 @@ fn draftOf(comptime MA: type, model: ?*llama.impl.llama_c.struct_llama_model) Dr
         const k = llama.impl.llama_c.gguf_find_key(g, "dflash.target_layers");
         if (k < 0) return .{};
         const n: usize = llama.impl.llama_c.gguf_get_arr_n(g, k);
-        return .{ .kind = .dflash, .n_enc = n * n_embd, .n_embd = n_embd };
+        const encodes = llama.impl.llama_c.gguf_find_tensor(g, "fc.weight") >= 0;
+        return .{ .kind = .dflash, .n_enc = n * n_embd, .n_embd = n_embd, .encodes = encodes };
     }
     return .{};
 }
@@ -695,7 +700,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
         note("round {d}", .{round});
         // A pooled encode asserts on both sides: the encoder graph has no
         // t_embd to pool.
-        if (draft.kind != .none and !pooled) {
+        if (draft.kind != .none and draft.encodes and !pooled) {
             const n_enc_tok = @min(tokens.len, @as(usize, A.llama_n_ubatch(ctx)));
             const eb = draftBatch(n_enc_tok, draft.n_enc, 0, true, round);
             defer llama.impl.llama_c.llama_batch_free(eb);
@@ -1109,6 +1114,52 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                     if (rc == 0) {
                         const e = if (A == llama.impl.llama_c) llama.impl.llama_c.llama_get_embeddings_nextn(ctx) else llama.api.context.llama_get_embeddings_nextn(ctx);
                         if (e) |r| note("lilicorr lattice: {x}", .{hashBytes(@ptrCast(r), block_size * n_embd * @sizeOf(f32))}) else note("lilicorr lattice: null", .{});
+                    }
+                }
+                if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_nextn(ctx, false, true) else llama.api.context.llama_set_embeddings_nextn(ctx, false, true);
+                State.positions(mem, n_seq);
+            }
+
+            // The DSpark RNN head over a context state (Inkling2's f_rnn,
+            // `has_markov_context`) runs only for a token block whose
+            // entries carry n_embd-wide state rows, as common/speculative.cpp
+            // drafts one (common_speculative_impl_draft_dspark::draft): the
+            // anchor's row the context state, each drafted row its uniform
+            // and 1/temp. The graph then draws the block itself and packs
+            // [token, k, ids, probs] per row into the NextN embeddings
+            // (`build_dspark_markov_head`, models/dspark.cpp:232 @171527522).
+            if (std.mem.eql(u8, metaStr(MA, model, "dflash.has_markov_context", &vb), "true") and ret_i == 0) {
+                const block_size = std.fmt.parseInt(usize, metaStr(MA, model, "dflash.block_size", &vb), 10) catch 0;
+                const AB = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.batch;
+                if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_nextn(ctx, true, false) else llama.api.context.llama_set_embeddings_nextn(ctx, true, false);
+                const state = std.heap.c_allocator.alloc(f32, @max(block_size, 1) * n_embd) catch unreachable;
+                defer std.heap.c_allocator.free(state);
+                @memset(state, 0);
+                fillFeatures(state[0..n_embd], 19 + round);
+                for (1..block_size) |k| {
+                    // a uniform in [0, 1), and the draw at temperature 0.8 (the
+                    // graph reads 1/temp from the first drafted row only)
+                    state[k * n_embd] = @as(f32, @floatFromInt((k * 7 + round * 3) % 16)) / 16.0;
+                    state[k * n_embd + 1] = 1.25;
+                }
+                if (AB.llama_batch_ext_init(ctx)) |rb| {
+                    defer AB.llama_batch_ext_free(rb);
+                    const q0: i32 = A.llama_memory_seq_pos_max(mem, 0) + 1;
+                    var ok = true;
+                    for (0..block_size) |k| {
+                        const idx = AB.llama_batch_ext_add_token(rb, 0, if (k == 0) tokens[3] else tokens[(k + 4) % tokens.len]);
+                        const p = [_]i32{ q0 + @as(i32, @intCast(k)), 0, 0, 0 };
+                        _ = AB.llama_batch_ext_set_pos(rb, idx, &p);
+                        _ = AB.llama_batch_ext_set_output_logits(rb, idx, true);
+                        ok = ok and AB.llama_batch_ext_set_embd_state(rb, idx, .{ .data = state.ptr + k * n_embd, .n_rows = 1, .n_embd = n_embd });
+                    }
+                    note("dspark rnn block {d}: state set {}", .{ block_size, ok });
+                    const rc = A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, rb);
+                    note("dspark rnn process: {d}", .{rc});
+                    if (rc == 0) {
+                        const e = if (A == llama.impl.llama_c) llama.impl.llama_c.llama_get_embeddings_nextn(ctx) else llama.api.context.llama_get_embeddings_nextn(ctx);
+                        if (e) |r| note("dspark rnn draws: {x}", .{hashBytes(@ptrCast(r), block_size * n_embd * @sizeOf(f32))}) else note("dspark rnn draws: null", .{});
+                        for (0..block_size) |k| Out.row("logits", A.llama_get_logits_ith(ctx, @intCast(k)), n_vocab, @intCast(k));
                     }
                 }
                 if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_nextn(ctx, false, true) else llama.api.context.llama_set_embeddings_nextn(ctx, false, true);
@@ -2101,7 +2152,11 @@ pub fn main(init: std.process.Init) !void {
             const name = try std.fmt.bufPrint(&name_buf, "{s}: {s}", .{ mc.name, cs.name });
             const before = failures;
             checks += 1;
-            if (ref_nodes == 0 and !model_no_alloc and std.mem.find(u8, ref.items, "init failed") == null) {
+            // An encoder refuses a batch wider than n_ubatch (v1.1.0,
+            // `llama_context::encode`, llama-context.cpp:1895 @171527522: -1 where v1.0.0
+            // asserted), so the C++ computes nothing there by design.
+            const encoder_refused = std.mem.find(u8, ref.items, "the encoder reads the batch in one pass") != null;
+            if (ref_nodes == 0 and !model_no_alloc and !encoder_refused and std.mem.find(u8, ref.items, "init failed") == null) {
                 failures += 1;
                 std.debug.print("FAIL {s}: the C++ computed no node\n", .{name});
             }

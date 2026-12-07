@@ -1,11 +1,11 @@
 //! Normalisation: `NORM`, `RMS_NORM`, `RMS_NORM_BACK`, `L2_NORM`,
-//! `GROUP_NORM`, and the fused `RMS_NORM + MUL (+ ADD)` and
-//! `RMS_NORM + SCALE` entry points `ggml_cuda_try_fuse` calls.
+//! `GROUP_NORM`, and the fused `NORM + MUL (+ ADD)`, `RMS_NORM + MUL (+ ADD)`
+//! and `RMS_NORM + SCALE` entry points `ggml_cuda_try_fuse` calls.
 //!
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/norm.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/norm.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/norm.cuh` at v1.1.0 (`171527522`). The
 //! kernels -- `norm_f32`, `group_norm_f32`, `rms_norm_f32`,
 //! `rms_norm_back_f32`, `l2_norm_f32` -- stay CUDA.
 //!
@@ -54,29 +54,45 @@ fn int(v: i64) c_int {
     return @truncate(v);
 }
 
-/// Ports `norm_f32_cuda` (norm.cu:362 @b1b770d90).
-fn normF32Cuda(x: CPtr, dst: Ptr, ncols: c_int, nrows: c_int, nchannels: c_int, nsamples: c_int, stride_row: i64, stride_channel: i64, stride_sample: i64, eps: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+/// `norm_f32<block_size, do_multiply, do_add>`.
+fn normKernel(comptime block_size: comptime_int, comptime do_multiply: bool, comptime do_add: bool) ggml.cuda.kernels.Kernel {
+    return ggml.cuda.kernels.get("norm", ggml.cuda.kernels.tmpl("norm_f32", &.{ ggml.cuda.kernels.int(block_size), ggml.cuda.kernels.boolean(do_multiply), ggml.cuda.kernels.boolean(do_add) }));
+}
+
+/// Ports `norm_f32_cuda` (norm.cu:403 @171527522), its `do_multiply` and
+/// `do_add` template arguments comptime; `mul` and `add` are the fused
+/// `MUL` weight and `ADD` bias, null when not fused.
+fn normF32Cuda(comptime do_multiply: bool, comptime do_add: bool, x: CPtr, dst: Ptr, ncols: c_int, nrows: c_int, nchannels: c_int, nsamples: c_int, stride_row: i64, stride_channel: i64, stride_sample: i64, eps: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t, mul: CPtr, add: CPtr) void {
     const blocks_num = rowGrid(nrows, nchannels, nsamples);
-    if (ncols < 1024) {
+    const args = .{ x, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, mul, add };
+    if (do_multiply and ncols <= 2048) {
+        const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = 256 };
+        ggml.cuda.kernels.launch(normKernel(256, do_multiply, do_add), .{
+            .grid = blocks_num,
+            .block = block_dims,
+            .shmem = 32 * 2 * @sizeOf(f32), // sizeof(float2)
+            .stream = stream,
+        }, args);
+    } else if (!do_multiply and ncols < 1024) {
         const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = ggml.cuda.common.warp_size };
-        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("norm", "norm_f32<(int)32>"), .{
+        ggml.cuda.kernels.launch(normKernel(ggml.cuda.common.warp_size, do_multiply, do_add), .{
             .grid = blocks_num,
             .block = block_dims,
             .shmem = 0,
             .stream = stream,
-        }, .{ x, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps });
+        }, args);
     } else {
         const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = 1024 };
-        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("norm", "norm_f32<(int)1024>"), .{
+        ggml.cuda.kernels.launch(normKernel(1024, do_multiply, do_add), .{
             .grid = blocks_num,
             .block = block_dims,
-            .shmem = if (block_dims.x > ggml.cuda.common.warp_size) 32 * 2 * @sizeOf(f32) else 0, // sizeof(float2)
+            .shmem = 32 * 2 * @sizeOf(f32), // sizeof(float2)
             .stream = stream,
-        }, .{ x, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps });
+        }, args);
     }
 }
 
-/// Ports `group_norm_f32_cuda` (norm.cu:375 @b1b770d90).
+/// Ports `group_norm_f32_cuda` (norm.cu:432 @171527522).
 fn groupNormF32Cuda(x: CPtr, dst: Ptr, num_groups: c_int, eps: f32, group_size: c_int, ne_elements: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (group_size < 1024) {
         const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = ggml.cuda.common.warp_size };
@@ -97,10 +113,12 @@ fn groupNormF32Cuda(x: CPtr, dst: Ptr, num_groups: c_int, eps: f32, group_size: 
     }
 }
 
-/// `rms_norm_f32<block_size, vpt, do_vec, do_multiply, do_add, do_scale>`;
+/// `rms_norm_f32<T, block_size, vpt, do_vec, do_multiply, do_add, do_scale, T_add>`;
 /// the demangled key spells every template argument, defaulted or not.
-fn rmsNormKernel(comptime block_size: comptime_int, comptime vpt: comptime_int, comptime vec: bool, comptime do_multiply: bool, comptime do_add: bool, comptime do_scale: bool) ggml.cuda.kernels.Kernel {
-    return ggml.cuda.kernels.get("norm", ggml.cuda.kernels.tmpl("rms_norm_f32", &.{ ggml.cuda.kernels.int(block_size), ggml.cuda.kernels.int(vpt), ggml.cuda.kernels.boolean(vec), ggml.cuda.kernels.boolean(do_multiply), ggml.cuda.kernels.boolean(do_add), ggml.cuda.kernels.boolean(do_scale) }));
+/// `T` is `float` or `nv_bfloat16` (the type of `x` and `dst`), `T_add`
+/// that of the fused `add` operand.
+fn rmsNormKernel(comptime T: type, comptime block_size: comptime_int, comptime vpt: comptime_int, comptime vec: bool, comptime do_multiply: bool, comptime do_add: bool, comptime do_scale: bool, comptime T_add: type) ggml.cuda.kernels.Kernel {
+    return ggml.cuda.kernels.get("norm", ggml.cuda.kernels.tmpl("rms_norm_f32", &.{ ggml.cuda.kernels.typeName(T), ggml.cuda.kernels.int(block_size), ggml.cuda.kernels.int(vpt), ggml.cuda.kernels.boolean(vec), ggml.cuda.kernels.boolean(do_multiply), ggml.cuda.kernels.boolean(do_add), ggml.cuda.kernels.boolean(do_scale), ggml.cuda.kernels.typeName(T_add) }));
 }
 
 /// A `mul` or `add` operand of `rms_norm_f32`: its tensor, its strides in
@@ -121,10 +139,10 @@ const RmsOperand = struct {
     }
 };
 
-/// Ports `RMS_NORM_LAUNCH` (norm.cu:386 @b1b770d90).
-fn rmsNormLaunch(comptime block_size: comptime_int, comptime vpt: comptime_int, comptime vec: bool, comptime do_multiply: bool, comptime do_add: bool, comptime do_scale: bool, blocks_num: ggml.cuda.kernels.Dim3, stream: ggml.cuda.common.cuda_c.cudaStream_t, args: anytype) void {
+/// Ports `RMS_NORM_LAUNCH` (norm.cu:443 @171527522).
+fn rmsNormLaunch(comptime T: type, comptime block_size: comptime_int, comptime vpt: comptime_int, comptime vec: bool, comptime do_multiply: bool, comptime do_add: bool, comptime do_scale: bool, comptime T_add: type, blocks_num: ggml.cuda.kernels.Dim3, stream: ggml.cuda.common.cuda_c.cudaStream_t, args: anytype) void {
     const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = block_size };
-    ggml.cuda.kernels.launchPdl(rmsNormKernel(block_size, vpt, vec, do_multiply, do_add, do_scale), .{
+    ggml.cuda.kernels.launchPdl(rmsNormKernel(T, block_size, vpt, vec, do_multiply, do_add, do_scale, T_add), .{
         .grid = blocks_num,
         .block = block_dims,
         .shmem = if (block_dims.x > ggml.cuda.common.warp_size) 32 * @sizeOf(f32) else 0,
@@ -132,14 +150,17 @@ fn rmsNormLaunch(comptime block_size: comptime_int, comptime vpt: comptime_int, 
     }, args);
 }
 
-/// Ports `rms_norm_f32_dispatch` (norm.cu:399 @b1b770d90):
-/// one row per block, in `float4` loads held in registers where the row and
-/// its operands are 16-byte aligned, and otherwise the scalar kernel the two
-/// launchers below had each spelled out.
+/// Ports `rms_norm_f32_dispatch` (norm.cu:456 @171527522):
+/// one row per block, in four-value loads held in registers where the row
+/// and its operands are aligned to four values, and otherwise the scalar
+/// kernel the two launchers below had each spelled out. `T` is the type of
+/// `x` and `dst` (`float` or `nv_bfloat16`), `T_add` that of `add`.
 fn rmsNormF32Dispatch(
     comptime do_multiply: bool,
     comptime do_add: bool,
     comptime do_scale: bool,
+    comptime T_add: type,
+    comptime T: type,
     blocks_num: ggml.cuda.kernels.Dim3,
     x_t: *const ggml.impl.ggml_c.ggml_tensor,
     dst: Ptr,
@@ -189,49 +210,52 @@ fn rmsNormF32Dispatch(
     };
 
     // dst is written at row * ncols, i.e. always at a multiple of ncols, so only its base needs checking here
-    var vec = @rem(ncols, 4) == 0 and ncols > 0 and (@intFromPtr(dst) & 15) == 0;
-    vec = vec and ggml.cuda.common.isAligned(x_t, 16);
+    var vec = @rem(ncols, 4) == 0 and ncols > 0 and (@intFromPtr(dst) % (4 * @sizeOf(T))) == 0;
+    vec = vec and ggml.cuda.common.isAligned(x_t, 4 * @sizeOf(T));
     if (do_multiply) {
         vec = vec and mul.ncols_packed.z == @as(u32, @bitCast(ncols)) and ggml.cuda.common.isAligned(mul.t.?, 16);
     }
     if (do_add) {
-        vec = vec and add.ncols_packed.z == @as(u32, @bitCast(ncols)) and ggml.cuda.common.isAligned(add.t.?, 16);
+        vec = vec and add.ncols_packed.z == @as(u32, @bitCast(ncols)) and ggml.cuda.common.isAligned(add.t.?, 4 * @sizeOf(T_add));
     }
 
     const n4 = @divTrunc(ncols, 4);
     if (vec) {
         if (n4 <= 32) {
-            rmsNormLaunch(32, 1, true, do_multiply, do_add, do_scale, blocks_num, stream, args);
+            rmsNormLaunch(T, 32, 1, true, do_multiply, do_add, do_scale, T_add, blocks_num, stream, args);
         } else if (n4 <= 128) {
-            rmsNormLaunch(128, 1, true, do_multiply, do_add, do_scale, blocks_num, stream, args);
+            rmsNormLaunch(T, 128, 1, true, do_multiply, do_add, do_scale, T_add, blocks_num, stream, args);
         } else if (n4 <= 256) {
-            rmsNormLaunch(256, 1, true, do_multiply, do_add, do_scale, blocks_num, stream, args);
+            rmsNormLaunch(T, 256, 1, true, do_multiply, do_add, do_scale, T_add, blocks_num, stream, args);
         } else if (n4 <= 512) {
-            rmsNormLaunch(512, 1, true, do_multiply, do_add, do_scale, blocks_num, stream, args);
+            rmsNormLaunch(T, 512, 1, true, do_multiply, do_add, do_scale, T_add, blocks_num, stream, args);
         } else if (n4 <= 1024) {
-            rmsNormLaunch(1024, 1, true, do_multiply, do_add, do_scale, blocks_num, stream, args);
+            rmsNormLaunch(T, 1024, 1, true, do_multiply, do_add, do_scale, T_add, blocks_num, stream, args);
         } else if (n4 <= 4096) {
-            rmsNormLaunch(1024, 4, true, do_multiply, do_add, do_scale, blocks_num, stream, args);
+            rmsNormLaunch(T, 1024, 4, true, do_multiply, do_add, do_scale, T_add, blocks_num, stream, args);
         } else {
-            rmsNormLaunch(1024, 1, false, do_multiply, do_add, do_scale, blocks_num, stream, args);
+            rmsNormLaunch(T, 1024, 1, false, do_multiply, do_add, do_scale, T_add, blocks_num, stream, args);
         }
     } else if (ncols < 1024) {
-        rmsNormLaunch(256, 1, false, do_multiply, do_add, do_scale, blocks_num, stream, args);
+        rmsNormLaunch(T, 256, 1, false, do_multiply, do_add, do_scale, T_add, blocks_num, stream, args);
     } else {
-        rmsNormLaunch(1024, 1, false, do_multiply, do_add, do_scale, blocks_num, stream, args);
+        rmsNormLaunch(T, 1024, 1, false, do_multiply, do_add, do_scale, T_add, blocks_num, stream, args);
     }
 }
 
-/// Ports `rms_norm_f32_cuda` (norm.cu:453 @b1b770d90), its `do_scale`
-/// template argument comptime; `scale_out` multiplies the normalised row
-/// when it is set (the `RMS_NORM + SCALE` fusion) and is ignored otherwise.
-fn rmsNormF32Cuda(comptime do_scale: bool, x_t: *const ggml.impl.ggml_c.ggml_tensor, dst: Ptr, ncols: c_int, nrows: c_int, nchannels: c_int, nsamples: c_int, stride_row: i64, stride_channel: i64, stride_sample: i64, eps: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t, scale_out: f32) void {
+/// Ports `rms_norm_f32_cuda` (norm.cu:510 @171527522), its `do_scale`
+/// and `T` template arguments comptime; `scale_out` multiplies the
+/// normalised row when it is set (the `RMS_NORM + SCALE` fusion) and is
+/// ignored otherwise.
+fn rmsNormF32Cuda(comptime do_scale: bool, comptime T: type, x_t: *const ggml.impl.ggml_c.ggml_tensor, dst: Ptr, ncols: c_int, nrows: c_int, nchannels: c_int, nsamples: c_int, stride_row: i64, stride_channel: i64, stride_sample: i64, eps: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t, scale_out: f32) void {
     const blocks_num = rowGrid(nrows, nchannels, nsamples);
-    rmsNormF32Dispatch(false, false, do_scale, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, .{}, .{}, stream, scale_out);
+    rmsNormF32Dispatch(false, false, do_scale, f32, T, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, .{}, .{}, stream, scale_out);
 }
 
-/// Ports `rms_norm_mul_f32_cuda` (norm.cu:465 @b1b770d90).
+/// Ports `rms_norm_mul_f32_cuda` (norm.cu:523 @171527522), its `T`
+/// template argument comptime.
 fn rmsNormMulF32Cuda(
+    comptime T: type,
     x_t: *const ggml.impl.ggml_c.ggml_tensor,
     mul_t: ?*const ggml.impl.ggml_c.ggml_tensor,
     add_t: ?*const ggml.impl.ggml_c.ggml_tensor,
@@ -262,7 +286,7 @@ fn rmsNormMulF32Cuda(
 ) void {
     const blocks_num = rowGrid(nrows, nchannels, nsamples);
     if (mul_t == null) {
-        rmsNormF32Cuda(false, x_t, dst, ncols, nrows, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, stream, 1.0);
+        rmsNormF32Cuda(false, T, x_t, dst, ncols, nrows, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, stream, 1.0);
         return;
     }
     const mul: RmsOperand = .{
@@ -277,7 +301,7 @@ fn rmsNormMulF32Cuda(
     };
 
     if (add_t == null) {
-        rmsNormF32Dispatch(true, false, false, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, mul, .{}, stream, 1.0);
+        rmsNormF32Dispatch(true, false, false, f32, T, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, mul, .{}, stream, 1.0);
     } else {
         const add: RmsOperand = .{
             .t = add_t,
@@ -289,11 +313,31 @@ fn rmsNormMulF32Cuda(
             .nchannels_packed = ggml.cuda.common.initFastdivValues(add_nchannels),
             .nsamples_packed = ggml.cuda.common.initFastdivValues(add_nsamples),
         };
-        rmsNormF32Dispatch(true, true, false, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, mul, add, stream, 1.0);
+        // the add operand is F32 or has the type of x (e.g. a BF16 residual)
+        if (add_t.?.type == ggml.impl.ggml_c.GGML_TYPE_F32) {
+            rmsNormF32Dispatch(true, true, false, f32, T, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, mul, add, stream, 1.0);
+        } else {
+            rmsNormF32Dispatch(true, true, false, T, T, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, mul, add, stream, 1.0);
+        }
     }
 }
 
-/// Ports `rms_norm_back_f32_cuda` (norm.cu:523 @b1b770d90).
+/// The output type of the `RMS_NORM` kernels for a tensor: the C's
+/// `rms_norm_launch_typed` hands its lambda `nv_bfloat16 *` for BF16 and
+/// `float *` otherwise; here the lambda's `auto` is this comptime type.
+const RmsOut = enum { f32, bf16 };
+
+/// Ports `rms_norm_launch_typed` (norm.cu:593 @171527522): which of the two
+/// instantiations the launch at the call site takes.
+fn rmsNormLaunchTyped(dst: *const ggml.impl.ggml_c.ggml_tensor) RmsOut {
+    if (dst.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+        return .bf16;
+    } else {
+        return .f32;
+    }
+}
+
+/// Ports `rms_norm_back_f32_cuda` (norm.cu:601 @171527522).
 fn rmsNormBackF32Cuda(grad: CPtr, xf: CPtr, dst: Ptr, ncols: c_int, nrows: c_int, eps: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (ncols < 1024) {
         const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = ggml.cuda.common.warp_size };
@@ -314,7 +358,7 @@ fn rmsNormBackF32Cuda(grad: CPtr, xf: CPtr, dst: Ptr, ncols: c_int, nrows: c_int
     }
 }
 
-/// Ports `l2_norm_f32_cuda` (norm.cu:533 @b1b770d90).
+/// Ports `l2_norm_f32_cuda` (norm.cu:611 @171527522).
 fn l2NormF32Cuda(x: CPtr, dst: Ptr, ncols: c_int, nrows: c_int, nchannels: c_int, nsamples: c_int, stride_row: i64, stride_channel: i64, stride_sample: i64, eps: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const blocks_num = rowGrid(nrows, nchannels, nsamples);
     if (ncols < 1024) {
@@ -370,15 +414,36 @@ fn rowArgs(dst: *const ggml.impl.ggml_c.ggml_tensor) RowArgs {
     };
 }
 
-/// Ports `ggml_cuda_op_norm` (norm.cu:548 @b1b770d90).
-pub fn opNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+/// Ports `ggml_cuda_op_norm` (norm.cu:626 @171527522): `NORM`, with an
+/// optional fused `MUL` by a weight and `ADD` of a bias written to the last
+/// fused node.
+///
+/// Parameters:
+/// - `ctx`: the backend context whose stream runs the kernel.
+/// - `dst`: the `NORM` node.
+/// - `mul`: the `MUL` node with `dst` as one operand, or null.
+/// - `add`: the `ADD` node with `mul` as one operand, or null; only with `mul`.
+///
+/// Return: nothing.
+pub fn opNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, mul: ?*ggml.impl.ggml_c.ggml_tensor, add: ?*ggml.impl.ggml_c.ggml_tensor) void {
+    const dst_d: Ptr = (if (add) |t| t else if (mul) |t| t else dst).data;
     const stream = ctx.stream();
     const a = rowArgs(dst);
     const ne = a.src0.ne;
-    normF32Cuda(a.src0.data, dst.data, int(ne[0]), int(ne[1]), int(ne[2]), int(ne[3]), a.s01, a.s02, a.s03, a.eps, stream);
+    if (mul) |m| {
+        const weight = if (m.src[0] == dst) srcOf(m, 1) else srcOf(m, 0);
+        if (add) |ad| {
+            const bias = if (ad.src[0] == m) srcOf(ad, 1) else srcOf(ad, 0);
+            normF32Cuda(true, true, a.src0.data, dst_d, int(ne[0]), int(ne[1]), int(ne[2]), int(ne[3]), a.s01, a.s02, a.s03, a.eps, stream, weight.data, bias.data);
+        } else {
+            normF32Cuda(true, false, a.src0.data, dst_d, int(ne[0]), int(ne[1]), int(ne[2]), int(ne[3]), a.s01, a.s02, a.s03, a.eps, stream, weight.data, rt(CPtr, null));
+        }
+    } else {
+        normF32Cuda(false, false, a.src0.data, dst_d, int(ne[0]), int(ne[1]), int(ne[2]), int(ne[3]), a.s01, a.s02, a.s03, a.eps, stream, rt(CPtr, null), rt(CPtr, null));
+    }
 }
 
-/// Ports `ggml_cuda_op_group_norm` (norm.cu:572 @b1b770d90).
+/// Ports `ggml_cuda_op_group_norm` (norm.cu:662 @171527522).
 pub fn opGroupNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = srcOf(dst, 0);
     const stream = ctx.stream();
@@ -395,15 +460,31 @@ pub fn opGroupNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_t
     groupNormF32Cuda(src0.data, dst.data, int(num_groups * src0.ne[3]), eps, group_size, int(ggml.types.ggml_nelements(src0)), stream);
 }
 
-/// Ports `ggml_cuda_op_rms_norm` (norm.cu:591 @b1b770d90).
+/// Ports `ggml_cuda_op_rms_norm` (norm.cu:681 @171527522): F32 or BF16,
+/// `dst` of the type of `src0`.
 pub fn opRmsNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+    const src0 = srcOf(dst, 0);
     const stream = ctx.stream();
-    const a = rowArgs(dst);
-    const ne = a.src0.ne;
-    rmsNormF32Cuda(false, a.src0, dst.data, int(ne[0]), int(ne[1]), int(ne[2]), int(ne[3]), a.s01, a.s02, a.s03, a.eps, stream, 1.0);
+
+    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_BF16");
+    ggml.impl.assert(dst.type == src0.type, " dst->type == src0->type");
+
+    const eps = ggml.impl.getOpParamsF32(dst, 0);
+    ggml.impl.assert(eps >= 0.0, "eps >= 0.0f");
+
+    const ts0 = ggml.types.ggml_type_size(src0.type);
+    ggml.impl.assert(src0.nb[0] == ts0, "nb00 == ts0");
+    const s01: i64 = @intCast(src0.nb[1] / ts0);
+    const s02: i64 = @intCast(src0.nb[2] / ts0);
+    const s03: i64 = @intCast(src0.nb[3] / ts0);
+
+    const ne = src0.ne;
+    switch (rmsNormLaunchTyped(dst)) {
+        inline else => |out| rmsNormF32Cuda(false, if (out == .bf16) ggml.cuda.kernels.bf16 else f32, src0, dst.data, int(ne[0]), int(ne[1]), int(ne[2]), int(ne[3]), s01, s02, s03, eps, stream, 1.0),
+    }
 }
 
-/// Ports `ggml_cuda_op_rms_norm_scale_fused` (norm.cu:614 @b1b770d90):
+/// Ports `ggml_cuda_op_rms_norm_scale_fused` (norm.cu:705 @171527522):
 /// `RMS_NORM` followed by a bias-free `SCALE` of its result,
 /// written straight to the `SCALE` node.
 pub fn opRmsNormScaleFused(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, scale_tensor: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -425,7 +506,7 @@ pub fn opRmsNormScaleFused(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_
     const s03: i64 = @intCast(src0.nb[3] / ts0);
 
     const ne = src0.ne;
-    rmsNormF32Cuda(true, src0, scale_tensor.data, int(ne[0]), int(ne[1]), int(ne[2]), int(ne[3]), s01, s02, s03, eps, stream, scale);
+    rmsNormF32Cuda(true, f32, src0, scale_tensor.data, int(ne[0]), int(ne[1]), int(ne[2]), int(ne[3]), s01, s02, s03, eps, stream, scale);
 }
 
 /// The other operand of a binary node one of whose sources is `t`; the
@@ -464,8 +545,9 @@ fn bcastOf(t: *const ggml.impl.ggml_c.ggml_tensor, comptime which: []const u8) B
     };
 }
 
-/// Ports `ggml_cuda_op_rms_norm_fused` (norm.cu:640 @b1b770d90): `RMS_NORM`
-/// followed by a `MUL` with `dst` as one operand.
+/// Ports `ggml_cuda_op_rms_norm_fused` (norm.cu:731 @171527522): `RMS_NORM`
+/// followed by a `MUL` with `dst` as one operand; F32 or BF16 rows, an F32
+/// weight.
 pub fn opRmsNormFused(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, mul_tensor: *ggml.impl.ggml_c.ggml_tensor) void {
     const rms_norm_src = srcOf(dst, 0);
     const eps = ggml.impl.getOpParamsF32(dst, 0);
@@ -473,9 +555,10 @@ pub fn opRmsNormFused(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggm
     const mul_src = otherSrc(mul_tensor, dst);
     const stream = ctx.stream();
 
-    ggml.impl.assert(rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_F32, "rms_norm_src->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
-    ggml.impl.assert(mul_tensor.type == ggml.impl.ggml_c.GGML_TYPE_F32, "mul_tensor->type == GGML_TYPE_F32");
+    ggml.impl.assert(rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_F32 or rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "rms_norm_src->type == GGML_TYPE_F32 || rms_norm_src->type == GGML_TYPE_BF16");
+    ggml.impl.assert(dst.type == rms_norm_src.type, "dst->type == rms_norm_src->type");
+    ggml.impl.assert(mul_tensor.type == rms_norm_src.type, "mul_tensor->type == rms_norm_src->type");
+    ggml.impl.assert(mul_src.type == ggml.impl.ggml_c.GGML_TYPE_F32, "mul_src->type == GGML_TYPE_F32");
     ggml.impl.assert(eps >= 0.0, "eps >= 0.0f");
 
     const ne00 = rms_norm_src.ne[0];
@@ -491,39 +574,43 @@ pub fn opRmsNormFused(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggm
 
     const m = bcastOf(mul_src, "mul");
 
-    rmsNormMulF32Cuda(
-        rms_norm_src,
-        mul_src,
-        null,
-        mul_tensor.data,
-        int(ne00),
-        int(ne01),
-        int(ne02),
-        int(ne03),
-        s01,
-        s02,
-        s03,
-        m.s01,
-        m.s02,
-        m.s03,
-        @bitCast(m.ncols),
-        @bitCast(m.nrows),
-        @bitCast(m.nchannels),
-        @bitCast(m.nsamples),
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        eps,
-        stream,
-    );
+    switch (rmsNormLaunchTyped(mul_tensor)) {
+        inline else => |out| rmsNormMulF32Cuda(
+            if (out == .bf16) ggml.cuda.kernels.bf16 else f32,
+            rms_norm_src,
+            mul_src,
+            null,
+            mul_tensor.data,
+            int(ne00),
+            int(ne01),
+            int(ne02),
+            int(ne03),
+            s01,
+            s02,
+            s03,
+            m.s01,
+            m.s02,
+            m.s03,
+            @bitCast(m.ncols),
+            @bitCast(m.nrows),
+            @bitCast(m.nchannels),
+            @bitCast(m.nsamples),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            eps,
+            stream,
+        ),
+    }
 }
 
-/// Ports `ggml_cuda_op_rms_norm_fused_add` (norm.cu:696 @b1b770d90):
-/// `RMS_NORM`, then `MUL`, then `ADD`.
+/// Ports `ggml_cuda_op_rms_norm_fused_add` (norm.cu:789 @171527522):
+/// `RMS_NORM`, then `MUL`, then `ADD`; F32 or BF16 rows, an F32 weight, an
+/// `ADD` operand F32 or of the rows' type.
 pub fn opRmsNormFusedAdd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, mul_tensor: *ggml.impl.ggml_c.ggml_tensor, add_tensor: *ggml.impl.ggml_c.ggml_tensor) void {
     const rms_norm_src = srcOf(dst, 0);
     const eps = ggml.impl.getOpParamsF32(dst, 0);
@@ -533,10 +620,12 @@ pub fn opRmsNormFusedAdd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.
 
     const stream = ctx.stream();
 
-    ggml.impl.assert(rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_F32, "rms_norm_src->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
-    ggml.impl.assert(mul_tensor.type == ggml.impl.ggml_c.GGML_TYPE_F32, "mul_tensor->type == GGML_TYPE_F32");
-    ggml.impl.assert(add_tensor.type == ggml.impl.ggml_c.GGML_TYPE_F32, "add_tensor->type == GGML_TYPE_F32");
+    ggml.impl.assert(rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_F32 or rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "rms_norm_src->type == GGML_TYPE_F32 || rms_norm_src->type == GGML_TYPE_BF16");
+    ggml.impl.assert(dst.type == rms_norm_src.type, "dst->type == rms_norm_src->type");
+    ggml.impl.assert(mul_tensor.type == rms_norm_src.type, "mul_tensor->type == rms_norm_src->type");
+    ggml.impl.assert(add_tensor.type == rms_norm_src.type, "add_tensor->type == rms_norm_src->type");
+    ggml.impl.assert(mul_src.type == ggml.impl.ggml_c.GGML_TYPE_F32, "mul_src->type == GGML_TYPE_F32");
+    ggml.impl.assert(add_src.type == ggml.impl.ggml_c.GGML_TYPE_F32 or add_src.type == rms_norm_src.type, "add_src->type == GGML_TYPE_F32 || add_src->type == rms_norm_src->type");
     ggml.impl.assert(eps >= 0.0, "eps >= 0.0f");
 
     const ne00 = rms_norm_src.ne[0];
@@ -553,38 +642,41 @@ pub fn opRmsNormFusedAdd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.
     const m = bcastOf(mul_src, "mul");
     const a = bcastOf(add_src, "add");
 
-    rmsNormMulF32Cuda(
-        rms_norm_src,
-        mul_src,
-        add_src,
-        add_tensor.data,
-        int(ne00),
-        int(ne01),
-        int(ne02),
-        int(ne03),
-        s01,
-        s02,
-        s03,
-        m.s01,
-        m.s02,
-        m.s03,
-        @bitCast(m.ncols),
-        @bitCast(m.nrows),
-        @bitCast(m.nchannels),
-        @bitCast(m.nsamples),
-        a.s01,
-        a.s02,
-        a.s03,
-        @bitCast(a.ncols),
-        @bitCast(a.nrows),
-        @bitCast(a.nchannels),
-        @bitCast(a.nsamples),
-        eps,
-        stream,
-    );
+    switch (rmsNormLaunchTyped(add_tensor)) {
+        inline else => |out| rmsNormMulF32Cuda(
+            if (out == .bf16) ggml.cuda.kernels.bf16 else f32,
+            rms_norm_src,
+            mul_src,
+            add_src,
+            add_tensor.data,
+            int(ne00),
+            int(ne01),
+            int(ne02),
+            int(ne03),
+            s01,
+            s02,
+            s03,
+            m.s01,
+            m.s02,
+            m.s03,
+            @bitCast(m.ncols),
+            @bitCast(m.nrows),
+            @bitCast(m.nchannels),
+            @bitCast(m.nsamples),
+            a.s01,
+            a.s02,
+            a.s03,
+            @bitCast(a.ncols),
+            @bitCast(a.nrows),
+            @bitCast(a.nchannels),
+            @bitCast(a.nsamples),
+            eps,
+            stream,
+        ),
+    }
 }
 
-/// Ports `ggml_cuda_op_rms_norm_back` (norm.cu:777 @b1b770d90).
+/// Ports `ggml_cuda_op_rms_norm_back` (norm.cu:873 @171527522).
 pub fn opRmsNormBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const grad = srcOf(dst, 0); // gradients
     const src0f = srcOf(dst, 1); // src0 from forward pass
@@ -606,7 +698,7 @@ pub fn opRmsNormBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml
     rmsNormBackF32Cuda(grad.data, src0f.data, dst.data, int(ne00), int(nrows), eps, stream);
 }
 
-/// Ports `ggml_cuda_op_l2_norm` (norm.cu:803 @b1b770d90).
+/// Ports `ggml_cuda_op_l2_norm` (norm.cu:899 @171527522).
 pub fn opL2Norm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const stream = ctx.stream();
     const a = rowArgs(dst);

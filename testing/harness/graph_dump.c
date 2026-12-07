@@ -194,6 +194,48 @@ static void far_v_ne3(void)      { ggml_flash_attn_ext_rows(ctx, FAR_Q(), FAR_KV
 /* without kv_rows the q/k ne[3] check stays as it was */
 static void fa_k_ne3(void)       { ggml_flash_attn_ext(ctx, FAR_Q(), FAR_KV(), FAR_KV(), NULL, 0.125f, 0.0f, 0.0f); }
 
+/* v1.1.0's constructors: each GGML_ASSERT the port must keep. */
+static void sleep_negative(void) { ggml_sleep(ctx, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4), -1); }
+static void tri_i32(void) { ggml_tri(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 4, 4), GGML_TRI_TYPE_LOWER); }
+static void set_rows_q8(void) {
+    ggml_set_rows(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 32, 16), ggml_new_tensor_2d(ctx, GGML_TYPE_Q8_0, 32, 4),
+                  ggml_new_tensor_1d(ctx, GGML_TYPE_I64, 4));
+}
+
+/* A flash attention the indexed bias may attach to: 4 queries, 2 streams. */
+static struct ggml_tensor * fab_node(void) {
+    struct ggml_tensor * q    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 64, 4, 8, 2);
+    struct ggml_tensor * kk   = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 32, 2, 2);
+    struct ggml_tensor * vv   = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 32, 2, 2);
+    struct ggml_tensor * mask = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 32, 4, 1, 2);
+    return ggml_flash_attn_ext(ctx, q, kk, vv, mask, 0.125f, 0.0f, 0.0f);
+}
+static void fab_ok(void)         { ggml_flash_attn_ext_add_indexed_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8)); }
+static void fab_one_null(void)   { ggml_flash_attn_ext_add_indexed_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), NULL); }
+static void fab_table_f16(void)  { ggml_flash_attn_ext_add_indexed_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F16, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8)); }
+static void fab_table_ne2(void)  { ggml_flash_attn_ext_add_indexed_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 4), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 4)); }
+static void fab_idx_ne0(void)    { ggml_flash_attn_ext_add_indexed_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 16, 8)); }
+static void fab_idx_i64(void)    { ggml_flash_attn_ext_add_indexed_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I64, 32, 8)); }
+static void fab_no_mask(void) {
+    struct ggml_tensor * fa = ggml_flash_attn_ext(ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 64, 4, 8, 2),
+        ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 32, 2, 2), ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 32, 2, 2), NULL, 0.125f, 0.0f, 0.0f);
+    ggml_flash_attn_ext_add_indexed_bias(fa, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8));
+}
+
+/* The gated delta net's replay inputs: S_v = 16, H = 4, 3 tokens, 2 sequences, 5 pending. */
+#define GDN_Q()  ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 16, 4, 3, 2)
+#define GDN_G()  ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1, 4, 3, 2)
+#define GDN_S()  ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 16, 16, 4, 2)
+#define GDN_PK() ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 16, 4, 5, 2)
+#define GDN_PG() ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1, 4, 10, 2)
+#define GDN_NR() ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 2)
+static void gdn_replay_ok(void)   { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), GDN_NR(), true); }
+static void gdn_keep_alone(void)  { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), NULL, NULL, NULL, NULL, true); }
+static void gdn_partial(void)     { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), NULL, GDN_NR(), false); }
+static void gdn_pend_gb_ne2(void) { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PK(), GDN_NR(), false); }
+static void gdn_n_rep_f32(void)   { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 2), false); }
+static void gdn_n_rep_ne(void)    { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 3), false); }
+
 /* ggml-backend-impl.h: which ops `get_alloc_size` may size past `ggml_nbytes`. */
 bool ggml_op_alloc_size_may_expand(enum ggml_op op);
 
@@ -263,6 +305,7 @@ int main(void) {
     D(ggml_xielu(ctx, a2, 0.5f, 1.5f, 0.25f, 1e-6f));
     D(ggml_leaky_relu(ctx, a2, 0.01f, false));
     D(ggml_silu_back(ctx, a2, b2));
+    D(ggml_sigmoid_back(ctx, a2, b2));
 
     puts("=== gated linear units ===");
     D(ggml_swiglu(ctx, a2));
@@ -644,6 +687,66 @@ int main(void) {
         ggml_set_loss(loss);
 
         struct ggml_cgraph * gb = ggml_new_graph_custom(ctx, 256, true);
+        ggml_build_forward_expand(gb, loss);
+        ggml_build_backward_expand(ctx, gb, NULL);
+        printf("backward nodes=%d\n", ggml_graph_n_nodes(gb));
+        for (int i = 0; i < ggml_graph_n_nodes(gb); i++) {
+            char label[32];
+            snprintf(label, sizeof label, "backward node %d", i);
+            dump(label, ggml_graph_node(gb, i));
+        }
+    }
+
+    puts("=== v1.1.0 ops ===");
+    {
+        D(ggml_sleep(ctx, a2, 250));
+        D(ggml_sleep(ctx, ggml_permute(ctx, a3, 0, 2, 1, 3), 0));
+        dies("sleep negative", sleep_negative);
+
+        D(ggml_tri(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F16, 8, 8), GGML_TRI_TYPE_UPPER));
+        D(ggml_tri(ctx, ggml_new_tensor_3d(ctx, GGML_TYPE_BF16, 8, 8, 2), GGML_TRI_TYPE_LOWER_DIAG));
+        dies("tri i32", tri_i32);
+        D(ggml_set_rows(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F16, 32, 16), ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, 32, 4),
+                        ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 4)));
+        dies("set_rows q8_0 data", set_rows_q8);
+
+        struct ggml_tensor * fa = fab_node();
+        printf("has_indexed_bias before=%d\n", ggml_flash_attn_ext_has_indexed_bias(fa));
+        ggml_flash_attn_ext_add_indexed_bias(fa, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8));
+        printf("has_indexed_bias after=%d on add=%d\n", ggml_flash_attn_ext_has_indexed_bias(fa),
+               ggml_flash_attn_ext_has_indexed_bias(ggml_add(ctx, a2, b2)));
+        D(fa);
+        ggml_flash_attn_ext_add_indexed_bias(fa, NULL, NULL);
+        printf("has_indexed_bias cleared=%d\n", ggml_flash_attn_ext_has_indexed_bias(fa));
+        D(fa);
+        dies("fa bias valid", fab_ok);
+        dies("fa bias one null", fab_one_null);
+        dies("fa bias table f16", fab_table_f16);
+        dies("fa bias table ne2", fab_table_ne2);
+        dies("fa bias indices ne0", fab_idx_ne0);
+        dies("fa bias indices i64", fab_idx_i64);
+        dies("fa bias no mask", fab_no_mask);
+
+        D(ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), NULL, NULL, NULL, NULL, false));
+        D(ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), GDN_NR(), false));
+        D(ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), GDN_NR(), true));
+        D(ggml_gated_delta_net(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), 3));
+        dies("gdn replay valid", gdn_replay_ok);
+        dies("gdn keep without replay", gdn_keep_alone);
+        dies("gdn partial replay", gdn_partial);
+        dies("gdn pend_gb ne2", gdn_pend_gb_ne2);
+        dies("gdn n_rep f32", gdn_n_rep_f32);
+        dies("gdn n_rep nelements", gdn_n_rep_ne);
+    }
+
+    puts("=== backward (sigmoid, tanh) ===");
+    {
+        struct ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 8, 4);
+        ggml_set_param(x);
+        struct ggml_tensor * loss = ggml_sum(ctx, ggml_add(ctx, ggml_sigmoid(ctx, x), ggml_tanh(ctx, x)));
+        ggml_set_loss(loss);
+
+        struct ggml_cgraph * gb = ggml_new_graph_custom(ctx, 64, true);
         ggml_build_forward_expand(gb, loss);
         ggml_build_backward_expand(ctx, gb, NULL);
         printf("backward nodes=%d\n", ggml_graph_n_nodes(gb));

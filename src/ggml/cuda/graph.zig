@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.0.0
-//! (`b1b770d90`): `ggml_cuda_compute_forward`, the `USE_CUDA_GRAPH` helpers,
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.1.0
+//! (`171527522`): `ggml_cuda_compute_forward`, the `USE_CUDA_GRAPH` helpers,
 //! `ggml_cuda_graph_evaluate_and_capture`, `ggml_backend_cuda_graph_compute`
 //! and `ggml_backend_cuda_graph_optimize`.
 //!
@@ -27,7 +27,7 @@ const stdlib = @import("stdlib");
 // -----------------------------------------------------------------------------
 // Dispatch
 
-/// Ports `ggml_cuda_compute_forward` (ggml-cuda.cu:2708 @b1b770d90). ggml has no
+/// Ports `ggml_cuda_compute_forward` (ggml-cuda.cu:2812 @171527522). ggml has no
 /// `GGML_OP_ADD1` or `GGML_OP_DIAG_MASK_INF`.
 fn computeForward(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) bool {
     switch (dst.op) {
@@ -104,8 +104,9 @@ fn computeForward(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_te
         ggml.impl.ggml_c.GGML_OP_SUM => ggml.cuda.sum.opSum(ctx, dst),
         ggml.impl.ggml_c.GGML_OP_TRI => ggml.cuda.tri.opTri(ctx, dst),
         ggml.impl.ggml_c.GGML_OP_FILL => ggml.cuda.fill.opFill(ctx, dst),
+        ggml.impl.ggml_c.GGML_OP_SLEEP => ggml.cuda.sleep.opSleep(ctx, dst),
         // Normalisation, softmax, rope and the training ops.
-        ggml.impl.ggml_c.GGML_OP_NORM => ggml.cuda.norm.opNorm(ctx, dst),
+        ggml.impl.ggml_c.GGML_OP_NORM => ggml.cuda.norm.opNorm(ctx, dst, null, null),
         ggml.impl.ggml_c.GGML_OP_GROUP_NORM => ggml.cuda.norm.opGroupNorm(ctx, dst),
         ggml.impl.ggml_c.GGML_OP_L2_NORM => ggml.cuda.norm.opL2Norm(ctx, dst),
         ggml.impl.ggml_c.GGML_OP_RMS_NORM => ggml.cuda.norm.opRmsNorm(ctx, dst),
@@ -169,7 +170,7 @@ fn computeForward(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_te
 // -----------------------------------------------------------------------------
 // CUDA graphs
 
-/// Ports `ggml_cuda_is_view_or_noop` (ggml-cuda.cu:3195 @b1b770d90).
+/// Ports `ggml_cuda_is_view_or_noop` (ggml-cuda.cu:3310 @171527522).
 fn isViewOrNoop(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return ggml.types.ggml_is_empty(t) or t.op == ggml.impl.ggml_c.GGML_OP_RESHAPE or t.op == ggml.impl.ggml_c.GGML_OP_TRANSPOSE or
         t.op == ggml.impl.ggml_c.GGML_OP_VIEW or t.op == ggml.impl.ggml_c.GGML_OP_PERMUTE or t.op == ggml.impl.ggml_c.GGML_OP_NONE;
@@ -179,7 +180,7 @@ fn nodes(cgraph: *ggml.impl.CGraph) []*ggml.impl.ggml_c.ggml_tensor {
     return @ptrCast(cgraph.nodes[0..@intCast(cgraph.n_nodes)]);
 }
 
-/// Ports `ggml_cuda_graph_check_compability` (ggml-cuda.cu:3206 @b1b770d90).
+/// Ports `ggml_cuda_graph_check_compability` (ggml-cuda.cu:3321 @171527522).
 /// Its debug line is gated on `GGML_CUDA_GRAPH_DEBUG`.
 fn graphCheckCompatibility(cgraph: *ggml.impl.CGraph) bool {
     var use_cuda_graph = true;
@@ -204,12 +205,12 @@ fn graphCheckCompatibility(cgraph: *ggml.impl.CGraph) bool {
     return use_cuda_graph;
 }
 
-/// Ports `ggml_cuda_graph_get_key` (ggml-cuda.cu:3239 @b1b770d90).
+/// Ports `ggml_cuda_graph_get_key` (ggml-cuda.cu:3354 @171527522).
 fn graphGetKey(cgraph: *ggml.impl.CGraph) ?*const anyopaque {
     return cgraph.nodes[0];
 }
 
-/// Ports `ggml_cuda_graph_update_required` (ggml-cuda.cu:3243 @b1b770d90).
+/// Ports `ggml_cuda_graph_update_required` (ggml-cuda.cu:3358 @171527522).
 fn graphUpdateRequired(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.CGraph) bool {
     var res = false;
 
@@ -269,7 +270,7 @@ const ClusterRuntime = struct {
     const once = ggml.cuda.common.Once(init);
 };
 
-/// Ports `ggml_cuda_graph_get_clusters` (ggml-cuda.cu:3288 @b1b770d90)
+/// Ports `ggml_cuda_graph_get_clusters` (ggml-cuda.cu:3403 @171527522)
 /// (#31284), under `USE_CUDA_GRAPH_CLUSTER_CHECK`: the cluster dims
 /// of every clustered kernel node, on Hopper and later.
 fn graphGetClusters(cuda_graph: ggml.cuda.common.cuda_c.cudaGraph_t, device: c_int) std.ArrayList(ggml.cuda.common.GraphCluster) {
@@ -300,7 +301,7 @@ fn graphGetClusters(cuda_graph: ggml.cuda.common.cuda_c.cudaGraph_t, device: c_i
     return clusters;
 }
 
-/// Ports `ggml_cuda_graph_update_executable` (ggml-cuda.cu:3319 @b1b770d90),
+/// Ports `ggml_cuda_graph_update_executable` (ggml-cuda.cu:3434 @171527522),
 /// the CUDA 12 arm. It takes one chunk's executable and
 /// captured graph. Its debug line is `GGML_CUDA_GRAPH_DEBUG`'s. A chunk whose
 /// kernel cluster dims changed is re-instantiated rather than updated.
@@ -347,7 +348,7 @@ const GraphChunk = struct {
     const once = ggml.cuda.common.Once(init);
 };
 
-/// Ports `ggml_cuda_graph_chunk_size` (ggml-cuda.cu:3361 @b1b770d90): the
+/// Ports `ggml_cuda_graph_chunk_size` (ggml-cuda.cu:3476 @171527522): the
 /// number of ggml nodes per CUDA graph chunk; 0 captures the whole ggml
 /// graph as one CUDA graph.
 fn graphChunkSize() c_int {
@@ -355,7 +356,7 @@ fn graphChunkSize() c_int {
     return GraphChunk.size;
 }
 
-/// Ports `ggml_cuda_graph_launch_chunk` (ggml-cuda.cu:3370 @b1b770d90): end
+/// Ports `ggml_cuda_graph_launch_chunk` (ggml-cuda.cu:3485 @171527522): end
 /// the capture of chunk `idx`, update or create its executable and launch it.
 /// A new executable records its cluster dims.
 fn graphLaunchChunk(cuda_ctx: *ggml.cuda.common.Context, graph: *ggml.cuda.common.Graph, idx: usize) void {
@@ -375,7 +376,7 @@ fn graphLaunchChunk(cuda_ctx: *ggml.cuda.common.Context, graph: *ggml.cuda.commo
     ggml.cuda.common.cudaCheck(ggml.cuda.common.cuda_c.cudaGraphLaunch(graph.instances.items[idx].handle, cuda_ctx.stream()), "cudaGraphLaunch(graph->instances[idx], cuda_ctx->stream())", @src());
 }
 
-/// Ports `ggml_cuda_graph_set_enabled` (ggml-cuda.cu:5402 @b1b770d90).
+/// Ports `ggml_cuda_graph_set_enabled` (ggml-cuda.cu:5601 @171527522).
 fn graphSetEnabled(cuda_ctx: *ggml.cuda.common.Context, graph_key: ?*const anyopaque) bool {
     const graph = cuda_ctx.cudaGraph(graph_key);
 
@@ -420,7 +421,7 @@ const Concurrency = struct {
     }
 };
 
-/// Ports `ggml_cuda_graph_evaluate_and_capture` (ggml-cuda.cu:5172 @b1b770d90).
+/// Ports `ggml_cuda_graph_evaluate_and_capture` (ggml-cuda.cu:5371 @171527522).
 /// The capture ends and restarts every `graphChunkSize` nodes,
 /// each chunk launched as it ends, so the GPU runs one while the next is
 /// enqueued.
@@ -547,7 +548,7 @@ fn graphEvaluateAndCapture(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.im
 }
 
 /// The C's "restore original node order within each concurrent region"
-/// block in `ggml_cuda_graph_evaluate_and_capture` (ggml-cuda.cu:5172 @b1b770d90).
+/// block in `ggml_cuda_graph_evaluate_and_capture` (ggml-cuda.cu:5371 @171527522).
 fn restoreOriginalOrder(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.CGraph) void {
     var node_to_idx: std.AutoHashMapUnmanaged(*const ggml.impl.ggml_c.ggml_tensor, usize) = .empty;
     defer node_to_idx.deinit(std.heap.c_allocator);
@@ -585,7 +586,7 @@ fn restoreOriginalOrder(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.
     }
 }
 
-/// Ports `ggml_backend_cuda_graph_compute` (ggml-cuda.cu:5418 @b1b770d90).
+/// Ports `ggml_backend_cuda_graph_compute` (ggml-cuda.cu:5617 @171527522).
 /// A graph reused under the same `uid` skips the compatibility
 /// check: `graph->uid` is set only for a compatible graph.
 pub fn graphCompute(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml.impl.ggml_c.struct_ggml_cgraph) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
@@ -678,7 +679,7 @@ fn appendOps(buf: *[16]ggml.impl.ggml_c.enum_ggml_op, n: *usize, items: []const 
     }
 }
 
-/// `graph_optimize`'s `add_alloc_deps` lambda (ggml-cuda.cu:5513 @b1b770d90):
+/// `graph_optimize`'s `add_alloc_deps` lambda (ggml-cuda.cu:5712 @171527522):
 /// keeps every node in `[start, last_node)` and each of its sources alive
 /// until `nodes[last_node]`.
 fn addAllocDeps(
@@ -709,7 +710,7 @@ const GraphOpt = struct {
     const once = ggml.cuda.common.Once(init);
 };
 
-/// Ports `ggml_backend_cuda_graph_optimize` (ggml-cuda.cu:5508 @b1b770d90),
+/// Ports `ggml_backend_cuda_graph_optimize` (ggml-cuda.cu:5707 @171527522),
 /// with its `add_alloc_deps` lambda.
 ///
 /// Its first pass moves a shared expert's gate/up/GLU, wherever

@@ -46,6 +46,7 @@ pub const MsgDelimiter = msg.MsgDelimiter;
 pub const MsgDelimiters = msg.MsgDelimiters;
 pub const Tool = msg.Tool;
 pub const ToolChoice = msg.ToolChoice;
+pub const ToolChoiceMode = msg.ToolChoiceMode;
 pub const Format = msg.Format;
 pub const Continuation = msg.Continuation;
 pub const ReasoningFormat = msg.ReasoningFormat;

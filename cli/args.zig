@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! **Not a port.** This is our own code. The *flag surface* it accepts is
-//! modelled on `llama.cpp/common/arg.cpp` (v1.0.0, `b1b770d90`) and the
+//! modelled on `llama.cpp/common/arg.cpp` (v1.1.0, `171527522`) and the
 //! defaults on `llama.cpp/common/common.h`, so a command line written for
 //! upstream's `llama-cli` runs unchanged against this binary for the features
 //! that are ported. Each option below names the upstream spelling it matches.
@@ -68,7 +68,7 @@ pub const Args = struct {
     /// `-fitc, --fit-ctx N`: the least context `--fit` shrinks to. An
     /// explicit `-c 0` sets it to `maxInt(u32)`, which forbids shrinking:
     /// upstream's `-c` handler sets `fit_params_min_ctx` so
-    /// (common/arg.cpp:1616 @b1b770d90). The later of the two flags wins.
+    /// (common/arg.cpp:1628 @171527522). The later of the two flags wins.
     fit_min_ctx: u32 = 4096,
     /// `-t, --threads`. 0 lets llama.cpp pick.
     n_threads: i32 = 0,
@@ -137,7 +137,7 @@ pub const Args = struct {
     /// `--grammar`, `--grammar-file`, `-j, --json-schema` and
     /// `-jf, --json-schema-file`: where the grammar constraining generation
     /// comes from. Each sets upstream's `params.sampling.grammar` outright
-    /// in its handler in `common_params_parser_init` (common/arg.cpp:1365 @b1b770d90),
+    /// in its handler in `common_params_parser_init` (common/arg.cpp:1377 @171527522),
     /// so the last one given wins.
     grammar_source: GrammarSource = .none,
     /// The GBNF `grammar_source` resolves to, filled in by `main.zig` before
@@ -262,6 +262,9 @@ pub const Error = error{
     BadArgument,
     /// More than `max_kwarg_ops` template kwarg writes.
     TooManyKwargs,
+    /// `--ignore-eos` with a grammar, which `common_params_parse_ex`
+    /// refuses.
+    IgnoreEosGrammar,
     OutOfMemory,
 };
 
@@ -319,6 +322,8 @@ pub const Failure = struct {
                 "error: {s}: more than {d} template kwarg flags\n",
                 .{ self.arg, max_kwarg_ops },
             ),
+            // `common_params_parse` prints the `what()`, newline included, then a newline
+            error.IgnoreEosGrammar => try w.print("error: --ignore-eos is not supported with --grammar or --json-schema\n\n", .{}),
             error.OutOfMemory => try w.print("error: out of memory\n", .{}),
         }
     }
@@ -623,6 +628,17 @@ pub fn parse(argv: []const []const u8, w: *std.Io.Writer) !Result {
         }
     }
 
+    // `common_params_parse_ex` (common/arg.cpp:781 @171527522) refuses
+    // `--ignore-eos` with a grammar before it asks for a model. Upstream
+    // tests the grammar text the handler set, so an empty `--grammar` is
+    // none; a grammar file is read later here, and counts whatever it holds.
+    const has_grammar = switch (args.grammar_source) {
+        .none => false,
+        .gbnf => |g| g.len != 0,
+        .gbnf_file, .schema, .schema_file => true,
+    };
+    if (args.ignore_eos and has_grammar) return .{ .fail = .{ .err = error.IgnoreEosGrammar } };
+
     if (!saw_model) return .{ .fail = .{ .err = error.MissingModel } };
     return .{ .ok = args };
 }
@@ -664,7 +680,7 @@ fn pushKwarg(args: *Args, op: KwargOp) bool {
 }
 
 /// The `what()` of the exception the flag's handler in
-/// `common_params_parser_init` throws on `v` (common/arg.cpp @b1b770d90):
+/// `common_params_parser_init` throws on `v` (common/arg.cpp @171527522):
 /// `common_reasoning_format_from_name`'s, `--reasoning`'s and `--color`'s
 /// own, and `--reasoning-budget`'s "invalid value".
 fn writeWhat(w: *std.Io.Writer, flag: []const u8, v: []const u8) !void {
@@ -679,21 +695,21 @@ fn writeWhat(w: *std.Io.Writer, flag: []const u8, v: []const u8) !void {
     }
 }
 
-/// `llama_max_devices` (src/llama.cpp:86 @b1b770d90), which sizes upstream's
+/// `llama_max_devices` (src/llama.cpp:86 @171527522), which sizes upstream's
 /// `fit_params_target`.
 pub const max_devices = 16;
 
-/// Ports `is_truthy` (arg.cpp:1305 @b1b770d90), in `common_arg_utils`.
+/// Ports `is_truthy` (arg.cpp:1317 @171527522), in `common_arg_utils`.
 fn isTruthy(v: []const u8) bool {
     return eq(v, &.{ "on", "enabled", "true", "1" });
 }
 
-/// Ports `is_falsey` (arg.cpp:1309 @b1b770d90), in `common_arg_utils`.
+/// Ports `is_falsey` (arg.cpp:1321 @171527522), in `common_arg_utils`.
 fn isFalsey(v: []const u8) bool {
     return eq(v, &.{ "off", "disabled", "false", "0" });
 }
 
-/// Ports `is_autoy` (arg.cpp:1313 @b1b770d90), in `common_arg_utils`.
+/// Ports `is_autoy` (arg.cpp:1325 @171527522), in `common_arg_utils`.
 fn isAutoy(v: []const u8) bool {
     return eq(v, &.{ "auto", "-1" });
 }
@@ -922,7 +938,7 @@ test "a real upstream flag is refused differently from a typo" {
 test "upstream flags this CLI does not take are reported as unsupported" {
     // `--spec-draft-sampling` (no speculative decoding here), `--rpc` (no RPC
     // backend) and `--nextn` (llama-imatrix's) are refused as ours to add,
-    // not as typos: cli/upstream_flags.zig lists them at b1b770d90.
+    // not as typos: cli/upstream_flags.zig lists them at 171527522.
     for ([_][]const u8{ "--spec-draft-sampling", "--rpc", "--nextn" }) |f| {
         const r = try parseForTest(&.{ "llamazig", "-m", "m.gguf", f, "x" });
         try std.testing.expectEqual(Error.UnsupportedFlag, r.fail.err);
@@ -988,6 +1004,13 @@ test "a missing value is caught rather than swallowing the next flag" {
     const r = try parseForTest(&.{ "llamazig", "-m" });
     try std.testing.expectEqual(Error.MissingValue, r.fail.err);
     try std.testing.expectEqualStrings("-m", r.fail.arg);
+}
+
+test "--ignore-eos with a grammar is refused before the model is asked for" {
+    const r = try parseForTest(&.{ "llamazig", "--ignore-eos", "-j", "{}" });
+    try std.testing.expectEqual(Error.IgnoreEosGrammar, r.fail.err);
+    const ok = try parseForTest(&.{ "llamazig", "-m", "m.gguf", "--ignore-eos", "--grammar", "" });
+    try std.testing.expect(ok == .ok);
 }
 
 test "a model is required" {

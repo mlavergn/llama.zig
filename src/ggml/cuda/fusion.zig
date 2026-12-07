@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.0.0
-//! (`b1b770d90`): `ggml_cuda_should_fuse_rope_set_rows`,
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.1.0
+//! (`171527522`): `ggml_cuda_should_fuse_rope_set_rows`,
 //! `ggml_cuda_should_fuse_rms_norm_mul_rope`, `ggml_cuda_try_gdn_cache_fusion`,
 //! `ggml_cuda_try_ssm_scan_cache_fusion`, `ggml_cuda_topk_moe_group_fusion`,
 //! `ggml_cuda_topk_moe_fusion`, `ggml_cuda_check_fusion_memory_ranges`,
@@ -28,12 +28,14 @@ fn src(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *ggml.impl.ggml_c.ggml_
 
 /// `ggml_can_fuse_subgraph` and `ggml_check_edges` live in `graph.zig`,
 /// which the Vulkan host layer shares.
-/// Ports `ggml_cuda_should_fuse_rope_set_rows` (ggml-cuda.cu:3390 @b1b770d90).
+/// Ports `ggml_cuda_should_fuse_rope_set_rows` (ggml-cuda.cu:3505 @171527522).
 fn shouldFuseRopeSetRows(rope_t: *const ggml.impl.ggml_c.ggml_tensor, view: *const ggml.impl.ggml_c.ggml_tensor, set_rows: *const ggml.impl.ggml_c.ggml_tensor) bool {
     if (rope_t.op != ggml.impl.ggml_c.GGML_OP_ROPE or view.op != ggml.impl.ggml_c.GGML_OP_VIEW or set_rows.op != ggml.impl.ggml_c.GGML_OP_SET_ROWS) return false;
     // ne3 not tested
     if (src(rope_t, 0).ne[3] != 1) return false;
-    if (set_rows.type != ggml.impl.ggml_c.GGML_TYPE_F32 and set_rows.type != ggml.impl.ggml_c.GGML_TYPE_F16) return false;
+    if (set_rows.type != ggml.impl.ggml_c.GGML_TYPE_F32 and set_rows.type != ggml.impl.ggml_c.GGML_TYPE_F16 and set_rows.type != ggml.impl.ggml_c.GGML_TYPE_BF16) return false;
+    // BF16 rope fuses into an F16 or BF16 cache, other ropes not into a BF16 cache
+    if (if (rope_t.type == ggml.impl.ggml_c.GGML_TYPE_BF16) set_rows.type == ggml.impl.ggml_c.GGML_TYPE_F32 else set_rows.type == ggml.impl.ggml_c.GGML_TYPE_BF16) return false;
     if (src(set_rows, 1).type != ggml.impl.ggml_c.GGML_TYPE_I64) return false;
     // The view should flatten two dims of rope into one dim
     if (!ggml.types.ggml_is_contiguous(view) or view.ne[0] != rope_t.ne[0] * rope_t.ne[1]) return false;
@@ -44,7 +46,7 @@ fn shouldFuseRopeSetRows(rope_t: *const ggml.impl.ggml_c.ggml_tensor, view: *con
     return true;
 }
 
-/// Ports `ggml_cuda_should_fuse_rms_norm_mul_rope` (ggml-cuda.cu:3425 @b1b770d90).
+/// Ports `ggml_cuda_should_fuse_rms_norm_mul_rope` (ggml-cuda.cu:3545 @171527522).
 fn shouldFuseRmsNormMulRope(rms_norm: *const ggml.impl.ggml_c.ggml_tensor, mul: *const ggml.impl.ggml_c.ggml_tensor, rope_t: *const ggml.impl.ggml_c.ggml_tensor) bool {
     if (rms_norm.op != ggml.impl.ggml_c.GGML_OP_RMS_NORM or mul.op != ggml.impl.ggml_c.GGML_OP_MUL or rope_t.op != ggml.impl.ggml_c.GGML_OP_ROPE) return false;
 
@@ -64,9 +66,15 @@ fn shouldFuseRmsNormMulRope(rms_norm: *const ggml.impl.ggml_c.ggml_tensor, mul: 
     if (!ggml.types.ggml_is_contiguous_rows(src(rms_norm, 0)) or
         !ggml.types.ggml_is_contiguous_rows(src(mul, 0)) or !ggml.types.ggml_is_contiguous_rows(src(mul, 1))) return false;
 
-    // the fused kernel handles the norm/neox rope modes only
     const mode = rope_t.op_params[2];
-    if (mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_NORMAL and mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_NEOX) return false;
+    if (mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_NORMAL and mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_NEOX and
+        mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_MROPE and mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_IMROPE) return false;
+
+    if ((mode & ggml.impl.ggml_c.GGML_ROPE_TYPE_MROPE) != 0) {
+        const sections: [4]i32 = rope_t.op_params[11..15].*;
+        const sect_dims = sections[0] +% sections[1] +% sections[2] +% sections[3];
+        if ((sections[0] <= 0 and sections[1] <= 0 and sections[2] <= 0) or sect_dims <= 0) return false;
+    }
 
     const n_dims = rope_t.op_params[1];
     if (@rem(n_dims, 2) != 0 or @rem(src(rope_t, 0).ne[0], 2) != 0) return false;
@@ -78,14 +86,14 @@ fn shouldFuseRmsNormMulRope(rms_norm: *const ggml.impl.ggml_c.ggml_tensor, mul: 
     return true;
 }
 
-/// Ports `ggml_cuda_is_view_or_noop` (ggml-cuda.cu:3195 @b1b770d90), for the
+/// Ports `ggml_cuda_is_view_or_noop` (ggml-cuda.cu:3310 @171527522), for the
 /// gated-delta-net match; `graph.zig` has its own copy for the compute loop.
 fn isViewOrNoop(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return ggml.types.ggml_is_empty(t) or t.op == ggml.impl.ggml_c.GGML_OP_RESHAPE or t.op == ggml.impl.ggml_c.GGML_OP_TRANSPOSE or
         t.op == ggml.impl.ggml_c.GGML_OP_VIEW or t.op == ggml.impl.ggml_c.GGML_OP_PERMUTE or t.op == ggml.impl.ggml_c.GGML_OP_NONE;
 }
 
-/// Ports `ggml_cuda_try_gdn_cache_fusion` (ggml-cuda.cu:3479 @b1b770d90):
+/// Ports `ggml_cuda_try_gdn_cache_fusion` (ggml-cuda.cu:3608 @171527522):
 /// match gated_delta_net + the strided cpy that scatters its state
 /// snapshots into the cache, so the kernel can write them and skip the cpy.
 fn tryGdnCacheFusion(cgraph: *const ggml.impl.CGraph, node_idx: c_int, fused_state_cpy: *ggml.cuda.gated_delta_net.FusedCache) c_int {
@@ -132,11 +140,49 @@ fn tryGdnCacheFusion(cgraph: *const ggml.impl.CGraph, node_idx: c_int, fused_sta
 
     fused_state_cpy.data = @ptrCast(@alignCast(d.data)); // rollback group 0 (newest)
     fused_state_cpy.slot_stride = if (K > 1) @intCast(d.nb[2] / @sizeOf(f32)) else 0;
+
+    // rs_replay: the next 4 real nodes may store the k, v, g, beta inputs into the pending rows
+    if (gdn.src[6] != null and src(gdn, 3).ne[0] == 1) {
+        var jj = node_idx + skip + 1;
+        var skip_in = skip;
+        var in_dst: [4]?*f32 = undefined;
+        var in_nb2: [4]i64 = undefined;
+        var in_nb3: [4]i64 = undefined;
+        var i: usize = 0;
+        while (i < 4 and jj < cgraph.n_nodes) : (jj += 1) {
+            const n = node(cgraph, jj);
+            if (isViewOrNoop(n)) continue;
+            const in = src(gdn, 1 + i);
+            // the cpy reads the whole input, directly or through a view of the same data
+            const s0: ?*const ggml.impl.ggml_c.ggml_tensor = if (n.src[0] != null) src(n, 0) else null;
+            const whole_in = (s0 != null and s0.? == in) or (s0 != null and s0.?.data == in.data and ggml.types.ggml_are_same_shape(s0.?, in) and
+                ggml.types.ggml_are_same_stride(s0.?, in));
+            if (n.op != ggml.impl.ggml_c.GGML_OP_CPY or (n.flags & ggml.impl.ggml_c.GGML_TENSOR_FLAG_OUTPUT) != 0 or !whole_in) break;
+            const dd = src(n, 1);
+            if (dd.type != ggml.impl.ggml_c.GGML_TYPE_F32 or dd.data == null or !ggml.types.ggml_are_same_shape(dd, in) or
+                dd.nb[0] != @sizeOf(f32) or dd.nb[1] != @as(usize, @bitCast(dd.ne[0])) *% @sizeOf(f32) or
+                dd.nb[2] != @as(usize, @bitCast(dd.ne[0])) *% @as(usize, @bitCast(dd.ne[1])) *% @sizeOf(f32)) break;
+            in_dst[i] = @ptrCast(@alignCast(dd.data));
+            in_nb2[i] = @intCast(dd.nb[2] / @sizeOf(f32));
+            in_nb3[i] = @intCast(dd.nb[3] / @sizeOf(f32));
+            skip_in = jj - node_idx;
+            i += 1;
+        }
+        if (i == 4) {
+            for (0..4) |c| {
+                fused_state_cpy.in_dst[c] = in_dst[c];
+                fused_state_cpy.in_nb2[c] = in_nb2[c];
+                fused_state_cpy.in_nb3[c] = in_nb3[c];
+            }
+            skip = skip_in;
+        }
+    }
+
     return skip;
 }
 
-/// Ports `ggml_cuda_try_ssm_scan_cache_fusion` (ggml-cuda.cu:3542
-/// @b1b770d90): match ssm_scan + the strided cpy that
+/// Ports `ggml_cuda_try_ssm_scan_cache_fusion` (ggml-cuda.cu:3712
+/// @171527522): match ssm_scan + the strided cpy that
 /// scatters its state snapshots into the cache, so the kernel writes them
 /// and skips the cpy. Only the Mamba-2 kernels (the group scan and SSD)
 /// write to the cache, and only for one sequence.
@@ -199,7 +245,7 @@ fn trySsmScanCacheFusion(cgraph: *const ggml.impl.CGraph, node_idx: c_int, fused
 /// table, -1 is the (biased) probs, -2 is not checked.
 const GroupStep = struct { op: ggml.impl.ggml_c.enum_ggml_op, src0: c_int, src1: c_int };
 
-/// Ports `topk_moe_group_pattern` (ggml-cuda.cu:3620 @b1b770d90): expert
+/// Ports `topk_moe_group_pattern` (ggml-cuda.cu:3790 @171527522): expert
 /// group selection from `build_moe_ffn` (`n_expert_groups > 1`).
 const topk_moe_group_pattern = [_]GroupStep{
     .{ .op = ggml.impl.ggml_c.GGML_OP_RESHAPE, .src0 = -1, .src1 = -2 }, //  0: [n_exp_per_group, n_expert_groups, n_tokens]
@@ -218,9 +264,9 @@ const topk_moe_group_pattern = [_]GroupStep{
     .{ .op = ggml.impl.ggml_c.GGML_OP_RESHAPE, .src0 = 12, .src1 = -2 }, // 13: [n_expert, n_tokens]
 };
 
-/// Ports `ggml_cuda_topk_moe_group_fusion` (ggml-cuda.cu:3637 @b1b770d90):
+/// Ports `ggml_cuda_topk_moe_group_fusion` (ggml-cuda.cu:3807 @171527522):
 /// whether `topk_moe_group_pattern` starts at `node_idx` over
-/// `selection`. The `HIP_VERSION < 60300000` arm never compiles here.
+/// `selection`.
 fn topkMoeGroupFusion(cgraph: *const ggml.impl.CGraph, node_idx: c_int, selection: *const ggml.impl.ggml_c.ggml_tensor, args: *ggml.cuda.topk_moe.Args) bool {
     const n_ops: c_int = topk_moe_group_pattern.len;
     if (node_idx + n_ops > cgraph.n_nodes) return false;
@@ -254,7 +300,7 @@ fn topkMoeGroupFusion(cgraph: *const ggml.impl.CGraph, node_idx: c_int, selectio
     return true;
 }
 
-/// Ports `ggml_cuda_topk_moe_fusion` (ggml-cuda.cu:3673 @b1b770d90).
+/// Ports `ggml_cuda_topk_moe_fusion` (ggml-cuda.cu:3838 @171527522).
 pub fn topkMoeFusion(cgraph: *const ggml.impl.CGraph, node_idx_in: c_int, args: *ggml.cuda.topk_moe.Args) bool {
     args.sigmoid = false;
     args.sqrt_softplus = false;
@@ -392,7 +438,7 @@ pub fn topkMoeFusion(cgraph: *const ggml.impl.CGraph, node_idx_in: c_int, args: 
     return true;
 }
 
-/// Ports `ggml_cuda_check_fusion_memory_ranges` (ggml-cuda.cu:3837 @b1b770d90):
+/// Ports `ggml_cuda_check_fusion_memory_ranges` (ggml-cuda.cu:4002 @171527522):
 /// whether the write (out) nodes overwrite the read nodes in operation.
 fn checkFusionMemoryRanges(cgraph: *const ggml.impl.CGraph, node_idx: c_int, node_count: c_int, out_nodes: []const c_int, is_topk_moe: bool) bool {
     const S = struct {
@@ -445,12 +491,12 @@ fn checkFusionMemoryRanges(cgraph: *const ggml.impl.CGraph, node_idx: c_int, nod
     return is_ok;
 }
 
-/// Ports `MOE_WEIGHTED_REDUCTION_MAX_EXPERTS` (ggml-cuda.cu:3903 @b1b770d90).
+/// Ports `MOE_WEIGHTED_REDUCTION_MAX_EXPERTS` (ggml-cuda.cu:4068 @171527522).
 /// The long form spans 2*k + 1 nodes. `ggml_can_fuse_subgraph` accepts at
 /// most 31 nodes, so k <= 15; larger values use the per-operation path.
 const moe_weighted_reduction_max_experts = 15;
 
-/// Ports `ggml_cuda_moe_weighted_reduction_match` (ggml-cuda.cu:3905 @b1b770d90).
+/// Ports `ggml_cuda_moe_weighted_reduction_match` (ggml-cuda.cu:4070 @171527522).
 pub const MoeWeightedReductionMatch = struct {
     experts: ?*const ggml.impl.ggml_c.ggml_tensor = null,
     expert_scale: ?*const ggml.impl.ggml_c.ggml_tensor = null,
@@ -459,7 +505,7 @@ pub const MoeWeightedReductionMatch = struct {
     node_count: c_int = 0,
 };
 
-/// Ports `ggml_cuda_match_moe_weighted_reduction` (ggml-cuda.cu:3913 @b1b770d90),
+/// Ports `ggml_cuda_match_moe_weighted_reduction` (ggml-cuda.cu:4078 @171527522),
 /// with its `split_mul`, `is_weights` and `is_experts` lambdas. The C's
 /// `std::vector`s are bounded by `moe_weighted_reduction_max_experts`, so
 /// they are fixed buffers here.
@@ -590,7 +636,7 @@ fn opsEqual(a: []const ggml.impl.ggml_c.enum_ggml_op, b: []const ggml.impl.ggml_
     return std.mem.eql(ggml.impl.ggml_c.enum_ggml_op, a, b);
 }
 
-/// Ports `ggml_cuda_can_fuse` (ggml-cuda.cu:4046 @b1b770d90). The C's
+/// Ports `ggml_cuda_can_fuse` (ggml-cuda.cu:4211 @171527522). The C's
 /// `NDEBUG`-only assertion on `unary_ops.size()` compiles out.
 fn canFuse(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.impl.ggml_c.enum_ggml_op, unary_ops: []const ggml.impl.ggml_c.enum_ggml_unary_op) bool {
     const mul_mat_bias_glu_ops = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_MUL_MAT, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_MUL_MAT, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_GLU };
@@ -690,6 +736,22 @@ fn canFuse(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.i
 
     if (!ggml.graph.canFuse(cgraph, node_idx, ops)) return false;
 
+    if ((ops.len == 2 or ops.len == 3) and ops[0] == ggml.impl.ggml_c.GGML_OP_NORM and ops[1] == ggml.impl.ggml_c.GGML_OP_MUL) {
+        const norm = node(cgraph, node_idx);
+        const mul = node(cgraph, node_idx + 1);
+        const weight = if (mul.src[0] == norm) src(mul, 1) else src(mul, 0);
+        if (src(norm, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or norm.type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
+            weight.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_vector(weight) or weight.ne[0] != norm.ne[0] or
+            !ggml.types.ggml_is_contiguous(weight)) return false;
+        if (ops.len == 3) {
+            const add = node(cgraph, node_idx + 2);
+            const bias = if (add.src[0] == mul) src(add, 1) else src(add, 0);
+            if (ops[2] != ggml.impl.ggml_c.GGML_OP_ADD or add.type != ggml.impl.ggml_c.GGML_TYPE_F32 or bias.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
+                !ggml.types.ggml_is_vector(bias) or bias.ne[0] != norm.ne[0] or !ggml.types.ggml_is_contiguous(bias)) return false;
+        }
+        return true;
+    }
+
     if ((ops.len == 2 or ops.len == 3) and ops[0] == ggml.impl.ggml_c.GGML_OP_RMS_NORM and ops[1] == ggml.impl.ggml_c.GGML_OP_MUL) {
         const rms_norm = node(cgraph, node_idx);
         const mul = node(cgraph, node_idx + 1);
@@ -697,14 +759,17 @@ fn canFuse(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.i
 
         if (ops.len == 3 and ops[2] == ggml.impl.ggml_c.GGML_OP_ADD) add = node(cgraph, node_idx + 2);
 
-        ggml.impl.assert(src(rms_norm, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32, "rms_norm->src[0]->type == GGML_TYPE_F32");
-        ggml.impl.assert(rms_norm.type == ggml.impl.ggml_c.GGML_TYPE_F32, "rms_norm->type == GGML_TYPE_F32");
+        // the mul operand is a norm weight, which model files store as F32;
+        // the add operand is an F32 bias or a residual with the type of x
+        const t = rms_norm.type;
+        if ((t != ggml.impl.ggml_c.GGML_TYPE_F32 and t != ggml.impl.ggml_c.GGML_TYPE_BF16) or src(rms_norm, 0).type != t) return false;
 
-        //rms norm only supports F32
-        if (src(mul, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or src(mul, 1).type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+        const mul_src = if (mul.src[0] == rms_norm) src(mul, 1) else src(mul, 0);
+        if (mul_src.type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != t) return false;
 
         if (add) |a| {
-            if (src(a, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or src(a, 1).type != ggml.impl.ggml_c.GGML_TYPE_F32 or a.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+            const add_src = if (a.src[0] == mul) src(a, 1) else src(a, 0);
+            if ((add_src.type != ggml.impl.ggml_c.GGML_TYPE_F32 and add_src.type != t) or a.type != t) return false;
         }
 
         //if rms norm is the B operand, then we don't handle broadcast
@@ -724,8 +789,7 @@ fn canFuse(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.i
         const rms_norm = node(cgraph, node_idx);
         const scale = node(cgraph, node_idx + 1);
 
-        ggml.impl.assert(src(rms_norm, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32, "rms_norm->src[0]->type == GGML_TYPE_F32");
-        ggml.impl.assert(rms_norm.type == ggml.impl.ggml_c.GGML_TYPE_F32, "rms_norm->type == GGML_TYPE_F32");
+        if (src(rms_norm, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or rms_norm.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
 
         const bias = ggml.impl.getOpParamsF32(scale, 1);
 
@@ -815,7 +879,7 @@ fn canFuse(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.i
     return false;
 }
 
-/// Ports `ggml_cuda_match_shared_expert` (ggml-cuda.cu:2281 @b1b770d90):
+/// Ports `ggml_cuda_match_shared_expert` (ggml-cuda.cu:2370 @171527522):
 /// whether the routed experts' gate/up/GLU at `routed_idx`
 /// and a shared expert's at `shared_idx` can run as one MMVQ launch --
 /// both pairs fusable, the same quantized weight shape, the shared input
@@ -894,7 +958,7 @@ fn srcOpt(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) ?*const ggml.impl.gg
     return if (t.src[i]) |s| s else null;
 }
 
-/// Ports `ggml_cuda_try_fuse` (ggml-cuda.cu:4338 @b1b770d90): try and fuse
+/// Ports `ggml_cuda_try_fuse` (ggml-cuda.cu:4527 @171527522): try and fuse
 /// nodes, and return the number of nodes to skip. It includes the
 /// `SSM_SCAN -> CPY` cache fusion, beside the gated-delta-net one. The
 /// scale lambdas (#31296, #26048) are in `mulmat.zig`, where
@@ -940,7 +1004,9 @@ pub fn tryFuse(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.CGraph, i
 
     // gated_delta_net -> cpy: scatter recurrent-state snapshots into the cache
     if (nd.op == ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET) {
-        var fused_state_cpy: ggml.cuda.gated_delta_net.FusedCache = undefined;
+        // `data` and `slot_stride` are uninitialized in the C; the `in_*`
+        // members have default initializers (null: not fused).
+        var fused_state_cpy: ggml.cuda.gated_delta_net.FusedCache = .{ .data = undefined, .slot_stride = undefined };
         const nodes_to_skip = tryGdnCacheFusion(cgraph, i, &fused_state_cpy);
         if (nodes_to_skip > 0) {
             ggml.cuda.gated_delta_net.opGatedDeltaNetFusedCache(cuda_ctx, nd, fused_state_cpy);
@@ -1507,6 +1573,16 @@ pub fn tryFuse(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.CGraph, i
     if (canFuse(cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ROPE }, &.{})) {
         ggml.cuda.rope.opRmsNormMulRopeFused(cuda_ctx, nd, node(cgraph, i + 1), node(cgraph, i + 2), null);
         return 2;
+    }
+
+    if (canFuse(cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD }, &.{})) {
+        ggml.cuda.norm.opNorm(cuda_ctx, nd, node(cgraph, i + 1), node(cgraph, i + 2));
+        return 2;
+    }
+
+    if (canFuse(cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_MUL }, &.{})) {
+        ggml.cuda.norm.opNorm(cuda_ctx, nd, node(cgraph, i + 1), null);
+        return 1;
     }
 
     if (canFuse(cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD }, &.{})) {

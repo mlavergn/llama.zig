@@ -10,7 +10,7 @@
 //! `server_chat_convert_anthropic_to_oai`,
 //! `convert_transcriptions_to_chatcmpl` and `server_chat_get_asr_prompt` from
 //! `llama.cpp/tools/server/server-chat.cpp` and
-//! `llama.cpp/tools/server/server-chat.h` (llama.cpp v1.0.0, `b1b770d90`);
+//! `llama.cpp/tools/server/server-chat.h` (llama.cpp v1.1.0, `171527522`);
 //! the file's fourth function, `server_chat_msg_diff_to_json_oaicompat`, is
 //! `result.zig`'s. Each declaration names what it ports and the line it
 //! began at.
@@ -22,6 +22,7 @@
 
 const std = @import("std");
 const llama = @import("llama");
+const mtmd = @import("mtmd");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const json = @import("json");
@@ -67,7 +68,7 @@ fn arrayOf(a: std.mem.Allocator, v: json.Value) common_chat.exception.Error!json
 // the Responses API
 
 /// Ports `server_chat_convert_responses_tools` (server-chat.cpp:6
-/// @b1b770d90): OpenAI Responses API tools as Chat Completions API tools,
+/// @171527522): OpenAI Responses API tools as Chat Completions API tools,
 /// non-function tools skipped.
 ///
 /// Return: owned by `a`.
@@ -101,7 +102,7 @@ pub fn responsesTools(a: std.mem.Allocator, tools_in: *const json.Value) common_
 }
 
 /// Ports `server_chat_convert_responses_to_chatcmpl` (server-chat.cpp:32
-/// @b1b770d90): an OpenAI Responses request as a `/chat/completions` one --
+/// @171527522): an OpenAI Responses request as a `/chat/completions` one --
 /// `instructions` a system message, each input item a message (an output
 /// item, a function call or a reasoning item following an assistant
 /// message merged into it), function tools unwrapped, `max_output_tokens`
@@ -436,7 +437,7 @@ pub fn responsesToChatcmpl(a: std.mem.Allocator, response_body: *const json.Valu
 // the Anthropic Messages API
 
 /// Ports `normalize_anthropic_billing_header` (server-chat.cpp:369
-/// @b1b770d90): the five-character `cch=` stamp of an
+/// @171527522): the five-character `cch=` stamp of an
 /// `x-anthropic-billing-header:` system prompt overwritten with `f`s, so it
 /// does not break prefix caching. Any other prompt is left alone.
 ///
@@ -487,11 +488,12 @@ fn imageUrlOf(a: std.mem.Allocator, source: *const json.Value) common_chat.excep
 }
 
 /// Ports `server_chat_convert_anthropic_to_oai` (server-chat.cpp:391
-/// @b1b770d90): an Anthropic Messages request as a `/chat/completions`
+/// @171527522): an Anthropic Messages request as a `/chat/completions`
 /// one -- the system prompt a message, content blocks as parts, thinking
 /// blocks as reasoning, `tool_use` blocks as tool calls and `tool_result`
 /// blocks as tool messages after their turn; tools, `tool_choice`,
-/// `stop_sequences`, `thinking` and `metadata.user_id` renamed.
+/// `stop_sequences`, `thinking`, `output_config.effort` and
+/// `metadata.user_id` renamed.
 ///
 /// Parameters:
 /// - `a`: an arena; the result is its.
@@ -738,6 +740,15 @@ pub fn anthropicToOai(a: std.mem.Allocator, body: *const json.Value) common_chat
         }
     }
 
+    // Handle Anthropic-specific output_config param
+    if (body.contains("output_config")) {
+        const output_config = try mod.common.jsonValueJson(a, body, "output_config", json.Value.emptyObject());
+        const effort = mod.common.jsonValue(&output_config, "effort", []const u8, "");
+        if (effort.len != 0) {
+            try oai_body.set(a, "reasoning_effort", try json.Value.initString(a, effort));
+        }
+    }
+
     // Handle Anthropic-specific metadata param
     if (body.contains("metadata")) {
         const metadata = try mod.common.jsonValueJson(a, body, "metadata", json.Value.emptyObject());
@@ -790,11 +801,11 @@ pub fn stof(s: []const u8) common_chat.exception.Error!f32 {
     return p.value;
 }
 
-/// Ports `convert_transcriptions_to_chatcmpl` (server-chat.cpp:711
-/// @b1b770d90): a transcription request -- its form fields as JSON, its
+/// Ports `convert_transcriptions_to_chatcmpl` (server-chat.cpp:720
+/// @171527522): a transcription request -- its form fields as JSON, its
 /// uploaded `file` -- as a `/chat/completions` body: the template's ASR
-/// preset as the system and user messages, the prompt ending in the media
-/// marker, and the form's string fields typed.
+/// preset as the system and user messages, the media marker at the end of
+/// the prompt or before it, and the form's string fields typed.
 ///
 /// Parameters:
 /// - `a`: an arena; the result and the file are its.
@@ -829,8 +840,19 @@ pub fn transcriptionsToChatcmpl(
     if (!std.mem.eql(u8, response_format, "json")) {
         return common_chat.exception.throw(error.InvalidArgument, "Only 'json' response_format is supported for transcription", .{});
     }
-    const preset = try common_chat.templates.getAsrPrompt(a, tmpls, language);
-    if (prompt.items.len == 0) {
+    var preset = try common_chat.templates.getAsrPrompt(a, tmpls, language, 0.0, prompt.items);
+    if (preset.needs_audio_length) {
+        const file = out_files.items[0];
+        var meta: mtmd.helper.MediaMeta = undefined;
+        if (mtmd.helper.mtmd_helper_get_media_meta(file.ptr, file.len, mtmd.helper.mtmd_helper_init_opt_default(), &meta) != 0 or
+            meta.type != .audio or meta.duration < 0)
+        {
+            return common_chat.exception.throw(error.InvalidArgument, "the input file is not a supported audio file", .{});
+        }
+        preset = try common_chat.templates.getAsrPrompt(a, tmpls, language, meta.duration, prompt.items);
+    }
+    if (prompt.items.len == 0 or preset.has_context) {
+        prompt.clearRetainingCapacity();
         try prompt.appendSlice(a, preset.user);
     }
     if (language.len != 0 and !preset.has_language) {
@@ -838,7 +860,11 @@ pub fn transcriptionsToChatcmpl(
         const lang = language[0 .. std.mem.indexOfScalar(u8, language, 0) orelse language.len];
         try prompt.print(a, " (language: {s})", .{lang});
     }
-    try prompt.appendSlice(a, mod.common.getMediaMarker());
+    if (preset.media_first) {
+        try prompt.insertSlice(a, 0, mod.common.getMediaMarker());
+    } else {
+        try prompt.appendSlice(a, mod.common.getMediaMarker());
+    }
 
     var messages = json.Value.emptyArray();
     if (preset.system.len != 0) {
@@ -869,11 +895,11 @@ pub fn transcriptionsToChatcmpl(
 // -----------------------------------------------------------------------------
 // the speech API
 
-/// Ports `convert_speech_to_tts` (server-chat.cpp:768 @b1b770d90): an OpenAI
+/// Ports `convert_speech_to_tts` (server-chat.cpp:785 @171527522): an OpenAI
 /// speech request as a `/tts` one -- a custom voice `{"id": ...}` as its
 /// name, `response_format` `wav` or `pcm` (16-bit, `pcm16` in `/tts`),
-/// `stream_format` `audio` as streaming; `speed` other than 1 is refused
-/// and `instructions` ignored with a warning.
+/// `stream_format` `audio` as streaming; `instructions` ignored with a
+/// warning.
 ///
 /// Parameters:
 /// - `a`: an arena; the result is its.
@@ -904,10 +930,6 @@ pub fn speechToTts(a: std.mem.Allocator, inp_body: *const json.Value) common_cha
         return common_chat.exception.throw(error.InvalidArgument, "Only 'audio' stream_format is supported for speech", .{});
     }
 
-    if (mod.common.jsonValue(inp_body, "speed", f64, 1.0) != 1.0) {
-        return common_chat.exception.throw(error.InvalidArgument, "'speed' is not supported for speech", .{});
-    }
-
     if (mod.common.jsonValue(inp_body, "instructions", []const u8, "").len != 0) {
         mod.common.srv(.wrn, "convert_speech_to_tts", "%s", .{@as([*:0]const u8, "'instructions' is not supported for speech and is ignored\n")});
     }
@@ -918,7 +940,7 @@ pub fn speechToTts(a: std.mem.Allocator, inp_body: *const json.Value) common_cha
 // -----------------------------------------------------------------------------
 // the "asr" chat template
 
-/// Ports `server_chat_get_asr_prompt` (server-chat.cpp:804 @b1b770d90):
+/// Ports `server_chat_get_asr_prompt` (server-chat.cpp:817 @171527522):
 /// prompt of the "asr" chat template, live ASR models (e.g. LFM3-Audio live
 /// ASR) transcribe with it; empty if the model has no such template,
 /// `error.RuntimeError` on a template error.

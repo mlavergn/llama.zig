@@ -4,22 +4,22 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/dots3note.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names what it ports and the line it
+//! Ports `llama.cpp/tools/mtmd/models/dots3note.cpp` at v1.1.0
+//! (`171527522`). Each declaration names what it ports and the line it
 //! began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// The `conv_block` lambda (mtmd/models/dots3note.cpp:12 @b1b770d90) of `build`.
+/// The `conv_block` lambda (mtmd/models/dots3note.cpp:12 @171527522) of `build`.
 fn convBlock(ctx0: ?*llama.impl.llama_c.ggml_context, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T) mtmd.graph.T {
     var x = llama.impl.llama_c.ggml_conv_2d(ctx0, w, x_in, 2, 2, 1, 1, 1, 1);
     x = llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_reshape_4d(ctx0, b, 1, 1, mtmd.graph.ne(x, 2), 1));
     return llama.impl.llama_c.ggml_gelu_erf(ctx0, x);
 }
 
-/// The `add_pos` lambda (mtmd/models/dots3note.cpp:40 @b1b770d90) of `build`: partial
+/// The `add_pos` lambda (mtmd/models/dots3note.cpp:40 @171527522) of `build`: partial
 /// rotary, the first half of each head, NEOX style. `ctx` is the positions
 /// tensor.
 fn addPos(ctx: ?*anyopaque, g: *mtmd.graph.Graph, cur: mtmd.graph.T, layer: *const mtmd.model.Layer) mtmd.graph.T {
@@ -28,7 +28,7 @@ fn addPos(ctx: ?*anyopaque, g: *mtmd.graph.Graph, cur: mtmd.graph.T, layer: *con
     return llama.impl.llama_c.ggml_rope_ext(g.ctx0, cur, positions, null, @divTrunc(g.d_head, 2), llama.impl.llama_c.GGML_ROPE_TYPE_NEOX, 0, g.hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
 }
 
-/// Ports `build` (mtmd/models/dots3note.cpp:3 @b1b770d90), a member of
+/// Ports `build` (mtmd/models/dots3note.cpp:3 @171527522), a member of
 /// `mtmd_graph_dots3note_a`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;

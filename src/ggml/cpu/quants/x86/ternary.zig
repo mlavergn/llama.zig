@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.0.0,
-//! `b1b770d90`), the `__AVX2__` arms at lines 1376 and 1508. Each function
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.1.0,
+//! `171527522`), the `__AVX2__` arms at lines 1376 and 1508. Each function
 //! names the C it replaces and the line it began at.
 //!
 //! # Unfused, unlike the rest of the file
@@ -22,7 +22,7 @@ const std = @import("std");
 const ggml = @import("../../../module.zig");
 
 /// The base-3 digit extraction `ggml_vec_dot_tq1_0_q8_K` applies to each
-/// register (arch/x86/quants.c:1440 @b1b770d90): cancel the +1 that the
+/// register (arch/x86/quants.c:1458 @171527522): cancel the +1 that the
 /// average adds so it acts as a halving add, multiply by 3 through two
 /// averages, and keep the top two bits.
 inline fn topTrit(q: ggml.cpu.quants.arch.avx2.m256i) ggml.cpu.quants.arch.avx2.m256i {
@@ -32,7 +32,7 @@ inline fn topTrit(q: ggml.cpu.quants.arch.avx2.m256i) ggml.cpu.quants.arch.avx2.
 }
 
 /// Times nine on bytes, as `ggml_vec_dot_tq1_0_q8_K` writes it
-/// (arch/x86/quants.c:1440 @b1b770d90): a shift by three masked to the
+/// (arch/x86/quants.c:1458 @171527522): a shift by three masked to the
 /// byte, plus the value.
 inline fn times9(q: ggml.cpu.quants.arch.avx2.m256i) ggml.cpu.quants.arch.avx2.m256i {
     return ggml.cpu.quants.arch.avx2.mm256_add_epi8(ggml.cpu.quants.arch.avx2.mm256_and_si256(ggml.cpu.quants.arch.avx2.mm256_slli_epi16(q, 3), ggml.cpu.quants.arch.avx2.mm256_set1_epi8(-8)), q);
@@ -42,7 +42,7 @@ inline fn times9_128(q: ggml.cpu.quants.arch.avx2.m128i) ggml.cpu.quants.arch.av
     return ggml.cpu.quants.arch.avx2.mm_add_epi8(ggml.cpu.quants.arch.avx2.mm_and_si128(ggml.cpu.quants.arch.avx2.mm_slli_epi16(q, 3), ggml.cpu.quants.arch.avx2.mm_set1_epi8(-8)), q);
 }
 
-/// Ports `ggml_vec_dot_tq1_0_q8_K` (arch/x86/quants.c:1440 @b1b770d90), the
+/// Ports `ggml_vec_dot_tq1_0_q8_K` (arch/x86/quants.c:1458 @171527522), the
 /// `__AVX2__` arm.
 ///
 /// Five trits a byte, extracted by multiplying by powers of three and taking
@@ -157,7 +157,7 @@ pub fn ggml_vec_dot_tq1_0_q8_K(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(sumf);
 }
 
-/// Ports `ggml_vec_dot_tq2_0_q8_K` (arch/x86/quants.c:1572 @b1b770d90), the
+/// Ports `ggml_vec_dot_tq2_0_q8_K` (arch/x86/quants.c:1590 @171527522), the
 /// `__AVX2__` arm.
 ///
 /// Four two-bit weights a byte, each plane against its own 32 `q8_K`

@@ -3,8 +3,9 @@
 //
 // Not a port. The form upstream's own `common_peg_arena::save` wrote, read through the arena's
 // public members -- every parser by `get(id)`, the root -- with the rule map, whose libc++ order no
-// caller can see any more, sorted by name. `testing/harness/peg_serialize.zig`
-// writes the same for the port.
+// caller can see any more, sorted by name, and the parsers `save` never knew (tokens, the until
+// branches, a rule's start and rest) member by member, an until's matcher left out: it is built
+// from the delimiters. `testing/harness/peg_serialize.zig` writes the same for the port.
 
 #pragma once
 
@@ -28,6 +29,10 @@ inline common_json harness_peg_variant_json(const common_peg_parser_variant & va
             return json{{"type", "end"}};
         } else if constexpr (std::is_same_v<T, common_peg_literal_parser>) {
             return json{{"type", "literal"}, {"literal", p.literal}};
+        } else if constexpr (std::is_same_v<T, common_peg_token_parser>) {
+            return json{{"type", "token"}, {"token", p.token}, {"piece", p.piece}};
+        } else if constexpr (std::is_same_v<T, common_peg_token_not_parser>) {
+            return json{{"type", "token_not"}, {"tokens", p.tokens}};
         } else if constexpr (std::is_same_v<T, common_peg_sequence_parser>) {
             return json{{"type", "sequence"}, {"children", p.children}};
         } else if constexpr (std::is_same_v<T, common_peg_choice_parser>) {
@@ -52,11 +57,18 @@ inline common_json harness_peg_variant_json(const common_peg_parser_variant & va
         } else if constexpr (std::is_same_v<T, common_peg_string_parser>) {
             return json{{"type", "string"}, {"delimiter", std::string(1, p.delimiter)}};
         } else if constexpr (std::is_same_v<T, common_peg_until_parser>) {
-            return json{{"type", "until"}, {"delimiters", p.delimiters}};
+            // the matcher is built from the branches' delimiters: not written
+            json branches = json::array();
+            for (const auto & b : p.branches) {
+                branches.push_back({{"delimiter", b.delimiter}, {"rest", b.rest}});
+            }
+            return json{{"type", "until"}, {"branches", branches}, {"include", p.include}, {"optional", p.optional},
+                        {"content", p.content}};
         } else if constexpr (std::is_same_v<T, common_peg_schema_parser>) {
             return json{{"type", "schema"}, {"child", p.child}, {"name", p.name}, {"raw", p.raw}};
         } else if constexpr (std::is_same_v<T, common_peg_rule_parser>) {
-            return json{{"type", "rule"}, {"name", p.name}, {"child", p.child}, {"trigger", p.trigger}};
+            return json{{"type", "rule"}, {"name", p.name}, {"child", p.child}, {"trigger", p.trigger},
+                        {"start", p.start}, {"rest", p.rest}};
         } else if constexpr (std::is_same_v<T, common_peg_ref_parser>) {
             return json{{"type", "ref"}, {"name", p.name}};
         } else if constexpr (std::is_same_v<T, common_peg_atomic_parser>) {
@@ -65,8 +77,6 @@ inline common_json harness_peg_variant_json(const common_peg_parser_variant & va
             return json{{"type", "tag"}, {"child", p.child}, {"tag", p.tag}};
         } else if constexpr (std::is_same_v<T, common_peg_gbnf_parser>) {
             return json{{"type", "gbnf"}, {"child", p.child}, {"grammar", p.grammar}};
-        } else if constexpr (std::is_same_v<T, common_peg_ac_parser>) {
-            return json{{"type", "ac"}, {"child", p.child}, {"delimiters", p.delimiters}};
         }
     }, variant);
 }

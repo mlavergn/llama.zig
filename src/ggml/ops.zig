@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.0.0, `b1b770d90`), the section
+//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.1.0, `171527522`), the section
 //! beginning at line 2051. Each function names the C function it replaces and
 //! the line it began at.
 //!
@@ -61,12 +61,12 @@ inline fn binaryOp(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b
 // -----------------------------------------------------------------------------
 // ggml_dup
 
-/// Ports `ggml_dup` (ggml.c:2065 @b1b770d90).
+/// Ports `ggml_dup` (ggml.c:2075 @171527522).
 pub fn ggml_dup(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_DUP, false);
 }
 
-/// Ports `ggml_dup_inplace` (ggml.c:2071 @b1b770d90).
+/// Ports `ggml_dup_inplace` (ggml.c:2081 @171527522).
 pub fn ggml_dup_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_DUP, true);
 }
@@ -74,17 +74,17 @@ pub fn ggml_dup_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tens
 // -----------------------------------------------------------------------------
 // ggml_add
 
-/// Ports `ggml_add` (ggml.c:2095 @b1b770d90).
+/// Ports `ggml_add` (ggml.c:2105 @171527522).
 pub fn ggml_add(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_ADD, false);
 }
 
-/// Ports `ggml_add_inplace` (ggml.c:2102 @b1b770d90).
+/// Ports `ggml_add_inplace` (ggml.c:2112 @171527522).
 pub fn ggml_add_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_ADD, true);
 }
 
-/// Ports `ggml_add_cast` (ggml.c:2134 @b1b770d90).
+/// Ports `ggml_add_cast` (ggml.c:2144 @171527522).
 ///
 /// Adds and changes type in one node, so a quantized weight can accumulate
 /// into a wider gradient without a separate cast. Only quantized, f16, and
@@ -104,7 +104,7 @@ pub fn ggml_add_cast(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor,
     return result;
 }
 
-/// Ports `ggml_add_id` (ggml.c:2142 @b1b770d90).
+/// Ports `ggml_add_id` (ggml.c:2152 @171527522).
 ///
 /// Adds a row of `b` selected per position by `ids`, which is how mixture-of-
 /// experts biases are applied without materialising the full bias tensor.
@@ -125,7 +125,7 @@ pub fn ggml_add_id(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b
 // -----------------------------------------------------------------------------
 // ggml_acc
 
-/// Ports `ggml_acc_impl` (ggml.c:2165 @b1b770d90).
+/// Ports `ggml_acc_impl` (ggml.c:2175 @171527522).
 ///
 /// Accumulates `b` into a strided window of `a`. The strides and offset go
 /// into `op_params` as i32, which is what the C writes even though the
@@ -162,12 +162,12 @@ pub fn accImpl(
     return result;
 }
 
-/// Ports `ggml_acc` (ggml.c:2192 @b1b770d90).
+/// Ports `ggml_acc` (ggml.c:2202 @171527522).
 pub fn ggml_acc(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, nb1: usize, nb2: usize, nb3: usize, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return accImpl(ctx, a, b, nb1, nb2, nb3, offset, false);
 }
 
-/// Ports `ggml_acc_inplace` (ggml.c:2203 @b1b770d90).
+/// Ports `ggml_acc_inplace` (ggml.c:2213 @171527522).
 pub fn ggml_acc_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, nb1: usize, nb2: usize, nb3: usize, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return accImpl(ctx, a, b, nb1, nb2, nb3, offset, true);
 }
@@ -175,7 +175,7 @@ pub fn ggml_acc_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tens
 // -----------------------------------------------------------------------------
 // Elementwise binaries
 
-/// Ports `ggml_add_impl` (ggml.c:2079 @b1b770d90) and `ggml_sub_impl` (ggml.c:2216 @b1b770d90).
+/// Ports `ggml_add_impl` (ggml.c:2089 @171527522) and `ggml_sub_impl` (ggml.c:2226 @171527522).
 ///
 /// The C keeps these as separate static helpers; both are `binaryOp` with a
 /// different op, and the wrappers above already go through it. They exist
@@ -185,37 +185,37 @@ pub fn addImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *m
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_ADD, inplace);
 }
 
-/// Ports `ggml_sub_impl` (ggml.c:2216 @b1b770d90). See `addImpl`.
+/// Ports `ggml_sub_impl` (ggml.c:2226 @171527522). See `addImpl`.
 pub fn subImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, inplace: bool) *mod.impl.ggml_c.ggml_tensor {
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_SUB, inplace);
 }
 
-/// Ports `ggml_sub` (ggml.c:2232 @b1b770d90).
+/// Ports `ggml_sub` (ggml.c:2242 @171527522).
 pub fn ggml_sub(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_SUB, false);
 }
 
-/// Ports `ggml_sub_inplace` (ggml.c:2239 @b1b770d90).
+/// Ports `ggml_sub_inplace` (ggml.c:2249 @171527522).
 pub fn ggml_sub_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_SUB, true);
 }
 
-/// Ports `ggml_mul` (ggml.c:2264 @b1b770d90).
+/// Ports `ggml_mul` (ggml.c:2274 @171527522).
 pub fn ggml_mul(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_MUL, false);
 }
 
-/// Ports `ggml_mul_inplace` (ggml.c:2271 @b1b770d90).
+/// Ports `ggml_mul_inplace` (ggml.c:2281 @171527522).
 pub fn ggml_mul_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_MUL, true);
 }
 
-/// Ports `ggml_div` (ggml.c:2296 @b1b770d90).
+/// Ports `ggml_div` (ggml.c:2306 @171527522).
 pub fn ggml_div(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_DIV, false);
 }
 
-/// Ports `ggml_div_inplace` (ggml.c:2303 @b1b770d90).
+/// Ports `ggml_div_inplace` (ggml.c:2313 @171527522).
 pub fn ggml_div_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return binaryOp(ctx, a, b, mod.impl.ggml_c.GGML_OP_DIV, true);
 }
@@ -226,52 +226,52 @@ pub fn ggml_div_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tens
 // These predate `GGML_OP_UNARY` and keep dedicated op codes, unlike the
 // activations further down which share one.
 
-/// Ports `ggml_sqr` (ggml.c:2324 @b1b770d90).
+/// Ports `ggml_sqr` (ggml.c:2334 @171527522).
 pub fn ggml_sqr(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_SQR, false);
 }
 
-/// Ports `ggml_sqr_inplace` (ggml.c:2330 @b1b770d90).
+/// Ports `ggml_sqr_inplace` (ggml.c:2340 @171527522).
 pub fn ggml_sqr_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_SQR, true);
 }
 
-/// Ports `ggml_sqrt` (ggml.c:2350 @b1b770d90).
+/// Ports `ggml_sqrt` (ggml.c:2360 @171527522).
 pub fn ggml_sqrt(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_SQRT, false);
 }
 
-/// Ports `ggml_sqrt_inplace` (ggml.c:2356 @b1b770d90).
+/// Ports `ggml_sqrt_inplace` (ggml.c:2366 @171527522).
 pub fn ggml_sqrt_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_SQRT, true);
 }
 
-/// Ports `ggml_log` (ggml.c:2376 @b1b770d90).
+/// Ports `ggml_log` (ggml.c:2386 @171527522).
 pub fn ggml_log(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_LOG, false);
 }
 
-/// Ports `ggml_log_inplace` (ggml.c:2382 @b1b770d90).
+/// Ports `ggml_log_inplace` (ggml.c:2392 @171527522).
 pub fn ggml_log_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_LOG, true);
 }
 
-/// Ports `ggml_sin` (ggml.c:2426 @b1b770d90).
+/// Ports `ggml_sin` (ggml.c:2436 @171527522).
 pub fn ggml_sin(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_SIN, false);
 }
 
-/// Ports `ggml_sin_inplace` (ggml.c:2432 @b1b770d90).
+/// Ports `ggml_sin_inplace` (ggml.c:2442 @171527522).
 pub fn ggml_sin_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_SIN, true);
 }
 
-/// Ports `ggml_cos` (ggml.c:2452 @b1b770d90).
+/// Ports `ggml_cos` (ggml.c:2462 @171527522).
 pub fn ggml_cos(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_COS, false);
 }
 
-/// Ports `ggml_cos_inplace` (ggml.c:2458 @b1b770d90).
+/// Ports `ggml_cos_inplace` (ggml.c:2468 @171527522).
 pub fn ggml_cos_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryOp(ctx, a, mod.impl.ggml_c.GGML_OP_COS, true);
 }
@@ -279,7 +279,7 @@ pub fn ggml_cos_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tens
 // -----------------------------------------------------------------------------
 // Reductions
 
-/// Ports `ggml_sum` (ggml.c:2466 @b1b770d90).
+/// Ports `ggml_sum` (ggml.c:2476 @171527522).
 ///
 /// Collapses every dimension to a single element, keeping the input's type.
 pub fn ggml_sum(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -289,7 +289,7 @@ pub fn ggml_sum(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) call
     return result;
 }
 
-/// Ports `ggml_sum_rows` (ggml.c:2479 @b1b770d90).
+/// Ports `ggml_sum_rows` (ggml.c:2489 @171527522).
 ///
 /// Collapses only dimension 0, so a matrix becomes a column.
 pub fn ggml_sum_rows(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -302,7 +302,7 @@ pub fn ggml_sum_rows(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor)
     return result;
 }
 
-/// Ports `ggml_cumsum` (ggml.c:2497 @b1b770d90).
+/// Ports `ggml_cumsum` (ggml.c:2507 @171527522).
 pub fn ggml_cumsum(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     mod.impl.assert(a.type == mod.impl.ggml_c.GGML_TYPE_F32, "a->type == GGML_TYPE_F32");
     const result = mod.context.ggml_dup_tensor(ctx, a);
@@ -311,7 +311,7 @@ pub fn ggml_cumsum(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) c
     return result;
 }
 
-/// Ports `ggml_mean` (ggml.c:2512 @b1b770d90).
+/// Ports `ggml_mean` (ggml.c:2522 @171527522).
 ///
 /// Always f32 out, whatever went in, because the division needs a float.
 pub fn ggml_mean(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -322,7 +322,7 @@ pub fn ggml_mean(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) cal
     return result;
 }
 
-/// Ports `ggml_argmax` (ggml.c:2526 @b1b770d90).
+/// Ports `ggml_argmax` (ggml.c:2536 @171527522).
 ///
 /// Index of the largest element in each row, so the result is i32 and one
 /// element per row.
@@ -336,7 +336,7 @@ pub fn ggml_argmax(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) c
     return result;
 }
 
-/// Ports `ggml_count_equal` (ggml.c:2542 @b1b770d90).
+/// Ports `ggml_count_equal` (ggml.c:2552 @171527522).
 ///
 /// i64 out, because the count can exceed what i32 holds for a large tensor.
 pub fn ggml_count_equal(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -352,7 +352,7 @@ pub fn ggml_count_equal(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tens
 // -----------------------------------------------------------------------------
 // Broadcasting and concatenation
 
-/// Ports `ggml_repeat` (ggml.c:2559 @b1b770d90).
+/// Ports `ggml_repeat` (ggml.c:2569 @171527522).
 ///
 /// Tiles `a` up to `b`'s shape. `b` supplies only the shape; it is not a source
 /// of the node, so it does not create a graph dependency.
@@ -365,7 +365,7 @@ pub fn ggml_repeat(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b
     return result;
 }
 
-/// Ports `ggml_repeat_4d` (ggml.c:2573 @b1b770d90).
+/// Ports `ggml_repeat_4d` (ggml.c:2583 @171527522).
 ///
 /// Same as `ggml_repeat` with the target shape given directly. The check is
 /// spelled out rather than reusing `ggml_can_repeat`, since there is no tensor
@@ -384,7 +384,7 @@ pub fn ggml_repeat_4d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor
     return result;
 }
 
-/// Ports `ggml_repeat_back` (ggml.c:2595 @b1b770d90).
+/// Ports `ggml_repeat_back` (ggml.c:2605 @171527522).
 ///
 /// The gradient of `ggml_repeat`: sums the tiles back down.
 pub fn ggml_repeat_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -396,7 +396,7 @@ pub fn ggml_repeat_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tens
     return result;
 }
 
-/// Ports `ggml_concat` (ggml.c:2611 @b1b770d90).
+/// Ports `ggml_concat` (ggml.c:2621 @171527522).
 ///
 /// Joins along `dim`; every other dimension must match exactly.
 pub fn ggml_concat(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, dim: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -573,7 +573,7 @@ test "acc records its strides and offset in op_params" {
 // bodies are generated from a table and exported under the C names, so the
 // mapping from symbol to activation is stated once and cannot drift.
 
-/// Ports `ggml_unary_impl` (ggml.c:5944 @b1b770d90).
+/// Ports `ggml_unary_impl` (ggml.c:5996 @171527522).
 fn unaryActivation(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, op: mod.impl.ggml_c.enum_ggml_unary_op, inplace: bool) *mod.impl.ggml_c.ggml_tensor {
     mod.impl.assert(mod.types.ggml_is_contiguous_rows(a), "ggml_is_contiguous_rows(a)");
 
@@ -585,12 +585,12 @@ fn unaryActivation(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, o
     return result;
 }
 
-/// Ports `ggml_unary` (ggml.c:5961 @b1b770d90).
+/// Ports `ggml_unary` (ggml.c:6013 @171527522).
 pub fn ggml_unary(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, op: mod.impl.ggml_c.enum_ggml_unary_op) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryActivation(ctx, a, op, false);
 }
 
-/// Ports `ggml_unary_inplace` (ggml.c:5968 @b1b770d90).
+/// Ports `ggml_unary_inplace` (ggml.c:6020 @171527522).
 pub fn ggml_unary_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, op: mod.impl.ggml_c.enum_ggml_unary_op) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return unaryActivation(ctx, a, op, true);
 }
@@ -676,7 +676,7 @@ pub const unary = struct {
     pub const sigmoid = activationWrapper(mod.impl.ggml_c.GGML_UNARY_OP_SIGMOID, false);
 };
 
-/// Ports `ggml_xielu` (ggml.c:2827 @b1b770d90).
+/// Ports `ggml_xielu` (ggml.c:2837 @171527522).
 ///
 /// The only activation with parameters of its own. `alpha_n` and `alpha_p`
 /// arrive raw and are passed through softplus here, at graph-build time, so
@@ -695,10 +695,29 @@ pub fn ggml_xielu(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, al
     return result;
 }
 
-/// Ports `ggml_silu_back` (ggml.c:2850 @b1b770d90).
+/// Ports `ggml_silu_back` (ggml.c:2860 @171527522).
 pub fn ggml_silu_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const result = mod.context.ggml_dup_tensor(ctx, a);
     result.op = mod.impl.ggml_c.GGML_OP_SILU_BACK;
+    result.src[0] = a;
+    result.src[1] = b;
+    return result;
+}
+
+/// Ports `ggml_sigmoid_back` (ggml.c:2875 @171527522).
+///
+/// The gradient of a sigmoid: `a` is the incoming gradient dy, `b` the
+/// sigmoid's input x.
+///
+/// Parameters:
+/// - `ctx`: the context the result is allocated in.
+/// - `a`: dy.
+/// - `b`: x.
+///
+/// Return: a new tensor shaped like `a`, owned by `ctx`.
+pub fn ggml_sigmoid_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
+    const result = mod.context.ggml_dup_tensor(ctx, a);
+    result.op = mod.impl.ggml_c.GGML_OP_SIGMOID_BACK;
     result.src[0] = a;
     result.src[1] = b;
     return result;
@@ -711,7 +730,7 @@ pub fn ggml_silu_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor
 // other, and so halves that dimension. The `_split` forms take the two halves
 // as separate tensors instead, in which case the shape is unchanged.
 
-/// Ports `ggml_glu_impl` (ggml.c:2895 @b1b770d90).
+/// Ports `ggml_glu_impl` (ggml.c:2920 @171527522).
 fn gluImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: ?*mod.impl.ggml_c.ggml_tensor, op: mod.impl.ggml_c.enum_ggml_glu_op, swapped: bool) *mod.impl.ggml_c.ggml_tensor {
     mod.impl.assert(mod.types.ggml_is_contiguous_1(a), "ggml_is_contiguous_1(a)");
 
@@ -738,12 +757,12 @@ fn gluImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: ?*mod.
     return result;
 }
 
-/// Ports `ggml_glu` (ggml.c:2978 @b1b770d90).
+/// Ports `ggml_glu` (ggml.c:3003 @171527522).
 pub fn ggml_glu(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, op: mod.impl.ggml_c.enum_ggml_glu_op, swapped: bool) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return gluImpl(ctx, a, null, op, swapped);
 }
 
-/// Ports `ggml_glu_split` (ggml.c:2986 @b1b770d90).
+/// Ports `ggml_glu_split` (ggml.c:3011 @171527522).
 pub fn ggml_glu_split(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, op: mod.impl.ggml_c.enum_ggml_glu_op) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return gluImpl(ctx, a, b, op, false);
 }
@@ -937,7 +956,7 @@ pub const norms = .{
     .{ "ggml_l2_norm_inplace", mod.impl.ggml_c.GGML_OP_L2_NORM, true },
 };
 
-/// Ports `ggml_rms_norm_back` (ggml.c:3187 @b1b770d90).
+/// Ports `ggml_rms_norm_back` (ggml.c:3212 @171527522).
 pub fn ggml_rms_norm_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, eps: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const result = mod.context.ggml_dup_tensor(ctx, a);
     mod.impl.setOpParamsValue(result, eps);
@@ -947,7 +966,7 @@ pub fn ggml_rms_norm_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_te
     return result;
 }
 
-/// Ports `ggml_group_norm_impl` (ggml.c:3205 @b1b770d90).
+/// Ports `ggml_group_norm_impl` (ggml.c:3230 @171527522).
 fn groupNormImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, n_groups: c_int, eps: f32, inplace: bool) *mod.impl.ggml_c.ggml_tensor {
     const result = dupOrView(ctx, a, inplace);
     mod.impl.setOpParamsI32(result, 0, n_groups);
@@ -957,12 +976,12 @@ fn groupNormImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, n_g
     return result;
 }
 
-/// Ports `ggml_group_norm` (ggml.c:3222 @b1b770d90).
+/// Ports `ggml_group_norm` (ggml.c:3247 @171527522).
 pub fn ggml_group_norm(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, n_groups: c_int, eps: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return groupNormImpl(ctx, a, n_groups, eps, false);
 }
 
-/// Ports `ggml_group_norm_inplace` (ggml.c:3230 @b1b770d90).
+/// Ports `ggml_group_norm_inplace` (ggml.c:3255 @171527522).
 pub fn ggml_group_norm_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, n_groups: c_int, eps: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return groupNormImpl(ctx, a, n_groups, eps, true);
 }
@@ -970,7 +989,7 @@ pub fn ggml_group_norm_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.gg
 // -----------------------------------------------------------------------------
 // Precision
 
-/// Ports `ggml_prec_set_acc` (ggml.c:3271 @b1b770d90).
+/// Ports `ggml_prec_set_acc` (ggml.c:3296 @171527522).
 ///
 /// Records the minimum accumulator precision in the op's own slot: 0 for a
 /// matmul, 3 for flash attention, where the slots before it hold the scale,
@@ -984,7 +1003,7 @@ pub fn ggml_prec_set_acc(a: *mod.impl.ggml_c.ggml_tensor, prec: mod.impl.ggml_c.
     return true;
 }
 
-/// Ports `ggml_prec_set_src` (ggml.c:3295 @b1b770d90).
+/// Ports `ggml_prec_set_src` (ggml.c:3320 @171527522).
 ///
 /// Only a matmul's `src[1]` has a slot (op_params 3), so any other op or
 /// source index is refused.
@@ -1001,7 +1020,7 @@ pub fn ggml_prec_set_src(a: *mod.impl.ggml_c.ggml_tensor, prec: mod.impl.ggml_c.
     return true;
 }
 
-/// Ports `ggml_prec_get_acc` (ggml.c:3320 @b1b770d90).
+/// Ports `ggml_prec_get_acc` (ggml.c:3345 @171527522).
 pub fn ggml_prec_get_acc(a: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) mod.impl.ggml_c.enum_ggml_prec {
     return switch (a.op) {
         mod.impl.ggml_c.GGML_OP_MUL_MAT, mod.impl.ggml_c.GGML_OP_MUL_MAT_ID => @intCast(mod.impl.getOpParamsI32(a, 0)),
@@ -1010,7 +1029,7 @@ pub fn ggml_prec_get_acc(a: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) mod
     };
 }
 
-/// Ports `ggml_prec_get_src` (ggml.c:3333 @b1b770d90).
+/// Ports `ggml_prec_get_src` (ggml.c:3358 @171527522).
 pub fn ggml_prec_get_src(a: *const mod.impl.ggml_c.ggml_tensor, idx: c_int) callconv(.c) mod.impl.ggml_c.enum_ggml_prec {
     mod.impl.assert(idx >= 0 and idx < mod.impl.ggml_c.GGML_MAX_SRC, "idx >= 0 && idx < GGML_MAX_SRC");
 
@@ -1026,7 +1045,7 @@ pub fn ggml_prec_get_src(a: *const mod.impl.ggml_c.ggml_tensor, idx: c_int) call
 // -----------------------------------------------------------------------------
 // Matrix multiplication
 
-/// Ports `ggml_can_mul_mat` (ggml.c:3352 @b1b770d90).
+/// Ports `ggml_can_mul_mat` (ggml.c:3377 @171527522).
 ///
 /// The shared dimension must match exactly; the batch dimensions of `t0` need
 /// only divide `t1`'s, so a single weight matrix broadcasts over a batch.
@@ -1037,7 +1056,7 @@ fn canMulMat(t0: *const mod.impl.ggml_c.ggml_tensor, t1: *const mod.impl.ggml_c.
         @rem(t1.ne[3], t0.ne[3]) == 0;
 }
 
-/// Ports `ggml_mul_mat` (ggml.c:3360 @b1b770d90).
+/// Ports `ggml_mul_mat` (ggml.c:3385 @171527522).
 ///
 /// Always f32 out, whatever the input types, because that is what the backends
 /// accumulate in. Note `a` is the weight and is indexed by its second
@@ -1054,13 +1073,13 @@ pub fn ggml_mul_mat(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
     return result;
 }
 
-/// Ports `ggml_mul_mat_set_hint` (ggml.c:3377 @b1b770d90).
+/// Ports `ggml_mul_mat_set_hint` (ggml.c:3402 @171527522).
 pub fn ggml_mul_mat_set_hint(a: *mod.impl.ggml_c.ggml_tensor, hint: mod.impl.ggml_c.enum_ggml_op_hint) callconv(.c) void {
     mod.impl.assert(a.op == mod.impl.ggml_c.GGML_OP_MUL_MAT, "a->op == GGML_OP_MUL_MAT");
     mod.impl.setOpParamsI32(a, 1, @intCast(hint));
 }
 
-/// Ports `ggml_mul_mat_id` (ggml.c:3403 @b1b770d90).
+/// Ports `ggml_mul_mat_id` (ggml.c:3428 @171527522).
 ///
 /// Mixture-of-experts matmul: `ids` selects which expert matrix in `as` each
 /// row of `b` goes through, so the experts are never materialised as one big
@@ -1094,7 +1113,7 @@ pub fn ggml_mul_mat_id(ctx: *mod.context.Context, as: *mod.impl.ggml_c.ggml_tens
     return result;
 }
 
-/// Ports `ggml_can_out_prod` (ggml.c:3431 @b1b770d90).
+/// Ports `ggml_can_out_prod` (ggml.c:3456 @171527522).
 fn canOutProd(t0: *const mod.impl.ggml_c.ggml_tensor, t1: *const mod.impl.ggml_c.ggml_tensor) bool {
     comptime std.debug.assert(mod.impl.ggml_c.GGML_MAX_DIMS == 4);
     return t0.ne[1] == t1.ne[1] and
@@ -1102,7 +1121,7 @@ fn canOutProd(t0: *const mod.impl.ggml_c.ggml_tensor, t1: *const mod.impl.ggml_c
         @rem(t1.ne[3], t0.ne[3]) == 0;
 }
 
-/// Ports `ggml_out_prod` (ggml.c:3439 @b1b770d90).
+/// Ports `ggml_out_prod` (ggml.c:3464 @171527522).
 pub fn ggml_out_prod(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     mod.impl.assert(canOutProd(a, b), "ggml_can_out_prod(a, b)");
     mod.impl.assert(!mod.types.ggml_is_transposed(a), "!ggml_is_transposed(a)");
@@ -1119,7 +1138,7 @@ pub fn ggml_out_prod(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor,
 // -----------------------------------------------------------------------------
 // Scaling
 
-/// Ports `ggml_scale_impl` (ggml.c:3459 @b1b770d90).
+/// Ports `ggml_scale_impl` (ggml.c:3484 @171527522).
 ///
 /// Computes `s * x + b`, so the bias is part of the same node rather than a
 /// separate add.
@@ -1134,22 +1153,22 @@ pub fn scaleImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, s: 
     return result;
 }
 
-/// Ports `ggml_scale` (ggml.c:3478 @b1b770d90).
+/// Ports `ggml_scale` (ggml.c:3503 @171527522).
 pub fn ggml_scale(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, s: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return scaleImpl(ctx, a, s, 0.0, false);
 }
 
-/// Ports `ggml_scale_inplace` (ggml.c:3485 @b1b770d90).
+/// Ports `ggml_scale_inplace` (ggml.c:3510 @171527522).
 pub fn ggml_scale_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, s: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return scaleImpl(ctx, a, s, 0.0, true);
 }
 
-/// Ports `ggml_scale_bias` (ggml.c:3492 @b1b770d90).
+/// Ports `ggml_scale_bias` (ggml.c:3517 @171527522).
 pub fn ggml_scale_bias(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, s: f32, b: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return scaleImpl(ctx, a, s, b, false);
 }
 
-/// Ports `ggml_scale_bias_inplace` (ggml.c:3500 @b1b770d90).
+/// Ports `ggml_scale_bias_inplace` (ggml.c:3525 @171527522).
 pub fn ggml_scale_bias_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, s: f32, b: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return scaleImpl(ctx, a, s, b, true);
 }
@@ -1253,7 +1272,7 @@ test "out_prod widens rather than contracts" {
 // -----------------------------------------------------------------------------
 // Writing into a tensor
 
-/// Ports `ggml_set_impl` (ggml.c:3510 @b1b770d90).
+/// Ports `ggml_set_impl` (ggml.c:3535 @171527522).
 ///
 /// Writes `b` into a strided window of `a`. The offset is capped at 2^30
 /// because it is stored as an i32 in `op_params`, and the C asserts that
@@ -1285,34 +1304,34 @@ fn setImpl(
     return result;
 }
 
-/// Ports `ggml_set` (ggml.c:3535 @b1b770d90).
+/// Ports `ggml_set` (ggml.c:3560 @171527522).
 pub fn ggml_set(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, nb1: usize, nb2: usize, nb3: usize, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return setImpl(ctx, a, b, nb1, nb2, nb3, offset, false);
 }
 
-/// Ports `ggml_set_inplace` (ggml.c:3546 @b1b770d90).
+/// Ports `ggml_set_inplace` (ggml.c:3571 @171527522).
 pub fn ggml_set_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, nb1: usize, nb2: usize, nb3: usize, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return setImpl(ctx, a, b, nb1, nb2, nb3, offset, true);
 }
 
-/// Ports `ggml_set_1d` (ggml.c:3557 @b1b770d90).
+/// Ports `ggml_set_1d` (ggml.c:3582 @171527522).
 ///
 /// Takes `a`'s own strides, so the window is a contiguous run.
 pub fn ggml_set_1d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return setImpl(ctx, a, b, a.nb[1], a.nb[2], a.nb[3], offset, false);
 }
 
-/// Ports `ggml_set_1d_inplace` (ggml.c:3565 @b1b770d90).
+/// Ports `ggml_set_1d_inplace` (ggml.c:3590 @171527522).
 pub fn ggml_set_1d_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return setImpl(ctx, a, b, a.nb[1], a.nb[2], a.nb[3], offset, true);
 }
 
-/// Ports `ggml_set_2d` (ggml.c:3573 @b1b770d90).
+/// Ports `ggml_set_2d` (ggml.c:3598 @171527522).
 pub fn ggml_set_2d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, nb1: usize, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return setImpl(ctx, a, b, nb1, a.nb[2], a.nb[3], offset, false);
 }
 
-/// Ports `ggml_set_2d_inplace` (ggml.c:3582 @b1b770d90).
+/// Ports `ggml_set_2d_inplace` (ggml.c:3607 @171527522).
 pub fn ggml_set_2d_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, nb1: usize, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return setImpl(ctx, a, b, nb1, a.nb[2], a.nb[3], offset, true);
 }
@@ -1324,7 +1343,7 @@ pub fn ggml_set_2d_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_t
 // copy. All three exist because a view can have any strides, and most kernels
 // need contiguous input.
 
-/// Ports `ggml_cpy_impl` (ggml.c:3593 @b1b770d90).
+/// Ports `ggml_cpy_impl` (ggml.c:3618 @171527522).
 ///
 /// The result is a view of the destination, not of the source: the node writes
 /// into `b`'s storage.
@@ -1344,12 +1363,12 @@ fn cpyImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.i
     return result;
 }
 
-/// Ports `ggml_cpy` (ggml.c:3614 @b1b770d90).
+/// Ports `ggml_cpy` (ggml.c:3639 @171527522).
 pub fn ggml_cpy(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return cpyImpl(ctx, a, b);
 }
 
-/// Ports `ggml_cast` (ggml.c:3621 @b1b770d90).
+/// Ports `ggml_cast` (ggml.c:3646 @171527522).
 ///
 /// Note `src[1]` points at the result itself. The C flags this as looking
 /// redundant but required: some backends read `src[1]` as the destination, and
@@ -1364,7 +1383,7 @@ pub fn ggml_cast(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, t: 
     return result;
 }
 
-/// Ports `ggml_cont_impl` (ggml.c:3638 @b1b770d90).
+/// Ports `ggml_cont_impl` (ggml.c:3663 @171527522).
 fn contImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) *mod.impl.ggml_c.ggml_tensor {
     const result = mod.context.ggml_dup_tensor(ctx, a);
     _ = mod.context.ggml_format_name(result, "%s (cont)", &a.name);
@@ -1374,12 +1393,12 @@ fn contImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) *mod.imp
     return result;
 }
 
-/// Ports `ggml_cont` (ggml.c:3650 @b1b770d90).
+/// Ports `ggml_cont` (ggml.c:3675 @171527522).
 pub fn ggml_cont(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return contImpl(ctx, a);
 }
 
-/// Ports `ggml_cont_4d` (ggml.c:3681 @b1b770d90).
+/// Ports `ggml_cont_4d` (ggml.c:3706 @171527522).
 ///
 /// Makes contiguous and reshapes in one node. The element count must be
 /// preserved; only the layout changes.
@@ -1394,17 +1413,17 @@ pub fn ggml_cont_4d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
     return result;
 }
 
-/// Ports `ggml_cont_1d` (ggml.c:3657 @b1b770d90).
+/// Ports `ggml_cont_1d` (ggml.c:3682 @171527522).
 pub fn ggml_cont_1d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ggml_cont_4d(ctx, a, ne0, 1, 1, 1);
 }
 
-/// Ports `ggml_cont_2d` (ggml.c:3664 @b1b770d90).
+/// Ports `ggml_cont_2d` (ggml.c:3689 @171527522).
 pub fn ggml_cont_2d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64, ne1: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ggml_cont_4d(ctx, a, ne0, ne1, 1, 1);
 }
 
-/// Ports `ggml_cont_3d` (ggml.c:3672 @b1b770d90).
+/// Ports `ggml_cont_3d` (ggml.c:3697 @171527522).
 pub fn ggml_cont_3d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64, ne1: i64, ne2: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ggml_cont_4d(ctx, a, ne0, ne1, ne2, 1);
 }
@@ -1415,7 +1434,7 @@ pub fn ggml_cont_3d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
 // A reshape is a view with different extents, so it requires contiguous input
 // and costs nothing at run time. `cont_*` is the version that copies.
 
-/// Ports `ggml_reshape` (ggml.c:3701 @b1b770d90).
+/// Ports `ggml_reshape` (ggml.c:3726 @171527522).
 ///
 /// `b` supplies only the shape, and may itself be non-contiguous; it is not a
 /// source of the node.
@@ -1450,25 +1469,25 @@ fn reshapeWrapper(comptime n: usize) fn (*mod.context.Context, *mod.impl.ggml_c.
     }.f;
 }
 
-/// Ports `ggml_reshape_1d` (ggml.c:3718 @b1b770d90).
+/// Ports `ggml_reshape_1d` (ggml.c:3743 @171527522).
 pub fn ggml_reshape_1d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ne0};
     return reshapeWrapper(1)(ctx, a, &ne);
 }
 
-/// Ports `ggml_reshape_2d` (ggml.c:3735 @b1b770d90).
+/// Ports `ggml_reshape_2d` (ggml.c:3760 @171527522).
 pub fn ggml_reshape_2d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64, ne1: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ ne0, ne1 };
     return reshapeWrapper(2)(ctx, a, &ne);
 }
 
-/// Ports `ggml_reshape_3d` (ggml.c:3753 @b1b770d90).
+/// Ports `ggml_reshape_3d` (ggml.c:3778 @171527522).
 pub fn ggml_reshape_3d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64, ne1: i64, ne2: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ ne0, ne1, ne2 };
     return reshapeWrapper(3)(ctx, a, &ne);
 }
 
-/// Ports `ggml_reshape_4d` (ggml.c:3772 @b1b770d90).
+/// Ports `ggml_reshape_4d` (ggml.c:3797 @171527522).
 pub fn ggml_reshape_4d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64, ne1: i64, ne2: i64, ne3: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ ne0, ne1, ne2, ne3 };
     return reshapeWrapper(4)(ctx, a, &ne);
@@ -1480,7 +1499,7 @@ pub fn ggml_reshape_4d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tenso
 // Unlike `ggml_view_tensor`, which copies the source's strides, these take the
 // strides explicitly, so a view can stride over a subset of its source.
 
-/// Ports `ggml_view_impl` (ggml.c:3792 @b1b770d90).
+/// Ports `ggml_view_impl` (ggml.c:3817 @171527522).
 ///
 /// The byte offset goes into `op_params` as a `size_t`, not an i32, so views
 /// are not subject to the 2^30 limit `ggml_set` has.
@@ -1498,13 +1517,13 @@ fn viewImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, n_dims: 
     return result;
 }
 
-/// Ports `ggml_view_1d` (ggml.c:3815 @b1b770d90).
+/// Ports `ggml_view_1d` (ggml.c:3840 @171527522).
 pub fn ggml_view_1d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ne0};
     return viewImpl(ctx, a, 1, &ne, null, offset);
 }
 
-/// Ports `ggml_view_2d` (ggml.c:3827 @b1b770d90).
+/// Ports `ggml_view_2d` (ggml.c:3852 @171527522).
 ///
 /// Only `nb1` is given; the higher strides follow from it, which is what makes
 /// this a plain 2-D window rather than an arbitrary layout.
@@ -1515,14 +1534,14 @@ pub fn ggml_view_2d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
     return viewImpl(ctx, a, 2, &ne, &nb, offset);
 }
 
-/// Ports `ggml_view_3d` (ggml.c:3844 @b1b770d90).
+/// Ports `ggml_view_3d` (ggml.c:3869 @171527522).
 pub fn ggml_view_3d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64, ne1: i64, ne2: i64, nb1: usize, nb2: usize, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ ne0, ne1, ne2 };
     const nb = [_]usize{ mod.types.ggml_type_size(a.type), nb1, nb2, nb2 *% @as(usize, @bitCast(ne2)) };
     return viewImpl(ctx, a, 3, &ne, &nb, offset);
 }
 
-/// Ports `ggml_view_4d` (ggml.c:3863 @b1b770d90).
+/// Ports `ggml_view_4d` (ggml.c:3888 @171527522).
 pub fn ggml_view_4d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, ne0: i64, ne1: i64, ne2: i64, ne3: i64, nb1: usize, nb2: usize, nb3: usize, offset: usize) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ ne0, ne1, ne2, ne3 };
     const nb = [_]usize{ mod.types.ggml_type_size(a.type), nb1, nb2, nb3 };
@@ -1532,7 +1551,7 @@ pub fn ggml_view_4d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
 // -----------------------------------------------------------------------------
 // Reordering dimensions
 
-/// Ports `ggml_permute` (ggml.c:3884 @b1b770d90).
+/// Ports `ggml_permute` (ggml.c:3909 @171527522).
 ///
 /// The axis arguments say where each of the source's dimensions *goes*, not
 /// where it comes from, which is the easy thing to get backwards. All four must
@@ -1571,7 +1590,7 @@ pub fn ggml_permute(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
     return result;
 }
 
-/// Ports `ggml_transpose` (ggml.c:3940 @b1b770d90).
+/// Ports `ggml_transpose` (ggml.c:3965 @171527522).
 ///
 /// Swaps the first two dimensions by swapping their strides, so no data moves
 /// and the result is not contiguous.
@@ -1722,7 +1741,7 @@ test "set records strides and rejects an offset that would not fit i32" {
 // The embedding lookup and its inverse: `get_rows` indexes a table, `set_rows`
 // scatters back into one.
 
-/// Ports `ggml_get_rows` (ggml.c:3960 @b1b770d90).
+/// Ports `ggml_get_rows` (ggml.c:3985 @171527522).
 ///
 /// Indexes rows of `a` by the i32 indices in `b`. This is how token embeddings
 /// are looked up.
@@ -1745,7 +1764,7 @@ pub fn ggml_get_rows(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor,
     return result;
 }
 
-/// Ports `ggml_get_rows_back` (ggml.c:3985 @b1b770d90).
+/// Ports `ggml_get_rows_back` (ggml.c:4010 @171527522).
 ///
 /// The gradient of `get_rows`: scatters rows back to where they came from.
 /// `c` supplies the output shape only and is not a source, matching the C.
@@ -1766,7 +1785,7 @@ pub fn ggml_get_rows_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_te
     return result;
 }
 
-/// Ports `ggml_set_rows` (ggml.c:4006 @b1b770d90).
+/// Ports `ggml_set_rows` (ggml.c:4031 @171527522).
 ///
 /// Writes rows of `b` into `a` at the indices in `idx`. Used to fill the KV
 /// cache in place.
@@ -1783,8 +1802,8 @@ pub fn ggml_set_rows(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor,
     mod.impl.assert(@rem(b.ne[3], idx.ne[2]) == 0, "b->ne[3] % c->ne[2] == 0");
     mod.impl.assert(idx.ne[3] == 1, "c->ne[3] == 1");
     mod.impl.assert(
-        b.type == mod.impl.ggml_c.GGML_TYPE_F32 or b.type == mod.impl.ggml_c.GGML_TYPE_F16,
-        "b->type == GGML_TYPE_F32 || b->type == GGML_TYPE_F16",
+        b.type == mod.impl.ggml_c.GGML_TYPE_F32 or b.type == mod.impl.ggml_c.GGML_TYPE_F16 or b.type == mod.impl.ggml_c.GGML_TYPE_BF16,
+        "b->type == GGML_TYPE_F32 || b->type == GGML_TYPE_F16 || b->type == GGML_TYPE_BF16",
     );
     mod.impl.assert(
         idx.type == mod.impl.ggml_c.GGML_TYPE_I64 or idx.type == mod.impl.ggml_c.GGML_TYPE_I32,
@@ -1804,7 +1823,7 @@ pub fn ggml_set_rows(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor,
 // -----------------------------------------------------------------------------
 // Diagonals
 
-/// Ports `ggml_diag` (ggml.c:4036 @b1b770d90).
+/// Ports `ggml_diag` (ggml.c:4061 @171527522).
 ///
 /// Turns a row vector into a square matrix with that vector on the diagonal.
 pub fn ggml_diag(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -1820,7 +1839,7 @@ pub fn ggml_diag(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) cal
 // -----------------------------------------------------------------------------
 // Clamping
 
-/// Ports `ggml_clamp_impl` (ggml.c:4052 @b1b770d90).
+/// Ports `ggml_clamp_impl` (ggml.c:4077 @171527522).
 fn clampImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, min: f32, max: f32, inplace: bool) *mod.impl.ggml_c.ggml_tensor {
     const result = dupOrView(ctx, a, inplace);
     mod.impl.setOpParamsValue(result, [_]f32{ min, max });
@@ -1829,12 +1848,12 @@ fn clampImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, min: f3
     return result;
 }
 
-/// Ports `ggml_clamp` (ggml.c:4069 @b1b770d90).
+/// Ports `ggml_clamp` (ggml.c:4094 @171527522).
 pub fn ggml_clamp(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, min: f32, max: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return clampImpl(ctx, a, min, max, false);
 }
 
-/// Ports `ggml_clamp_inplace` (ggml.c:4077 @b1b770d90).
+/// Ports `ggml_clamp_inplace` (ggml.c:4102 @171527522).
 pub fn ggml_clamp_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, min: f32, max: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return clampImpl(ctx, a, min, max, true);
 }
@@ -1846,7 +1865,7 @@ pub fn ggml_clamp_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_te
 // position bias; both live in `op_params`, and a mask can be supplied as a
 // second source.
 
-/// Ports `ggml_soft_max_impl` (ggml.c:4087 @b1b770d90).
+/// Ports `ggml_soft_max_impl` (ggml.c:4112 @171527522).
 fn softMaxImpl(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -1883,27 +1902,27 @@ fn softMaxImpl(
     return result;
 }
 
-/// Ports `ggml_soft_max` (ggml.c:4121 @b1b770d90).
+/// Ports `ggml_soft_max` (ggml.c:4146 @171527522).
 pub fn ggml_soft_max(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return softMaxImpl(ctx, a, null, 1.0, 0.0, false);
 }
 
-/// Ports `ggml_soft_max_inplace` (ggml.c:4127 @b1b770d90).
+/// Ports `ggml_soft_max_inplace` (ggml.c:4152 @171527522).
 pub fn ggml_soft_max_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return softMaxImpl(ctx, a, null, 1.0, 0.0, true);
 }
 
-/// Ports `ggml_soft_max_ext` (ggml.c:4133 @b1b770d90).
+/// Ports `ggml_soft_max_ext` (ggml.c:4158 @171527522).
 pub fn ggml_soft_max_ext(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, mask: ?*mod.impl.ggml_c.ggml_tensor, scale: f32, max_bias: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return softMaxImpl(ctx, a, mask, scale, max_bias, false);
 }
 
-/// Ports `ggml_soft_max_ext_inplace` (ggml.c:4142 @b1b770d90).
+/// Ports `ggml_soft_max_ext_inplace` (ggml.c:4167 @171527522).
 pub fn ggml_soft_max_ext_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, mask: ?*mod.impl.ggml_c.ggml_tensor, scale: f32, max_bias: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return softMaxImpl(ctx, a, mask, scale, max_bias, true);
 }
 
-/// Ports `ggml_soft_max_add_sinks` (ggml.c:4151 @b1b770d90).
+/// Ports `ggml_soft_max_add_sinks` (ggml.c:4176 @171527522).
 ///
 /// Attaches attention sinks to an existing softmax node, in `src[2]`. Mutates
 /// rather than building, so it must be called on a node that is already a
@@ -1924,7 +1943,7 @@ pub fn ggml_soft_max_add_sinks(a: *mod.impl.ggml_c.ggml_tensor, sinks: ?*mod.imp
     a.src[2] = s;
 }
 
-/// Ports `ggml_soft_max_ext_back_impl` (ggml.c:4169 @b1b770d90).
+/// Ports `ggml_soft_max_ext_back_impl` (ggml.c:4194 @171527522).
 fn softMaxBackImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, scale: f32, max_bias: f32, inplace: bool) *mod.impl.ggml_c.ggml_tensor {
     const result = dupOrView(ctx, a, inplace);
 
@@ -1939,12 +1958,12 @@ fn softMaxBackImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b
     return result;
 }
 
-/// Ports `ggml_soft_max_ext_back` (ggml.c:4188 @b1b770d90).
+/// Ports `ggml_soft_max_ext_back` (ggml.c:4213 @171527522).
 pub fn ggml_soft_max_ext_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, scale: f32, max_bias: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return softMaxBackImpl(ctx, a, b, scale, max_bias, false);
 }
 
-/// Ports `ggml_soft_max_ext_back_inplace` (ggml.c:4197 @b1b770d90).
+/// Ports `ggml_soft_max_ext_back_inplace` (ggml.c:4222 @171527522).
 pub fn ggml_soft_max_ext_back_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, scale: f32, max_bias: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return softMaxBackImpl(ctx, a, b, scale, max_bias, true);
 }
@@ -2058,7 +2077,7 @@ test "attention sinks attach to src[2] and clear" {
 // place produces plausible-looking garbage rather than a crash.
 
 /// The `op_params` layout shared by `GGML_OP_ROPE` and `GGML_OP_ROPE_BACK`,
-/// from `ggml_rope_impl` (ggml.c:4208 @b1b770d90).
+/// from `ggml_rope_impl` (ggml.c:4233 @171527522).
 ///
 /// Slot 0 is `n_past`, retired but still occupying its position. Slot 3 was
 /// `n_ctx` and is now `no_trunc`, set later by `ggml_rope_set_truncate` (zero,
@@ -2086,7 +2105,7 @@ const RopeParams = extern struct {
     }
 };
 
-/// Ports `ggml_rope_impl` (ggml.c:4208 @b1b770d90).
+/// Ports `ggml_rope_impl` (ggml.c:4233 @171527522).
 ///
 /// Parameters:
 /// - `a`: the tensor to rotate.
@@ -2159,19 +2178,19 @@ fn ropeImpl(
     return result;
 }
 
-/// Ports `ggml_rope` (ggml.c:4267 @b1b770d90).
+/// Ports `ggml_rope` (ggml.c:4292 @171527522).
 ///
 /// The plain form, with the defaults the original paper used.
 pub fn ggml_rope(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, n_dims: c_int, mode: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ropeImpl(ctx, a, b, null, n_dims, null, mode, 0, 10000.0, 1.0, 0.0, 1.0, 0.0, 0.0, false);
 }
 
-/// Ports `ggml_rope_inplace` (ggml.c:4320 @b1b770d90).
+/// Ports `ggml_rope_inplace` (ggml.c:4345 @171527522).
 pub fn ggml_rope_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, n_dims: c_int, mode: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ropeImpl(ctx, a, b, null, n_dims, null, mode, 0, 10000.0, 1.0, 0.0, 1.0, 0.0, 0.0, true);
 }
 
-/// Ports `ggml_rope_ext` (ggml.c:4331 @b1b770d90).
+/// Ports `ggml_rope_ext` (ggml.c:4356 @171527522).
 ///
 /// The form models actually use: every scaling knob exposed, plus optional
 /// per-dimension frequency factors for YaRN-style context extension.
@@ -2193,7 +2212,7 @@ pub fn ggml_rope_ext(
     return ropeImpl(ctx, a, b, freqs, n_dims, null, mode, n_ctx_orig, freq_base, freq_scale, ext_factor, attn_factor, beta_fast, beta_slow, false);
 }
 
-/// Ports `ggml_rope_ext_inplace` (ggml.c:4351 @b1b770d90).
+/// Ports `ggml_rope_ext_inplace` (ggml.c:4376 @171527522).
 pub fn ggml_rope_ext_inplace(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -2212,7 +2231,7 @@ pub fn ggml_rope_ext_inplace(
     return ropeImpl(ctx, a, b, freqs, n_dims, null, mode, n_ctx_orig, freq_base, freq_scale, ext_factor, attn_factor, beta_fast, beta_slow, true);
 }
 
-/// Ports `ggml_rope_multi` (ggml.c:4278 @b1b770d90).
+/// Ports `ggml_rope_multi` (ggml.c:4303 @171527522).
 ///
 /// Multimodal rope: the head dimension is split into sections rotated by
 /// different position components, so image patches carry spatial position
@@ -2236,7 +2255,7 @@ pub fn ggml_rope_multi(
     return ropeImpl(ctx, a, b, freqs, n_dims, sections, mode, n_ctx_orig, freq_base, freq_scale, ext_factor, attn_factor, beta_fast, beta_slow, false);
 }
 
-/// Ports `ggml_rope_multi_inplace` (ggml.c:4299 @b1b770d90).
+/// Ports `ggml_rope_multi_inplace` (ggml.c:4324 @171527522).
 pub fn ggml_rope_multi_inplace(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -2256,7 +2275,7 @@ pub fn ggml_rope_multi_inplace(
     return ropeImpl(ctx, a, b, freqs, n_dims, sections, mode, n_ctx_orig, freq_base, freq_scale, ext_factor, attn_factor, beta_fast, beta_slow, true);
 }
 
-/// Ports `ggml_rope_ext_back` (ggml.c:4393 @b1b770d90).
+/// Ports `ggml_rope_ext_back` (ggml.c:4418 @171527522).
 ///
 /// Builds the forward node and flips the op, as the C does: the shape and
 /// parameters are identical, only the direction differs.
@@ -2280,7 +2299,7 @@ pub fn ggml_rope_ext_back(
     return result;
 }
 
-/// Ports `ggml_rope_multi_back` (ggml.c:4413 @b1b770d90).
+/// Ports `ggml_rope_multi_back` (ggml.c:4438 @171527522).
 pub fn ggml_rope_multi_back(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -2302,7 +2321,7 @@ pub fn ggml_rope_multi_back(
     return result;
 }
 
-/// Ports `ggml_rope_set_offset` (ggml.c:4434 @b1b770d90).
+/// Ports `ggml_rope_set_offset` (ggml.c:4459 @171527522).
 ///
 /// Sets the position offset on an existing rope node, in the last params slot.
 /// Vision mode has no offset, and the C rejects it.
@@ -2320,14 +2339,14 @@ pub fn ggml_rope_set_offset(a: *mod.impl.ggml_c.ggml_tensor, n_offs: c_int) call
     return a;
 }
 
-/// Ports `ggml_rope_yarn_corr_dim` (ggml.c:4373 @b1b770d90).
+/// Ports `ggml_rope_yarn_corr_dim` (ggml.c:4398 @171527522).
 fn ropeYarnCorrDim(n_dims: c_int, n_ctx_orig: c_int, n_rot: f32, base: f32) f32 {
     const dims: f32 = @floatFromInt(n_dims);
     const orig: f32 = @floatFromInt(n_ctx_orig);
     return dims * @log(orig / (n_rot * 2 * std.math.pi)) / (2 * @log(base));
 }
 
-/// Ports `ggml_rope_yarn_corr_dims` (ggml.c:4377 @b1b770d90).
+/// Ports `ggml_rope_yarn_corr_dims` (ggml.c:4402 @171527522).
 ///
 /// The dimension range over which YaRN blends between interpolated and
 /// extrapolated frequencies. Below `dims[0]` the frequency is extrapolated,
@@ -2358,7 +2377,7 @@ pub fn ggml_rope_yarn_corr_dims(
     dims[1] = @min(@as(f32, @floatFromInt(n_dims - 1)), end);
 }
 
-/// Ports `ggml_rope_set_truncate` (ggml.c:4447 @b1b770d90).
+/// Ports `ggml_rope_set_truncate` (ggml.c:4472 @171527522).
 ///
 /// Slot 3 holds the negation, so the zero every rope node starts with means
 /// "truncate".
@@ -2371,7 +2390,7 @@ pub fn ggml_rope_set_truncate(a: *mod.impl.ggml_c.ggml_tensor, truncate: bool) c
     return a;
 }
 
-/// Ports `ggml_rope_get_truncate` (ggml.c:4455 @b1b770d90).
+/// Ports `ggml_rope_get_truncate` (ggml.c:4480 @171527522).
 ///
 /// Declared in `ggml-impl.h`, not `ggml.h`; exported all the same.
 pub fn ggml_rope_get_truncate(a: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
@@ -2520,12 +2539,12 @@ test "rope_set_truncate stores the negation in slot 3" {
 // for instance is im2col, then a matmul, then two reshapes. Only `im2col`,
 // `col2im_1d`, `conv_transpose_1d` and the direct variants are real op codes.
 
-/// Ports `ggml_calc_conv_output_size` (ggml.c:4460 @b1b770d90).
+/// Ports `ggml_calc_conv_output_size` (ggml.c:4485 @171527522).
 fn convOutputSize(ins: i64, ks: i64, s: c_int, p: c_int, d: c_int) i64 {
     return @divTrunc(ins + 2 * p - @as(i64, d) * (ks - 1) - 1, @as(i64, s)) + 1;
 }
 
-/// Ports `ggml_calc_conv_transpose_1d_output_size` (ggml.c:4636 @b1b770d90).
+/// Ports `ggml_calc_conv_transpose_1d_output_size` (ggml.c:4661 @171527522).
 fn convTranspose1dOutputSize(ins: i64, ks: i64, s: c_int, p: c_int, d: c_int) i64 {
     return (ins - 1) * s - 2 * p + @as(i64, d) * (ks - 1) + 1;
 }
@@ -2538,7 +2557,7 @@ fn im2colType(a: *const mod.impl.ggml_c.ggml_tensor) mod.impl.ggml_c.enum_ggml_t
     return if (a.type == mod.impl.ggml_c.GGML_TYPE_BF16) mod.impl.ggml_c.GGML_TYPE_F32 else mod.impl.ggml_c.GGML_TYPE_F16;
 }
 
-/// Ports `ggml_im2col` (ggml.c:4468 @b1b770d90).
+/// Ports `ggml_im2col` (ggml.c:4493 @171527522).
 ///
 /// Rearranges overlapping patches into rows so a convolution becomes a matrix
 /// multiply:
@@ -2592,7 +2611,7 @@ pub fn ggml_im2col(
     return result;
 }
 
-/// Ports `ggml_im2col_back` (ggml.c:4512 @b1b770d90).
+/// Ports `ggml_im2col_back` (ggml.c:4537 @171527522).
 ///
 /// The gradient of `im2col`. The output shape cannot be derived from the
 /// inputs, so the caller supplies it.
@@ -2618,7 +2637,7 @@ pub fn ggml_im2col_back(
     return result;
 }
 
-/// Ports `ggml_conv_1d` (ggml.c:4537 @b1b770d90).
+/// Ports `ggml_conv_1d` (ggml.c:4562 @171527522).
 ///
 /// im2col, then one matmul, then a reshape and a permute back to [N, OC, OL].
 /// No op code of its own. The matmul's rows come out as [OC, N, OL], so it is
@@ -2641,14 +2660,14 @@ pub fn ggml_conv_1d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
     return ggml_cont(ctx, ggml_permute(ctx, r3, 0, 2, 1, 3));
 }
 
-/// Ports `ggml_conv_1d_ph` (ggml.c:4559 @b1b770d90).
+/// Ports `ggml_conv_1d_ph` (ggml.c:4584 @171527522).
 ///
 /// "Padded half": padding chosen so the output length matches the input.
 pub fn ggml_conv_1d_ph(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, s: c_int, d: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ggml_conv_1d(ctx, a, b, s, @intCast(@divTrunc(a.ne[0], 2)), d);
 }
 
-/// Ports `ggml_conv_1d_dw` (ggml.c:4570 @b1b770d90).
+/// Ports `ggml_conv_1d_dw` (ggml.c:4595 @171527522).
 ///
 /// Depthwise: each channel is convolved by its own kernel, so there is no
 /// summation across channels and the matmul is smaller.
@@ -2659,12 +2678,12 @@ pub fn ggml_conv_1d_dw(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tenso
     return ggml_reshape_3d(ctx, result, result.ne[0], result.ne[2], 1);
 }
 
-/// Ports `ggml_conv_1d_dw_ph` (ggml.c:4590 @b1b770d90).
+/// Ports `ggml_conv_1d_dw_ph` (ggml.c:4615 @171527522).
 pub fn ggml_conv_1d_dw_ph(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, s0: c_int, d0: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ggml_conv_1d_dw(ctx, a, b, s0, @intCast(@divTrunc(a.ne[0], 2)), d0);
 }
 
-/// Ports `ggml_col2im_1d` (ggml.c:4601 @b1b770d90).
+/// Ports `ggml_col2im_1d` (ggml.c:4626 @171527522).
 ///
 /// Folds overlapping columns back into a signal, summing where they overlap.
 /// The input's first dimension packs `oc` blocks of kernel taps, so it must
@@ -2697,7 +2716,7 @@ pub fn ggml_col2im_1d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor
     return result;
 }
 
-/// Ports `ggml_conv_transpose_1d` (ggml.c:4640 @b1b770d90).
+/// Ports `ggml_conv_transpose_1d` (ggml.c:4665 @171527522).
 ///
 /// Padding and dilation are asserted away rather than supported; the C takes
 /// the arguments only to keep the signature stable.
@@ -2831,7 +2850,7 @@ test "convolution output size matches the formula" {
 // composite over im2col and matmul, which is what runs when a backend has no
 // direct kernel.
 
-/// Ports `ggml_conv_2d` (ggml.c:4675 @b1b770d90).
+/// Ports `ggml_conv_2d` (ggml.c:4700 @171527522).
 ///
 /// The matmul leaves the result as [OC, N, OH, OW], so it ends with a permute
 /// and a `cont` to reach [N, OC, OH, OW]. That copy is why the `_direct`
@@ -2860,7 +2879,7 @@ pub fn ggml_conv_2d(
     return ggml_cont(ctx, ggml_permute(ctx, result, 0, 1, 3, 2));
 }
 
-/// Ports `ggml_conv_2d_sk_p0` (ggml.c:4786 @b1b770d90).
+/// Ports `ggml_conv_2d_sk_p0` (ggml.c:4811 @171527522).
 ///
 /// Stride equal to the kernel, no padding: tiles the input into
 /// non-overlapping patches. This is how vision transformers embed patches.
@@ -2868,14 +2887,14 @@ pub fn ggml_conv_2d_sk_p0(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_te
     return ggml_conv_2d(ctx, a, b, @intCast(a.ne[0]), @intCast(a.ne[1]), 0, 0, 1, 1);
 }
 
-/// Ports `ggml_conv_2d_s1_ph` (ggml.c:4795 @b1b770d90).
+/// Ports `ggml_conv_2d_s1_ph` (ggml.c:4820 @171527522).
 ///
 /// Stride one, padding half the kernel: preserves the spatial size.
 pub fn ggml_conv_2d_s1_ph(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ggml_conv_2d(ctx, a, b, 1, 1, @intCast(@divTrunc(a.ne[0], 2)), @intCast(@divTrunc(a.ne[1], 2)), 1, 1);
 }
 
-/// Ports `ggml_conv_2d_dw` (ggml.c:4804 @b1b770d90).
+/// Ports `ggml_conv_2d_dw` (ggml.c:4829 @171527522).
 ///
 /// Depthwise: one kernel per channel, no summation across channels. Both
 /// kernel and input are reshaped to fold the channel dimension into the batch,
@@ -2914,7 +2933,7 @@ pub fn ggml_conv_2d_dw(
     return ggml_reshape_4d(ctx, result, im2col.ne[1], im2col.ne[2], b.ne[2], b.ne[3]);
 }
 
-/// Ports `ggml_conv_2d_dw_direct` (ggml.c:4829 @b1b770d90).
+/// Ports `ggml_conv_2d_dw_direct` (ggml.c:4854 @171527522).
 ///
 /// A real op code, so no im2col buffer is materialised.
 ///
@@ -2959,7 +2978,7 @@ pub fn ggml_conv_2d_dw_direct(
     return result;
 }
 
-/// Ports `ggml_conv_2d_direct` (ggml.c:4869 @b1b770d90).
+/// Ports `ggml_conv_2d_direct` (ggml.c:4894 @171527522).
 ///
 /// Note the result takes `b`'s type, not f32: a direct kernel writes in the
 /// input's precision.
@@ -2997,7 +3016,7 @@ pub fn ggml_conv_2d_direct(
     return result;
 }
 
-/// Ports `ggml_im2col_3d` (ggml.c:4702 @b1b770d90).
+/// Ports `ggml_im2col_3d` (ggml.c:4727 @171527522).
 ///
 /// The 3-D counterpart of `im2col`. Channels are folded into the batch
 /// dimension of both operands, so `IC` has to be passed explicitly to recover
@@ -3037,7 +3056,7 @@ pub fn ggml_im2col_3d(
     return result;
 }
 
-/// Ports `ggml_conv_3d` (ggml.c:4752 @b1b770d90).
+/// Ports `ggml_conv_3d` (ggml.c:4777 @171527522).
 ///
 /// Composite, like `ggml_conv_2d`: im2col_3d, matmul, then reshapes and a
 /// permute to get the depth and channel dimensions back in order.
@@ -3073,7 +3092,7 @@ pub fn ggml_conv_3d(
     return ggml_reshape_4d(ctx, result, im2col.ne[1], im2col.ne[2], od, oc * n);
 }
 
-/// Ports `ggml_conv_3d_direct` (ggml.c:4907 @b1b770d90).
+/// Ports `ggml_conv_3d_direct` (ggml.c:4932 @171527522).
 pub fn ggml_conv_3d_direct(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -3111,12 +3130,12 @@ pub fn ggml_conv_3d_direct(
     return result;
 }
 
-/// Ports `ggml_calc_conv_transpose_output_size` (ggml.c:4957 @b1b770d90).
+/// Ports `ggml_calc_conv_transpose_output_size` (ggml.c:4982 @171527522).
 fn convTransposeOutputSize(ins: i64, ks: i64, s: c_int, p: c_int) i64 {
     return (ins - 1) * s - 2 * p + ks;
 }
 
-/// Ports `ggml_conv_transpose_2d_p0` (ggml.c:4961 @b1b770d90).
+/// Ports `ggml_conv_transpose_2d_p0` (ggml.c:4986 @171527522).
 ///
 /// Zero padding only, which is what the `_p0` names.
 pub fn ggml_conv_transpose_2d_p0(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, stride: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -3140,7 +3159,7 @@ pub fn ggml_conv_transpose_2d_p0(ctx: *mod.context.Context, a: *mod.impl.ggml_c.
 // -----------------------------------------------------------------------------
 // Pooling
 
-/// Ports `ggml_calc_pool_output_size` (ggml.c:4987 @b1b770d90).
+/// Ports `ggml_calc_pool_output_size` (ggml.c:5012 @171527522).
 ///
 /// Padding is a float here, not an int, because `ggml_pool_2d` accepts
 /// fractional padding. The division still truncates, matching the C.
@@ -3149,7 +3168,7 @@ fn poolOutputSize(ins: i64, ks: c_int, s: c_int, p: f32) i64 {
     return @as(i64, @intFromFloat(padded / @as(f32, @floatFromInt(s)))) + 1;
 }
 
-/// Ports `ggml_pool_1d` (ggml.c:4993 @b1b770d90).
+/// Ports `ggml_pool_1d` (ggml.c:5018 @171527522).
 pub fn ggml_pool_1d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, op: mod.impl.ggml_c.enum_ggml_op_pool, k0: c_int, s0: c_int, p0: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{
         poolOutputSize(a.ne[0], k0, s0, @floatFromInt(p0)),
@@ -3167,7 +3186,7 @@ pub fn ggml_pool_1d(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
     return result;
 }
 
-/// Ports `ggml_pool_2d` (ggml.c:5021 @b1b770d90).
+/// Ports `ggml_pool_2d` (ggml.c:5046 @171527522).
 ///
 /// The padding arguments are floats but land in `op_params` as i32, truncated,
 /// which is what the C's brace-initialised `int32_t params[]` does.
@@ -3202,7 +3221,7 @@ pub fn ggml_pool_2d(
     return result;
 }
 
-/// Ports `ggml_pool_2d_back` (ggml.c:5052 @b1b770d90).
+/// Ports `ggml_pool_2d_back` (ggml.c:5077 @171527522).
 ///
 /// `af` is the forward pass's input, needed because max pooling has to know
 /// which element won in order to route the gradient to it.
@@ -3374,7 +3393,7 @@ test "3d im2col folds channels into the batch dimension" {
 // -----------------------------------------------------------------------------
 // Resampling and padding
 
-/// Ports `ggml_interpolate_impl` (ggml.c:5078 @b1b770d90).
+/// Ports `ggml_interpolate_impl` (ggml.c:5103 @171527522).
 ///
 /// `mode` packs a scale mode in its low byte and flags above it, so it is
 /// masked before the range check.
@@ -3396,7 +3415,7 @@ fn interpolateImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, n
     return result;
 }
 
-/// Ports `ggml_upscale` (ggml.c:5101 @b1b770d90).
+/// Ports `ggml_upscale` (ggml.c:5126 @171527522).
 ///
 /// Scales the two spatial dimensions by an integer factor, leaving channels
 /// and batch alone.
@@ -3405,7 +3424,7 @@ pub fn ggml_upscale(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
     return interpolateImpl(ctx, a, a.ne[0] * scale_factor, a.ne[1] * scale_factor, a.ne[2], a.ne[3], @intCast(mode));
 }
 
-/// Ports `ggml_interpolate` (ggml.c:5110 @b1b770d90).
+/// Ports `ggml_interpolate` (ggml.c:5135 @171527522).
 ///
 /// The general form: any target shape, and `mode` may carry flags as well as a
 /// scale mode.
@@ -3413,7 +3432,7 @@ pub fn ggml_interpolate(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tens
     return interpolateImpl(ctx, a, ne0, ne1, ne2, ne3, mode);
 }
 
-/// Ports `ggml_pad_ext` (ggml.c:5145 @b1b770d90).
+/// Ports `ggml_pad_ext` (ggml.c:5170 @171527522).
 ///
 /// Independent left and right padding on all four dimensions. Slot 8 records
 /// whether the padding wraps; `ggml_pad_ext_circular` flips it afterwards.
@@ -3447,14 +3466,14 @@ pub fn ggml_pad_ext(
     return result;
 }
 
-/// Ports `ggml_pad` (ggml.c:5123 @b1b770d90).
+/// Ports `ggml_pad` (ggml.c:5148 @171527522).
 ///
 /// Right-hand padding only, which is the common case.
 pub fn ggml_pad(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, p0: c_int, p1: c_int, p2: c_int, p3: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ggml_pad_ext(ctx, a, 0, p0, 0, p1, 0, p2, 0, p3);
 }
 
-/// Ports `ggml_pad_ext_circular` (ggml.c:5182 @b1b770d90).
+/// Ports `ggml_pad_ext_circular` (ggml.c:5207 @171527522).
 ///
 /// Same shape as `ggml_pad_ext`, but the padding wraps around from the
 /// opposite edge rather than being filled with zeros.
@@ -3475,12 +3494,12 @@ pub fn ggml_pad_ext_circular(
     return result;
 }
 
-/// Ports `ggml_pad_circular` (ggml.c:5135 @b1b770d90).
+/// Ports `ggml_pad_circular` (ggml.c:5160 @171527522).
 pub fn ggml_pad_circular(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, p0: c_int, p1: c_int, p2: c_int, p3: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ggml_pad_ext_circular(ctx, a, 0, p0, 0, p1, 0, p2, 0, p3);
 }
 
-/// Ports `ggml_pad_reflect_1d` (ggml.c:5201 @b1b770d90).
+/// Ports `ggml_pad_reflect_1d` (ggml.c:5226 @171527522).
 ///
 /// Mirrors the signal at each edge instead of filling. The padding must be
 /// shorter than the dimension, since there would otherwise be nothing to
@@ -3591,7 +3610,7 @@ test "reflect padding grows only the first dimension" {
 // -----------------------------------------------------------------------------
 // Sorting and selection
 
-/// Ports `ggml_argsort` (ggml.c:5334 @b1b770d90).
+/// Ports `ggml_argsort` (ggml.c:5359 @171527522).
 ///
 /// Returns indices, not values, so the result is i32 whatever went in.
 pub fn ggml_argsort(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, order: mod.impl.ggml_c.enum_ggml_sort_order) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -3605,7 +3624,7 @@ pub fn ggml_argsort(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, 
     return result;
 }
 
-/// Ports `ggml_argsort_top_k` (ggml.c:5352 @b1b770d90).
+/// Ports `ggml_argsort_top_k` (ggml.c:5377 @171527522).
 ///
 /// A full descending sort, then a view of its first `k` columns. Cheaper than
 /// it looks only when the backend fuses the two; `ggml_top_k` is the dedicated
@@ -3628,7 +3647,7 @@ pub fn ggml_argsort_top_k(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_te
     );
 }
 
-/// Ports `ggml_top_k` (ggml.c:5370 @b1b770d90).
+/// Ports `ggml_top_k` (ggml.c:5395 @171527522).
 pub fn ggml_top_k(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, k: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     mod.impl.assert(a.ne[0] >= k, "a->ne[0] >= k");
 
@@ -3641,7 +3660,7 @@ pub fn ggml_top_k(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, k:
 // -----------------------------------------------------------------------------
 // Generators and rearrangement
 
-/// Ports `ggml_arange` (ggml.c:5386 @b1b770d90).
+/// Ports `ggml_arange` (ggml.c:5411 @171527522).
 ///
 /// The only op with no source at all: it generates rather than transforms.
 pub fn ggml_arange(ctx: *mod.context.Context, start: f32, stop: f32, step: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -3658,7 +3677,7 @@ pub fn ggml_arange(ctx: *mod.context.Context, start: f32, stop: f32, step: f32) 
     return result;
 }
 
-/// Ports `ggml_timestep_embedding` (ggml.c:5260 @b1b770d90).
+/// Ports `ggml_timestep_embedding` (ggml.c:5285 @171527522).
 ///
 /// Sinusoidal position encoding for diffusion timesteps: one `dim`-wide
 /// embedding per timestep.
@@ -3673,7 +3692,7 @@ pub fn ggml_timestep_embedding(ctx: *mod.context.Context, timesteps: *mod.impl.g
     return result;
 }
 
-/// Ports `ggml_roll` (ggml.c:5232 @b1b770d90).
+/// Ports `ggml_roll` (ggml.c:5257 @171527522).
 ///
 /// Circular shift along each dimension. Requires a contiguous first dimension,
 /// and each shift must be smaller in magnitude than the dimension it moves.
@@ -3693,12 +3712,15 @@ pub fn ggml_roll(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, shi
     return result;
 }
 
-/// Ports `ggml_tri` (ggml.c:5279 @b1b770d90).
+/// Ports `ggml_tri` (ggml.c:5304 @171527522).
 ///
 /// Masks a square matrix to one triangle. `type` selects which triangle and
 /// whether the diagonal is kept.
 pub fn ggml_tri(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, tri_type: mod.impl.ggml_c.enum_ggml_tri_type) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
-    mod.impl.assert(a.type == mod.impl.ggml_c.GGML_TYPE_F32, "a->type == GGML_TYPE_F32");
+    mod.impl.assert(
+        a.type == mod.impl.ggml_c.GGML_TYPE_F32 or a.type == mod.impl.ggml_c.GGML_TYPE_F16 or a.type == mod.impl.ggml_c.GGML_TYPE_BF16,
+        "a->type == GGML_TYPE_F32 || a->type == GGML_TYPE_F16 || a->type == GGML_TYPE_BF16",
+    );
     mod.impl.assert(mod.types.ggml_is_contiguous(a), "ggml_is_contiguous(a)");
     mod.impl.assert(a.ne[0] == a.ne[1], "a->ne[0] == a->ne[1]");
 
@@ -3710,7 +3732,7 @@ pub fn ggml_tri(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, tri_
     return result;
 }
 
-/// Ports `ggml_fill_impl` (ggml.c:5300 @b1b770d90).
+/// Ports `ggml_fill_impl` (ggml.c:5325 @171527522).
 fn fillImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, value: f32, inplace: bool) *mod.impl.ggml_c.ggml_tensor {
     mod.impl.assert(
         a.type == mod.impl.ggml_c.GGML_TYPE_F32 or a.type == mod.impl.ggml_c.GGML_TYPE_F16,
@@ -3726,17 +3748,17 @@ fn fillImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, value: f
     return result;
 }
 
-/// Ports `ggml_fill` (ggml.c:5318 @b1b770d90).
+/// Ports `ggml_fill` (ggml.c:5343 @171527522).
 pub fn ggml_fill(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, value: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return fillImpl(ctx, a, value, false);
 }
 
-/// Ports `ggml_fill_inplace` (ggml.c:5325 @b1b770d90).
+/// Ports `ggml_fill_inplace` (ggml.c:5350 @171527522).
 pub fn ggml_fill_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, value: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return fillImpl(ctx, a, value, true);
 }
 
-/// Ports `ggml_leaky_relu` (ggml.c:2740 @b1b770d90).
+/// Ports `ggml_leaky_relu` (ggml.c:2750 @171527522).
 ///
 /// Its own op code rather than a `GGML_UNARY_OP`, because it carries a
 /// parameter and the unary ops do not.
@@ -3749,7 +3771,7 @@ pub fn ggml_leaky_relu(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tenso
     return result;
 }
 
-/// Ports `ggml_swiglu_oai` (ggml.c:3099 @b1b770d90).
+/// Ports `ggml_swiglu_oai` (ggml.c:3124 @171527522).
 ///
 /// SwiGLU with OpenAI's clamping. Slots 0 and 1 are the op and swap flag that
 /// `gluImpl` writes; the two extra parameters go above them.
@@ -3760,7 +3782,7 @@ pub fn ggml_swiglu_oai(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tenso
     return result;
 }
 
-/// Ports `ggml_swiglu_clamp` (ggml.c:3112 @b1b770d90).
+/// Ports `ggml_swiglu_clamp` (ggml.c:3137 @171527522).
 ///
 /// SwiGLU with the gate clamped to `limit`; the limit takes slot 3, as
 /// `ggml_swiglu_oai`'s does, and slot 2 stays zero.
@@ -3776,7 +3798,7 @@ pub fn ggml_swiglu_clamp(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_ten
 // Used by vision models that attend within local windows rather than globally.
 // The C marks these as internal-only and subject to removal.
 
-/// Ports `ggml_win_part` (ggml.c:5695 @b1b770d90).
+/// Ports `ggml_win_part` (ggml.c:5747 @171527522).
 ///
 /// Splits an image into `w`-by-`w` windows, padding up to a whole number of
 /// them, and stacks the windows along the batch dimension.
@@ -3800,7 +3822,7 @@ pub fn ggml_win_part(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor,
     return result;
 }
 
-/// Ports `ggml_win_unpart` (ggml.c:5724 @b1b770d90).
+/// Ports `ggml_win_unpart` (ggml.c:5776 @171527522).
 ///
 /// The inverse. The original size cannot be recovered from the windows, so the
 /// caller supplies it.
@@ -3816,7 +3838,7 @@ pub fn ggml_win_unpart(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tenso
     return result;
 }
 
-/// Ports `ggml_get_rel_pos` (ggml.c:5746 @b1b770d90).
+/// Ports `ggml_get_rel_pos` (ggml.c:5798 @171527522).
 ///
 /// Expands a table of relative position embeddings into a query-by-key matrix.
 /// The table holds `2*max(qh,kh) - 1` entries, one per possible offset.
@@ -3832,7 +3854,7 @@ pub fn ggml_get_rel_pos(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tens
     return result;
 }
 
-/// Ports `ggml_add_rel_pos_impl` (ggml.c:5765 @b1b770d90).
+/// Ports `ggml_add_rel_pos_impl` (ggml.c:5817 @171527522).
 fn addRelPosImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, pw: *mod.impl.ggml_c.ggml_tensor, ph: *mod.impl.ggml_c.ggml_tensor, inplace: bool) *mod.impl.ggml_c.ggml_tensor {
     mod.impl.assert(mod.types.ggml_are_same_shape(pw, ph), "ggml_are_same_shape(pw, ph)");
     mod.impl.assert(mod.types.ggml_is_contiguous(a), "ggml_is_contiguous(a)");
@@ -3854,12 +3876,12 @@ fn addRelPosImpl(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, pw:
     return result;
 }
 
-/// Ports `ggml_add_rel_pos` (ggml.c:5792 @b1b770d90).
+/// Ports `ggml_add_rel_pos` (ggml.c:5844 @171527522).
 pub fn ggml_add_rel_pos(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, pw: *mod.impl.ggml_c.ggml_tensor, ph: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return addRelPosImpl(ctx, a, pw, ph, false);
 }
 
-/// Ports `ggml_add_rel_pos_inplace` (ggml.c:5800 @b1b770d90).
+/// Ports `ggml_add_rel_pos_inplace` (ggml.c:5852 @171527522).
 pub fn ggml_add_rel_pos_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, pw: *mod.impl.ggml_c.ggml_tensor, ph: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return addRelPosImpl(ctx, a, pw, ph, true);
 }
@@ -3869,13 +3891,13 @@ pub fn ggml_add_rel_pos_inplace(ctx: *mod.context.Context, a: *mod.impl.ggml_c.g
 //
 // These mark a tensor's role for the graph allocator and the autodiff pass.
 
-/// Ports `ggml_set_input` (ggml.c:7940 @b1b770d90).
+/// Ports `ggml_set_input` (ggml.c:8082 @171527522).
 pub fn ggml_set_input(tensor: *mod.impl.ggml_c.ggml_tensor) callconv(.c) void {
     mod.impl.assert(tensor.op == mod.impl.ggml_c.GGML_OP_NONE, "tensor->op == GGML_OP_NONE");
     tensor.flags |= mod.impl.ggml_c.GGML_TENSOR_FLAG_INPUT;
 }
 
-/// Ports `ggml_set_output` (ggml.c:7945 @b1b770d90).
+/// Ports `ggml_set_output` (ggml.c:8087 @171527522).
 ///
 /// Walks the view chain, because the allocator must not reuse the storage a
 /// view points into either.
@@ -3886,7 +3908,7 @@ pub fn ggml_set_output(tensor: *mod.impl.ggml_c.ggml_tensor) callconv(.c) void {
     }
 }
 
-/// Ports `ggml_set_param` (ggml.c:7951 @b1b770d90).
+/// Ports `ggml_set_param` (ggml.c:8093 @171527522).
 ///
 /// Only a leaf can be a parameter: something computed has a gradient path of
 /// its own.
@@ -3895,14 +3917,14 @@ pub fn ggml_set_param(tensor: *mod.impl.ggml_c.ggml_tensor) callconv(.c) void {
     tensor.flags |= mod.impl.ggml_c.GGML_TENSOR_FLAG_PARAM;
 }
 
-/// Ports `ggml_set_loss` (ggml.c:7956 @b1b770d90).
+/// Ports `ggml_set_loss` (ggml.c:8098 @171527522).
 pub fn ggml_set_loss(tensor: *mod.impl.ggml_c.ggml_tensor) callconv(.c) void {
     mod.impl.assert(mod.types.ggml_is_scalar(tensor), "ggml_is_scalar(tensor)");
     mod.impl.assert(tensor.type == mod.impl.ggml_c.GGML_TYPE_F32, "tensor->type == GGML_TYPE_F32");
     tensor.flags |= mod.impl.ggml_c.GGML_TENSOR_FLAG_LOSS;
 }
 
-/// Ports `ggml_set_zero` (ggml.c:7543 @b1b770d90).
+/// Ports `ggml_set_zero` (ggml.c:7685 @171527522).
 ///
 /// Zeroes a tensor's data now, rather than adding a node. Goes through the
 /// backend when the tensor lives on one, since the memory may not be host
@@ -3926,7 +3948,7 @@ pub fn ggml_set_zero(tensor: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.imp
 // One node standing in for the whole scaled-dot-product attention block, so a
 // backend can fuse it and never materialise the [n_kv, n_q] score matrix.
 
-/// Ports `ggml_flash_attn_ext_impl` (ggml.c:5408 @b1b770d90).
+/// Ports `ggml_flash_attn_ext_impl` (ggml.c:5433 @171527522).
 ///
 /// The result is the attention output already permuted to `(0, 2, 1, 3)`:
 /// `[head_dim, n_head, n_tokens, n_batch]`. That transposition is folded in
@@ -3996,7 +4018,7 @@ fn flashAttnExtImpl(
     return result;
 }
 
-/// Ports `ggml_flash_attn_ext` (ggml.c:5463 @b1b770d90).
+/// Ports `ggml_flash_attn_ext` (ggml.c:5488 @171527522).
 ///
 /// `flashAttnExtImpl` without a row map.
 pub fn ggml_flash_attn_ext(
@@ -4012,7 +4034,7 @@ pub fn ggml_flash_attn_ext(
     return flashAttnExtImpl(ctx, q, k, v, mask, null, scale, max_bias, logit_softcap);
 }
 
-/// Ports `ggml_flash_attn_ext_rows` (ggml.c:5475 @b1b770d90).
+/// Ports `ggml_flash_attn_ext_rows` (ggml.c:5500 @171527522).
 ///
 /// `flashAttnExtImpl` with a row map: each `q` slice attends to its own list
 /// of rows of the shared `k` and `v`. Negative rows are padding, and their
@@ -4031,14 +4053,14 @@ pub fn ggml_flash_attn_ext_rows(
     return flashAttnExtImpl(ctx, q, k, v, mask, kv_rows, scale, max_bias, logit_softcap);
 }
 
-/// Ports `ggml_flash_attn_ext_get_prec` (ggml.c:5489 @b1b770d90).
+/// Ports `ggml_flash_attn_ext_get_prec` (ggml.c:5514 @171527522).
 pub fn ggml_flash_attn_ext_get_prec(a: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) mod.impl.ggml_c.enum_ggml_prec {
     mod.impl.assert(a.op == mod.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "a->op == GGML_OP_FLASH_ATTN_EXT");
 
     return @intCast(mod.impl.getOpParamsI32(a, 3));
 }
 
-/// Ports `ggml_flash_attn_ext_set_n_kv_max` (ggml.c:5498 @b1b770d90).
+/// Ports `ggml_flash_attn_ext_set_n_kv_max` (ggml.c:5523 @171527522).
 ///
 /// Treats the finite mask entries as a sparse K/V set of at most `n_kv_max`
 /// per row; 0 disables it. Slot 4, after the precision in slot 3.
@@ -4049,7 +4071,7 @@ pub fn ggml_flash_attn_ext_set_n_kv_max(a: *mod.impl.ggml_c.ggml_tensor, n_kv_ma
     mod.impl.setOpParamsI32(a, 4, n_kv_max);
 }
 
-/// Ports `ggml_flash_attn_ext_add_sinks` (ggml.c:5507 @b1b770d90).
+/// Ports `ggml_flash_attn_ext_add_sinks` (ggml.c:5532 @171527522).
 ///
 /// Attaches per-head attention sinks as `src[4]`. A null `sinks` clears the
 /// slot and returns before the assertions, so it is valid on any tensor --
@@ -4068,7 +4090,60 @@ pub fn ggml_flash_attn_ext_add_sinks(a: *mod.impl.ggml_c.ggml_tensor, sinks: ?*m
     a.src[4] = s;
 }
 
-/// Ports `ggml_flash_attn_back` (ggml.c:5525 @b1b770d90).
+/// Ports `ggml_flash_attn_ext_has_indexed_bias` (ggml.c:5548 @171527522).
+///
+/// Parameters:
+/// - `a`: any tensor.
+///
+/// Return: whether `a` is a flash attention with an indexed bias attached
+/// (op param 5).
+pub fn ggml_flash_attn_ext_has_indexed_bias(a: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+    return a.op == mod.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT and mod.impl.getOpParamsI32(a, 5) != 0;
+}
+
+/// Ports `ggml_flash_attn_ext_add_indexed_bias` (ggml.c:5552 @171527522).
+///
+/// Attaches `table[indices[key, query], head, query]` as an F32 bias on the
+/// mask: `table` takes `src[6]`, `indices` `src[7]`, and op param 5 records
+/// whether one is set. Two nulls clear it.
+///
+/// Parameters:
+/// - `a`: a `GGML_OP_FLASH_ATTN_EXT` tensor with a mask.
+/// - `table`: `[n_bias, n_head, n_query*n_stream, 1]`, F32, contiguous, or null.
+/// - `indices`: `[n_kv, n_query*n_stream]`, I32, contiguous, or null with `table`.
+///
+/// Return: nothing; `a` borrows both tensors.
+pub fn ggml_flash_attn_ext_add_indexed_bias(a: *mod.impl.ggml_c.ggml_tensor, table: ?*mod.impl.ggml_c.ggml_tensor, indices: ?*mod.impl.ggml_c.ggml_tensor) callconv(.c) void {
+    mod.impl.assert(a.op == mod.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "a->op == GGML_OP_FLASH_ATTN_EXT");
+    mod.impl.assert((table == null) == (indices == null), "(table == NULL) == (indices == NULL)");
+    a.src[6] = table;
+    a.src[7] = indices;
+    mod.impl.setOpParamsI32(a, 5, @intFromBool(table != null));
+    const t = table orelse return;
+    const idx = indices.?;
+
+    const q = mod.impl.one(mod.impl.ggml_c.ggml_tensor, a.src[0]);
+    const mask_opt: ?*mod.impl.ggml_c.ggml_tensor = a.src[3];
+    const kv_len = if (a.src[5]) |s5| mod.impl.one(mod.impl.ggml_c.ggml_tensor, s5).ne[0] else mod.impl.one(mod.impl.ggml_c.ggml_tensor, a.src[1]).ne[1];
+    mod.impl.assert(
+        mask_opt != null and mask_opt.?.ne[0] == kv_len and mask_opt.?.ne[1] == q.ne[1],
+        "mask && mask->ne[0] == (a->src[5] ? a->src[5]->ne[0] : a->src[1]->ne[1]) && mask->ne[1] == q->ne[1]",
+    );
+    const mask = mask_opt.?;
+    mod.impl.assert(mask.ne[2] == 1 and mask.ne[3] == q.ne[3], "mask->ne[2] == 1 && mask->ne[3] == q->ne[3]");
+    mod.impl.assert(t.type == mod.impl.ggml_c.GGML_TYPE_F32 and mod.types.ggml_is_contiguous(t), "table->type == GGML_TYPE_F32 && ggml_is_contiguous(table)");
+    mod.impl.assert(
+        t.ne[1] == q.ne[2] and t.ne[0] > 0 and t.ne[2] == q.ne[1] * q.ne[3] and t.ne[3] == 1,
+        "table->ne[1] == q->ne[2] && table->ne[0] > 0 && table->ne[2] == q->ne[1]*q->ne[3] && table->ne[3] == 1",
+    );
+    mod.impl.assert(
+        idx.type == mod.impl.ggml_c.GGML_TYPE_I32 and mod.types.ggml_is_contiguous(idx) and mod.types.ggml_is_matrix(idx),
+        "indices->type == GGML_TYPE_I32 && ggml_is_contiguous(indices) && ggml_is_matrix(indices)",
+    );
+    mod.impl.assert(idx.ne[0] == mask.ne[0] and idx.ne[1] == t.ne[2], "indices->ne[0] == mask->ne[0] && indices->ne[1] == table->ne[2]");
+}
+
+/// Ports `ggml_flash_attn_back` (ggml.c:5577 @171527522).
 ///
 /// **Aborts unconditionally.** The C opens with
 /// `GGML_ABORT("TODO: adapt to ggml_flash_attn_ext() changes")`, which is
@@ -4094,7 +4169,7 @@ pub fn ggml_flash_attn_back(
 // output and the updated recurrent state end to end, because the state has to
 // survive the call and ggml has no second return value.
 
-/// Ports `ggml_ssm_conv` (ggml.c:5596 @b1b770d90).
+/// Ports `ggml_ssm_conv` (ggml.c:5648 @171527522).
 ///
 /// The depthwise causal convolution at the front of a Mamba block. `sx` holds
 /// the `d_conv - 1` tokens of left context followed by the tokens themselves,
@@ -4121,7 +4196,7 @@ pub fn ggml_ssm_conv(ctx: *mod.context.Context, sx: *mod.impl.ggml_c.ggml_tensor
     return result;
 }
 
-/// Ports `ggml_ssm_scan` (ggml.c:5624 @b1b770d90).
+/// Ports `ggml_ssm_scan` (ggml.c:5676 @171527522).
 ///
 /// The selective scan. Seven sources -- more than any other op -- and a flat
 /// 1d result holding `y` followed by `K` snapshots of the state per sequence.
@@ -4221,7 +4296,7 @@ inline fn wkvResult(ctx: *mod.context.Context, s: i64, h: i64, n_tokens: i64, n_
     return mod.context.ggml_new_tensor(ctx, mod.impl.ggml_c.GGML_TYPE_F32, 4, &ne);
 }
 
-/// Ports `ggml_rwkv_wkv6` (ggml.c:5810 @b1b770d90).
+/// Ports `ggml_rwkv_wkv6` (ggml.c:5862 @171527522).
 pub fn ggml_rwkv_wkv6(
     ctx: *mod.context.Context,
     k: *mod.impl.ggml_c.ggml_tensor,
@@ -4263,7 +4338,7 @@ pub fn ggml_rwkv_wkv6(
     return result;
 }
 
-/// Ports `ggml_gated_linear_attn` (ggml.c:5853 @b1b770d90).
+/// Ports `ggml_gated_linear_attn` (ggml.c:5905 @171527522).
 pub fn ggml_gated_linear_attn(
     ctx: *mod.context.Context,
     k: *mod.impl.ggml_c.ggml_tensor,
@@ -4305,7 +4380,7 @@ pub fn ggml_gated_linear_attn(
     return result;
 }
 
-/// Ports `ggml_rwkv_wkv7` (ggml.c:5896 @b1b770d90).
+/// Ports `ggml_rwkv_wkv7` (ggml.c:5948 @171527522).
 ///
 /// Note the source order: `r, w, k, v, a, b, state`, which is not the order
 /// the shapes are checked in and not `wkv6`'s order either.
@@ -4355,12 +4430,14 @@ pub fn ggml_rwkv_wkv7(
     return result;
 }
 
-/// Ports `ggml_gated_delta_net` (ggml.c:6303 @b1b770d90).
+/// Ports `ggml_gated_delta_net_impl` (ggml.c:6376 @171527522).
 ///
 /// `state` holds only the initial state; `K` snapshot slots are appended to
 /// the result, as in `ggml_ssm_scan`. When `n_tokens > K` only slot 0 is
-/// guaranteed; a backend may leave slots 1..K-1 unwritten (ggml.h).
-pub fn ggml_gated_delta_net(
+/// guaranteed; a backend may leave slots 1..K-1 unwritten (ggml.h). The
+/// replay tensors are all set or all null; with them, op param 1 is `n_pend`,
+/// op param 2 `keep`, and they take `src[6..9]`.
+fn gatedDeltaNetImpl(
     ctx: *mod.context.Context,
     q: *mod.impl.ggml_c.ggml_tensor,
     k: *mod.impl.ggml_c.ggml_tensor,
@@ -4368,8 +4445,13 @@ pub fn ggml_gated_delta_net(
     g: *mod.impl.ggml_c.ggml_tensor,
     beta: *mod.impl.ggml_c.ggml_tensor,
     state: *mod.impl.ggml_c.ggml_tensor,
+    pend_k: ?*mod.impl.ggml_c.ggml_tensor,
+    pend_v: ?*mod.impl.ggml_c.ggml_tensor,
+    pend_gb: ?*mod.impl.ggml_c.ggml_tensor,
+    n_rep: ?*mod.impl.ggml_c.ggml_tensor,
     k_snapshots: i64,
-) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
+    keep: bool,
+) *mod.impl.ggml_c.ggml_tensor {
     mod.impl.assert(mod.types.ggml_is_contiguous_rows(q), "ggml_is_contiguous_rows(q)");
     mod.impl.assert(mod.types.ggml_is_contiguous_rows(k), "ggml_is_contiguous_rows(k)");
     mod.impl.assert(mod.types.ggml_is_contiguous_rows(v), "ggml_is_contiguous_rows(v)");
@@ -4414,10 +4496,110 @@ pub fn ggml_gated_delta_net(
     result.src[4] = beta;
     result.src[5] = state;
 
+    const replay = pend_k != null;
+    mod.impl.assert(
+        (pend_v != null) == replay and (pend_gb != null) == replay and (n_rep != null) == replay,
+        "(pend_v != NULL) == replay && (pend_gb != NULL) == replay && (n_rep != NULL) == replay",
+    );
+    mod.impl.assert(replay or !keep, "replay || !keep");
+    if (replay) {
+        const pk = pend_k.?;
+        const pv = pend_v.?;
+        const pgb = pend_gb.?;
+        const nr = n_rep.?;
+        const n_pend = pk.ne[2];
+
+        mod.impl.assert(k_snapshots == 1, "K == 1");
+        mod.impl.assert(
+            pk.type == mod.impl.ggml_c.GGML_TYPE_F32 and pv.type == mod.impl.ggml_c.GGML_TYPE_F32 and pgb.type == mod.impl.ggml_c.GGML_TYPE_F32,
+            "pend_k->type == GGML_TYPE_F32 && pend_v->type == GGML_TYPE_F32 && pend_gb->type == GGML_TYPE_F32",
+        );
+        mod.impl.assert(nr.type == mod.impl.ggml_c.GGML_TYPE_I32, "n_rep->type == GGML_TYPE_I32");
+        mod.impl.assert(
+            pk.nb[0] == @sizeOf(f32) and pv.nb[0] == @sizeOf(f32) and pgb.nb[0] == @sizeOf(f32),
+            "pend_k->nb[0] == sizeof(float) && pend_v->nb[0] == sizeof(float) && pend_gb->nb[0] == sizeof(float)",
+        );
+        mod.impl.assert(
+            pk.ne[0] == k.ne[0] and pk.ne[1] == k.ne[1] and pk.ne[3] == n_seqs,
+            "pend_k->ne[0]  == k->ne[0] && pend_k->ne[1]  == k->ne[1] && pend_k->ne[3]  == n_seqs",
+        );
+        mod.impl.assert(
+            pv.ne[0] == s_v and pv.ne[1] == h and pv.ne[2] == n_pend and pv.ne[3] == n_seqs,
+            "pend_v->ne[0]  == S_v      && pend_v->ne[1]  == H        && pend_v->ne[2]  == n_pend   && pend_v->ne[3]  == n_seqs",
+        );
+        mod.impl.assert(
+            pgb.ne[0] == g.ne[0] and pgb.ne[1] == h and pgb.ne[2] == 2 * n_pend and pgb.ne[3] == n_seqs,
+            "pend_gb->ne[0] == g->ne[0] && pend_gb->ne[1] == H        && pend_gb->ne[2] == 2*n_pend && pend_gb->ne[3] == n_seqs",
+        );
+        mod.impl.assert(mod.types.ggml_is_contiguous(nr) and mod.types.ggml_nelements(nr) == n_seqs, "ggml_is_contiguous(n_rep) && ggml_nelements(n_rep) == n_seqs");
+
+        mod.impl.setOpParamsI32(result, 1, @intCast(n_pend));
+        mod.impl.setOpParamsI32(result, 2, if (keep) 1 else 0);
+
+        result.src[6] = pk;
+        result.src[7] = pv;
+        result.src[8] = pgb;
+        result.src[9] = nr;
+    }
+
     return result;
 }
 
-/// Ports `ggml_lightning_indexer` (ggml.c:6360 @b1b770d90).
+/// Ports `ggml_gated_delta_net_ext` (ggml.c:6460 @171527522).
+///
+/// The gated delta net with an optional replay of the previous ubatch's
+/// pending tokens, so a rollback drops pending tokens instead of restoring a
+/// snapshot. The output packs the attention scores, then one state.
+///
+/// Parameters:
+/// - `ctx`: the context the result is allocated in.
+/// - `q`, `k`, `v`, `g`, `beta`, `state`: as `ggml_gated_delta_net`.
+/// - `pend_k`, `pend_v`, `pend_gb`, `n_rep`: the replay inputs, all or none.
+/// - `keep`: the state output is the state after the replay, not the final one.
+///
+/// Return: a new F32 tensor owned by `ctx`.
+pub fn ggml_gated_delta_net_ext(
+    ctx: *mod.context.Context,
+    q: *mod.impl.ggml_c.ggml_tensor,
+    k: *mod.impl.ggml_c.ggml_tensor,
+    v: *mod.impl.ggml_c.ggml_tensor,
+    g: *mod.impl.ggml_c.ggml_tensor,
+    beta: *mod.impl.ggml_c.ggml_tensor,
+    state: *mod.impl.ggml_c.ggml_tensor,
+    pend_k: ?*mod.impl.ggml_c.ggml_tensor,
+    pend_v: ?*mod.impl.ggml_c.ggml_tensor,
+    pend_gb: ?*mod.impl.ggml_c.ggml_tensor,
+    n_rep: ?*mod.impl.ggml_c.ggml_tensor,
+    keep: bool,
+) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
+    return gatedDeltaNetImpl(ctx, q, k, v, g, beta, state, pend_k, pend_v, pend_gb, n_rep, 1, keep);
+}
+
+/// Ports `ggml_gated_delta_net` (ggml.c:6476 @171527522).
+///
+/// Deprecated upstream in favour of `ggml_gated_delta_net_ext`: no replay,
+/// `K` state snapshots, most recent first.
+///
+/// Parameters:
+/// - `ctx`: the context the result is allocated in.
+/// - `q`, `k`, `v`, `g`, `beta`, `state`: the inputs (ggml.h).
+/// - `k_snapshots`: `K`, the number of state slots, at least 1.
+///
+/// Return: a new F32 tensor owned by `ctx`.
+pub fn ggml_gated_delta_net(
+    ctx: *mod.context.Context,
+    q: *mod.impl.ggml_c.ggml_tensor,
+    k: *mod.impl.ggml_c.ggml_tensor,
+    v: *mod.impl.ggml_c.ggml_tensor,
+    g: *mod.impl.ggml_c.ggml_tensor,
+    beta: *mod.impl.ggml_c.ggml_tensor,
+    state: *mod.impl.ggml_c.ggml_tensor,
+    k_snapshots: i64,
+) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
+    return gatedDeltaNetImpl(ctx, q, k, v, g, beta, state, null, null, null, null, k_snapshots, false);
+}
+
+/// Ports `ggml_lightning_indexer` (ggml.c:6490 @171527522).
 ///
 /// Scores every key against every query for sparse-attention selection, so the
 /// result is `[n_kv, n_tokens, 1, n_batch]` rather than an attention output.
@@ -4462,7 +4644,7 @@ pub fn ggml_lightning_indexer(
 // collapses the widths going into a block, `comb` builds the mixing matrix,
 // and `post` expands back out.
 
-/// Ports `ggml_dsv4_hc_comb` (ggml.c:6396 @b1b770d90).
+/// Ports `ggml_dsv4_hc_comb` (ggml.c:6526 @171527522).
 ///
 /// `hc` is recovered from the input width by solving `(2 + i)*i == hc_mix_dim`
 /// -- the mixes tensor packs an `hc x hc` matrix plus two `hc`-wide vectors --
@@ -4518,7 +4700,7 @@ pub fn ggml_dsv4_hc_comb(
     return result;
 }
 
-/// Ports `ggml_dsv4_hc_pre_impl` (ggml.c:6447 @b1b770d90): the plain and
+/// Ports `ggml_dsv4_hc_pre_impl` (ggml.c:6577 @171527522): the plain and
 /// gated forms share the constructor, and op_params record which one this
 /// is -- `scale` in slot 0, `gated` in slot 1 -- since both are
 /// `GGML_OP_DSV4_HC_PRE`.
@@ -4555,18 +4737,18 @@ fn dsv4HcPreImpl(ctx: *mod.context.Context, x: *mod.impl.ggml_c.ggml_tensor, wei
     return result;
 }
 
-/// Ports `ggml_dsv4_hc_pre` (ggml.c:6485 @b1b770d90).
+/// Ports `ggml_dsv4_hc_pre` (ggml.c:6615 @171527522).
 pub fn ggml_dsv4_hc_pre(ctx: *mod.context.Context, x: *mod.impl.ggml_c.ggml_tensor, weights: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return dsv4HcPreImpl(ctx, x, weights, 1.0, false);
 }
 
-/// Ports `ggml_dsv4_hc_pre_gated` (ggml.c:6492 @b1b770d90): `hc_pre` with a
+/// Ports `ggml_dsv4_hc_pre_gated` (ggml.c:6622 @171527522): `hc_pre` with a
 /// per-element sigmoid gate of shape `[n_embd, hc, n_tokens]`.
 pub fn ggml_dsv4_hc_pre_gated(ctx: *mod.context.Context, x: *mod.impl.ggml_c.ggml_tensor, gate: *mod.impl.ggml_c.ggml_tensor, scale: f32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return dsv4HcPreImpl(ctx, x, gate, scale, true);
 }
 
-/// Ports `ggml_dsv4_hc_post` (ggml.c:6502 @b1b770d90). A null `comb` is
+/// Ports `ggml_dsv4_hc_post` (ggml.c:6632 @171527522). A null `comb` is
 /// the identity: each stream keeps its own residual.
 pub fn ggml_dsv4_hc_post(
     ctx: *mod.context.Context,
@@ -4615,7 +4797,7 @@ pub fn ggml_dsv4_hc_post(
     return result;
 }
 
-/// Ports `ggml_top_k_mask` (ggml.c:6550 @b1b770d90): the sparse-attention
+/// Ports `ggml_top_k_mask` (ggml.c:6680 @171527522): the sparse-attention
 /// mask, keeping the cells of each row's live picks and its extra cells and
 /// setting the rest to -inf.
 pub fn ggml_top_k_mask(
@@ -4667,7 +4849,7 @@ pub fn ggml_top_k_mask(
 // ops whose parameters are not plain numbers.
 
 /// The shared body of `ggml_map_custom1_impl`, `ggml_map_custom2_impl` and
-/// `ggml_map_custom3_impl` (ggml.c:5977, 6021, 6069 @b1b770d90).
+/// `ggml_map_custom3_impl` (ggml.c:6029, 6073, 6121 @171527522).
 ///
 /// The three C functions differ only in how many sources they wire up and
 /// which `ggml_map_customN_op_params` they write. Those three structs have
@@ -4698,7 +4880,7 @@ inline fn mapCustomImpl(
     return result;
 }
 
-/// Ports `ggml_map_custom1` (ggml.c:6001 @b1b770d90).
+/// Ports `ggml_map_custom1` (ggml.c:6053 @171527522).
 pub fn ggml_map_custom1(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -4709,7 +4891,7 @@ pub fn ggml_map_custom1(
     return mapCustomImpl(ctx, &.{a}, mod.impl.ggml_c.GGML_OP_MAP_CUSTOM1, @ptrCast(fun), n_tasks, userdata, false);
 }
 
-/// Ports `ggml_map_custom1_inplace` (ggml.c:6010 @b1b770d90).
+/// Ports `ggml_map_custom1_inplace` (ggml.c:6062 @171527522).
 pub fn ggml_map_custom1_inplace(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -4720,7 +4902,7 @@ pub fn ggml_map_custom1_inplace(
     return mapCustomImpl(ctx, &.{a}, mod.impl.ggml_c.GGML_OP_MAP_CUSTOM1, @ptrCast(fun), n_tasks, userdata, true);
 }
 
-/// Ports `ggml_map_custom2` (ggml.c:6047 @b1b770d90).
+/// Ports `ggml_map_custom2` (ggml.c:6099 @171527522).
 pub fn ggml_map_custom2(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -4732,7 +4914,7 @@ pub fn ggml_map_custom2(
     return mapCustomImpl(ctx, &.{ a, b }, mod.impl.ggml_c.GGML_OP_MAP_CUSTOM2, @ptrCast(fun), n_tasks, userdata, false);
 }
 
-/// Ports `ggml_map_custom2_inplace` (ggml.c:6057 @b1b770d90).
+/// Ports `ggml_map_custom2_inplace` (ggml.c:6109 @171527522).
 pub fn ggml_map_custom2_inplace(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -4744,7 +4926,7 @@ pub fn ggml_map_custom2_inplace(
     return mapCustomImpl(ctx, &.{ a, b }, mod.impl.ggml_c.GGML_OP_MAP_CUSTOM2, @ptrCast(fun), n_tasks, userdata, true);
 }
 
-/// Ports `ggml_map_custom3` (ggml.c:6097 @b1b770d90).
+/// Ports `ggml_map_custom3` (ggml.c:6149 @171527522).
 pub fn ggml_map_custom3(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -4757,7 +4939,7 @@ pub fn ggml_map_custom3(
     return mapCustomImpl(ctx, &.{ a, b, c_arg }, mod.impl.ggml_c.GGML_OP_MAP_CUSTOM3, @ptrCast(fun), n_tasks, userdata, false);
 }
 
-/// Ports `ggml_map_custom3_inplace` (ggml.c:6108 @b1b770d90).
+/// Ports `ggml_map_custom3_inplace` (ggml.c:6160 @171527522).
 pub fn ggml_map_custom3_inplace(
     ctx: *mod.context.Context,
     a: *mod.impl.ggml_c.ggml_tensor,
@@ -4770,7 +4952,7 @@ pub fn ggml_map_custom3_inplace(
     return mapCustomImpl(ctx, &.{ a, b, c_arg }, mod.impl.ggml_c.GGML_OP_MAP_CUSTOM3, @ptrCast(fun), n_tasks, userdata, true);
 }
 
-/// Ports `ggml_custom_4d` (ggml.c:6119 @b1b770d90).
+/// Ports `ggml_custom_4d` (ggml.c:6171 @171527522).
 ///
 /// The general form: the caller states the result shape outright rather than
 /// inheriting it from an input, and passes its sources as an array.
@@ -4813,7 +4995,7 @@ pub fn ggml_custom_4d(
     return result;
 }
 
-/// Ports `ggml_custom_inplace` (ggml.c:6151 @b1b770d90).
+/// Ports `ggml_custom_inplace` (ggml.c:6203 @171527522).
 ///
 /// Note the source shift: `a` takes `src[0]` and the extra arguments start at
 /// `src[1]`, which is why the bound is one lower than `ggml_custom_4d`'s.
@@ -4846,13 +5028,38 @@ pub fn ggml_custom_inplace(
     return result;
 }
 
+/// Ports `ggml_sleep` (ggml.c:6235 @171527522).
+///
+/// A busy-wait for scheduling and backend tests. The result aliases `a`; the
+/// op only delays and never touches the data.
+///
+/// Parameters:
+/// - `ctx`: the context the view is allocated in.
+/// - `a`: the tensor to wait after.
+/// - `us`: microseconds to wait, not negative.
+///
+/// Return: a full view of `a`, owned by `ctx`.
+pub fn ggml_sleep(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, us: i32) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
+    mod.impl.assert(us >= 0, "us >= 0");
+
+    const result = mod.context.ggml_view_tensor(ctx, a);
+    _ = mod.context.ggml_format_name(result, "%s (sleep)", &a.name);
+
+    mod.impl.setOpParamsI32(result, 0, us);
+
+    result.op = mod.impl.ggml_c.GGML_OP_SLEEP;
+    result.src[0] = a;
+
+    return result;
+}
+
 // -----------------------------------------------------------------------------
 // Training
 //
 // Loss and optimiser steps. These exist for ggml's own training support and
 // are not reached by inference.
 
-/// Ports `ggml_cross_entropy_loss` (ggml.c:6181 @b1b770d90).
+/// Ports `ggml_cross_entropy_loss` (ggml.c:6254 @171527522).
 ///
 /// Reduces to a single scalar, which is what `ggml_set_loss` then marks.
 pub fn ggml_cross_entropy_loss(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -4867,7 +5074,7 @@ pub fn ggml_cross_entropy_loss(ctx: *mod.context.Context, a: *mod.impl.ggml_c.gg
     return result;
 }
 
-/// Ports `ggml_cross_entropy_loss_back` (ggml.c:6198 @b1b770d90).
+/// Ports `ggml_cross_entropy_loss_back` (ggml.c:6271 @171527522).
 ///
 /// `a` is the incoming scalar gradient; the result has `b`'s shape.
 pub fn ggml_cross_entropy_loss_back(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, b: *mod.impl.ggml_c.ggml_tensor, c_arg: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -4884,7 +5091,7 @@ pub fn ggml_cross_entropy_loss_back(ctx: *mod.context.Context, a: *mod.impl.ggml
     return result;
 }
 
-/// Ports `ggml_opt_step_adamw` (ggml.c:6218 @b1b770d90).
+/// Ports `ggml_opt_step_adamw` (ggml.c:6291 @171527522).
 ///
 /// Updates `a` in place, so the result is a view of it rather than new
 /// storage. `adamw_params` is a 7-element f32 vector holding the learning
@@ -4916,7 +5123,7 @@ pub fn ggml_opt_step_adamw(
     return result;
 }
 
-/// Ports `ggml_opt_step_sgd` (ggml.c:6246 @b1b770d90).
+/// Ports `ggml_opt_step_sgd` (ggml.c:6319 @171527522).
 ///
 /// `params` is a 2-element f32 vector: learning rate and weight decay.
 pub fn ggml_opt_step_sgd(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_tensor, grad: *mod.impl.ggml_c.ggml_tensor, params: *mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -4938,7 +5145,7 @@ pub fn ggml_opt_step_sgd(ctx: *mod.context.Context, a: *mod.impl.ggml_c.ggml_ten
 // -----------------------------------------------------------------------------
 // Triangular solve
 
-/// Ports `ggml_solve_tri` (ggml.c:6268 @b1b770d90).
+/// Ports `ggml_solve_tri` (ggml.c:6341 @171527522).
 ///
 /// Solves `A X = B` for `X` with `A` triangular. The three booleans describe
 /// which variant, but the C asserts `lower && left && !uni`, so only the

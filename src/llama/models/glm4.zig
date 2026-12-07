@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/glm4.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/glm4.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_glm4`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -14,7 +14,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_glm4`'s `load_arch_hparams` (models/glm4.cpp:3 @b1b770d90).
+/// Ports `llama_model_glm4`'s `load_arch_hparams` (models/glm4.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -30,7 +30,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_glm4`'s `load_arch_tensors` (models/glm4.cpp:15 @b1b770d90).
+/// Ports `llama_model_glm4`'s `load_arch_tensors` (models/glm4.cpp:15 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nr = llama.loader.tensor_not_required;
@@ -80,29 +80,33 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
             layer.nextn.shared_head_head = try self.createTensor(.{ .tensor = .nextn_shared_head_head, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_vocab }, flags | nr, exc);
             layer.nextn.shared_head_norm = try self.createTensor(.{ .tensor = .nextn_shared_head_norm, .suffix = "weight", .bid = i }, &.{l.n_embd}, flags | nr, exc);
         }
+
+        // Numerical issues with F16 accumulators.
+        self.prec_policy.setAcc(layer.wo, llama.impl.llama_c.GGML_PREC_BF16);
+        self.prec_policy.setAcc(layer.ffn_down, llama.impl.llama_c.GGML_PREC_BF16);
     }
 }
 
-/// Ports `llama_model_glm4`'s `build_arch_graph` (models/glm4.cpp:64 @b1b770d90).
+/// Ports `llama_model_glm4`'s `build_arch_graph` (models/glm4.cpp:68 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports the constructor of `llama_model_glm4`'s `graph` (models/glm4.cpp:68
-/// @b1b770d90).
+/// Ports the constructor of `llama_model_glm4`'s `graph` (models/glm4.cpp:72
+/// @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/glm4.cpp", 71, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/glm4.cpp", 75, "n_embd_head == hparams.n_embd_head_k()");
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 
     const use_mrope = hp.useMrope();
     if (b.ubatch.embd != null and !use_mrope) {
         // Stopped here, rather than give wrong results.
-        llama.impl.abort("models/glm4.cpp", 81, "This GGUF does not support multimodal. Please reconvert it.");
+        llama.impl.abort("models/glm4.cpp", 85, "This GGUF does not support multimodal. Please reconvert it.");
     }
 
     // The positions.

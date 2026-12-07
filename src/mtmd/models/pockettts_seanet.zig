@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/pockettts-seanet.cpp` at v1.0.0
-//! (`b1b770d90`), and the `mtmd_graph_pockettts_seanet` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/pockettts-seanet.cpp` at v1.1.0
+//! (`171527522`), and the `mtmd_graph_pockettts_seanet` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`. Each declaration names what it
 //! ports and the line it began at.
 //!
@@ -19,18 +19,19 @@
 
 const std = @import("std");
 const llama = @import("llama");
+const stdlib = @import("stdlib");
 const mtmd = @import("../module.zig");
 
 /// One `state_out` entry: a slot name and the tensor holding its new state.
 pub const StateOut = struct { name: [:0]const u8, t: mtmd.graph.T };
 
-/// Ports `div_ceil` (pockettts-seanet.cpp:8 @b1b770d90).
+/// Ports `div_ceil` (pockettts-seanet.cpp:8 @171527522).
 fn divCeil(a: i64, b: i64) i64 {
     return @divTrunc(a, b) + @as(i64, if (@rem(a, b) != 0) 1 else 0);
 }
 
-/// Ports `mtmd_graph_pockettts_seanet` (mtmd/models/models.h:448
-/// @b1b770d90): stateless
+/// Ports `mtmd_graph_pockettts_seanet` (mtmd/models/models.h:547
+/// @171527522): stateless
 /// unless `state_in` is populated, when the convs carry left context instead
 /// of padding.
 pub const Seanet = struct {
@@ -41,9 +42,13 @@ pub const Seanet = struct {
     /// `pockettts_gen.listStateSlots`)
     state_in: std.StringHashMapUnmanaged(mtmd.graph.T) = .empty,
     state_out: std.ArrayList(StateOut) = .empty,
+    /// qwen3tts reference codes: the output is quantized, so the im2col is F32 (the kernels must be F32 too)
+    f32_im2col: bool = false,
+    /// qwen3tts reference codes: pad_replicate also repeats the last frame on the right, like MimiConv1d
+    pad_replicate_end: bool = false,
 
     /// Ports the constructor `mtmd_graph_pockettts_seanet`
-    /// (mtmd/models/models.h:449 @b1b770d90): shares the parent's context and graph.
+    /// (mtmd/models/models.h:548 @171527522): shares the parent's context and graph.
     ///
     /// Parameters:
     ///   - `parent`: the graph builder whose context this one shares.
@@ -86,7 +91,7 @@ pub const Seanet = struct {
         self.state_out.append(self.arena, .{ .name = owned, .t = t }) catch oom();
     }
 
-    /// Ports `conv1d` (pockettts-seanet.cpp:14 @b1b770d90), a member of
+    /// Ports `conv1d` (pockettts-seanet.cpp:14 @171527522), a member of
     /// `mtmd_graph_pockettts_seanet`: x `[T, IC]`, w `[K, IC, OC]` to
     /// `[T / stride, OC]`. The convs are causal, so the whole `K - stride`
     /// padding goes on the left.
@@ -119,12 +124,25 @@ pub const Seanet = struct {
             const first = llama.impl.llama_c.ggml_view_2d(ctx0, x, 1, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), 0);
             const left = llama.impl.llama_c.ggml_repeat_4d(ctx0, first, p_total, mtmd.graph.ne(x, 1), 1, 1);
             x = llama.impl.llama_c.ggml_concat(ctx0, left, x, 0);
-            x = llama.impl.llama_c.ggml_pad_ext(ctx0, x, 0, @intCast(p_extra), 0, 0, 0, 0, 0, 0);
+            if (self.pad_replicate_end and p_extra > 0) {
+                const last = llama.impl.llama_c.ggml_view_2d(ctx0, x, 1, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), @as(usize, @intCast(mtmd.graph.ne(x, 0) - 1)) * mtmd.graph.nb(x, 0));
+                const right = llama.impl.llama_c.ggml_repeat_4d(ctx0, last, p_extra, mtmd.graph.ne(x, 1), 1, 1);
+                x = llama.impl.llama_c.ggml_concat(ctx0, x, right, 0);
+            } else {
+                x = llama.impl.llama_c.ggml_pad_ext(ctx0, x, 0, @intCast(p_extra), 0, 0, 0, 0, 0, 0);
+            }
         } else {
             x = llama.impl.llama_c.ggml_pad_ext(ctx0, x, @intCast(p_total), @intCast(p_extra), 0, 0, 0, 0, 0, 0);
         }
 
-        var y = llama.impl.llama_c.ggml_conv_1d(ctx0, w, x, stride, 0, dilation);
+        var y: mtmd.graph.T = undefined;
+        if (self.f32_im2col) {
+            // ggml_conv_1d() with an F32 im2col, the kernel must be F32
+            const col = llama.impl.llama_c.ggml_im2col(ctx0, w, x, stride, 0, 0, 0, dilation, 0, false, llama.impl.llama_c.GGML_TYPE_F32);
+            y = llama.impl.llama_c.ggml_mul_mat(ctx0, llama.impl.llama_c.ggml_reshape_2d(ctx0, col, mtmd.graph.ne(col, 0), mtmd.graph.ne(col, 2) * mtmd.graph.ne(col, 1)), llama.impl.llama_c.ggml_reshape_2d(ctx0, w, mtmd.graph.ne(w, 0) * mtmd.graph.ne(w, 1), mtmd.graph.ne(w, 2)));
+        } else {
+            y = llama.impl.llama_c.ggml_conv_1d(ctx0, w, x, stride, 0, dilation);
+        }
         y = llama.impl.llama_c.ggml_reshape_2d(ctx0, y, mtmd.graph.ne(y, 0), mtmd.graph.ne(y, 1));
         if (b != null) {
             y = llama.impl.llama_c.ggml_add(ctx0, y, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
@@ -132,7 +150,7 @@ pub const Seanet = struct {
         return y;
     }
 
-    /// Ports `conv_transpose1d` (pockettts-seanet.cpp:51 @b1b770d90), a
+    /// Ports `conv_transpose1d` (pockettts-seanet.cpp:65 @171527522), a
     /// member of `mtmd_graph_pockettts_seanet`: x `[T, IC]`, w `[K, OC/groups,
     /// IC]` to `[T * stride, OC]`. The `K - stride` overlap tail belongs to
     /// the next call: added to its head when streaming, else dropped.
@@ -191,7 +209,7 @@ pub const Seanet = struct {
         return out;
     }
 
-    /// Ports `res_unit` (pockettts-seanet.cpp:102 @b1b770d90), a member of
+    /// Ports `res_unit` (pockettts-seanet.cpp:116 @171527522), a member of
     /// `mtmd_graph_pockettts_seanet`.
     ///
     /// Parameters:
@@ -211,8 +229,9 @@ pub const Seanet = struct {
         return llama.impl.llama_c.ggml_add(ctx0, x, h);
     }
 
-    /// Ports `encode` (pockettts-seanet.cpp:112 @b1b770d90), a member of
-    /// `mtmd_graph_pockettts_seanet`: x `[T, C]` to `[T / hop, dim]`.
+    /// Ports `encode` (pockettts-seanet.cpp:126 @171527522), a member of
+    /// `mtmd_graph_pockettts_seanet`: x `[T, C]` to `[T / hop, dim]`,
+    /// streaming when `state_in` is populated.
     ///
     /// Parameters:
     ///   - `x`: the waveform, `[T, C]`.
@@ -222,8 +241,9 @@ pub const Seanet = struct {
         const ctx0 = self.g.ctx0;
         const hparams = self.g.hparams;
         const seanet = &self.g.model.seanet;
+        const stream = self.state_in.count() != 0;
 
-        var cur = self.conv1d(x, seanet.conv_in_w, seanet.conv_in_b, 1, 1, false, "");
+        var cur = self.conv1d(x, seanet.conv_in_w, seanet.conv_in_b, 1, 1, false, if (stream) "enc_in" else "");
         self.g.cb(cur, "seanet_enc_in", -1);
 
         var i: c_int = 0;
@@ -231,20 +251,20 @@ pub const Seanet = struct {
             const stage = &seanet.stages.items[@intCast(i)];
             const stride = hparams.seanet_ratios.items[@intCast(i)];
 
-            cur = self.resUnit(cur, stage, 1, "");
+            cur = self.resUnit(cur, stage, 1, if (stream) self.idName("enc_res_", i) else "");
             cur = llama.impl.llama_c.ggml_elu(ctx0, cur);
-            cur = self.conv1d(cur, stage.scale_conv_w, stage.scale_conv_b, stride, 1, false, "");
+            cur = self.conv1d(cur, stage.scale_conv_w, stage.scale_conv_b, stride, 1, false, if (stream) self.idName("enc_down_", i) else "");
             self.g.cb(cur, "seanet_enc_stage", i);
         }
 
         cur = llama.impl.llama_c.ggml_elu(ctx0, cur);
-        cur = self.conv1d(cur, seanet.conv_out_w, seanet.conv_out_b, 1, 1, false, "");
+        cur = self.conv1d(cur, seanet.conv_out_w, seanet.conv_out_b, 1, 1, false, if (stream) "enc_out" else "");
         self.g.cb(cur, "seanet_enc_out", -1);
 
         return cur;
     }
 
-    /// Ports `decode` (pockettts-seanet.cpp:135 @b1b770d90), a member of
+    /// Ports `decode` (pockettts-seanet.cpp:154 @171527522), a member of
     /// `mtmd_graph_pockettts_seanet`: x `[T, dim]` to `[T * hop, 1]`,
     /// streaming when `state_in` is populated.
     ///
@@ -280,6 +300,145 @@ pub const Seanet = struct {
         self.g.cb(cur, "seanet_dec_out", -1);
 
         return cur;
+    }
+
+    /// Ports `transformer` (pockettts-seanet.cpp:186 @171527522), a member of
+    /// `mtmd_graph_pockettts_seanet`: pre-norm blocks with layer scale on
+    /// both residual paths (see mimi_transformer.py), causal over a window of
+    /// `mimi_tfm_context` frames, streaming through the slots `pos`,
+    /// `tfm_k_<il>`, `tfm_v_<il>`.
+    ///
+    /// Parameters:
+    ///   - `cur_in`: `[dim, n_pos]`.
+    ///   - `layers`: the transformer layers.
+    ///   - `n_head`, `eps`: the transformer's.
+    ///
+    /// Return: `[dim, n_pos]`.
+    pub fn transformer(self: *Seanet, cur_in: mtmd.graph.T, layers: []const mtmd.model.Layer, n_head: c_int, eps: f32) mtmd.graph.T {
+        const g = &self.g;
+        const ctx0 = g.ctx0;
+        const hparams = g.hparams;
+        var cur = cur_in;
+        const n_pos = mtmd.graph.ne(cur, 1);
+        const d_head = @divTrunc(mtmd.graph.ne(cur, 0), n_head);
+        const prefix: i64 = hparams.mimi_tfm_context - 1;
+        const n_kv = prefix + n_pos;
+        const scale: f32 = 1.0 / stdlib.libm.sqrtfInt(d_head);
+
+        // positions continue across calls, the counter lives in the state
+        const base = llama.impl.llama_c.ggml_reshape_1d(ctx0, self.stateAt("pos"), 1);
+        const inp_pos = llama.impl.llama_c.ggml_cast(ctx0, llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_arange(ctx0, 0.0, @floatFromInt(n_pos), 1.0), base), llama.impl.llama_c.GGML_TYPE_I32);
+        self.pushState("pos", llama.impl.llama_c.ggml_scale_bias(ctx0, self.stateAt("pos"), 1.0, @floatFromInt(n_pos)));
+
+        // banded causal mask over [cached prefix | this chunk]
+        // the last factor masks out cache rows that hold no real frame yet
+        const pos_k = llama.impl.llama_c.ggml_reshape_2d(ctx0, llama.impl.llama_c.ggml_arange(ctx0, 0.0, @floatFromInt(n_kv), 1.0), n_kv, 1);
+        const pos_q = llama.impl.llama_c.ggml_reshape_2d(ctx0, llama.impl.llama_c.ggml_arange(ctx0, @floatFromInt(prefix), @floatFromInt(prefix + n_pos), 1.0), 1, n_pos);
+        const diff = llama.impl.llama_c.ggml_sub(ctx0, llama.impl.llama_c.ggml_repeat_4d(ctx0, pos_q, n_kv, n_pos, 1, 1), pos_k);
+
+        var keep = llama.impl.llama_c.ggml_mul(
+            ctx0,
+            llama.impl.llama_c.ggml_step(ctx0, llama.impl.llama_c.ggml_scale_bias(ctx0, diff, 1.0, 0.5)), // delta >= 0
+            llama.impl.llama_c.ggml_step(ctx0, llama.impl.llama_c.ggml_scale_bias(ctx0, diff, -1.0, @as(f32, @floatFromInt(hparams.mimi_tfm_context)) - 0.5)), // delta < context
+        );
+        keep = llama.impl.llama_c.ggml_mul(ctx0, keep, llama.impl.llama_c.ggml_step(ctx0, llama.impl.llama_c.ggml_scale_bias(ctx0, llama.impl.llama_c.ggml_add(ctx0, pos_k, base), 1.0, 0.5 - @as(f32, @floatFromInt(prefix)))));
+        var kq_mask = llama.impl.llama_c.ggml_reshape_4d(ctx0, llama.impl.llama_c.ggml_log(ctx0, keep), n_kv, n_pos, 1, 1);
+        if (g.flash_attn_type == .enabled) kq_mask = llama.impl.llama_c.ggml_cast(ctx0, kq_mask, llama.impl.llama_c.GGML_TYPE_F16);
+
+        for (layers, 0..) |*layer, il_u| {
+            const il: c_int = @intCast(il_u);
+            var inp = cur;
+
+            cur = g.buildNorm(cur, layer.ln_1_w, layer.ln_1_b, .normal, eps, il);
+
+            var Qcur = g.buildMm(layer.q_w, cur);
+            var Kcur = g.buildMm(layer.k_w, cur);
+            const Vcur = g.buildMm(layer.v_w, cur);
+
+            Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx0, Qcur, d_head, n_head, n_pos);
+            Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx0, Kcur, d_head, n_head, n_pos);
+
+            Qcur = llama.impl.llama_c.ggml_rope_ext(ctx0, Qcur, inp_pos, null, @intCast(d_head), llama.impl.llama_c.GGML_ROPE_TYPE_NORMAL, 0, hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
+            Kcur = llama.impl.llama_c.ggml_rope_ext(ctx0, Kcur, inp_pos, null, @intCast(d_head), llama.impl.llama_c.GGML_ROPE_TYPE_NORMAL, 0, hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
+
+            // prepend the cached window, then keep this chunk's tail for the next call
+            const k_name = self.idName("tfm_k_", il);
+            const v_name = self.idName("tfm_v_", il);
+            const k_full = llama.impl.llama_c.ggml_concat(ctx0, self.stateAt(k_name), llama.impl.llama_c.ggml_reshape_2d(ctx0, Kcur, d_head * n_head, n_pos), 1);
+            const v_full = llama.impl.llama_c.ggml_concat(ctx0, self.stateAt(v_name), Vcur, 1);
+            self.pushState(k_name, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, k_full, mtmd.graph.ne(k_full, 0), prefix, mtmd.graph.nb(k_full, 1), @as(usize, @intCast(n_pos)) * mtmd.graph.nb(k_full, 1))));
+            self.pushState(v_name, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, v_full, mtmd.graph.ne(v_full, 0), prefix, mtmd.graph.nb(v_full, 1), @as(usize, @intCast(n_pos)) * mtmd.graph.nb(v_full, 1))));
+
+            const q_cur = llama.impl.llama_c.ggml_reshape_4d(ctx0, Qcur, d_head, n_head, n_pos, 1);
+            const k_cur = llama.impl.llama_c.ggml_reshape_4d(ctx0, k_full, d_head, n_head, n_kv, 1);
+            const v_cur = llama.impl.llama_c.ggml_reshape_4d(ctx0, v_full, d_head, n_head, n_kv, 1);
+
+            cur = g.buildAttn(layer.o_w, null, q_cur, k_cur, v_cur, kq_mask, scale, il, null);
+            cur = llama.impl.llama_c.ggml_mul(ctx0, cur, layer.ls_1_w);
+            cur = llama.impl.llama_c.ggml_add(ctx0, cur, inp);
+
+            inp = cur;
+            cur = g.buildNorm(cur, layer.ln_2_w, layer.ln_2_b, .normal, eps, il);
+            cur = g.buildFfn(cur, layer.ff_up_w, null, null, null, layer.ff_down_w, null, .gelu, il);
+            cur = llama.impl.llama_c.ggml_mul(ctx0, cur, layer.ls_2_w);
+            cur = llama.impl.llama_c.ggml_add(ctx0, cur, inp);
+        }
+        return cur;
+    }
+
+    /// Ports `mimi_decode` (pockettts-seanet.cpp:261 @171527522), a member of
+    /// `mtmd_graph_pockettts_seanet`: upsample, transformer, SEANet decoder.
+    ///
+    /// Parameters:
+    ///   - `x`: `[dim, n_frames]`.
+    ///   - `n_head`, `eps`: the transformer's.
+    ///
+    /// Return: `[n_samples, 1]`.
+    pub fn mimiDecode(self: *Seanet, x: mtmd.graph.T, n_head: c_int, eps: f32) mtmd.graph.T {
+        const ctx0 = self.g.ctx0;
+        const model = self.g.model;
+        // model frame rate -> encoder frame rate, depthwise transposed conv
+        var cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x));
+        cur = self.convTranspose1d(cur, model.gen_upsample_w, null, self.g.hparams.mimi_downsample, "up");
+        self.g.cb(cur, "mimi_upsample", -1);
+
+        cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
+        cur = self.transformer(cur, model.gen_tfm_layers.items, n_head, eps);
+        self.g.cb(cur, "mimi_dec_tfm", -1);
+
+        cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
+        return self.decode(cur);
+    }
+
+    /// Ports `state_inputs` (pockettts-seanet.cpp:275 @171527522), a member
+    /// of `mtmd_graph_pockettts_seanet`: the `state_in_<slot>` inputs.
+    ///
+    /// Parameters:
+    ///   - `slots`: the slots, borrowed for the call.
+    pub fn stateInputs(self: *Seanet, slots: []const mtmd.models.dispatch.StateSlot) void {
+        const ctx0 = self.g.ctx0;
+        for (slots) |slot| {
+            const t = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, slot.ne0, slot.ne1);
+            const name = std.fmt.allocPrintSentinel(self.arena, "state_in_{s}", .{slot.name}, 0) catch oom();
+            _ = llama.impl.llama_c.ggml_set_name(t, name.ptr);
+            llama.impl.llama_c.ggml_set_input(t);
+            self.putState(slot.name, t);
+        }
+    }
+
+    /// Ports `state_outputs` (pockettts-seanet.cpp:284 @171527522), a member
+    /// of `mtmd_graph_pockettts_seanet`: the `state_out_<slot>` outputs
+    /// written by the graph, expanded into `graph`.
+    ///
+    /// Parameters:
+    ///   - `graph`: the graph to expand them into.
+    pub fn stateOutputs(self: *const Seanet, graph: ?*llama.impl.llama_c.ggml_cgraph) void {
+        for (self.state_out.items) |s| {
+            const name = std.fmt.allocPrintSentinel(self.arena, "state_out_{s}", .{s.name}, 0) catch oom();
+            _ = llama.impl.llama_c.ggml_set_name(s.t, name.ptr);
+            llama.impl.llama_c.ggml_set_output(s.t);
+            llama.impl.llama_c.ggml_build_forward_expand(graph, s.t);
+        }
     }
 
     /// `prefix + std::to_string(i)`, in the arena.

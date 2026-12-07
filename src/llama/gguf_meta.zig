@@ -8,7 +8,7 @@
 //!   getter with its override handling, `llama_model_loader::get_key`, and
 //!   the override map the constructor builds
 //!
-//! All at v1.0.0 (`b1b770d90`).
+//! All at v1.1.0 (`171527522`).
 //!
 //! # Scope
 //!
@@ -40,7 +40,7 @@ pub const Meta = struct {
     overrides: std.StringHashMapUnmanaged(mod.impl.llama_c.llama_model_kv_override) = .empty,
 
     /// Ports the override half of `llama_model_loader`'s constructor
-    /// (llama-model-loader.cpp:537 @b1b770d90): every override up to the
+    /// (llama-model-loader.cpp:537 @171527522): every override up to the
     /// one with an empty key, the first of any repeated key kept, as
     /// `unordered_map`'s `insert` keeps it.
     ///
@@ -95,8 +95,8 @@ pub const Meta = struct {
     }
 
     /// Ports `llama_model_loader`'s `get_key` (llama-model-loader.cpp:424
-    /// @b1b770d90) through `GGUFMeta::GKV<T>`'s `set` (llama-model-loader.cpp:257
-    /// @b1b770d90): an override of the right type wins, logged; otherwise the
+    /// @171527522) through `GGUFMeta::GKV<T>`'s `set` (llama-model-loader.cpp:257
+    /// @171527522): an override of the right type wins, logged; otherwise the
     /// stored value, which must be exactly the type `T` maps to.
     ///
     /// Parameters:
@@ -129,7 +129,7 @@ pub const Meta = struct {
     }
 
     /// Ports the `llama_pooling_type` specialization of `get_key`
-    /// (llama-model-loader.cpp:451 @b1b770d90): a `uint32_t` read, and
+    /// (llama-model-loader.cpp:451 @171527522): a `uint32_t` read, and
     /// `LLAMA_POOLING_TYPE_UNSPECIFIED` when the key is absent.
     ///
     /// Return: the pooling type, or `error.Thrown`.
@@ -139,7 +139,7 @@ pub const Meta = struct {
     }
 
     /// Ports `llama_model_loader`'s `get_arr_n` (llama-model-loader.cpp:278
-    /// @b1b770d90): the length of an array-typed key.
+    /// @171527522): the length of an array-typed key.
     ///
     /// Return: the length, null when absent and not required, or
     /// `error.Thrown` -- a missing required key or a key that is not an array.
@@ -156,7 +156,7 @@ pub const Meta = struct {
     }
 
     /// Ports the `std::array` overload of `llama_model_loader`'s `get_arr`
-    /// (llama-model-loader.cpp:353 @b1b770d90): an array key into `result`,
+    /// (llama-model-loader.cpp:353 @171527522): an array key into `result`,
     /// whose length is `N_MAX`. A boolean array converts to 0 and 1.
     ///
     /// Parameters:
@@ -204,7 +204,7 @@ pub const Meta = struct {
     }
 
     /// Ports the `std::vector` overload of `llama_model_loader`'s `get_arr`
-    /// (llama-model-loader.cpp:307 @b1b770d90): an array key as a new list.
+    /// (llama-model-loader.cpp:307 @171527522): an array key as a new list.
     /// Unlike the `std::array` overload, a boolean array is refused.
     ///
     /// Parameters:
@@ -244,7 +244,7 @@ pub const Meta = struct {
     }
 
     /// Ports the `std::array` form of `llama_model_loader`'s `get_key_or_arr`
-    /// (llama-model-loader.cpp:464 @b1b770d90): an array of exactly `n`
+    /// (llama-model-loader.cpp:464 @171527522): an array of exactly `n`
     /// elements, or one value repeated `n` times.
     ///
     /// Parameters:
@@ -282,7 +282,7 @@ pub const Meta = struct {
     }
 
     /// Ports the scalar form of `llama_model_loader`'s `get_key_or_arr`
-    /// (llama-model-loader.cpp:508 @b1b770d90): a `uint32_t`, refusing an
+    /// (llama-model-loader.cpp:508 @171527522): a `uint32_t`, refusing an
     /// array -- with a throw only when the key is required.
     ///
     /// Return: the value, null when absent or an array and not required, or
@@ -307,7 +307,7 @@ fn isInt32(comptime T: type) bool {
     return T == i32 or T == u32 or T == c_int;
 }
 
-/// Ports `GGUFMeta`'s `ArrayInfo` (llama-model-loader.cpp:142 @b1b770d90).
+/// Ports `GGUFMeta`'s `ArrayInfo` (llama-model-loader.cpp:142 @171527522).
 const ArrayInfo = struct {
     gt: mod.impl.llama_c.enum_gguf_type,
     length: usize,
@@ -358,7 +358,7 @@ fn checkType(ctx: *const mod.impl.llama_c.gguf_context, k: i64, want: mod.impl.l
     }
 }
 
-/// Ports `GGUFMeta::GKV<T>`'s `get_kv` (llama-model-loader.cpp:166 @b1b770d90).
+/// Ports `GGUFMeta::GKV<T>`'s `get_kv` (llama-model-loader.cpp:166 @171527522).
 fn getKv(ctx: *const mod.impl.llama_c.gguf_context, comptime T: type, k: i64, exc: *mod.impl.Exception) mod.impl.Thrown!T {
     try checkType(ctx, k, ggufType(T), exc);
     return switch (Stored(T)) {
@@ -389,7 +389,7 @@ fn overrideTypeStr(ty: mod.impl.llama_c.enum_llama_model_kv_override_type) [:0]c
 }
 
 /// Ports `GGUFMeta::GKV`'s `validate_override` (llama-model-loader.cpp:186
-/// @b1b770d90): an override of the expected type is logged and taken; one
+/// @171527522): an override of the expected type is logged and taken; one
 /// of another type is warned about and ignored.
 fn validateOverride(expected: mod.impl.llama_c.enum_llama_model_kv_override_type, ovrd: ?*const mod.impl.llama_c.llama_model_kv_override) bool {
     const o = ovrd orelse return false;
@@ -412,7 +412,7 @@ fn validateOverride(expected: mod.impl.llama_c.enum_llama_model_kv_override_type
 
 /// Ports the four `GGUFMeta::GKV::try_override` overloads -- bool, integer,
 /// floating point, string: `try_override`, `try_override`, `try_override`,
-/// `try_override` (llama-model-loader.cpp:219, 229, 239, 249 @b1b770d90).
+/// `try_override` (llama-model-loader.cpp:219, 229, 239, 249 @171527522).
 /// An integer override is the `int64_t` narrowed to `T` and a float one the
 /// `double` rounded to `T`, as the C++'s assignments convert them.
 fn tryOverride(comptime T: type, ovrd: ?*const mod.impl.llama_c.llama_model_kv_override) ?T {

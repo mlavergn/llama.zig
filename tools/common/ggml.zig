@@ -5,10 +5,10 @@
 //! # Provenance
 //!
 //! Ports `GGML_PAD` and `GGML_ASSERT` from `llama.cpp/ggml/include/ggml.h`
-//! (v1.0.0, `b1b770d90`). Each tool binds them to its own upstream file
+//! (v1.1.0, `171527522`). Each tool binds them to its own upstream file
 //! name, the `__FILE__` the C's message carries.
 
-/// Ports `GGML_ASSERT` (ggml.h:115 @b1b770d90): `ggml_abort` with the
+/// Ports `GGML_ASSERT` (ggml.h:115 @171527522): `ggml_abort` with the
 /// failed condition, in every build mode.
 ///
 /// Parameters:

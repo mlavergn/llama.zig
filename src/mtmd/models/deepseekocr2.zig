@@ -4,21 +4,21 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/deepseekocr2.cpp` at v1.0.0
-//! (`b1b770d90`).
+//! Ports `llama.cpp/tools/mtmd/models/deepseekocr2.cpp` at v1.1.0
+//! (`171527522`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// The `add_rope` lambda (deepseekocr2.cpp:48 @b1b770d90) of `build`.
+/// The `add_rope` lambda (deepseekocr2.cpp:48 @171527522) of `build`.
 fn addRope(ctx: ?*anyopaque, g: *mtmd.graph.Graph, x: mtmd.graph.T, layer: *const mtmd.model.Layer) mtmd.graph.T {
     _ = layer;
     const inp_pos: *mtmd.graph.T = @ptrCast(@alignCast(ctx.?));
     return llama.impl.llama_c.ggml_rope_ext(g.ctx0, x, inp_pos.*, null, g.d_head, llama.impl.llama_c.GGML_ROPE_TYPE_NEOX, 131072, 1000000, 1, 0, 1, 0, 0);
 }
 
-/// Ports `build` (deepseekocr2.cpp:3 @b1b770d90), a member of `mtmd_graph_deepseekocr2`.
+/// Ports `build` (deepseekocr2.cpp:3 @171527522), a member of `mtmd_graph_deepseekocr2`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

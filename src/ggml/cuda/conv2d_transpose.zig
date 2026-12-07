@@ -4,15 +4,15 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/conv2d-transpose.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/conv2d-transpose.cuh` at v1.0.0
-//! (`b1b770d90`). The kernel, `conv2d_transpose_kernel`, stays CUDA.
+//! `llama.cpp/ggml/src/ggml-cuda/conv2d-transpose.cuh` at v1.1.0
+//! (`171527522`). The kernel, `conv2d_transpose_kernel`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_CONV2D_TRANSPOSE_BLOCK_SIZE` (conv2d-transpose.cuh:3 @b1b770d90).
+/// Ports `CUDA_CONV2D_TRANSPOSE_BLOCK_SIZE` (conv2d-transpose.cuh:3 @171527522).
 const block_size = 256;
 
 /// Ports `ggml_cuda_conv_2d_transpose_p0` (conv2d-transpose.cu:71
-/// @b1b770d90). Input is (W, H, C_in, N), kernel is (W, H, C_out, C_in).
+/// @171527522). Input is (W, H, C_in, N), kernel is (W, H, C_out, C_in).
 pub fn conv2dTransposeP0(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const kernel = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const input = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

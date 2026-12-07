@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.0.0 (`b1b770d90`): the
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`): the
 //! tokenizer and its pattern table, the session, and the two sessions that
 //! extend it, `hybriddna` and `whitespace`.
 //!
@@ -13,9 +13,9 @@
 //! and checks `unicode_regex_split` on each. Regenerate rather than edit.
 //!
 //! The work queue's comparator orders on rank and then `left`, so ties are
-//! only between stale entries, which the text check discards whichever way
-//! they come out; it is `libcxx.PriorityQueue` anyway, so the heap is
-//! libc++'s.
+//! only between stale entries; a stale entry is discarded by its length
+//! alone, as upstream's is, so which one comes out first can matter, and the
+//! queue is `libcxx.PriorityQueue`: the heap is libc++'s.
 
 const std = @import("std");
 const llama = @import("../module.zig");
@@ -25,11 +25,11 @@ fn oom() noreturn {
     llama.impl.abort("llama-vocab.cpp", 0, "out of memory");
 }
 
-/// Ports `dna_kmer_marker` (llama-vocab.cpp:1827 @b1b770d90): U+E000.
+/// Ports `dna_kmer_marker` (llama-vocab.cpp:1838 @171527522): U+E000.
 pub const dna_kmer_marker = "\xee\x80\x80";
 
 /// The hybriddna session's constants: `open_tag`, `close_tag` and `k`
-/// (llama-vocab.cpp:2017, 2018, 2019 @b1b770d90).
+/// (llama-vocab.cpp:2028, 2029, 2030 @171527522).
 const dna_open_tag = "<dna>";
 const dna_close_tag = "</dna>";
 const dna_k = 6;
@@ -39,8 +39,8 @@ const Patterns = struct {
     byte_encode: bool,
 };
 
-/// Ports `llm_tokenizer_bpe`'s constructor's `switch` (llama-vocab.cpp:284
-/// @b1b770d90), generated.
+/// Ports `llm_tokenizer_bpe`'s constructor's `switch` (llama-vocab.cpp:288
+/// @171527522), generated.
 fn patterns(pre: llama.vocab.vocab.PreType) Patterns {
     return switch (pre) {
         .flint => .{ .exprs = &.{
@@ -101,6 +101,9 @@ fn patterns(pre: llama.vocab.vocab.PreType) Patterns {
         }, .byte_encode = true },
         .stablelm2, .qwen2, .hunyuan, .solar_open => .{ .exprs = &.{
             "(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+        }, .byte_encode = true },
+        .raon => .{ .exprs = &.{
+            " ?[\xe4\xb8\x80-\xe9\xbe\xa5\xe3\x81\x80-\xe3\x82\x9f\xe3\x82\xa0-\xe3\x83\xbf]+| ?(?:(?:(?![\xe4\xb8\x80-\xe9\xbe\xa5\xe3\x81\x80-\xe3\x82\x9f\xe3\x82\xa0-\xe3\x83\xbf])\\p{L})\\p{M}*)+(?: (?:(?:(?![\xe4\xb8\x80-\xe9\xbe\xa5\xe3\x81\x80-\xe3\x82\x9f\xe3\x82\xa0-\xe3\x83\xbf])\\p{L})\\p{M}*)+)*|\\p{N}{1,3}(?=(?:\\p{N}{3})*(?!\\p{N}))| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
         }, .byte_encode = true },
         .qwen35 => .{ .exprs = &.{
             "(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\\r\\n\\p{L}\\p{N}]?[\\p{L}\\p{M}]+|\\p{N}| ?[^\\s\\p{L}\\p{M}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
@@ -191,6 +194,9 @@ fn patterns(pre: llama.vocab.vocab.PreType) Patterns {
             "\\p{N}",
             "\\s+|[\\p{L}\\p{N}_]+|[^\\p{L}\\p{N}_\\s]+",
         }, .byte_encode = false },
+        .zonos3 => .{ .exprs = &.{
+            "\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]{2,}[\\r\\n/]*| +(?!\\S)",
+        }, .byte_encode = true },
         .whitespace => .{ .exprs = &.{
             "\\S+",
         }, .byte_encode = false },
@@ -203,7 +209,7 @@ fn patterns(pre: llama.vocab.vocab.PreType) Patterns {
     };
 }
 
-/// Ports `llm_tokenizer_bpe` (llama-vocab.cpp:281 @b1b770d90).
+/// Ports `llm_tokenizer_bpe` (llama-vocab.cpp:285 @171527522).
 pub const Tokenizer = struct {
     regex_exprs: []const []const u8,
     /// GPT-2 byte encoding; false for SPM-style BPE over raw UTF-8.
@@ -211,7 +217,7 @@ pub const Tokenizer = struct {
 
     /// Return: the tokenizer for `vocab`'s pre-tokenizer.
     pub fn init(vocab: *const llama.vocab.Vocab) Tokenizer {
-        llama.impl.assert(vocab.type == llama.vocab.vocab.type_bpe, "llama-vocab.cpp", 283, "vocab.get_type() == LLAMA_VOCAB_TYPE_BPE");
+        llama.impl.assert(vocab.type == llama.vocab.vocab.type_bpe, "llama-vocab.cpp", 287, "vocab.get_type() == LLAMA_VOCAB_TYPE_BPE");
         const p = patterns(vocab.pre_type);
         return .{ .regex_exprs = p.exprs, .byte_encode = p.byte_encode };
     }
@@ -220,12 +226,10 @@ pub const Tokenizer = struct {
     pub fn deinit(_: *Tokenizer) void {}
 };
 
-/// Ports `llm_bigram_bpe` (llama-vocab.cpp:265 @b1b770d90). `text` is a
-/// span of the word, which the two symbols are adjacent parts of.
+/// Ports `llm_bigram_bpe` (llama-vocab.cpp:270 @171527522).
 const Bigram = struct {
     left: i32,
     right: i32,
-    text: []const u8,
     rank: i32,
     size: usize,
 };
@@ -245,7 +249,7 @@ const Symbol = struct {
 /// Which session `llama_vocab::impl`'s `tokenize` builds.
 const Mode = enum { plain, hybriddna, whitespace };
 
-/// Ports `llm_tokenizer_bpe_session` (llama-vocab.cpp:610 @b1b770d90),
+/// Ports `llm_tokenizer_bpe_session` (llama-vocab.cpp:626 @171527522),
 /// and through `mode` the two sessions derived from it.
 pub const Session = struct {
     vocab: *const llama.vocab.Vocab,
@@ -262,7 +266,7 @@ pub const Session = struct {
     pad_char: u8 = 'A',
 
     /// The session `llama_vocab::impl`'s `tokenize` makes for `vocab`'s
-    /// tokenizer model (llama-vocab.cpp:3883 @b1b770d90).
+    /// tokenizer model (llama-vocab.cpp:3885 @171527522).
     ///
     /// Return: the session; free it with `deinit`.
     pub fn init(vocab: *const llama.vocab.Vocab, tokenizer: *const Tokenizer) Session {
@@ -281,7 +285,7 @@ pub const Session = struct {
     /// Ports `llm_tokenizer_bpe_session`'s `append_bos`.
     pub fn appendBos(self: *const Session, output: *std.ArrayList(llama.vocab.Token)) void {
         if (self.vocab.add_bos) {
-            llama.impl.assert(self.vocab.special_bos_id != llama.vocab.vocab.token_null, "llama-vocab.cpp", 621, "vocab.token_bos() != LLAMA_TOKEN_NULL");
+            llama.impl.assert(self.vocab.special_bos_id != llama.vocab.vocab.token_null, "llama-vocab.cpp", 637, "vocab.token_bos() != LLAMA_TOKEN_NULL");
             output.append(std.heap.c_allocator, self.vocab.special_bos_id) catch oom();
         }
     }
@@ -289,7 +293,7 @@ pub const Session = struct {
     /// Ports `llm_tokenizer_bpe_session`'s `append_eos`.
     pub fn appendEos(self: *const Session, output: *std.ArrayList(llama.vocab.Token)) void {
         if (self.vocab.add_eos) {
-            llama.impl.assert(self.vocab.special_eos_id != llama.vocab.vocab.token_null, "llama-vocab.cpp", 630, "vocab.token_eos() != LLAMA_TOKEN_NULL");
+            llama.impl.assert(self.vocab.special_eos_id != llama.vocab.vocab.token_null, "llama-vocab.cpp", 646, "vocab.token_eos() != LLAMA_TOKEN_NULL");
             output.append(std.heap.c_allocator, self.vocab.special_eos_id) catch oom();
         }
     }
@@ -322,17 +326,15 @@ pub const Session = struct {
         const rt = self.symbols.items[@intCast(right)].text;
         const rank_found = self.vocab.findBpeRank(lt, rt);
         if (rank_found < 0) return;
-        // The symbols are adjacent in the word, so `left_token +
-        // right_token` is one span of it.
-        const t = lt.ptr[0 .. lt.len + rt.len];
-        self.work_queue.push(std.heap.c_allocator, .{ .left = left, .right = right, .text = t, .rank = rank_found, .size = lt.len + rt.len }) catch oom();
+        self.work_queue.push(std.heap.c_allocator, .{ .left = left, .right = right, .rank = rank_found, .size = lt.len + rt.len }) catch oom();
     }
 
-    /// Ports `llm_tokenizer_bpe_session`'s `tokenize` (llama-vocab.cpp:652
-    /// @b1b770d90). Nemotron 3.5 Embed drops the zero-width non-joiner after
-    /// `[` and `<`; Soprano folds whitespace runs to one space and lowercases.
-    /// mmBERT's Metaspace pre-tokenizer: a text starts with an escaped space,
-    /// and each escaped space starts a new word.
+    /// Ports `llm_tokenizer_bpe_session`'s `tokenize` (llama-vocab.cpp:668
+    /// @171527522). Nemotron 3.5 Embed drops the zero-width non-joiner after
+    /// `[` and `<`; Soprano folds whitespace runs to one space and lowercases;
+    /// Raon NFC-normalizes. A Metaspace pre-tokenizer with prepend_scheme
+    /// "always": each non-newline chunk starts with an escaped space, and
+    /// each escaped space starts a new word.
     fn tokenizeBpe(self: *Session, text: []const u8, output: *std.ArrayList(llama.vocab.Token), exc: *llama.impl.Exception) llama.impl.Thrown!void {
         const vocab = self.vocab;
         const tok_pre = vocab.pre_type;
@@ -367,6 +369,17 @@ pub const Session = struct {
                 }
             }
             split_text = normalized_text.items;
+        } else if (tok_pre == .raon) {
+            // Raon-1 mini's HF tokenizer applies an NFC normalizer before pre-tokenization.
+            const cpts = llama.unicode.cptsFromUtf8(text);
+            defer std.heap.c_allocator.free(cpts);
+            const nfc = llama.unicode.cptsNormalizeNfc(cpts);
+            defer std.heap.c_allocator.free(nfc);
+            for (nfc) |cpt| {
+                llama.unicode.appendCptUtf8(&normalized_text, cpt) catch
+                    return exc.throw(.invalid_argument, "invalid codepoint", .{});
+            }
+            split_text = normalized_text.items;
         }
 
         var word_collection = llama.unicode.regexSplit(split_text, self.tokenizer.regex_exprs, self.tokenizer.byte_encode) catch |err| return switch (err) {
@@ -380,8 +393,8 @@ pub const Session = struct {
 
         self.symbols_final.clearRetainingCapacity();
 
-        if (tok_pre == .mmbert) {
-            const space = "\xe2\x96\x81";
+        if (vocab.metaspace_prepend_scheme == .always) {
+            const space = llama.vocab.vocab.escaped_space;
             var words: llama.unicode.Words = .{};
             var tmp: std.ArrayList(u8) = .empty;
             defer tmp.deinit(std.heap.c_allocator);
@@ -447,14 +460,10 @@ pub const Session = struct {
                 const left_symbol = &self.symbols.items[@intCast(bigram.left)];
                 const right_symbol = &self.symbols.items[@intCast(bigram.right)];
 
-                if (left_symbol.text.len == 0 or right_symbol.text.len == 0) continue;
                 const lt = left_symbol.text;
                 const rt = right_symbol.text;
-                if (lt.len + rt.len != bigram.text.len or
-                    !std.mem.eql(u8, lt, bigram.text[0..lt.len]) or
-                    !std.mem.eql(u8, rt, bigram.text[lt.len..]))
-                {
-                    continue; // Skip this bigram if it's outdated
+                if (lt.len == 0 or rt.len == 0 or lt.len + rt.len != bigram.size) {
+                    continue;
                 }
 
                 // merge the right sym into the left one
@@ -517,8 +526,8 @@ pub const Session = struct {
         }
     }
 
-    /// Ports `llm_tokenizer_hybriddna_session`'s `tokenize` (llama-vocab.cpp:1834
-    /// @b1b770d90), which mirrors HybridDNATokenizer.encode: text inside
+    /// Ports `llm_tokenizer_hybriddna_session`'s `tokenize` (llama-vocab.cpp:1845
+    /// @171527522), which mirrors HybridDNATokenizer.encode: text inside
     /// `<dna>...</dna>` is cut into fixed 6-mers, everything else goes
     /// through the base BPE, with optional tagging of untagged DNA
     /// (`auto_dna_tags`, Carbon-14B) and tail="pad_n" vocabularies, whose
@@ -715,8 +724,8 @@ pub const Session = struct {
         return if (tok != llama.vocab.vocab.token_null) tok else self.dna_oov_id;
     }
 
-    /// Ports `llm_tokenizer_whitespace_session`'s `tokenize` (llama-vocab.cpp:2032
-    /// @b1b770d90): whitespace dropped, each run between lowercased if the
+    /// Ports `llm_tokenizer_whitespace_session`'s `tokenize` (llama-vocab.cpp:2043
+    /// @171527522): whitespace dropped, each run between lowercased if the
     /// normalizer says so, and BPE'd alone.
     fn tokenizeWhitespace(self: *Session, text: []const u8, output: *std.ArrayList(llama.vocab.Token), exc: *llama.impl.Exception) llama.impl.Thrown!void {
         const lowercase = self.vocab.normalizer_opts.lowercase;

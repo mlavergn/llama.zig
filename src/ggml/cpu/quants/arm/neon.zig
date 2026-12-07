@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! **Not a port of a file.** Each function here reproduces one ACLE intrinsic
-//! that `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.0.0, `b1b770d90`)
+//! that `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.1.0, `171527522`)
 //! calls, and is named after it. The semantics come from the ARM C Language
 //! Extensions; where Zig's obvious equivalent differs, the difference is
 //! documented and the ARM behaviour is what is implemented.
@@ -555,7 +555,7 @@ pub inline fn dotq_s32_portable(acc: i32x4, a: i8x16, b: i8x16) i32x4 {
     return acc +% g0 +% g1 +% g2 +% g3;
 }
 
-/// Ports `ggml_vdotq_s32`, `ggml_vdotq_s32` (ggml-cpu-impl.h:310, 319 @b1b770d90): `vdotq_s32`
+/// Ports `ggml_vdotq_s32`, `ggml_vdotq_s32` (ggml-cpu-impl.h:310, 319 @171527522): `vdotq_s32`
 /// with `__ARM_FEATURE_DOTPROD`, and without it the C's own fallback.
 ///
 /// The fallback has the same total and a **different lane grouping** —
@@ -767,6 +767,51 @@ pub inline fn mulq_n_s32(v: i32x4, x: i32) i32x4 {
 /// multiply-accumulate from `i16x4` pairs into `i32x4`.
 pub inline fn mlal_s16(acc: i32x4, a: i16x4, b: i16x4) i32x4 {
     return acc +% mull_s16(a, b);
+}
+
+/// Ports `vmull_s8`: widening multiply, eight `i8` pairs to eight `i16`.
+/// Every product of two `i8` fits an `i16`, so nothing wraps.
+pub inline fn mull_s8(a: i8x8, b: i8x8) i16x8 {
+    const wa: i16x8 = a;
+    const wb: i16x8 = b;
+    return wa *% wb;
+}
+
+/// Ports `vmull_high_s8`: `vmull_s8` on the high halves.
+pub inline fn mull_high_s8(a: i8x16, b: i8x16) i16x8 {
+    return mull_s8(high(a), high(b));
+}
+
+/// Ports `vmlal_s8`: `acc + widen(a) * widen(b)` into `i16` lanes, wrapping.
+pub inline fn mlal_s8(acc: i16x8, a: i8x8, b: i8x8) i16x8 {
+    return acc +% mull_s8(a, b);
+}
+
+/// Ports `vmlal_high_s8`: `vmlal_s8` on the high halves.
+pub inline fn mlal_high_s8(acc: i16x8, a: i8x16, b: i8x16) i16x8 {
+    return acc +% mull_high_s8(a, b);
+}
+
+/// Ports `vpadalq_s16`: pairwise widening add of `v` accumulated into `acc`.
+pub inline fn padalq_s16(acc: i32x4, v: i16x8) i32x4 {
+    return acc +% paddlq_s16(v);
+}
+
+/// Ports `vextq_s8(a, b, n)`: bytes `n..15` of `a`, then bytes `0..n-1` of
+/// `b`. With `a == b` it rotates down by `n`.
+pub inline fn extq_s8(a: i8x16, b: i8x16, comptime n: u4) i8x16 {
+    const mask = comptime blk: {
+        var m: [16]i32 = undefined;
+        for (0..16) |i| m[i] = if (i + n < 16) @intCast(i + n) else ~@as(i32, @intCast(i + n - 16));
+        break :blk m;
+    };
+    return @shuffle(i8, a, b, mask);
+}
+
+/// Ports `vmulq_laneq_f32`: every lane of `a` times lane `idx` of `v`.
+pub inline fn mulq_laneq_f32(a: f32x4, v: f32x4, comptime idx: u2) f32x4 {
+    const s: f32x4 = @splat(v[idx]);
+    return a * s;
 }
 
 /// Ports `vcvtq_n_f32_s32`: convert to `f32` **and** divide by `2^n`, in

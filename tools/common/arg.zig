@@ -4,7 +4,7 @@
 //!
 //! Ports `common_arg`, `common_params_parse_ex`, `common_params_print_usage`,
 //! `common_params_parse` and their helpers from `llama.cpp/common/arg.cpp`
-//! (v1.0.0, `b1b770d90`). The option table itself is `arg_options.zig`.
+//! (v1.1.0, `171527522`). The option table itself is `arg_options.zig`.
 //! Each declaration names what it ports and the line it began at.
 //!
 //! # Exceptions
@@ -108,7 +108,7 @@ pub fn dupe(p: *mod.params.Params, s: []const u8) ![:0]const u8 {
 
 /// The five handler signatures, `handler_void`, `handler_string`,
 /// `handler_str_str`, `handler_int` and `handler_bool`
-/// (arg.h:34, 35, 36, 37, 38 @b1b770d90).
+/// (arg.h:34, 35, 36, 37, 38 @171527522).
 pub const Handler = union(enum) {
     void_: *const fn (*mod.params.Params) anyerror!void,
     string: *const fn (*mod.params.Params, [:0]const u8) anyerror!void,
@@ -117,7 +117,7 @@ pub const Handler = union(enum) {
     bool_: *const fn (*mod.params.Params, bool) anyerror!void,
 };
 
-/// Ports `common_arg` (arg.h:22 @b1b770d90).
+/// Ports `common_arg` (arg.h:22 @171527522).
 pub const Arg = struct {
     examples: ExampleSet = ExampleSet.initOne(.common),
     excludes: ExampleSet = ExampleSet.empty,
@@ -132,7 +132,7 @@ pub const Arg = struct {
     is_preset_only: bool = false, // is current arg preset-only (not treated as CLI arg)
     handler: Handler,
 
-    /// Ports `set_examples` (arg.cpp:63 @b1b770d90), a member of `common_arg`.
+    /// Ports `set_examples` (arg.cpp:63 @171527522), a member of `common_arg`.
     pub fn setExamples(self: Arg, examples: []const mod.params.Example) Arg {
         var r = self;
         r.examples = ExampleSet.empty;
@@ -140,7 +140,7 @@ pub const Arg = struct {
         return r;
     }
 
-    /// Ports `set_excludes` (arg.cpp:68 @b1b770d90), a member of `common_arg`.
+    /// Ports `set_excludes` (arg.cpp:68 @171527522), a member of `common_arg`.
     pub fn setExcludes(self: Arg, excludes: []const mod.params.Example) Arg {
         var r = self;
         r.excludes = ExampleSet.empty;
@@ -148,7 +148,7 @@ pub const Arg = struct {
         return r;
     }
 
-    /// Ports `set_env` (arg.cpp:73 @b1b770d90), a member of `common_arg`. The C appends
+    /// Ports `set_env` (arg.cpp:73 @171527522), a member of `common_arg`. The C appends
     /// `\n(env: NAME)` to the help here; `toString` does.
     pub fn setEnv(self: Arg, env: [:0]const u8) Arg {
         var r = self;
@@ -156,45 +156,45 @@ pub const Arg = struct {
         return r;
     }
 
-    /// Ports `set_sampling` (arg.cpp:79 @b1b770d90), a member of `common_arg`.
+    /// Ports `set_sampling` (arg.cpp:79 @171527522), a member of `common_arg`.
     pub fn setSampling(self: Arg) Arg {
         var r = self;
         r.is_sampling = true;
         return r;
     }
 
-    /// Ports `set_spec` (arg.cpp:84 @b1b770d90), a member of `common_arg`.
+    /// Ports `set_spec` (arg.cpp:84 @171527522), a member of `common_arg`.
     pub fn setSpec(self: Arg) Arg {
         var r = self;
         r.is_spec = true;
         return r;
     }
 
-    /// Ports `set_preset_only` (arg.cpp:89 @b1b770d90), a member of `common_arg`.
+    /// Ports `set_preset_only` (arg.cpp:89 @171527522), a member of `common_arg`.
     pub fn setPresetOnly(self: Arg) Arg {
         var r = self;
         r.is_preset_only = true;
         return r;
     }
 
-    /// Ports `in_example` (arg.cpp:94 @b1b770d90), a member of `common_arg`.
+    /// Ports `in_example` (arg.cpp:94 @171527522), a member of `common_arg`.
     pub fn inExample(self: *const Arg, ex: mod.params.Example) bool {
         return self.examples.contains(ex);
     }
 
-    /// Ports `is_exclude` (arg.cpp:98 @b1b770d90), a member of `common_arg`.
+    /// Ports `is_exclude` (arg.cpp:98 @171527522), a member of `common_arg`.
     pub fn isExclude(self: *const Arg, ex: mod.params.Example) bool {
         return self.excludes.contains(ex);
     }
 
-    /// The `LLAMA_ARG_NO_` spelling of `env` (arg.cpp:106 @b1b770d90).
+    /// The `LLAMA_ARG_NO_` spelling of `env` (arg.cpp:106 @171527522).
     fn negEnv(self: *const Arg, buf: []u8) ?[:0]const u8 {
         const env = self.env orelse return null;
         if (!std.mem.startsWith(u8, env, "LLAMA_ARG_")) return std.fmt.bufPrintSentinel(buf, "{s}", .{env}, 0) catch null;
         return std.fmt.bufPrintSentinel(buf, "LLAMA_ARG_NO_{s}", .{env["LLAMA_ARG_".len..]}, 0) catch null;
     }
 
-    /// Ports `get_value_from_env` (arg.cpp:102 @b1b770d90), a member of `common_arg`.
+    /// Ports `get_value_from_env` (arg.cpp:102 @171527522), a member of `common_arg`.
     pub fn getValueFromEnv(self: *const Arg) ?[:0]const u8 {
         const env = self.env orelse return null;
         if (self.args_neg.len != 0) {
@@ -208,7 +208,7 @@ pub const Arg = struct {
         return null;
     }
 
-    /// Ports `has_value_from_env` (arg.cpp:122 @b1b770d90), a member of `common_arg`.
+    /// Ports `has_value_from_env` (arg.cpp:122 @171527522), a member of `common_arg`.
     pub fn hasValueFromEnv(self: *const Arg) bool {
         const env = self.env orelse return false;
         if (self.args_neg.len != 0) {
@@ -220,7 +220,7 @@ pub const Arg = struct {
         return stdlib.env.get(env) != null;
     }
 
-    /// Ports `to_string` (arg.cpp:161 @b1b770d90), a member of `common_arg`: the option
+    /// Ports `to_string` (arg.cpp:161 @171527522), a member of `common_arg`: the option
     /// as `--help` lists it.
     pub fn toString(self: *const Arg, a: std.mem.Allocator) ![]u8 {
         // params for printing to console
@@ -269,7 +269,7 @@ pub const Arg = struct {
             try ss.appendNTimes(a, ' ', n_leading_spaces - ss.items.len);
         }
         // `set_env` appended this to the help when it was called
-        // (arg.cpp:73 @b1b770d90); nothing changes the help after it.
+        // (arg.cpp:73 @171527522); nothing changes the help after it.
         const help = if (self.env) |env| try std.mem.concat(a, u8, &.{ self.help, "\n(env: ", env, ")" }) else self.help;
         const help_lines = try breakStrIntoLines(a, help, n_char_per_line_help);
         for (help_lines.items, 0..) |line, i| {
@@ -281,7 +281,7 @@ pub const Arg = struct {
     }
 };
 
-/// Ports `break_str_into_lines` (arg.cpp:134 @b1b770d90): each line of
+/// Ports `break_str_into_lines` (arg.cpp:134 @171527522): each line of
 /// `input` as `std::getline` reads them; one longer than the limit is
 /// re-flowed word by word, words as `operator>>` reads them.
 fn breakStrIntoLines(a: std.mem.Allocator, input: []const u8, max_char_per_line: usize) !std.ArrayList([]const u8) {
@@ -314,17 +314,17 @@ fn breakStrIntoLines(a: std.mem.Allocator, input: []const u8, max_char_per_line:
     return result;
 }
 
-/// Ports `is_truthy` (arg.cpp:1305 @b1b770d90), a member of `common_arg_utils`.
+/// Ports `is_truthy` (arg.cpp:1317 @171527522), a member of `common_arg_utils`.
 pub fn isTruthy(value: []const u8) bool {
     return eqlAny(value, &.{ "on", "enabled", "true", "1" });
 }
 
-/// Ports `is_falsey` (arg.cpp:1309 @b1b770d90), a member of `common_arg_utils`.
+/// Ports `is_falsey` (arg.cpp:1321 @171527522), a member of `common_arg_utils`.
 pub fn isFalsey(value: []const u8) bool {
     return eqlAny(value, &.{ "off", "disabled", "false", "0" });
 }
 
-/// Ports `is_autoy` (arg.cpp:1313 @b1b770d90), a member of `common_arg_utils`.
+/// Ports `is_autoy` (arg.cpp:1325 @171527522), a member of `common_arg_utils`.
 pub fn isAutoy(value: []const u8) bool {
     return eqlAny(value, &.{ "auto", "-1" });
 }
@@ -334,7 +334,7 @@ fn eqlAny(v: []const u8, list: []const []const u8) bool {
     return false;
 }
 
-/// Ports `parse_bool_value` (arg.cpp:311 @b1b770d90).
+/// Ports `parse_bool_value` (arg.cpp:311 @171527522).
 fn parseBoolValue(value: []const u8) error{Throw}!bool {
     if (isTruthy(value)) return true;
     if (isFalsey(value)) return false;
@@ -344,14 +344,14 @@ fn parseBoolValue(value: []const u8) error{Throw}!bool {
 // -----------------------------------------------------------------------------
 // common_params_context
 
-/// Ports `common_params_context` (arg.h:115 @b1b770d90).
+/// Ports `common_params_context` (arg.h:115 @171527522).
 pub const Context = struct {
     ex: mod.params.Example,
     params: *mod.params.Params,
     options: std.ArrayList(Arg) = .empty,
     print_usage: ?*const fn (argv: []const [:0]const u8) void = null,
 
-    /// The `add_opt` lambda (arg.cpp:1406 @b1b770d90): keep an option when
+    /// The `add_opt` lambda (arg.cpp:1418 @171527522): keep an option when
     /// it belongs to this example, or to all of them and this is not
     /// `download`, unless this example is excluded.
     pub fn add(self: *Context, arg: Arg) !void {
@@ -372,7 +372,7 @@ pub const Context = struct {
     }
 };
 
-/// Ports `common_params_parser_init` (arg.cpp:1365 @b1b770d90): the
+/// Ports `common_params_parser_init` (arg.cpp:1377 @171527522): the
 /// per-example defaults, then the table.
 pub fn parserInit(params: *mod.params.Params, ex: mod.params.Example, print_usage: ?*const fn ([]const [:0]const u8) void) !Context {
     // per-example default params
@@ -403,7 +403,7 @@ pub fn parserInit(params: *mod.params.Params, ex: mod.params.Example, print_usag
 // Parsing
 
 /// The config files `common_params_apply_system_config` reads
-/// (arg.cpp:730 @b1b770d90). None may exist: their INI presets are not
+/// (arg.cpp:738 @171527522). None may exist: their INI presets are not
 /// ported.
 fn refuseSystemConfig(a: std.mem.Allocator) !void {
     var paths: std.ArrayList([:0]const u8) = .empty;
@@ -412,7 +412,7 @@ fn refuseSystemConfig(a: std.mem.Allocator) !void {
         if (nonEmptyEnv("APPDATA")) |ad| try paths.append(a, try std.fmt.allocPrintSentinel(a, "{s}\\llama.cpp\\config.ini", .{ad}, 0));
     } else {
         try paths.append(a, "/etc/llama.cpp/config.ini");
-        // `fs_get_config_directory` (common/common.cpp:1001 @b1b770d90): a
+        // `fs_get_config_directory` (common/common.cpp:1001 @171527522): a
         // home that cannot be found throws, and the user-level file is skipped
         if (nonEmptyEnv("XDG_CONFIG_HOME")) |x| {
             try paths.append(a, try std.fmt.allocPrintSentinel(a, "{s}/llama.cpp/config.ini", .{x}, 0));
@@ -428,14 +428,14 @@ fn refuseSystemConfig(a: std.mem.Allocator) !void {
     }
 }
 
-/// `common_get_env` (common/common.cpp:949 @b1b770d90), read as a path: an
+/// `common_get_env` (common/common.cpp:949 @171527522), read as a path: an
 /// unset or empty variable is an empty path.
 fn nonEmptyEnv(name: [:0]const u8) ?[*:0]const u8 {
     const v = stdlib.env.get(name) orelse return null;
     return if (v.len == 0) null else v.ptr;
 }
 
-/// Ports `get_home_directory` (common/common.cpp:967 @b1b770d90): `$HOME`,
+/// Ports `get_home_directory` (common/common.cpp:967 @171527522): `$HOME`,
 /// else the password database's. Null where the C++ throws.
 pub fn homeDirectory() ?[*:0]const u8 {
     if (nonEmptyEnv("HOME")) |h| return h;
@@ -443,7 +443,7 @@ pub fn homeDirectory() ?[*:0]const u8 {
     return if (dir.len == 0) null else dir.ptr;
 }
 
-/// Ports `postprocess_cpu_params` (common/common.cpp:309 @b1b770d90).
+/// Ports `postprocess_cpu_params` (common/common.cpp:309 @171527522).
 pub fn postprocessCpuParams(cpuparams: *mod.params.CpuParams, role_model: ?*const mod.params.CpuParams) void {
     var n_set: i32 = 0;
 
@@ -470,13 +470,13 @@ pub fn postprocessCpuParams(cpuparams: *mod.params.CpuParams, role_model: ?*cons
 /// argument, which returns false, and anything else, which exits 1.
 const ParseError = error{ InvalidArgument, Other };
 
-/// Ports `spec_types_is_default` (arg.cpp:335 @b1b770d90).
+/// Ports `spec_types_is_default` (arg.cpp:335 @171527522).
 fn specTypesIsDefault(params: *const mod.params.Params) bool {
     const t = params.speculative.types.items;
     return t.len == 1 and t[0] == .none;
 }
 
-/// Ports `common_params_parse_ex` (arg.cpp:773 @b1b770d90).
+/// Ports `common_params_parse_ex` (arg.cpp:781 @171527522).
 fn parseEx(argv: []const [:0]const u8, ctx: *Context) !void {
     const params = ctx.params;
     const a = params.arena;
@@ -604,6 +604,11 @@ fn parseEx(argv: []const [:0]const u8, ctx: *Context) !void {
     // `prompt_cache_all` and `interactive` are `llama-completion`'s, which no
     // ported tool is, so the C's check of the two is not here.
 
+    if (params.sampling.ignore_eos and params.sampling.grammar.len != 0) {
+        setWhat("error: --ignore-eos is not supported with --grammar or --json-schema\n", .{});
+        return error.InvalidArgument;
+    }
+
     const skip_model_download =
         // server will call common_params_handle_models() later, so we skip it here
         ctx.ex == .server or
@@ -619,7 +624,7 @@ fn parseEx(argv: []const [:0]const u8, ctx: *Context) !void {
             return error.InvalidArgument;
         }
 
-        // What `common_models_handler_apply` (arg.cpp:461 @b1b770d90) does
+        // What `common_models_handler_apply` (arg.cpp:469 @171527522) does
         // with no download to make: its sidecar arms read a download plan,
         // empty here, so only the draft-GGUF inference that follows is left.
         // infer the speculative type from the draft GGUF metadata when none is requested
@@ -688,7 +693,7 @@ fn parseEx(argv: []const [:0]const u8, ctx: *Context) !void {
 /// Jinja engine have done.
 pub var verify_jinja_template: ?*const fn (a: std.mem.Allocator, tmpl: []const u8) anyerror!bool = null;
 
-/// Ports `common_chat_verify_template` (chat.cpp:715 @b1b770d90): whether
+/// Ports `common_chat_verify_template` (chat.cpp:768 @171527522): whether
 /// libllama recognises the template's family, or, with Jinja, whatever
 /// `verify_jinja_template` answers.
 fn verifyChatTemplate(a: std.mem.Allocator, tmpl: []const u8, use_jinja: bool) !bool {
@@ -699,7 +704,7 @@ fn verifyChatTemplate(a: std.mem.Allocator, tmpl: []const u8, use_jinja: bool) !
     return res >= 0;
 }
 
-/// Ports `string_process_escapes` (common/common.cpp:638 @b1b770d90).
+/// Ports `string_process_escapes` (common/common.cpp:638 @171527522).
 pub fn processEscapes(a: std.mem.Allocator, input: []const u8) ![]const u8 {
     const out = try a.alloc(u8, input.len);
     const input_len = input.len;
@@ -767,7 +772,7 @@ pub fn processEscapes(a: std.mem.Allocator, input: []const u8) ![]const u8 {
     return out[0..output_idx];
 }
 
-/// Ports `common_params_print_usage` (arg.cpp:977 @b1b770d90).
+/// Ports `common_params_print_usage` (arg.cpp:989 @171527522).
 fn printUsage(ctx: *Context) !void {
     const a = ctx.params.arena;
     var common_options: std.ArrayList(*Arg) = .empty;
@@ -804,7 +809,7 @@ fn printUsage(ctx: *Context) !void {
     }
 }
 
-/// Ports `common_params_parse` (arg.cpp:1259 @b1b770d90).
+/// Ports `common_params_parse` (arg.cpp:1271 @171527522).
 ///
 /// Parameters:
 /// - `argv`: the command line, `argv[0]` included.
@@ -842,7 +847,7 @@ pub fn parse(argv: []const [:0]const u8, params: *mod.params.Params, ex: mod.par
     return true;
 }
 
-/// Ports `string_parse_kv_override` (common/common.cpp:675 @b1b770d90).
+/// Ports `string_parse_kv_override` (common/common.cpp:675 @171527522).
 ///
 /// Return: false, having logged why, for a malformed override.
 pub fn parseKvOverride(data: [:0]const u8, overrides: *std.ArrayList(llama.impl.llama_c.llama_model_kv_override), allocator: std.mem.Allocator) !bool {

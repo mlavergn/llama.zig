@@ -8,8 +8,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/deepseek4.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_deepseek4`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/deepseek4.cpp` at v1.1.0
+//! (`171527522`): `llama_model_deepseek4`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, its `graph` with the
 //! hyper-connection, compressor and attention builders, and `graph_mtp`.
 //! The memory these graphs read is `kv_cache_dsv4.zig`'s, and the MTP
@@ -21,7 +21,7 @@ const stdlib = @import("stdlib");
 
 const src = "models/deepseek4.cpp";
 
-/// Ports `dsv4_rope_attn_factor` (src/models/models.h:1223 @b1b770d90): the
+/// Ports `dsv4_rope_attn_factor` (src/models/models.h:1328 @171527522): the
 /// YaRN attention factor that cancels ggml's RoPE mscale, as the DeepSeek-V4
 /// reference applies none.
 pub fn ropeAttnFactor(freq_scale: f32, ext_factor: f32) f32 {
@@ -29,7 +29,7 @@ pub fn ropeAttnFactor(freq_scale: f32, ext_factor: f32) f32 {
     return 1.0 / (1.0 + 0.1 * stdlib.libm.logf(1.0 / freq_scale));
 }
 
-/// Ports `llama_model_deepseek4`'s `load_arch_hparams` (models/deepseek4.cpp:11 @b1b770d90).
+/// Ports `llama_model_deepseek4`'s `load_arch_hparams` (models/deepseek4.cpp:11 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -99,7 +99,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_deepseek4`'s `load_arch_tensors` (models/deepseek4.cpp:74 @b1b770d90).
+/// Ports `llama_model_deepseek4`'s `load_arch_tensors` (models/deepseek4.cpp:74 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -208,7 +208,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_deepseek4`'s `build_arch_graph` (models/deepseek4.cpp:177
-/// @b1b770d90): the MTP draft head for that graph type, the main model
+/// @171527522): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -218,41 +218,41 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 // -----------------------------------------------------------------------------
 // Views and the compressor state
 
-/// Ports `dsv4_elem_offset` (models/deepseek4.cpp:184 @b1b770d90).
+/// Ports `dsv4_elem_offset` (models/deepseek4.cpp:184 @171527522).
 fn elemOffset(t: *const llama.impl.llama_c.ggml_tensor, i: i64) usize {
     return llama.impl.llama_c.ggml_row_size(t.type, i);
 }
 
-/// Ports `dsv4_view_1d` (models/deepseek4.cpp:188 @b1b770d90): `ne0`
+/// Ports `dsv4_view_1d` (models/deepseek4.cpp:188 @171527522): `ne0`
 /// elements from element `j0`.
 fn view1d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_1d(ctx, t, ne0, elemOffset(t, j0));
 }
 
-/// Ports `dsv4_view_2d` (models/deepseek4.cpp:192 @b1b770d90): `ne0` by
+/// Ports `dsv4_view_2d` (models/deepseek4.cpp:192 @171527522): `ne0` by
 /// `ne1` from element `j0` of each row.
 fn view2d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, ne1: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_2d(ctx, t, ne0, ne1, t.nb[1], elemOffset(t, j0));
 }
 
-/// Ports `dsv4_append_zero_row` (models/deepseek4.cpp:201 @b1b770d90): one
+/// Ports `dsv4_append_zero_row` (models/deepseek4.cpp:201 @171527522): one
 /// more row, zero or -inf, built from the first row so it stays in the
 /// graph.
 fn appendZeroRow(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, neg_inf: bool) *llama.impl.llama_c.ggml_tensor {
     var row: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_1d(ctx, t, t.ne[0], 0);
-    row = if (neg_inf) llama.impl.llama_c.ggml_scale_bias(ctx, row, 0.0, -std.math.inf(f32)) else llama.impl.llama_c.ggml_scale(ctx, row, 0.0);
+    row = llama.impl.llama_c.ggml_fill(ctx, row, if (neg_inf) -std.math.inf(f32) else 0.0);
     row = llama.impl.llama_c.ggml_reshape_2d(ctx, row, t.ne[0], 1);
 
     return llama.impl.llama_c.ggml_concat(ctx, t, row, 1);
 }
 
-/// Mirrors `dsv4_state_tensors` (models/deepseek4.cpp:209 @b1b770d90).
+/// Mirrors `dsv4_state_tensors` (models/deepseek4.cpp:209 @171527522).
 const StateTensors = struct {
     kv: ?*llama.impl.llama_c.ggml_tensor = null,
     score: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// Ports `dsv4_build_state_restore` (models/deepseek4.cpp:214 @b1b770d90):
+/// Ports `dsv4_build_state_restore` (models/deepseek4.cpp:214 @171527522):
 /// a compressor's state, with a pending rollback's snapshot rows copied
 /// back over the current plane first.
 fn buildStateRestore(ctx: *llama.impl.llama_c.ggml_context, inp: *const llama.graph.InpDsv4Comp, state: *const llama.kv_cache_dsv4.CompState, il: c_int) StateTensors {
@@ -273,7 +273,7 @@ fn buildStateRestore(ctx: *llama.impl.llama_c.ggml_context, inp: *const llama.gr
     return restored;
 }
 
-/// Ports `dsv4_build_state_snapshot` (models/deepseek4.cpp:237 @b1b770d90):
+/// Ports `dsv4_build_state_snapshot` (models/deepseek4.cpp:237 @171527522):
 /// the rollback planes, from the graph-local `[state | current]` rows.
 fn buildStateSnapshot(ctx: *llama.impl.llama_c.ggml_context, inp: *const llama.graph.InpDsv4Comp, state: *const llama.kv_cache_dsv4.CompState, source_kv: ?*llama.impl.llama_c.ggml_tensor, source_score: ?*llama.impl.llama_c.ggml_tensor, il: c_int) StateTensors {
     const snap_src = inp.state_snapshot_src_idxs orelse return .{};
@@ -289,13 +289,13 @@ fn buildStateSnapshot(ctx: *llama.impl.llama_c.ggml_context, inp: *const llama.g
     return .{ .kv = kv, .score = score };
 }
 
-/// `DSV4_CSA_RATIO` (models/deepseek4.cpp:258 @b1b770d90).
+/// `DSV4_CSA_RATIO` (models/deepseek4.cpp:258 @171527522).
 const csa_ratio: i64 = 4;
-/// `DSV4_HCA_RATIO` (models/deepseek4.cpp:259 @b1b770d90).
+/// `DSV4_HCA_RATIO` (models/deepseek4.cpp:259 @171527522).
 const hca_ratio: i64 = 128;
 
 /// Ports `llama_model_deepseek4`'s `graph`'s `build_hc_mean`
-/// (models/deepseek4.cpp:261 @b1b770d90): the mean over the hyper-connection streams, `[n_embd,
+/// (models/deepseek4.cpp:261 @171527522): the mean over the hyper-connection streams, `[n_embd,
 /// hc, n_tokens]` to `[n_embd, n_tokens]`.
 pub fn hcMean(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     const hc = x.ne[1];
@@ -308,7 +308,7 @@ pub fn hcMean(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml
     return llama.impl.llama_c.ggml_scale(ctx, acc, 1.0 / @as(f32, @floatFromInt(hc)));
 }
 
-/// Ports `dsv4_hc_affine` (models/deepseek4.cpp:271 @b1b770d90).
+/// Ports `dsv4_hc_affine` (models/deepseek4.cpp:271 @171527522).
 fn hcAffine(ctx: *llama.impl.llama_c.ggml_context, x_: *llama.impl.llama_c.ggml_tensor, scale: *llama.impl.llama_c.ggml_tensor, base: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     var x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, x_, scale);
     x = llama.impl.llama_c.ggml_add(ctx, x, base);
@@ -319,7 +319,7 @@ fn hcAffine(ctx: *llama.impl.llama_c.ggml_context, x_: *llama.impl.llama_c.ggml_
 // Hyper-connections
 
 /// Ports the overload of `llama_model_deepseek4`'s graph's `build_hc_pre`
-/// that takes the weights (models/deepseek4.cpp:281 @b1b770d90): the
+/// that takes the weights (models/deepseek4.cpp:281 @171527522): the
 /// streams' weighted sum, `[n_embd, hc, n_tokens]` by `[hc, n_tokens]`.
 pub fn buildHcPreWeighted(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, weights: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -348,7 +348,7 @@ pub fn buildHcPreWeighted(b: *const llama.graph.Builder, x: *llama.impl.llama_c.
 }
 
 /// Ports `llama_model_deepseek4`'s graph's `build_hc_sinkhorn`
-/// (models/deepseek4.cpp:308 @b1b770d90). `comb` is `[dst_hc, src_hc,
+/// (models/deepseek4.cpp:308 @171527522). `comb` is `[dst_hc, src_hc,
 /// n_tokens]`, and Sinkhorn follows the reference: a row softmax over dst,
 /// one column normalization, then repeated row and column normalization.
 pub fn buildHcSinkhorn(b: *const llama.graph.Builder, comb_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -388,7 +388,7 @@ pub fn buildHcSinkhorn(b: *const llama.graph.Builder, comb_: *llama.impl.llama_c
     return comb;
 }
 
-/// Mirrors the graph's `hc_pre` (src/models/models.h:1253 @b1b770d90): `cur` is the collapsed input, `post` and `comb` feed
+/// Mirrors the graph's `hc_pre` (src/models/models.h:1360 @171527522): `cur` is the collapsed input, `post` and `comb` feed
 /// `build_hc_post`.
 pub const HcPre = struct {
     cur: *llama.impl.llama_c.ggml_tensor,
@@ -396,7 +396,7 @@ pub const HcPre = struct {
     comb: *llama.impl.llama_c.ggml_tensor,
 };
 
-/// Mirrors the graph's `hc_mixes` (src/models/models.h:1259 @b1b770d90): `pre` is the pre weights, `post`
+/// Mirrors the graph's `hc_mixes` (src/models/models.h:1366 @171527522): `pre` is the pre weights, `post`
 /// and `comb` feed `build_hc_post`.
 pub const HcMixes = struct {
     pre: *llama.impl.llama_c.ggml_tensor,
@@ -405,7 +405,7 @@ pub const HcMixes = struct {
 };
 
 /// Ports `llama_model_deepseek4`'s graph's `build_hc_pre`
-/// (models/deepseek4.cpp:346 @b1b770d90): a hyper-connection's mixes, and
+/// (models/deepseek4.cpp:346 @171527522): a hyper-connection's mixes, and
 /// the streams collapsed with their pre weights.
 pub fn buildHcPre(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, hc_fn: *llama.impl.llama_c.ggml_tensor, hc_scale: *llama.impl.llama_c.ggml_tensor, hc_base: *llama.impl.llama_c.ggml_tensor, il: c_int) HcPre {
     const mixes = buildHcMixes(b, x, hc_fn, hc_scale, hc_base, il);
@@ -413,7 +413,7 @@ pub fn buildHcPre(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_ten
 }
 
 /// Ports `llama_model_deepseek4`'s graph's `build_hc_mixes`
-/// (models/deepseek4.cpp:357 @b1b770d90): a hyper-connection's mixes -- the
+/// (models/deepseek4.cpp:357 @171527522): a hyper-connection's mixes -- the
 /// pre weights it reduces the streams with, and the post weights and the
 /// stream combination for `build_hc_post`.
 pub fn buildHcMixes(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, hc_fn: *llama.impl.llama_c.ggml_tensor, hc_scale: *llama.impl.llama_c.ggml_tensor, hc_base: *llama.impl.llama_c.ggml_tensor, il: c_int) HcMixes {
@@ -469,7 +469,7 @@ pub fn buildHcMixes(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_t
 }
 
 /// Ports `llama_model_deepseek4`'s graph's `build_hc_post`
-/// (models/deepseek4.cpp:413 @b1b770d90): the block's output spread over
+/// (models/deepseek4.cpp:413 @171527522): the block's output spread over
 /// the streams by `post`, plus the residual streams mixed by `comb`.
 pub fn buildHcPost(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, residual: *llama.impl.llama_c.ggml_tensor, post: *llama.impl.llama_c.ggml_tensor, comb: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -508,7 +508,7 @@ pub fn buildHcPost(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_te
 }
 
 /// Ports `llama_model_deepseek4`'s graph's `build_hc_head`
-/// (models/deepseek4.cpp:450 @b1b770d90): the streams reduced to one for
+/// (models/deepseek4.cpp:450 @171527522): the streams reduced to one for
 /// the output head.
 pub fn buildHcHead(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, hc_fn: *llama.impl.llama_c.ggml_tensor, hc_scale: *llama.impl.llama_c.ggml_tensor, hc_base: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -533,7 +533,7 @@ pub fn buildHcHead(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_te
 // Compressors
 
 /// Ports `llama_model_deepseek4`'s graph's `build_hca_compressed_kv_from_state`
-/// (models/deepseek4.cpp:472 @b1b770d90): each completed block's 128 state
+/// (models/deepseek4.cpp:472 @171527522): each completed block's 128 state
 /// rows, softmax-weighted by their scores into one row, normalized and
 /// rotated at the block's first position.
 pub fn buildHcaCompressedKvFromState(b: *const llama.graph.Builder, kv_state: *llama.impl.llama_c.ggml_tensor, score_state: *llama.impl.llama_c.ggml_tensor, state_read_idxs: ?*llama.impl.llama_c.ggml_tensor, comp_pos: ?*llama.impl.llama_c.ggml_tensor, norm: ?*llama.impl.llama_c.ggml_tensor, n_embd_head: i64, name: [*:0]const u8, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -576,7 +576,7 @@ pub fn buildHcaCompressedKvFromState(b: *const llama.graph.Builder, kv_state: *l
 }
 
 /// Ports `llama_model_deepseek4`'s graph's `build_overlap_compressed_kv_from_state`
-/// (models/deepseek4.cpp:519 @b1b770d90): CSA's and the indexer's
+/// (models/deepseek4.cpp:519 @171527522): CSA's and the indexer's
 /// overlapping compression -- each block weighs its previous window's
 /// first half of the state with its own window's second half.
 pub fn buildOverlapCompressedKvFromState(b: *const llama.graph.Builder, kv_state_: *llama.impl.llama_c.ggml_tensor, score_state_: *llama.impl.llama_c.ggml_tensor, state_read_idxs: ?*llama.impl.llama_c.ggml_tensor, comp_pos: ?*llama.impl.llama_c.ggml_tensor, norm: ?*llama.impl.llama_c.ggml_tensor, ratio: i64, n_embd_head: i64, name: [*:0]const u8, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -642,7 +642,7 @@ pub fn buildOverlapCompressedKvFromState(b: *const llama.graph.Builder, kv_state
 // Attention
 
 /// Ports `llama_model_deepseek4`'s graph's `build_lid_top_k`
-/// (models/deepseek4.cpp:592 @b1b770d90): the lightning indexer's score of
+/// (models/deepseek4.cpp:592 @171527522): the lightning indexer's score of
 /// every compressed row for each query, and the top-k rows.
 pub fn buildLidTopK(b: *const llama.graph.Builder, model: *const llama.model.Model, inp_dsv4: *const llama.graph.InpDsv4, qr: *llama.impl.llama_c.ggml_tensor, cur: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -688,32 +688,8 @@ pub fn buildLidTopK(b: *const llama.graph.Builder, model: *const llama.model.Mod
     indexer_q = llama.impl.llama_c.ggml_view_4d(ctx, indexer_q, indexer_q.ne[0], indexer_q.ne[1], @divTrunc(indexer_q.ne[2], n_stream), n_stream, indexer_q.nb[1], indexer_q.nb[2], indexer_q.nb[3] / un_stream, 0);
     indexer_weights = llama.impl.llama_c.ggml_view_4d(ctx, indexer_weights, indexer_weights.ne[0], @divTrunc(indexer_weights.ne[1], n_stream), indexer_weights.ne[2], n_stream, indexer_weights.nb[1], indexer_weights.nb[2] / un_stream, indexer_weights.nb[3] / un_stream, 0);
 
-    var indexer_score: *llama.impl.llama_c.ggml_tensor = undefined;
-    if (b.cparams.fused_lid) {
-        indexer_score = llama.impl.llama_c.ggml_lightning_indexer(ctx, indexer_q, indexer_k, indexer_weights, kq_mask);
-        b.cb(indexer_score, "lid_score_masked", il);
-        b.res.addFusedNode(.{ .op = .lightning_indexer, .tensor = indexer_score, .il = il });
-    } else {
-        indexer_q = llama.impl.llama_c.ggml_permute(ctx, indexer_q, 0, 2, 1, 3);
-        b.cb(indexer_q, "lid_q", il);
-        indexer_k = llama.impl.llama_c.ggml_permute(ctx, indexer_k, 0, 2, 1, 3);
-        b.cb(indexer_k, "lid_k", il);
-
-        var indexer_kq: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, indexer_k, indexer_q);
-        b.cb(indexer_kq, "lid_kq", il);
-
-        indexer_kq = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, indexer_kq, 2, 1, 0, 3));
-        b.cb(indexer_kq, "lid_kq", il);
-
-        indexer_score = llama.impl.llama_c.ggml_relu(ctx, indexer_kq);
-        indexer_score = llama.impl.llama_c.ggml_mul(ctx, indexer_score, indexer_weights);
-        indexer_score = llama.impl.llama_c.ggml_sum_rows(ctx, indexer_score);
-        indexer_score = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, indexer_score, 2, 1, 0, 3));
-        b.cb(indexer_score, "lid_score", il);
-
-        indexer_score = llama.impl.llama_c.ggml_add(ctx, indexer_score, kq_mask);
-        b.cb(indexer_score, "lid_score_masked", il);
-    }
+    const indexer_score: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_lightning_indexer(ctx, indexer_q, indexer_k, indexer_weights, kq_mask);
+    b.cb(indexer_score, "lid_score_masked", il);
 
     const n_top_k: u32 = if (indexer_score.ne[0] < hp.indexer_top_k) @intCast(indexer_score.ne[0]) else hp.indexer_top_k;
     const top_k: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_top_k(ctx, indexer_score, @intCast(n_top_k)));
@@ -723,7 +699,7 @@ pub fn buildLidTopK(b: *const llama.graph.Builder, model: *const llama.model.Mod
 }
 
 /// Ports `llama_model_deepseek4`'s graph's `build_top_k_mask`
-/// (models/deepseek4.cpp:679 @b1b770d90): the compressed mask with
+/// (models/deepseek4.cpp:655 @171527522): the compressed mask with
 /// everything outside each query's top-k rows masked too.
 pub fn buildTopKMask(b: *const llama.graph.Builder, kq_mask: *llama.impl.llama_c.ggml_tensor, top_k: *llama.impl.llama_c.ggml_tensor, name: [*:0]const u8, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -753,14 +729,14 @@ pub fn buildTopKMask(b: *const llama.graph.Builder, kq_mask: *llama.impl.llama_c
 }
 
 /// Ports `llama_model_deepseek4`'s graph's `build_csa_lid_attention`
-/// (models/deepseek4.cpp:715 @b1b770d90): attention over the raw window
+/// (models/deepseek4.cpp:691 @171527522): attention over the raw window
 /// and the indexer's top-k CSA rows, as one K.
 pub fn buildCsaLidAttention(b: *const llama.graph.Builder, model: *const llama.model.Model, inp_dsv4: *const llama.graph.InpDsv4, inp_attn: *const llama.graph.InpDsv4Raw, q_: *llama.impl.llama_c.ggml_tensor, kv_: *llama.impl.llama_c.ggml_tensor, qr: *llama.impl.llama_c.ggml_tensor, cur: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, sinks: ?*llama.impl.llama_c.ggml_tensor, kq_scale: f32, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     var q = q_;
     var kv = kv_;
     const inp_csa = inp_dsv4.getCsa();
-    llama.impl.assert(inp_csa.kq_mask != null, src, 727, "inp_csa.kq_mask");
+    llama.impl.assert(inp_csa.kq_mask != null, src, 703, "inp_csa.kq_mask");
 
     const top_k = buildLidTopK(b, model, inp_dsv4, qr, cur, inp_pos, il);
 
@@ -782,8 +758,8 @@ pub fn buildCsaLidAttention(b: *const llama.graph.Builder, model: *const llama.m
 
     var csa_k = inp_dsv4.mctx.getCsa().getK(ctx, il);
     const n_csa = inp_csa.kq_mask.?.ne[0];
-    llama.impl.assert(n_csa > 0, src, 749, "n_csa > 0");
-    llama.impl.assert(n_csa <= csa_k.ne[2], src, 750, "n_csa <= csa_k->ne[2]");
+    llama.impl.assert(n_csa > 0, src, 725, "n_csa > 0");
+    llama.impl.assert(n_csa <= csa_k.ne[2], src, 726, "n_csa <= csa_k->ne[2]");
 
     csa_k = llama.impl.llama_c.ggml_view_4d(ctx, csa_k, csa_k.ne[0], csa_k.ne[1], n_csa, csa_k.ne[3], csa_k.nb[1], csa_k.nb[2], csa_k.nb[3], 0);
     b.cb(csa_k, "csa_comp_k", il);
@@ -806,14 +782,14 @@ pub fn buildCsaLidAttention(b: *const llama.graph.Builder, model: *const llama.m
 }
 
 /// Ports `llama_model_deepseek4`'s graph's `build_hca_attention`
-/// (models/deepseek4.cpp:776 @b1b770d90): attention over the raw window
+/// (models/deepseek4.cpp:752 @171527522): attention over the raw window
 /// and every visible HCA row, as one K.
 pub fn buildHcaAttention(b: *const llama.graph.Builder, inp_dsv4: *const llama.graph.InpDsv4, inp_attn: *const llama.graph.InpDsv4Raw, q_: *llama.impl.llama_c.ggml_tensor, kv_: *llama.impl.llama_c.ggml_tensor, sinks: ?*llama.impl.llama_c.ggml_tensor, kq_scale: f32, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     var q = q_;
     var kv = kv_;
     const inp_hca = inp_dsv4.getHca();
-    llama.impl.assert(inp_hca.kq_mask != null, src, 785, "inp_hca.kq_mask");
+    llama.impl.assert(inp_hca.kq_mask != null, src, 761, "inp_hca.kq_mask");
 
     const k_rot = inp_attn.self_k_rot[@intCast(il)];
     if (k_rot) |r| {
@@ -833,8 +809,8 @@ pub fn buildHcaAttention(b: *const llama.graph.Builder, inp_dsv4: *const llama.g
 
     var hca_k = inp_dsv4.mctx.getHca().getK(ctx, il);
     const n_hca = inp_hca.kq_mask.?.ne[0];
-    llama.impl.assert(n_hca > 0, src, 805, "n_hca > 0");
-    llama.impl.assert(n_hca <= hca_k.ne[2], src, 806, "n_hca <= hca_k->ne[2]");
+    llama.impl.assert(n_hca > 0, src, 781, "n_hca > 0");
+    llama.impl.assert(n_hca <= hca_k.ne[2], src, 782, "n_hca <= hca_k->ne[2]");
 
     hca_k = llama.impl.llama_c.ggml_view_4d(ctx, hca_k, hca_k.ne[0], hca_k.ne[1], n_hca, hca_k.ne[3], hca_k.nb[1], hca_k.nb[2], hca_k.nb[3], 0);
     b.cb(hca_k, "hca_comp_k", il);
@@ -856,13 +832,13 @@ pub fn buildHcaAttention(b: *const llama.graph.Builder, inp_dsv4: *const llama.g
 }
 
 /// Ports `llama_model_deepseek4`'s graph's `build_raw_attention`
-/// (models/deepseek4.cpp:831 @b1b770d90): attention over the raw window
+/// (models/deepseek4.cpp:807 @171527522): attention over the raw window
 /// alone.
 pub fn buildRawAttention(b: *const llama.graph.Builder, inp_attn: *const llama.graph.InpDsv4Raw, q_: *llama.impl.llama_c.ggml_tensor, kv_: *llama.impl.llama_c.ggml_tensor, sinks: ?*llama.impl.llama_c.ggml_tensor, kq_scale: f32, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     var q = q_;
     var kv = kv_;
-    llama.impl.assert(b.hparams.isSwa(@intCast(il)), src, 838, "hparams.is_swa(il)");
+    llama.impl.assert(b.hparams.isSwa(@intCast(il)), src, 814, "hparams.is_swa(il)");
 
     const k_rot = inp_attn.self_k_rot[@intCast(il)];
 
@@ -897,9 +873,9 @@ pub const AttnInput = union(enum) {
 };
 
 /// Ports `llama_model_deepseek4`'s graph's `build_attention`, both overloads
-/// (models/deepseek4.cpp:867, 875 @b1b770d90), and the
-/// `build_attention_impl` they forward to (models/deepseek4.cpp:883
-/// @b1b770d90): one shared K/V head, RoPE'd on its tail, with the layer's
+/// (models/deepseek4.cpp:843, 851 @171527522), and the
+/// `build_attention_impl` they forward to (models/deepseek4.cpp:859
+/// @171527522): one shared K/V head, RoPE'd on its tail, with the layer's
 /// compressor states updated and its compressed rows committed before
 /// attention; then the output de-rotated and projected through the grouped
 /// low-rank `wo_a` and `wo_b`.
@@ -914,7 +890,7 @@ pub fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.M
         .dsv4 => null,
         .mtp => |p| p,
     };
-    llama.impl.assert((inp_dsv4 == null) != (inp_mtp == null), src, 889, "(inp_dsv4 == nullptr) != (inp_mtp == nullptr)");
+    llama.impl.assert((inp_dsv4 == null) != (inp_mtp == null), src, 865, "(inp_dsv4 == nullptr) != (inp_mtp == nullptr)");
 
     const layer = &model.layers[@intCast(il)];
     const inp_attn: ?*const llama.graph.InpDsv4Raw = if (inp_dsv4) |d| d.getRaw() else null;
@@ -928,8 +904,8 @@ pub fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.M
     const o_group_dim = n_heads_group * n_embd_head;
     const nt = cur.ne[1];
 
-    llama.impl.assert(n_embd_head == b.n_embd_head_v, src, 903, "n_embd_head == n_embd_head_v");
-    llama.impl.assert(@rem(b.n_head, n_groups) == 0, src, 904, "n_head % n_groups == 0");
+    llama.impl.assert(n_embd_head == b.n_embd_head_v, src, 879, "n_embd_head == n_embd_head_v");
+    llama.impl.assert(@rem(b.n_head, n_groups) == 0, src, 880, "n_head % n_groups == 0");
 
     // A compressed layer rotates as the compressor's rows do.
     const use_compress_rope = hp.dsv4_compress_ratios[@intCast(il)] != 0;
@@ -966,7 +942,7 @@ pub fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.M
     b.cb(kv, "kv", il);
 
     const ratio: i64 = hp.dsv4_compress_ratios[@intCast(il)];
-    llama.impl.assert(inp_dsv4 != null or ratio == 0, src, 942, "inp_dsv4 || ratio == 0");
+    llama.impl.assert(inp_dsv4 != null or ratio == 0, src, 918, "inp_dsv4 || ratio == 0");
 
     var hca_state_kv: ?*llama.impl.llama_c.ggml_tensor = null;
     var hca_state_score: ?*llama.impl.llama_c.ggml_tensor = null;
@@ -1004,7 +980,7 @@ pub fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.M
         csa_state_score = llama.impl.llama_c.ggml_add(ctx, csa_state_score, csa_ape_rows);
         b.cb(csa_state_score, "csa_state_score_ape", il);
 
-        llama.impl.assert(inp_csa.state_write_idxs != null, src, 976, "inp_dsv4->get_csa().state_write_idxs");
+        llama.impl.assert(inp_csa.state_write_idxs != null, src, 952, "inp_dsv4->get_csa().state_write_idxs");
 
         const csa_state = d.mctx.getCsaState();
         const csa_restored = buildStateRestore(ctx, inp_csa, csa_state, il);
@@ -1051,7 +1027,7 @@ pub fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.M
         lid_state_score = llama.impl.llama_c.ggml_add(ctx, lid_state_score, lid_ape_rows);
         b.cb(lid_state_score, "lid_state_score_ape", il);
 
-        llama.impl.assert(inp_lid.state_write_idxs != null, src, 1045, "inp_dsv4->get_lid().state_write_idxs");
+        llama.impl.assert(inp_lid.state_write_idxs != null, src, 1021, "inp_dsv4->get_lid().state_write_idxs");
 
         const lid_state = d.mctx.getLidState();
         const lid_restored = buildStateRestore(ctx, inp_lid, lid_state, il);
@@ -1092,8 +1068,8 @@ pub fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.M
     if (ratio == hca_ratio and inp_dsv4.?.getHca().state_write_idxs != null) {
         const d = inp_dsv4.?;
         const inp_hca = d.getHca();
-        llama.impl.assert(hca_state_kv != null, src, 1106, "hca_state_kv");
-        llama.impl.assert(hca_state_score != null, src, 1107, "hca_state_score");
+        llama.impl.assert(hca_state_kv != null, src, 1082, "hca_state_kv");
+        llama.impl.assert(hca_state_score != null, src, 1083, "hca_state_score");
 
         const st = d.mctx.getHcaState();
         hca_state = st;
@@ -1117,8 +1093,8 @@ pub fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.M
     if (ratio == hca_ratio and inp_dsv4.?.getHca().state_pos != null) {
         const d = inp_dsv4.?;
         const inp_hca = d.getHca();
-        llama.impl.assert(hca_state_kv != null, src, 1139, "hca_state_kv");
-        llama.impl.assert(hca_state_score != null, src, 1140, "hca_state_score");
+        llama.impl.assert(hca_state_kv != null, src, 1115, "hca_state_kv");
+        llama.impl.assert(hca_state_score != null, src, 1116, "hca_state_score");
 
         if (hca_state == null) hca_state = d.mctx.getHcaState();
         const st = hca_state.?;
@@ -1188,7 +1164,7 @@ pub fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.M
 // The graphs
 
 /// Ports the constructor of `llama_model_deepseek4`'s `graph`
-/// (models/deepseek4.cpp:1226 @b1b770d90).
+/// (models/deepseek4.cpp:1202 @171527522).
 pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -1248,7 +1224,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
         var exp_probs_b = layer.ffn_exp_probs_b;
 
         // Input from mtmd may route by the image-token bias.
-        b.ubatch.assertEmbdOrToken(src, 1287);
+        b.ubatch.assertEmbdOrToken(src, 1263);
         const is_media = b.ubatch.embd != null;
         if (is_media) {
             if (layer.ffn_exp_probs_b_vl) |vl| exp_probs_b = vl;
@@ -1315,27 +1291,27 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
 }
 
 /// Ports the constructor of `llama_model_deepseek4`'s `graph_mtp`
-/// (models/deepseek4.cpp:1362 @b1b770d90): the MTP block over the trunk's
+/// (models/deepseek4.cpp:1335 @171527522): the MTP block over the trunk's
 /// hidden streams and the next token's embedding, through the same
 /// hyper-connections, then the shared head.
 pub fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const cp = b.cparams;
-    llama.impl.assert(hp.n_layer_nextn > 0, src, 1364, "hparams.n_layer_nextn > 0 && \"DEEPSEEK4 MTP requires n_layer_nextn > 0\"");
-    llama.impl.assert(hp.n_layer_nextn == 1, src, 1365, "hparams.n_layer_nextn == 1 && \"DEEPSEEK4 MTP currently only supports a single MTP block\"");
-    llama.impl.assert(cp.nextn_layer_offset >= 0 and cp.nextn_layer_offset < @as(i32, @intCast(hp.n_layer_nextn)), src, 1368, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range [0, n_layer_nextn)\"");
-    b.ubatch.assertEmbdOrToken(src, 1369);
+    llama.impl.assert(hp.n_layer_nextn > 0, src, 1337, "hparams.n_layer_nextn > 0 && \"DEEPSEEK4 MTP requires n_layer_nextn > 0\"");
+    llama.impl.assert(hp.n_layer_nextn == 1, src, 1338, "hparams.n_layer_nextn == 1 && \"DEEPSEEK4 MTP currently only supports a single MTP block\"");
+    llama.impl.assert(cp.nextn_layer_offset >= 0 and cp.nextn_layer_offset < @as(i32, @intCast(hp.n_layer_nextn)), src, 1341, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range [0, n_layer_nextn)\"");
+    b.ubatch.assertEmbdOrToken(src, 1342);
 
     const hc: i64 = hp.dsv4_hc_mult;
-    llama.impl.assert(hp.nEmbdOut() == @as(u32, @truncate(@as(u64, @bitCast(b.n_embd * hc)))), src, 1372, "hparams.n_embd_out() == (uint32_t) (n_embd*hc) && \"DEEPSEEK4 MTP hidden width mismatch\"");
+    llama.impl.assert(hp.nEmbdOut() == @as(u32, @truncate(@as(u64, @bitCast(b.n_embd * hc)))), src, 1345, "hparams.n_embd_out() == (uint32_t) (n_embd*hc) && \"DEEPSEEK4 MTP hidden width mismatch\"");
 
     const il: c_int = @intCast(@as(i64, hp.nLayer()) + cp.nextn_layer_offset);
     const layer = &model.layers[@intCast(il)];
 
-    llama.impl.assert(layer.nextn.eh_proj != null, src, 1377, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
-    llama.impl.assert(layer.nextn.enorm != null, src, 1378, "layer.nextn.enorm   && \"MTP block missing nextn.enorm\"");
-    llama.impl.assert(layer.nextn.hnorm != null, src, 1379, "layer.nextn.hnorm   && \"MTP block missing nextn.hnorm\"");
+    llama.impl.assert(layer.nextn.eh_proj != null, src, 1350, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
+    llama.impl.assert(layer.nextn.enorm != null, src, 1351, "layer.nextn.enorm   && \"MTP block missing nextn.enorm\"");
+    llama.impl.assert(layer.nextn.hnorm != null, src, 1352, "layer.nextn.hnorm   && \"MTP block missing nextn.hnorm\"");
 
     const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort(src, 1378, "out of memory");
     inp.* = .{ .n_embd = hp.nEmbdInp(), .n_embd_state = hp.nEmbdOut() };
@@ -1402,7 +1378,7 @@ pub fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Buil
     cur = b.buildNorm(cur, layer.ffn_norm, null, .rms, il);
     b.cb(cur, "mtp_ffn_norm", il);
 
-    llama.impl.assert(@as(u32, @intCast(il)) >= hp.dsv4_hash_layer_count, src, 1453, "(uint32_t) il >= hparams.dsv4_hash_layer_count && \"DEEPSEEK4 MTP does not support hash-routed MTP blocks\"");
+    llama.impl.assert(@as(u32, @intCast(il)) >= hp.dsv4_hash_layer_count, src, 1426, "(uint32_t) il >= hparams.dsv4_hash_layer_count && \"DEEPSEEK4 MTP does not support hash-routed MTP blocks\"");
     const moe_out = b.buildMoeFfn(cur, .{
         .gate_inp = layer.ffn_gate_inp,
         .up_exps = layer.ffn_up_exps,
@@ -1439,17 +1415,34 @@ pub fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Buil
     b.cb(cur, "mtp_hc_head", -1);
 
     const head_norm_w = layer.nextn.shared_head_norm orelse model.output_norm;
-    llama.impl.assert(head_norm_w != null, src, 1492, "head_norm_w && \"DEEPSEEK4 MTP missing shared head norm\"");
+    llama.impl.assert(head_norm_w != null, src, 1465, "head_norm_w && \"DEEPSEEK4 MTP missing shared head norm\"");
     cur = b.buildNorm(cur, head_norm_w, null, .rms, -1);
     b.cb(cur, "mtp_shared_head_norm", -1);
     b.res.t_embd = cur;
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
-    llama.impl.assert(head_w != null, src, 1498, "head_w && \"DEEPSEEK4 MTP missing LM head\"");
+    llama.impl.assert(head_w != null, src, 1471, "head_w && \"DEEPSEEK4 MTP missing LM head\"");
     cur = llama.impl.llama_c.ggml_mul_mat(ctx, head_w, cur);
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_deepseek4`'s `graph_nodes_per_tensor` (src/models/models.h:1340
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
+}
+
+/// Ports `llama_model_deepseek4`'s `lid_k_hdmd` (src/models/models.h:1341
+/// @171527522): whether the lightning indexer keys take a Hadamard
+/// transform.
+///
+/// Return: true.
+pub fn lidKHdmd(_: *const llama.model.Model) bool {
+    return true;
 }
 
 // -----------------------------------------------------------------------------

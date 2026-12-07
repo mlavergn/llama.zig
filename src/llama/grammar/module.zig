@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! **Not a port.** It gathers the files that together replace
-//! `llama.cpp/src/llama-grammar.cpp` (v1.0.0, `b1b770d90`).
+//! `llama.cpp/src/llama-grammar.cpp` (v1.1.0, `171527522`).
 
 const std = @import("std");
 

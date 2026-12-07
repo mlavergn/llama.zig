@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! `solve_tri` sits in the C between the recurrent ops, not at the end with
@@ -46,7 +46,7 @@ fn customParams(dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.impl.CustomOpPara
 // -----------------------------------------------------------------------------
 // The user-callback ops
 
-/// Ports `ggml_compute_forward_map_custom1` (ops.cpp:11833 @b1b770d90).
+/// Ports `ggml_compute_forward_map_custom1` (ops.cpp:12150 @171527522).
 pub fn ggml_compute_forward_map_custom1(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const a = dst.src[0];
 
@@ -56,7 +56,7 @@ pub fn ggml_compute_forward_map_custom1(params: *const ggml.cpu.defs.ComputePara
     fun.?(dst, a, params.ith, params.nth, p.userdata);
 }
 
-/// Ports `ggml_compute_forward_map_custom2` (ops.cpp:11847 @b1b770d90).
+/// Ports `ggml_compute_forward_map_custom2` (ops.cpp:12164 @171527522).
 pub fn ggml_compute_forward_map_custom2(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const a = dst.src[0];
     const b = dst.src[1];
@@ -67,7 +67,7 @@ pub fn ggml_compute_forward_map_custom2(params: *const ggml.cpu.defs.ComputePara
     fun.?(dst, a, b, params.ith, params.nth, p.userdata);
 }
 
-/// Ports `ggml_compute_forward_map_custom3` (ops.cpp:11862 @b1b770d90).
+/// Ports `ggml_compute_forward_map_custom3` (ops.cpp:12179 @171527522).
 pub fn ggml_compute_forward_map_custom3(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const a = dst.src[0];
     const b = dst.src[1];
@@ -79,7 +79,7 @@ pub fn ggml_compute_forward_map_custom3(params: *const ggml.cpu.defs.ComputePara
     fun.?(dst, a, b, cc, params.ith, params.nth, p.userdata);
 }
 
-/// Ports `ggml_compute_forward_custom` (ops.cpp:11878 @b1b770d90).
+/// Ports `ggml_compute_forward_custom` (ops.cpp:12195 @171527522).
 pub fn ggml_compute_forward_custom(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const p = customParams(dst);
     const fun: ggml.impl.ggml_c.ggml_custom_op_t = @ptrCast(@alignCast(p.fun));
@@ -90,7 +90,7 @@ pub fn ggml_compute_forward_custom(params: *const ggml.cpu.defs.ComputeParams, d
 // -----------------------------------------------------------------------------
 // cross_entropy_loss
 
-/// Ports `ggml_compute_forward_cross_entropy_loss_f32` (ops.cpp:11890 @b1b770d90).
+/// Ports `ggml_compute_forward_cross_entropy_loss_f32` (ops.cpp:12207 @171527522).
 fn crossEntropyLossF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -158,7 +158,7 @@ fn crossEntropyLossF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.im
     }
 }
 
-/// Ports `ggml_compute_forward_cross_entropy_loss` (ops.cpp:11966 @b1b770d90).
+/// Ports `ggml_compute_forward_cross_entropy_loss` (ops.cpp:12283 @171527522).
 pub fn ggml_compute_forward_cross_entropy_loss(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -172,7 +172,7 @@ pub fn ggml_compute_forward_cross_entropy_loss(params: *const ggml.cpu.defs.Comp
 // cross_entropy_loss_back
 
 /// Ports `ggml_compute_forward_cross_entropy_loss_back_f32`
-/// (ops.cpp:11986 @b1b770d90).
+/// (ops.cpp:12303 @171527522).
 fn crossEntropyLossBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]); // gradient of forward pass output
     const src0f = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]); // src0 of forward pass
@@ -230,7 +230,7 @@ fn crossEntropyLossBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggm
 }
 
 /// Ports `ggml_compute_forward_cross_entropy_loss_back`
-/// (ops.cpp:12049 @b1b770d90).
+/// (ops.cpp:12366 @171527522).
 pub fn ggml_compute_forward_cross_entropy_loss_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -243,7 +243,7 @@ pub fn ggml_compute_forward_cross_entropy_loss_back(params: *const ggml.cpu.defs
 // -----------------------------------------------------------------------------
 // opt_step_adamw
 
-/// Ports `ggml_compute_forward_opt_step_adamw_f32` (ops.cpp:12067 @b1b770d90).
+/// Ports `ggml_compute_forward_opt_step_adamw_f32` (ops.cpp:12384 @171527522).
 ///
 /// The C counts rows in `int`; `i64` here holds the same values.
 fn optStepAdamwF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -326,7 +326,7 @@ fn optStepAdamwF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.g
     }
 }
 
-/// Ports `ggml_compute_forward_opt_step_adamw` (ops.cpp:12134 @b1b770d90).
+/// Ports `ggml_compute_forward_opt_step_adamw` (ops.cpp:12451 @171527522).
 pub fn ggml_compute_forward_opt_step_adamw(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -339,7 +339,7 @@ pub fn ggml_compute_forward_opt_step_adamw(params: *const ggml.cpu.defs.ComputeP
 // -----------------------------------------------------------------------------
 // opt_step_sgd
 
-/// Ports `ggml_compute_forward_opt_step_sgd_f32` (ops.cpp:12152 @b1b770d90).
+/// Ports `ggml_compute_forward_opt_step_sgd_f32` (ops.cpp:12469 @171527522).
 fn optStepSgdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -391,7 +391,7 @@ fn optStepSgdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggm
     }
 }
 
-/// Ports `ggml_compute_forward_opt_step_sgd` (ops.cpp:12196 @b1b770d90).
+/// Ports `ggml_compute_forward_opt_step_sgd` (ops.cpp:12513 @171527522).
 pub fn ggml_compute_forward_opt_step_sgd(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -404,7 +404,7 @@ pub fn ggml_compute_forward_opt_step_sgd(params: *const ggml.cpu.defs.ComputePar
 // -----------------------------------------------------------------------------
 // solve_tri
 
-/// Ports `ggml_compute_forward_solve_tri_f32` (ops.cpp:10932 @b1b770d90):
+/// Ports `ggml_compute_forward_solve_tri_f32` (ops.cpp:11199 @171527522):
 /// forward substitution, one right-hand-side column per work unit.
 fn solveTriF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]); // A (lower triangular)
@@ -474,7 +474,7 @@ fn solveTriF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
     }
 }
 
-/// Ports `ggml_compute_forward_solve_tri` (ops.cpp:10991 @b1b770d90).
+/// Ports `ggml_compute_forward_solve_tri` (ops.cpp:11258 @171527522).
 pub fn ggml_compute_forward_solve_tri(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

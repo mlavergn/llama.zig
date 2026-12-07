@@ -256,6 +256,7 @@ comptime {
     // cpu/ops/activation.zig
     @export(&mod.cpu.ops.activation.ggml_compute_forward_leaky_relu, .{ .name = "ggml_compute_forward_leaky_relu" });
     @export(&mod.cpu.ops.activation.ggml_compute_forward_silu_back, .{ .name = "ggml_compute_forward_silu_back" });
+    @export(&mod.cpu.ops.activation.ggml_compute_forward_sigmoid_back, .{ .name = "ggml_compute_forward_sigmoid_back" });
     @export(&mod.cpu.ops.activation.ggml_compute_forward_unary, .{ .name = "ggml_compute_forward_unary" });
     @export(&mod.cpu.ops.activation.ggml_compute_forward_glu, .{ .name = "ggml_compute_forward_glu" });
     // cpu/ops/arith.zig
@@ -348,6 +349,7 @@ comptime {
     @export(&mod.cpu.ops.softmax.ggml_compute_forward_clamp, .{ .name = "ggml_compute_forward_clamp" });
     // cpu/ops/sort.zig
     @export(&mod.cpu.ops.sort.ggml_compute_forward_fill, .{ .name = "ggml_compute_forward_fill" });
+    @export(&mod.cpu.ops.sort.ggml_compute_forward_sleep, .{ .name = "ggml_compute_forward_sleep" });
     @export(&mod.cpu.ops.sort.ggml_compute_forward_tri, .{ .name = "ggml_compute_forward_tri" });
     @export(&mod.cpu.ops.sort.ggml_compute_forward_argsort, .{ .name = "ggml_compute_forward_argsort" });
     @export(&mod.cpu.ops.sort.ggml_compute_forward_top_k, .{ .name = "ggml_compute_forward_top_k" });
@@ -630,6 +632,7 @@ comptime {
     @export(&mod.ops.ggml_unary_inplace, .{ .name = "ggml_unary_inplace" });
     @export(&mod.ops.ggml_xielu, .{ .name = "ggml_xielu" });
     @export(&mod.ops.ggml_silu_back, .{ .name = "ggml_silu_back" });
+    @export(&mod.ops.ggml_sigmoid_back, .{ .name = "ggml_sigmoid_back" });
     @export(&mod.ops.ggml_glu, .{ .name = "ggml_glu" });
     @export(&mod.ops.ggml_glu_split, .{ .name = "ggml_glu_split" });
     @export(&mod.ops.ggml_rms_norm_back, .{ .name = "ggml_rms_norm_back" });
@@ -751,6 +754,8 @@ comptime {
     @export(&mod.ops.ggml_flash_attn_ext_get_prec, .{ .name = "ggml_flash_attn_ext_get_prec" });
     @export(&mod.ops.ggml_flash_attn_ext_set_n_kv_max, .{ .name = "ggml_flash_attn_ext_set_n_kv_max" });
     @export(&mod.ops.ggml_flash_attn_ext_add_sinks, .{ .name = "ggml_flash_attn_ext_add_sinks" });
+    @export(&mod.ops.ggml_flash_attn_ext_has_indexed_bias, .{ .name = "ggml_flash_attn_ext_has_indexed_bias" });
+    @export(&mod.ops.ggml_flash_attn_ext_add_indexed_bias, .{ .name = "ggml_flash_attn_ext_add_indexed_bias" });
     @export(&mod.ops.ggml_flash_attn_back, .{ .name = "ggml_flash_attn_back" });
     @export(&mod.ops.ggml_ssm_conv, .{ .name = "ggml_ssm_conv" });
     @export(&mod.ops.ggml_ssm_scan, .{ .name = "ggml_ssm_scan" });
@@ -758,6 +763,7 @@ comptime {
     @export(&mod.ops.ggml_gated_linear_attn, .{ .name = "ggml_gated_linear_attn" });
     @export(&mod.ops.ggml_rwkv_wkv7, .{ .name = "ggml_rwkv_wkv7" });
     @export(&mod.ops.ggml_gated_delta_net, .{ .name = "ggml_gated_delta_net" });
+    @export(&mod.ops.ggml_gated_delta_net_ext, .{ .name = "ggml_gated_delta_net_ext" });
     @export(&mod.ops.ggml_lightning_indexer, .{ .name = "ggml_lightning_indexer" });
     @export(&mod.ops.ggml_dsv4_hc_comb, .{ .name = "ggml_dsv4_hc_comb" });
     @export(&mod.ops.ggml_dsv4_hc_pre, .{ .name = "ggml_dsv4_hc_pre" });
@@ -772,6 +778,7 @@ comptime {
     @export(&mod.ops.ggml_map_custom3_inplace, .{ .name = "ggml_map_custom3_inplace" });
     @export(&mod.ops.ggml_custom_4d, .{ .name = "ggml_custom_4d" });
     @export(&mod.ops.ggml_custom_inplace, .{ .name = "ggml_custom_inplace" });
+    @export(&mod.ops.ggml_sleep, .{ .name = "ggml_sleep" });
     @export(&mod.ops.ggml_cross_entropy_loss, .{ .name = "ggml_cross_entropy_loss" });
     @export(&mod.ops.ggml_cross_entropy_loss_back, .{ .name = "ggml_cross_entropy_loss_back" });
     @export(&mod.ops.ggml_opt_step_adamw, .{ .name = "ggml_opt_step_adamw" });
@@ -1220,6 +1227,8 @@ comptime {
         @export(&mod.metal.library.ggml_metal_library_get_pipeline_conv_transpose_2d, .{ .name = "ggml_metal_library_get_pipeline_conv_transpose_2d" });
         @export(&mod.metal.library.ggml_metal_library_get_pipeline_conv_2d, .{ .name = "ggml_metal_library_get_pipeline_conv_2d" });
         @export(&mod.metal.library.ggml_metal_library_get_pipeline_conv_2d_dw, .{ .name = "ggml_metal_library_get_pipeline_conv_2d_dw" });
+        @export(&mod.metal.library.ggml_metal_library_get_pipeline_conv_2d_mm, .{ .name = "ggml_metal_library_get_pipeline_conv_2d_mm" });
+        @export(&mod.metal.library.ggml_metal_library_get_pipeline_conv_2d_mm_reduce, .{ .name = "ggml_metal_library_get_pipeline_conv_2d_mm_reduce" });
         @export(&mod.metal.library.ggml_metal_library_get_pipeline_conv_3d, .{ .name = "ggml_metal_library_get_pipeline_conv_3d" });
         @export(&mod.metal.library.ggml_metal_library_get_pipeline_upscale, .{ .name = "ggml_metal_library_get_pipeline_upscale" });
         @export(&mod.metal.library.ggml_metal_library_get_pipeline_roll, .{ .name = "ggml_metal_library_get_pipeline_roll" });
@@ -1269,6 +1278,7 @@ comptime {
         @export(&mod.metal.ops.ggml_metal_op_im2col, .{ .name = "ggml_metal_op_im2col" });
         @export(&mod.metal.ops.ggml_metal_op_conv_2d, .{ .name = "ggml_metal_op_conv_2d" });
         @export(&mod.metal.ops.ggml_metal_op_conv_2d_dw, .{ .name = "ggml_metal_op_conv_2d_dw" });
+        @export(&mod.metal.ops.ggml_metal_op_conv_2d_extra_tmp, .{ .name = "ggml_metal_op_conv_2d_extra_tmp" });
         @export(&mod.metal.ops.ggml_metal_op_conv_transpose_1d, .{ .name = "ggml_metal_op_conv_transpose_1d" });
         @export(&mod.metal.ops.ggml_metal_op_conv_transpose_2d, .{ .name = "ggml_metal_op_conv_transpose_2d" });
         @export(&mod.metal.ops.ggml_metal_op_col2im_1d, .{ .name = "ggml_metal_op_col2im_1d" });
@@ -1283,6 +1293,8 @@ comptime {
         @export(&mod.metal.ops.ggml_metal_op_topk_moe, .{ .name = "ggml_metal_op_topk_moe" });
         @export(&mod.metal.ops.ggml_metal_op_moe_reduce, .{ .name = "ggml_metal_op_moe_reduce" });
         @export(&mod.metal.ops.ggml_metal_op_top_k, .{ .name = "ggml_metal_op_top_k" });
+        @export(&mod.metal.ops.ggml_metal_op_top_k_use_radix, .{ .name = "ggml_metal_op_top_k_use_radix" });
+        @export(&mod.metal.ops.ggml_metal_op_top_k_extra, .{ .name = "ggml_metal_op_top_k_extra" });
         @export(&mod.metal.ops.ggml_metal_op_tri, .{ .name = "ggml_metal_op_tri" });
         @export(&mod.metal.ops.ggml_metal_op_flash_attn_ext, .{ .name = "ggml_metal_op_flash_attn_ext" });
         @export(&mod.metal.ops.ggml_metal_op_set, .{ .name = "ggml_metal_op_set" });

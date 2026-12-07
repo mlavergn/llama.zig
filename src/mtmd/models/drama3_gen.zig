@@ -7,8 +7,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/drama3-gen.cpp` at v1.0.0
-//! (`b1b770d90`), new in 5851a8e50, the `mtmd_graph_drama3_gen` declaration
+//! Ports `llama.cpp/tools/mtmd/models/drama3-gen.cpp` at v1.1.0
+//! (`171527522`), new in 5851a8e50, the `mtmd_graph_drama3_gen` declaration
 //! in `llama.cpp/tools/mtmd/models/models.h`, and the
 //! `PROJECTOR_TYPE_DRAMA3_GEN` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it
@@ -23,18 +23,18 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// `DRAMA3_N_ROT` (drama3-gen.cpp:7 @b1b770d90): tower RoPE, interleaved,
+/// `DRAMA3_N_ROT` (drama3-gen.cpp:7 @171527522): tower RoPE, interleaved,
 /// first 64 dims of each head.
 const drama3_n_rot: c_int = 64;
-/// `DRAMA3_ROPE_THETA` (drama3-gen.cpp:8 @b1b770d90).
+/// `DRAMA3_ROPE_THETA` (drama3-gen.cpp:8 @171527522).
 const drama3_rope_theta: f32 = 1e7;
 
-/// `n_pos_max` (mtmd/models/models.h:524 @b1b770d90), a static member of
+/// `n_pos_max` (mtmd/models/models.h:688 @171527522), a static member of
 /// `mtmd_graph_drama3_gen`: tower KV rows, shared by the prompt and the
 /// generated frames.
 pub const n_pos_max: c_int = 4096;
 
-/// Ports `list_drama3_state_slots` (drama3-gen.cpp:10 @b1b770d90): the tower
+/// Ports `list_drama3_state_slots` (drama3-gen.cpp:10 @171527522): the tower
 /// KV slots, written in place by the graph, then `list_c2w_state_slots`. The
 /// caller frees the slice with `module.freeSlots`.
 pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.model.Model) mtmd.clip.Error![]mtmd.models.dispatch.StateSlot {
@@ -58,7 +58,7 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
 }
 
 /// The builder's parameters, as `mtmd_get_graph_builder` derives them.
-const Builder = struct {
+pub const Builder = struct {
     g: *mtmd.graph.Graph,
     gen_process: mtmd.impl.GenProcessType,
     gen_state: ?*mtmd.clip.GenState, // null on buffer reserve
@@ -68,7 +68,7 @@ const Builder = struct {
     temp: f32,
     arena: std.mem.Allocator,
 
-    /// Ports `tower_layer` (drama3-gen.cpp:25 @b1b770d90), a member of
+    /// Ports `tower_layer` (drama3-gen.cpp:25 @171527522), a member of
     /// `mtmd_graph_drama3_gen`:
     /// h_out = out_norm(Block(eh_proj([enorm(mask * E[code] + extra); hnorm(h_in)]))).
     fn towerLayer(self: *const Builder, x: mtmd.graph.T, il: c_int, code: mtmd.graph.T, mask: mtmd.graph.T, extra: mtmd.graph.T, inp_pos: mtmd.graph.T, k_slot: mtmd.graph.T, v_slot: mtmd.graph.T, pos: c_int) mtmd.graph.T {
@@ -137,7 +137,7 @@ const Builder = struct {
         return cur;
     }
 
-    /// Ports `build_tower` (drama3-gen.cpp:83 @b1b770d90), a member of
+    /// Ports `build_tower` (drama3-gen.cpp:83 @171527522), a member of
     /// `mtmd_graph_drama3_gen`: one row, backbone hidden + next main code to
     /// the other codes of that frame + the next backbone input.
     fn buildTower(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
@@ -194,9 +194,19 @@ const Builder = struct {
         _ = llama.impl.llama_c.ggml_set_name(inp_pos, "inp_pos");
         llama.impl.llama_c.ggml_set_input(inp_pos);
 
-        const inp_rand = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, n_heads);
-        _ = llama.impl.llama_c.ggml_set_name(inp_rand, "inp_rand");
-        llama.impl.llama_c.ggml_set_input(inp_rand);
+        // teacher forcing (reference rows of a voice clone): codes 1.. of the frame are given, nothing is sampled
+        const forced = self.n_frames == 2;
+        var inp_rand: mtmd.graph.T = null;
+        var inp_force: mtmd.graph.T = null;
+        if (forced) {
+            inp_force = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, n_heads);
+            _ = llama.impl.llama_c.ggml_set_name(inp_force, "inp_force");
+            llama.impl.llama_c.ggml_set_input(inp_force);
+        } else {
+            inp_rand = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, n_heads);
+            _ = llama.impl.llama_c.ggml_set_name(inp_rand, "inp_rand");
+            llama.impl.llama_c.ggml_set_input(inp_rand);
+        }
 
         const mask = llama.impl.llama_c.ggml_view_1d(ctx0, inp_scale, 1, 0);
         const extra_on = llama.impl.llama_c.ggml_view_1d(ctx0, inp_scale, 1, @sizeOf(f32));
@@ -218,6 +228,11 @@ const Builder = struct {
                 continue;
             }
             const ih = il - n_shared;
+            if (forced) {
+                code = llama.impl.llama_c.ggml_view_1d(ctx0, inp_force, 1, @as(usize, @intCast(ih)) * @sizeOf(i32));
+                out_codes = cg.cacheSet(out_codes, ih + 1, code);
+                continue;
+            }
             const hw = model.gen_code_head_w;
             const head = llama.impl.llama_c.ggml_view_2d(ctx0, hw, mtmd.graph.ne(hw, 0), mtmd.graph.ne(hw, 1), mtmd.graph.nb(hw, 1), @as(usize, @intCast(ih)) * mtmd.graph.nb(hw, 2));
             var logits = llama.impl.llama_c.ggml_mul_mat(ctx0, head, x);
@@ -248,10 +263,10 @@ const Builder = struct {
         return g.gf;
     }
 
-    /// Ports `build_codec` (drama3-gen.cpp:186 @b1b770d90), a member of
+    /// Ports `build_codec` (drama3-gen.cpp:201 @171527522), a member of
     /// `mtmd_graph_drama3_gen`: frames to PCM, qwen3tts code2wav blocks
     /// without pre_conv and tfm projections.
-    fn buildCodec(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+    pub fn buildCodec(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
         const g = self.g;
         const ctx0 = g.ctx0;
         const model = g.model;
@@ -289,7 +304,7 @@ const Builder = struct {
 
         var il: c_int = 0;
         while (il < hparams.wav_tfm_n_layer) : (il += 1) {
-            cur = dec.tfmLayerForward(cur, &c2w.tfm_layers.items[@intCast(il)], il);
+            cur = dec.tfmLayerForward(cur, &c2w.tfm_layers.items[@intCast(il)], il, 0);
         }
         cur = llama.impl.llama_c.ggml_mul(ctx0, llama.impl.llama_c.ggml_rms_norm(ctx0, cur, hparams.wav_tfm_eps), c2w.tfm_output_norm_w);
         g.cb(cur, "wav_tfm_out", -1);
@@ -331,10 +346,10 @@ const Builder = struct {
     }
 };
 
-/// Ports `build` (drama3-gen.cpp:254 @b1b770d90), a member of
+/// Ports `build` (drama3-gen.cpp:269 @171527522), a member of
 /// `mtmd_graph_drama3_gen`, with the builder's parameters derived as
 /// `mtmd_get_graph_builder`'s `PROJECTOR_TYPE_DRAMA3_GEN` arm does
-/// (mtmd-graph.cpp:1014 @b1b770d90).
+/// (mtmd-graph.cpp:1117 @171527522).
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     const gen_process: mtmd.impl.GenProcessType = if (params) |p| p.gen_process else .gen_code;
     const n_cb = mtmd.graph.ne(g.model.gen_code_embd_w, 2);

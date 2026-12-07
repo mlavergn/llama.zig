@@ -7,7 +7,7 @@
 //! Ports the parser types, `common_peg_ast_arena`, `common_peg_parse_context`,
 //! `common_peg_arena` and `parser_executor` from
 //! `llama.cpp/common/peg-parser.h` and `llama.cpp/common/peg-parser.cpp`
-//! (llama.cpp v1.0.0, `b1b770d90`). Each declaration names what it ports and
+//! (llama.cpp v1.1.0, `171527522`). Each declaration names what it ports and
 //! the line it began at. The builder is `builder.zig`, the GBNF export
 //! `gbnf.zig`, the serialization `serialize.zig`.
 //!
@@ -29,22 +29,22 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const json = @import("json");
 
-/// Ports `common_peg_parser_id` (peg-parser.h:21 @b1b770d90).
+/// Ports `common_peg_parser_id` (peg-parser.h:22 @171527522).
 pub const ParserId = usize;
-/// Ports `COMMON_PEG_INVALID_PARSER_ID` (peg-parser.h:22 @b1b770d90).
+/// Ports `COMMON_PEG_INVALID_PARSER_ID` (peg-parser.h:23 @171527522).
 pub const invalid_parser_id: ParserId = std.math.maxInt(usize);
-/// Ports `common_peg_ast_id` (peg-parser.h:24 @b1b770d90).
+/// Ports `common_peg_ast_id` (peg-parser.h:25 @171527522).
 pub const AstId = usize;
-/// Ports `COMMON_PEG_INVALID_AST_ID` (peg-parser.h:25 @b1b770d90).
+/// Ports `COMMON_PEG_INVALID_AST_ID` (peg-parser.h:26 @171527522).
 pub const invalid_ast_id: AstId = std.math.maxInt(usize);
 
-/// Ports `common_peg_parse_result_type` (peg-parser.h:69 @b1b770d90).
+/// Ports `common_peg_parse_result_type` (peg-parser.h:70 @171527522).
 pub const ResultType = enum(c_int) {
     fail = 0,
     success = 1,
     need_more_input = 2,
 
-    /// Ports `common_peg_parse_result_type_name` (peg-parser.cpp:23 @b1b770d90).
+    /// Ports `common_peg_parse_result_type_name` (peg-parser.cpp:23 @171527522).
     pub fn name(self: ResultType) []const u8 {
         return switch (self) {
             .fail => "fail",
@@ -54,7 +54,7 @@ pub const ResultType = enum(c_int) {
     }
 };
 
-/// Ports `common_peg_parse_flags` (peg-parser.h:164 @b1b770d90), as a bit
+/// Ports `common_peg_parse_flags` (peg-parser.h:165 @171527522), as a bit
 /// set.
 pub const Flags = struct {
     pub const none: u32 = 0;
@@ -63,18 +63,18 @@ pub const Flags = struct {
     pub const complete: u32 = 1 << 2;
 };
 
-/// Ports `RULE_RECURSIVE_LIMIT` (peg-parser.cpp:17 @b1b770d90): the parser
+/// Ports `RULE_RECURSIVE_LIMIT` (peg-parser.cpp:17 @171527522): the parser
 /// runs with a lower limit than `COMMON_RECURSIVE_LIMIT`.
 const rule_recursive_limit: c_int = 64;
 
-/// Ports `common_peg_invalid_utf8` (peg-parser.h:78 @b1b770d90): a run of
+/// Ports `common_peg_invalid_utf8` (peg-parser.h:79 @171527522): a run of
 /// input bytes that does not decode as UTF-8, by its position in the input.
 pub const InvalidUtf8 = struct {
     pos: usize,
     len: usize,
 };
 
-/// Ports `common_peg_ast_node` (peg-parser.h:83 @b1b770d90).
+/// Ports `common_peg_ast_node` (peg-parser.h:84 @171527522).
 pub const AstNode = struct {
     id: AstId,
     rule: []const u8,
@@ -88,7 +88,7 @@ pub const AstNode = struct {
     /// the invalid UTF-8 inside the node, in ascending order
     invalid_utf8: []const InvalidUtf8 = &.{},
 
-    /// Ports `sanitized_text` (peg-parser.cpp:171 @b1b770d90), a member of
+    /// Ports `sanitized_text` (peg-parser.cpp:171 @171527522), a member of
     /// `common_peg_ast_node`: the text with every invalid run replaced by
     /// U+FFFD.
     ///
@@ -112,7 +112,7 @@ pub const AstNode = struct {
     }
 };
 
-/// Ports `common_peg_ast_arena` (peg-parser.h:105 @b1b770d90): the nodes a
+/// Ports `common_peg_ast_arena` (peg-parser.h:106 @171527522): the nodes a
 /// parse produced, by id.
 pub const AstArena = struct {
     gpa: std.mem.Allocator,
@@ -131,7 +131,7 @@ pub const AstArena = struct {
         self.mem.deinit();
     }
 
-    /// Ports `add_node` (peg-parser.h:108 @b1b770d90), a member of
+    /// Ports `add_node` (peg-parser.h:109 @171527522), a member of
     /// `common_peg_ast_arena`. The names, the child list and the invalid
     /// runs are copied.
     ///
@@ -163,7 +163,7 @@ pub const AstArena = struct {
         return id;
     }
 
-    /// Ports `get` (peg-parser.h:123 @b1b770d90), a member of
+    /// Ports `get` (peg-parser.h:124 @171527522), a member of
     /// `common_peg_ast_arena`: `nodes_.at(id)`.
     ///
     /// Return: borrowed until the next `addNode` or `clear`; `OutOfRange`
@@ -173,7 +173,7 @@ pub const AstArena = struct {
         return &self.nodes.items[id];
     }
 
-    /// Ports `find_by_tag` (peg-parser.cpp:139 @b1b770d90): the first
+    /// Ports `find_by_tag` (peg-parser.cpp:139 @171527522): the first
     /// descendant with `tag`, depth first, `max_depth` levels down.
     ///
     /// Return: its id, or `invalid_ast_id`.
@@ -189,7 +189,7 @@ pub const AstArena = struct {
         return invalid_ast_id;
     }
 
-    /// Ports `find_by_rule` (peg-parser.cpp:155 @b1b770d90): as `findByTag`,
+    /// Ports `find_by_rule` (peg-parser.cpp:155 @171527522): as `findByTag`,
     /// matching the rule name.
     ///
     /// Return: its id, or `invalid_ast_id`.
@@ -205,7 +205,7 @@ pub const AstArena = struct {
         return invalid_ast_id;
     }
 
-    /// Ports `visit` (peg-parser.cpp:190 @b1b770d90), the overload taking an
+    /// Ports `visit` (peg-parser.cpp:190 @171527522), the overload taking an
     /// id: the node, then its children, depth first, and no recursion: the
     /// AST is several nodes deep per level of the input.
     ///
@@ -229,24 +229,24 @@ pub const AstArena = struct {
         }
     }
 
-    /// Ports `visit` (peg-parser.cpp:205 @b1b770d90), the overload taking a
+    /// Ports `visit` (peg-parser.cpp:205 @171527522), the overload taking a
     /// result: every node it carries.
     pub fn visitResult(self: *const AstArena, result: *const ParseResult, ctx: anytype, comptime f: fn (@TypeOf(ctx), *const AstNode) mod.errors.Error!void) mod.errors.Error!void {
         for (result.nodes) |node| try self.visit(node, ctx, f);
     }
 
-    /// Ports `size` (peg-parser.h:128 @b1b770d90).
+    /// Ports `size` (peg-parser.h:129 @171527522).
     pub fn size(self: *const AstArena) usize {
         return self.nodes.items.len;
     }
 
-    /// Ports `clear` (peg-parser.h:130 @b1b770d90).
+    /// Ports `clear` (peg-parser.h:131 @171527522).
     pub fn clear(self: *AstArena) void {
         self.nodes.clearRetainingCapacity();
         _ = self.mem.reset(.retain_capacity);
     }
 
-    /// Ports `dump` (peg-parser.cpp:875 @b1b770d90): every node and, under
+    /// Ports `dump` (peg-parser.cpp:1043 @171527522): every node and, under
     /// it, its children, indented -- so a node appears once for itself and
     /// once more under each ancestor.
     ///
@@ -258,7 +258,7 @@ pub const AstArena = struct {
         return out.toOwnedSlice(gpa);
     }
 
-    /// Ports `bfs_node` (peg-parser.cpp:858 @b1b770d90).
+    /// Ports `bfs_node` (peg-parser.cpp:1026 @171527522).
     fn bfsNode(self: *const AstArena, gpa: std.mem.Allocator, out: *std.ArrayList(u8), node: *const AstNode, indent: c_int) mod.errors.Error!void {
         var i: c_int = 0;
         while (i < indent) : (i += 1) try out.appendSlice(gpa, "  ");
@@ -270,7 +270,7 @@ pub const AstArena = struct {
     }
 };
 
-/// Ports `common_peg_parse_result` (peg-parser.h:138 @b1b770d90).
+/// Ports `common_peg_parse_result` (peg-parser.h:139 @171527522).
 pub const ParseResult = struct {
     type: ResultType = .fail,
     start: usize = 0,
@@ -302,14 +302,99 @@ pub const ParseResult = struct {
     }
 };
 
-/// Ports `common_peg_parse_context` (peg-parser.h:191 @b1b770d90).
+/// Ports `common_peg_token` (peg-parser.h:192 @171527522).
+pub const Token = struct {
+    text: []const u8,
+    attr: c_int,
+};
+
+/// Ports `common_peg_tokens` (peg-parser.h:197 @171527522): the control
+/// and user-defined tokens of a vocabulary, by id and by text, which
+/// `Builder.token` matches as single tokens. Copied by value in the C++;
+/// here it never changes once built, so one owner (the chat templates)
+/// holds it and builders and arenas borrow it.
+pub const Tokens = struct {
+    gpa: std.mem.Allocator,
+    tokens: std.AutoHashMapUnmanaged(i32, Token) = .empty,
+    ids: std.StringHashMapUnmanaged(i32) = .empty,
+    mem: std.heap.ArenaAllocator,
+
+    /// An empty table, as `common_peg_tokens()` is.
+    ///
+    /// Return: the table, freed with `destroy`.
+    pub fn initEmpty(gpa: std.mem.Allocator) mod.errors.Error!*Tokens {
+        const self = try gpa.create(Tokens);
+        self.* = .{ .gpa = gpa, .mem = .init(gpa) };
+        return self;
+    }
+
+    /// Ports `common_peg_tokens` (peg-parser.cpp:211 @171527522), the
+    /// constructor taking a vocabulary: every token whose attributes have
+    /// `LLAMA_TOKEN_ATTR_CONTROL` or `LLAMA_TOKEN_ATTR_USER_DEFINED`. The
+    /// first id of a text wins, as `emplace` keeps the first.
+    ///
+    /// Parameters:
+    /// - `gpa`: owns the table.
+    /// - `vocab`: the model's vocabulary, borrowed for the call.
+    ///
+    /// Return: the table, freed with `destroy`.
+    pub fn fromVocab(gpa: std.mem.Allocator, vocab: ?*const @import("llama").impl.llama_c.struct_llama_vocab) mod.errors.Error!*Tokens {
+        const api = @import("llama").api;
+        const c = @import("llama").impl.llama_c;
+        const self = try initEmpty(gpa);
+        errdefer self.destroy();
+        const a = self.mem.allocator();
+        const n_tokens = api.vocab.llama_vocab_n_tokens(vocab);
+        var id: i32 = 0;
+        while (id < n_tokens) : (id += 1) {
+            const attr: c_int = @intCast(api.vocab.llama_vocab_get_attr(vocab, id));
+            if (attr & (@as(c_int, c.LLAMA_TOKEN_ATTR_CONTROL) | @as(c_int, c.LLAMA_TOKEN_ATTR_USER_DEFINED)) != 0) {
+                const text = try a.dupe(u8, std.mem.span(@as([*:0]const u8, @ptrCast(api.vocab.llama_vocab_get_text(vocab, id)))));
+                const by_text = try self.ids.getOrPut(gpa, text);
+                if (!by_text.found_existing) by_text.value_ptr.* = id;
+                const by_id = try self.tokens.getOrPut(gpa, id);
+                if (!by_id.found_existing) by_id.value_ptr.* = .{ .text = text, .attr = attr };
+            }
+        }
+        return self;
+    }
+
+    /// Adds `text` as token `id` unless either is known: what a test's
+    /// hand-built table holds.
+    pub fn put(self: *Tokens, text: []const u8, id: i32, attr: c_int) mod.errors.Error!void {
+        const t = try self.mem.allocator().dupe(u8, text);
+        const by_text = try self.ids.getOrPut(self.gpa, t);
+        if (!by_text.found_existing) by_text.value_ptr.* = id;
+        const by_id = try self.tokens.getOrPut(self.gpa, id);
+        if (!by_id.found_existing) by_id.value_ptr.* = .{ .text = t, .attr = attr };
+    }
+
+    /// Frees the table.
+    pub fn destroy(self: *Tokens) void {
+        self.tokens.deinit(self.gpa);
+        self.ids.deinit(self.gpa);
+        self.mem.deinit();
+        self.gpa.destroy(self);
+    }
+
+    /// Ports `token_id` (peg-parser.cpp:223 @171527522).
+    ///
+    /// Return: the id of the special token `text`, or -1
+    /// (`LLAMA_TOKEN_NULL`) when it is not one.
+    pub fn tokenId(self: ?*const Tokens, text: []const u8) i32 {
+        const t = self orelse return -1;
+        return t.ids.get(text) orelse -1;
+    }
+};
+
+/// Ports `common_peg_parse_context` (peg-parser.h:208 @171527522).
 pub const ParseContext = struct {
     gpa: std.mem.Allocator,
     input: []u8, // [h,   e,  l,  l,  o,  _,  w,  o,  r,  l,  d]
     /// One entry per input byte: the token that begins there, -1
     /// (`LLAMA_TOKEN_NULL`) inside a token's text; empty when the input
-    /// came without tokens. Nothing in the parser reads it yet, as in
-    /// upstream.
+    /// came without tokens. The token parsers and the `until` matcher read
+    /// it.
     tokens: []i32 = &.{}, // [id, -1, -1, -1, -1, id, -1, -1, -1, -1, -1]
     flags: u32,
     ast: AstArena,
@@ -318,7 +403,7 @@ pub const ParseContext = struct {
     /// the node lists results carry
     scratch: std.heap.ArenaAllocator,
 
-    /// Ports `common_peg_parse_context` (peg-parser.h:203 @b1b770d90), the
+    /// Ports `common_peg_parse_context` (peg-parser.h:220 @171527522), the
     /// constructor taking input, which it copies.
     ///
     /// Return: the context; `deinit` frees it.
@@ -332,14 +417,14 @@ pub const ParseContext = struct {
         };
     }
 
-    /// Ports `common_peg_parse_context` (peg-parser.h:206 @b1b770d90), the
+    /// Ports `common_peg_parse_context` (peg-parser.h:223 @171527522), the
     /// constructor taking input and its tokens, both copied: `tokens` is
     /// empty or one per input byte, a `GGML_ASSERT` kept in every build
     /// mode.
     ///
     /// Return: the context; `deinit` frees it.
     pub fn initTokens(gpa: std.mem.Allocator, input: []const u8, tokens: []const i32, flags: u32) mod.errors.Error!ParseContext {
-        @import("llama").impl.assert(tokens.len == 0 or tokens.len == input.len, "common/peg-parser.h", 208, "this->tokens.empty() || this->tokens.size() == this->input.size()");
+        @import("llama").impl.assert(tokens.len == 0 or tokens.len == input.len, "common/peg-parser.h", 225, "this->tokens.empty() || this->tokens.size() == this->input.size()");
         var self = try init(gpa, input, flags);
         errdefer self.deinit();
         self.tokens = try gpa.dupe(i32, tokens);
@@ -368,7 +453,7 @@ pub const ParseContext = struct {
     }
 };
 
-/// Ports `char_range` (peg-parser.h:256 @b1b770d90), a member of
+/// Ports `char_range` (peg-parser.h:283 @171527522), a member of
 /// `common_peg_chars_parser`.
 pub const CharRange = struct {
     start: u32,
@@ -409,7 +494,15 @@ pub const SharedDoc = struct {
     }
 };
 
-/// Ports `common_peg_parser_variant` (peg-parser.h:317 @b1b770d90), each
+/// Ports `common_peg_until_branch` (peg-parser.h:301 @171527522): a
+/// delimiter an until parser stops at, and the parser that follows it when
+/// the delimiter is consumed.
+pub const UntilBranch = struct {
+    delimiter: ParserId,
+    rest: ParserId = invalid_parser_id,
+};
+
+/// Ports `common_peg_parser_variant` (peg-parser.h:352 @171527522), each
 /// arm one of the variant's structs, in its order.
 pub const Parser = union(enum) {
     /// `common_peg_epsilon_parser`
@@ -420,6 +513,10 @@ pub const Parser = union(enum) {
     end,
     /// `common_peg_literal_parser`
     literal: []const u8,
+    /// `common_peg_token_parser`
+    token: struct { token: i32, piece: []const u8 },
+    /// `common_peg_token_not_parser`: one token that is none of these
+    token_not: []const i32,
     /// `common_peg_sequence_parser`
     sequence: []ParserId,
     /// `common_peg_choice_parser`
@@ -439,11 +536,11 @@ pub const Parser = union(enum) {
     /// `common_peg_string_parser`
     string: u8,
     /// `common_peg_until_parser`
-    until: []const []const u8,
+    until: Until,
     /// `common_peg_schema_parser`
     schema: Schema,
     /// `common_peg_rule_parser`
-    rule: struct { name: []const u8, child: ParserId, trigger: bool },
+    rule: Rule,
     /// `common_peg_ref_parser`
     ref: []const u8,
     /// `common_peg_atomic_parser`
@@ -452,10 +549,33 @@ pub const Parser = union(enum) {
     tag: struct { child: ParserId, tag: []const u8 },
     /// `common_peg_gbnf_parser`
     gbnf: struct { child: ParserId, grammar: []const u8 },
-    /// `common_peg_ac_parser`
-    ac: struct { child: ParserId, delimiters: []const []const u8 },
 
-    /// Ports `common_peg_chars_parser` (peg-parser.h:255 @b1b770d90).
+    /// Ports `common_peg_until_parser` (peg-parser.h:306 @171527522). The
+    /// matcher is owned by the arena's allocator, freed with the arena.
+    pub const Until = struct {
+        branches: []UntilBranch,
+        /// consume the first delimiter and parse the rest of its branch
+        include: bool = false,
+        /// with include, the input may end before any delimiter
+        optional: bool = false,
+        /// with include, parsed up to the delimiter
+        content: ParserId = invalid_parser_id,
+        /// each pattern valued by its branch
+        matcher: *json.trie.Trie,
+    };
+
+    /// Ports `common_peg_rule_parser` (peg-parser.h:324 @171527522).
+    pub const Rule = struct {
+        name: []const u8,
+        child: ParserId,
+        trigger: bool,
+        /// set when the rule has a start and rest, the lazy grammar scans
+        /// for the start
+        start: ParserId = invalid_parser_id,
+        rest: ParserId = invalid_parser_id,
+    };
+
+    /// Ports `common_peg_chars_parser` (peg-parser.h:282 @171527522).
     pub const Chars = struct {
         pattern: []const u8,
         ranges: []const CharRange,
@@ -464,7 +584,7 @@ pub const Parser = union(enum) {
         max_count: c_int,
     };
 
-    /// Ports `common_peg_schema_parser` (peg-parser.h:277 @b1b770d90). A
+    /// Ports `common_peg_schema_parser` (peg-parser.h:314 @171527522). A
     /// deserialized one has neither document nor node.
     pub const Schema = struct {
         child: ParserId,
@@ -481,7 +601,6 @@ pub const Parser = union(enum) {
             .and_, .not_, .atomic => |*c| c,
             .tag => |*p| &p.child,
             .gbnf => |*p| &p.child,
-            .ac => |*p| &p.child,
             .rule => |*p| &p.child,
             .schema => |*p| &p.child,
             else => null,
@@ -489,13 +608,16 @@ pub const Parser = union(enum) {
     }
 };
 
-/// Ports `common_peg_arena` (peg-parser.h:341 @b1b770d90): the parsers, the
-/// named rules and the root.
+/// Ports `common_peg_arena` (peg-parser.h:377 @171527522): the parsers, the
+/// named rules, the root and the special tokens.
 pub const Arena = struct {
     gpa: std.mem.Allocator,
     parsers: std.ArrayList(Parser) = .empty,
     rules: stdlib.libcxx.StringMap(ParserId),
     root: ParserId = invalid_parser_id,
+    /// `tokens_`, borrowed: the table outlives the arena; null is an empty
+    /// table
+    tokens_: ?*const Tokens = null,
     /// every string and list the parsers hold
     mem: std.heap.ArenaAllocator,
 
@@ -508,6 +630,10 @@ pub const Arena = struct {
     pub fn deinit(self: *Arena) void {
         for (self.parsers.items) |p| switch (p) {
             .schema => |s| if (s.doc) |d| d.release(),
+            .until => |u| {
+                u.matcher.deinit();
+                self.gpa.destroy(u.matcher);
+            },
             else => {},
         };
         self.parsers.deinit(self.gpa);
@@ -532,6 +658,8 @@ pub const Arena = struct {
             const q: Parser = switch (p) {
                 .epsilon, .start, .end, .any, .space, .string, .repetition, .and_, .not_, .atomic => p,
                 .literal => |l| .{ .literal = try a.dupe(u8, l) },
+                .token => |t| .{ .token = .{ .token = t.token, .piece = try a.dupe(u8, t.piece) } },
+                .token_not => |t| .{ .token_not = try a.dupe(i32, t) },
                 .sequence => |c| .{ .sequence = try a.dupe(ParserId, c) },
                 .choice => |c| .{ .choice = try a.dupe(ParserId, c) },
                 .chars => |c| .{ .chars = .{
@@ -541,7 +669,18 @@ pub const Arena = struct {
                     .min_count = c.min_count,
                     .max_count = c.max_count,
                 } },
-                .until => |d| .{ .until = try dupeStrings(a, d) },
+                .until => |u| blk: {
+                    const m = try gpa.create(json.trie.Trie);
+                    errdefer gpa.destroy(m);
+                    m.* = try u.matcher.clone(gpa);
+                    break :blk .{ .until = .{
+                        .branches = try a.dupe(UntilBranch, u.branches),
+                        .include = u.include,
+                        .optional = u.optional,
+                        .content = u.content,
+                        .matcher = m,
+                    } };
+                },
                 .schema => |sc| .{ .schema = .{
                     .child = sc.child,
                     .name = try a.dupe(u8, sc.name),
@@ -549,24 +688,25 @@ pub const Arena = struct {
                     .node = sc.node,
                     .raw = sc.raw,
                 } },
-                .rule => |r| .{ .rule = .{ .name = try a.dupe(u8, r.name), .child = r.child, .trigger = r.trigger } },
+                .rule => |r| .{ .rule = .{ .name = try a.dupe(u8, r.name), .child = r.child, .trigger = r.trigger, .start = r.start, .rest = r.rest } },
                 .ref => |r| .{ .ref = try a.dupe(u8, r) },
                 .tag => |t| .{ .tag = .{ .child = t.child, .tag = try a.dupe(u8, t.tag) } },
                 .gbnf => |g| .{ .gbnf = .{ .child = g.child, .grammar = try a.dupe(u8, g.grammar) } },
-                .ac => |c| .{ .ac = .{ .child = c.child, .delimiters = try dupeStrings(a, c.delimiters) } },
             };
             out.parsers.appendAssumeCapacity(q);
         }
         var it = self.rules.iterator();
         while (it.next()) |e| try out.addRule(e.key, e.value.*);
         out.root = self.root;
+        out.tokens_ = self.tokens_;
         return out;
     }
 
-    fn dupeStrings(a: std.mem.Allocator, list: []const []const u8) mod.errors.Error![]const []const u8 {
-        const out = try a.alloc([]const u8, list.len);
-        for (list, out) |s, *o| o.* = try a.dupe(u8, s);
-        return out;
+    /// Ports `tokens` (peg-parser.h:396 @171527522).
+    ///
+    /// Return: borrowed for the arena's life; null is an empty table.
+    pub fn tokens(self: *const Arena) ?*const Tokens {
+        return self.tokens_;
     }
 
     /// The allocator parser payloads live in; never stored, since an arena
@@ -575,7 +715,7 @@ pub const Arena = struct {
         return self.mem.allocator();
     }
 
-    /// Ports `get` (peg-parser.h:347 @b1b770d90), a member of
+    /// Ports `get` (peg-parser.h:384 @171527522), a member of
     /// `common_peg_arena`: `parsers_.at(id)`.
     ///
     /// Return: borrowed until the next `addParser`; `OutOfRange` past the
@@ -585,17 +725,17 @@ pub const Arena = struct {
         return &self.parsers.items[id];
     }
 
-    /// Ports `size` (peg-parser.h:350 @b1b770d90), a member of `common_peg_arena`.
+    /// Ports `size` (peg-parser.h:387 @171527522), a member of `common_peg_arena`.
     pub fn size(self: *const Arena) usize {
         return self.parsers.items.len;
     }
 
-    /// Ports `empty` (peg-parser.h:351 @b1b770d90), a member of `common_peg_arena`.
+    /// Ports `empty` (peg-parser.h:388 @171527522), a member of `common_peg_arena`.
     pub fn empty(self: *const Arena) bool {
         return self.parsers.items.len == 0;
     }
 
-    /// Ports `add_parser` (peg-parser.cpp:213 @b1b770d90).
+    /// Ports `add_parser` (peg-parser.cpp:296 @171527522).
     ///
     /// Return: the new parser's id.
     pub fn addParser(self: *Arena, parser: Parser) mod.errors.Error!ParserId {
@@ -604,13 +744,13 @@ pub const Arena = struct {
         return id;
     }
 
-    /// Ports `add_rule` (peg-parser.cpp:219 @b1b770d90): `rules_[name] = id`.
+    /// Ports `add_rule` (peg-parser.cpp:302 @171527522): `rules_[name] = id`.
     pub fn addRule(self: *Arena, name: []const u8, id: ParserId) mod.errors.Error!void {
         const slot = try self.rules.getOrPut(name, id);
         slot.value.* = id;
     }
 
-    /// Ports `get_rule` (peg-parser.cpp:223 @b1b770d90).
+    /// Ports `get_rule` (peg-parser.cpp:306 @171527522).
     ///
     /// Return: the rule's parser id; `RuntimeError` when there is none.
     pub fn getRule(self: *const Arena, name: []const u8) mod.errors.Error!ParserId {
@@ -618,12 +758,12 @@ pub const Arena = struct {
         return mod.errors.raise(error.RuntimeError, &.{ "Rule not found: ", name });
     }
 
-    /// Ports `has_rule` (peg-parser.h:354 @b1b770d90).
+    /// Ports `has_rule` (peg-parser.h:391 @171527522).
     pub fn hasRule(self: *const Arena, name: []const u8) bool {
         return self.rules.get(name) != null;
     }
 
-    /// Ports `parse` (peg-parser.cpp:832 @b1b770d90), the overload taking
+    /// Ports `parse` (peg-parser.cpp:1000 @171527522), the overload taking
     /// the root.
     ///
     /// Return: the result; its node list is borrowed from `ctx`.
@@ -639,7 +779,7 @@ pub const Arena = struct {
         return self.parseAt(self.root, ctx, start);
     }
 
-    /// Ports `parse` (peg-parser.cpp:843 @b1b770d90), the overload taking
+    /// Ports `parse` (peg-parser.cpp:1011 @171527522), the overload taking
     /// an id.
     pub fn parseAt(self: *const Arena, id: ParserId, ctx: *ParseContext, start: usize) mod.errors.Error!ParseResult {
         const parser = try self.get(id);
@@ -647,7 +787,7 @@ pub const Arena = struct {
         return exec.run(parser.*);
     }
 
-    /// Ports `resolve_ref` (peg-parser.cpp:850 @b1b770d90).
+    /// Ports `resolve_ref` (peg-parser.cpp:1018 @171527522).
     fn resolveRef(self: *Arena, id: ParserId) mod.errors.Error!ParserId {
         const parser = try self.get(id);
         return switch (parser.*) {
@@ -656,13 +796,27 @@ pub const Arena = struct {
         };
     }
 
-    /// Ports `resolve_refs` (peg-parser.cpp:883 @b1b770d90): every child
+    /// Ports `resolve_refs` (peg-parser.cpp:1051 @171527522): every child
     /// that is a reference becomes the rule it names, and so does the root.
     pub fn resolveRefs(self: *Arena) mod.errors.Error!void {
         for (0..self.parsers.items.len) |i| {
             switch (self.parsers.items[i]) {
                 .sequence, .choice => |children| for (children) |*c| {
                     c.* = try self.resolveRef(c.*);
+                },
+                .until => |*u| {
+                    if (u.content != invalid_parser_id) u.content = try self.resolveRef(u.content);
+                    for (u.branches) |*branch| {
+                        branch.delimiter = try self.resolveRef(branch.delimiter);
+                        if (branch.rest != invalid_parser_id) branch.rest = try self.resolveRef(branch.rest);
+                    }
+                },
+                .rule => |*r| {
+                    r.child = try self.resolveRef(r.child);
+                    if (r.start != invalid_parser_id) {
+                        r.start = try self.resolveRef(r.start);
+                        r.rest = try self.resolveRef(r.rest);
+                    }
                 },
                 else => if (self.parsers.items[i].childPtr()) |c| {
                     c.* = try self.resolveRef(c.*);
@@ -672,7 +826,7 @@ pub const Arena = struct {
         if (self.root != invalid_parser_id) self.root = try self.resolveRef(self.root);
     }
 
-    /// Ports `dump` (peg-parser.cpp:932 @b1b770d90): a parser as text, a
+    /// Ports `dump` (peg-parser.cpp:1114 @171527522): a parser as text, a
     /// parser met twice on the way down printed as `[cycle]`.
     ///
     /// Return: owned by the caller.
@@ -685,7 +839,7 @@ pub const Arena = struct {
         return out.toOwnedSlice(gpa);
     }
 
-    /// Ports `dump_impl` (peg-parser.cpp:937 @b1b770d90).
+    /// Ports `dump_impl` (peg-parser.cpp:1119 @171527522).
     fn dumpImpl(self: *const Arena, gpa: std.mem.Allocator, out: *std.ArrayList(u8), id: ParserId, visited: *std.AutoHashMapUnmanaged(ParserId, void)) mod.errors.Error!void {
         if (visited.contains(id)) return out.appendSlice(gpa, "[cycle]");
         try visited.put(gpa, id, {});
@@ -695,6 +849,15 @@ pub const Arena = struct {
             .start => try out.appendSlice(gpa, "Start"),
             .end => try out.appendSlice(gpa, "End"),
             .literal => |l| try out.print(gpa, "Literal({s})", .{l}),
+            .token => |t| try out.print(gpa, "Token({s}, {d})", .{ t.piece, t.token }),
+            .token_not => |toks| {
+                try out.appendSlice(gpa, "TokenNot(");
+                for (toks, 0..) |t, i| {
+                    if (i > 0) try out.appendSlice(gpa, ", ");
+                    try out.print(gpa, "{d}", .{t});
+                }
+                try out.appendSlice(gpa, ")");
+            },
             .sequence, .choice => |children| {
                 try out.appendSlice(gpa, if (parser.* == .sequence) "Sequence(" else "Choice(");
                 for (children, 0..) |c, i| {
@@ -720,13 +883,6 @@ pub const Arena = struct {
                 try self.dumpImpl(gpa, out, p.child, visited);
                 try out.appendSlice(gpa, ")");
             },
-            .ac => |p| {
-                try out.appendSlice(gpa, "Ac(");
-                try joinTo(gpa, out, p.delimiters, " | ");
-                try out.appendSlice(gpa, ", ");
-                try self.dumpImpl(gpa, out, p.child, visited);
-                try out.appendSlice(gpa, ")");
-            },
             .any => try out.appendSlice(gpa, "Any"),
             .space => try out.appendSlice(gpa, "Space"),
             .chars => |p| {
@@ -737,10 +893,26 @@ pub const Arena = struct {
                 }
             },
             .string => |d| try out.print(gpa, "String({c})", .{d}),
-            .until => |delims| {
+            .until => |p| {
+                // the branches are dumped first, as the C++ builds them
+                // before the content
+                var branches: std.ArrayList(u8) = .empty;
+                defer branches.deinit(gpa);
+                for (p.branches, 0..) |branch, i| {
+                    if (i > 0) try branches.appendSlice(gpa, " | ");
+                    try self.dumpImpl(gpa, &branches, branch.delimiter, visited);
+                    if (branch.rest != invalid_parser_id) {
+                        try branches.append(gpa, ' ');
+                        try self.dumpImpl(gpa, &branches, branch.rest, visited);
+                    }
+                }
                 try out.appendSlice(gpa, "Until(");
-                try joinTo(gpa, out, delims, " | ");
-                try out.appendSlice(gpa, ")");
+                if (p.include) {
+                    try self.dumpImpl(gpa, out, p.content, visited);
+                    try out.print(gpa, ", {s}{s})", .{ branches.items, if (p.optional) ", optional" else "" });
+                } else {
+                    try out.print(gpa, "{s})", .{branches.items});
+                }
             },
             .schema => |p| {
                 try out.appendSlice(gpa, "Schema(");
@@ -754,10 +926,9 @@ pub const Arena = struct {
             },
             .ref => |name| try out.print(gpa, "Ref({s})", .{name}),
             .tag => |p| {
-                // a fresh `dump`, not `dump_impl`: the cycle check restarts
-                const inner = try self.dump(gpa, p.child);
-                defer gpa.free(inner);
-                try out.print(gpa, "Tag({s}, {s})", .{ p.tag, inner });
+                try out.print(gpa, "Tag({s}, ", .{p.tag});
+                try self.dumpImpl(gpa, out, p.child, visited);
+                try out.appendSlice(gpa, ")");
             },
         }
     }
@@ -768,6 +939,73 @@ pub const Arena = struct {
         try out.appendSlice(gpa, ")");
     }
 };
+
+/// A `std::set<size_t>` of trie nodes: ascending, no duplicates.
+pub const NodeSet = std.ArrayList(usize);
+
+fn nodeSetInsert(a: std.mem.Allocator, set: *NodeSet, node: usize) mod.errors.Error!void {
+    var at: usize = 0;
+    while (at < set.items.len and set.items[at] < node) at += 1;
+    if (at < set.items.len and set.items[at] == node) return;
+    try set.insert(a, at, node);
+}
+
+/// Ports `insert_delimiter` (peg-parser.cpp:230 @171527522): every
+/// delimiter parser `id` matches inserted into `trie`, starting from each
+/// node of `from`. A choice adds the delimiters of each branch; a sequence
+/// joins every combination of its children; tags and atomics are seen
+/// through. Anything else throws `invalid_argument`.
+///
+/// Parameters:
+/// - `a`: allocates the sets; a scratch arena.
+/// - `trie`: grown in place.
+/// - `arena`: holds the parsers.
+/// - `id`: the delimiter parser.
+/// - `from`: the nodes to start from, borrowed.
+///
+/// Return: the end nodes, allocated with `a`.
+pub fn insertDelimiter(a: std.mem.Allocator, trie: *json.trie.Trie, arena: *const Arena, id: ParserId, from: []const usize) mod.errors.Error!NodeSet {
+    const parser = try arena.get(id);
+    switch (parser.*) {
+        .tag => |t| return insertDelimiter(a, trie, arena, t.child, from),
+        .atomic => |c| return insertDelimiter(a, trie, arena, c, from),
+        .literal => |lit| {
+            var ends: NodeSet = .empty;
+            for (from) |start_node| {
+                var node = start_node;
+                var pos: usize = 0;
+                while (pos < lit.len) {
+                    const r = json.trie.parseUtf8Codepoint(lit, pos);
+                    if (r.status != .success) break;
+                    node = try trie.extend(node, .codepoint(r.codepoint));
+                    pos += r.bytes_consumed;
+                }
+                try nodeSetInsert(a, &ends, node);
+            }
+            return ends;
+        },
+        .token => |t| {
+            var ends: NodeSet = .empty;
+            for (from) |node| try nodeSetInsert(a, &ends, try trie.extend(node, .token(t.token)));
+            return ends;
+        },
+        .choice => |children| {
+            var ends: NodeSet = .empty;
+            for (children) |child| {
+                const sub = try insertDelimiter(a, trie, arena, child, from);
+                for (sub.items) |n| try nodeSetInsert(a, &ends, n);
+            }
+            return ends;
+        },
+        .sequence => |children| {
+            var cur: NodeSet = .empty;
+            try cur.appendSlice(a, from);
+            for (children) |child| cur = try insertDelimiter(a, trie, arena, child, cur.items);
+            return cur;
+        },
+        else => return mod.errors.raise(error.InvalidArgument, &.{"a delimiter may only be a sequence of literals, tokens, and choices of them, possibly wrapped in tags and atomics"}),
+    }
+}
 
 /// `string_join` (common.cpp), appended.
 pub fn joinTo(gpa: std.mem.Allocator, out: *std.ArrayList(u8), parts: []const []const u8, sep: []const u8) mod.errors.Error!void {
@@ -782,7 +1020,7 @@ pub fn isCSpace(c: u8) bool {
     return c == ' ' or (c >= '\t' and c <= '\r');
 }
 
-/// Ports `is_hex_digit` (peg-parser.cpp:32 @b1b770d90).
+/// Ports `is_hex_digit` (peg-parser.cpp:32 @171527522).
 pub fn isHexDigit(c: u8) bool {
     return (c >= '0' and c <= '9') or (c >= 'a' and c <= 'f') or (c >= 'A' and c <= 'F');
 }
@@ -790,7 +1028,7 @@ pub fn isHexDigit(c: u8) bool {
 /// `debug_indent`'s spaces, for any depth a stack can reach.
 const spaces: [1 << 16]u8 = @splat(' ');
 
-/// Ports `parser_executor` (peg-parser.cpp:231 @b1b770d90): one parser run
+/// Ports `parser_executor` (peg-parser.cpp:314 @171527522): one parser run
 /// at one position.
 const Executor = struct {
     arena: *const Arena,
@@ -820,6 +1058,8 @@ const Executor = struct {
             .start => res(if (self.start_pos == 0) .success else .fail, self.start_pos),
             .end => res(if (self.start_pos >= self.ctx.input.len) .success else .fail, self.start_pos),
             .literal => |l| self.literal(l),
+            .token => |t| self.token(t.token),
+            .token_not => |t| self.tokenNot(t),
             .sequence => |c| self.sequence(c),
             .choice => |c| self.choice(c),
             .repetition => |p| self.repetition(p.child, p.min_count, p.max_count),
@@ -829,24 +1069,23 @@ const Executor = struct {
             .space => self.space(),
             .chars => |p| self.chars(p),
             .string => |d| self.string(d),
-            .until => |d| self.until(d),
+            .until => |u| self.until(u),
             .schema => |p| self.arena.parseAt(p.child, self.ctx, self.start_pos),
             .rule => |p| self.rule(p.child, p.name),
             .tag => |p| self.tagged(p.child, p.tag),
             .ref => |name| self.ref(name),
             .atomic => |c| self.atomic(c),
             .gbnf => |p| self.arena.parseAt(p.child, self.ctx, self.start_pos),
-            .ac => |p| self.arena.parseAt(p.child, self.ctx, self.start_pos),
         };
     }
 
-    /// Ports `debug_indent` (peg-parser.cpp:239 @b1b770d90).
+    /// Ports `debug_indent` (peg-parser.cpp:322 @171527522).
     fn indent(self: *const Executor) []const u8 {
         const n: usize = @intCast(@max(self.ctx.parse_depth, 0) * 2);
         return spaces[0..@min(n, spaces.len)];
     }
 
-    /// Ports `debug_input_snippet` (peg-parser.cpp:241 @b1b770d90).
+    /// Ports `debug_input_snippet` (peg-parser.cpp:324 @171527522).
     fn snippet(self: *const Executor, gpa: std.mem.Allocator, pos: usize) mod.errors.Error![]u8 {
         const len = 60;
         const input = self.ctx.input;
@@ -867,7 +1106,7 @@ const Executor = struct {
         return self.arena.dump(std.heap.smp_allocator, id);
     }
 
-    /// Ports the executor's arm for `common_peg_literal_parser` (peg-parser.cpp:283 @b1b770d90).
+    /// Ports the executor's arm for `common_peg_literal_parser` (peg-parser.cpp:366 @171527522).
     fn literal(self: *Executor, lit: []const u8) ParseResult {
         var pos = self.start_pos;
         const input = self.ctx.input;
@@ -882,7 +1121,46 @@ const Executor = struct {
         return span(.success, self.start_pos, pos);
     }
 
-    /// Ports the executor's arm for `common_peg_sequence_parser` (peg-parser.cpp:301 @b1b770d90).
+    /// Ports the executor's arm for `common_peg_token_parser` (peg-parser.cpp:384 @171527522):
+    /// the token at the position, with the rest of its piece.
+    fn token(self: *Executor, tok: i32) ParseResult {
+        const ctx = self.ctx;
+        if (self.start_pos >= ctx.input.len) {
+            if (!ctx.isLenient()) return res(.fail, self.start_pos);
+            return res(.need_more_input, self.start_pos);
+        }
+        if (self.start_pos >= ctx.tokens.len or ctx.tokens[self.start_pos] != tok) return res(.fail, self.start_pos);
+        return span(.success, self.start_pos, self.pieceEnd());
+    }
+
+    /// Ports the executor's arm for `common_peg_token_not_parser` (peg-parser.cpp:405 @171527522):
+    /// one token that is not in the set.
+    fn tokenNot(self: *Executor, toks: []const i32) ParseResult {
+        const ctx = self.ctx;
+        if (self.start_pos >= ctx.input.len) {
+            if (!ctx.isLenient()) return res(.fail, self.start_pos);
+            return res(.need_more_input, self.start_pos);
+        }
+        if (self.start_pos >= ctx.tokens.len or ctx.tokens[self.start_pos] == -1 or
+            std.mem.indexOfScalar(i32, toks, ctx.tokens[self.start_pos]) != null)
+        {
+            return res(.fail, self.start_pos);
+        }
+        return span(.success, self.start_pos, self.pieceEnd());
+    }
+
+    /// The rest of the piece that starts at `start_pos`: up to the next
+    /// token or the end of the input. The C++ reads `ctx.tokens[pos]` for
+    /// every `pos` below the input's size; a token map is as long as the
+    /// input whenever a token matched.
+    fn pieceEnd(self: *const Executor) usize {
+        const ctx = self.ctx;
+        var pos = self.start_pos + 1;
+        while (pos < ctx.input.len and ctx.tokens[pos] == -1) pos += 1;
+        return pos;
+    }
+
+    /// Ports the executor's arm for `common_peg_sequence_parser` (peg-parser.cpp:427 @171527522).
     fn sequence(self: *Executor, children: []const ParserId) mod.errors.Error!ParseResult {
         const ctx = self.ctx;
         const a = std.heap.smp_allocator;
@@ -925,7 +1203,7 @@ const Executor = struct {
         return self.withNodes(.success, self.start_pos, pos, nodes.items, invalid_utf8.items);
     }
 
-    /// Ports the executor's arm for `common_peg_choice_parser` (peg-parser.cpp:355 @b1b770d90).
+    /// Ports the executor's arm for `common_peg_choice_parser` (peg-parser.cpp:481 @171527522).
     fn choice(self: *Executor, children: []const ParserId) mod.errors.Error!ParseResult {
         const ctx = self.ctx;
         const a = std.heap.smp_allocator;
@@ -955,7 +1233,7 @@ const Executor = struct {
         return res(.fail, self.start_pos);
     }
 
-    /// Ports the executor's arm for `common_peg_repetition_parser` (peg-parser.cpp:390 @b1b770d90).
+    /// Ports the executor's arm for `common_peg_repetition_parser` (peg-parser.cpp:516 @171527522).
     fn repetition(self: *Executor, child: ParserId, min_count: c_int, max_count: c_int) mod.errors.Error!ParseResult {
         const ctx = self.ctx;
         const a = std.heap.smp_allocator;
@@ -1019,13 +1297,13 @@ const Executor = struct {
         return self.withNodes(.success, self.start_pos, pos, nodes.items, invalid_utf8.items);
     }
 
-    /// Ports the executor's arm for `common_peg_and_parser` (peg-parser.cpp:484 @b1b770d90).
+    /// Ports the executor's arm for `common_peg_and_parser` (peg-parser.cpp:610 @171527522).
     fn andParser(self: *Executor, child: ParserId) mod.errors.Error!ParseResult {
         const result = try self.arena.parseAt(child, self.ctx, self.start_pos);
         return res(result.type, self.start_pos);
     }
 
-    /// Ports the executor's arm for `common_peg_not_parser` (peg-parser.cpp:490 @b1b770d90).
+    /// Ports the executor's arm for `common_peg_not_parser` (peg-parser.cpp:616 @171527522).
     fn notParser(self: *Executor, child: ParserId) mod.errors.Error!ParseResult {
         const result = try self.arena.parseAt(child, self.ctx, self.start_pos);
         if (result.success()) return res(.fail, self.start_pos);
@@ -1033,7 +1311,7 @@ const Executor = struct {
         return res(.success, self.start_pos);
     }
 
-    /// Ports the executor's arm for `common_peg_any_parser` (peg-parser.cpp:507 @b1b770d90):
+    /// Ports the executor's arm for `common_peg_any_parser` (peg-parser.cpp:633 @171527522):
     /// one UTF-8 code point.
     fn any(self: *Executor) ParseResult {
         const r = json.trie.parseUtf8Codepoint(self.ctx.input, self.start_pos);
@@ -1044,14 +1322,14 @@ const Executor = struct {
         }
     }
 
-    /// Ports the executor's arm for `common_peg_space_parser` (peg-parser.cpp:523 @b1b770d90).
+    /// Ports the executor's arm for `common_peg_space_parser` (peg-parser.cpp:649 @171527522).
     fn space(self: *Executor) ParseResult {
         var pos = self.start_pos;
         while (pos < self.ctx.input.len and isCSpace(self.ctx.input[pos])) pos += 1;
         return span(.success, self.start_pos, pos);
     }
 
-    /// Ports the executor's arm for `common_peg_chars_parser` (peg-parser.cpp:537 @b1b770d90).
+    /// Ports the executor's arm for `common_peg_chars_parser` (peg-parser.cpp:663 @171527522).
     fn chars(self: *Executor, p: Parser.Chars) ParseResult {
         const ctx = self.ctx;
         var pos = self.start_pos;
@@ -1086,7 +1364,7 @@ const Executor = struct {
         return span(.success, self.start_pos, pos);
     }
 
-    /// Ports `handle_escape_sequence` (peg-parser.cpp:601 @b1b770d90).
+    /// Ports `handle_escape_sequence` (peg-parser.cpp:727 @171527522).
     fn handleEscapeSequence(ctx: *ParseContext, start: usize, pos: *usize, delimiter: u8) ParseResult {
         const save = pos.*;
         pos.* += 1;
@@ -1111,7 +1389,7 @@ const Executor = struct {
         return res(.fail, start);
     }
 
-    /// Ports `handle_unicode_escape` (peg-parser.cpp:632 @b1b770d90).
+    /// Ports `handle_unicode_escape` (peg-parser.cpp:758 @171527522).
     fn handleUnicodeEscape(ctx: *ParseContext, start: usize, pos: *usize) ParseResult {
         pos.* += 1;
         for (0..4) |_| {
@@ -1125,7 +1403,7 @@ const Executor = struct {
         return span(.success, start, pos.*);
     }
 
-    /// Ports the executor's arm for `common_peg_string_parser` (peg-parser.cpp:649 @b1b770d90):
+    /// Ports the executor's arm for `common_peg_string_parser` (peg-parser.cpp:775 @171527522):
     /// string content up to an unescaped delimiter, which it leaves.
     fn string(self: *Executor, delimiter: u8) ParseResult {
         const ctx = self.ctx;
@@ -1150,46 +1428,87 @@ const Executor = struct {
         return span(.need_more_input, self.start_pos, pos);
     }
 
-    /// Ports the executor's arm for `common_peg_until_parser` (peg-parser.cpp:691 @b1b770d90):
+    /// Ports the executor's arm for `common_peg_until_parser` (peg-parser.cpp:817 @171527522):
     /// everything before the first delimiter, or before a delimiter's prefix
     /// at the end of the input. Bytes that do not decode are consumed and
     /// recorded -- a delimiter cannot start inside them -- except a sequence
     /// cut short by the end of a lenient parse's input, which may still
-    /// arrive.
-    fn until(self: *Executor, delimiters: []const []const u8) mod.errors.Error!ParseResult {
+    /// arrive. A token a delimiter names is read as one symbol.
+    fn until(self: *Executor, p: Parser.Until) mod.errors.Error!ParseResult {
+        if (p.include) return self.parseThrough(p);
         const ctx = self.ctx;
-        var matcher = try json.trie.Trie.init(std.heap.smp_allocator, delimiters);
-        defer matcher.deinit();
+        const matcher = p.matcher;
         var pos = self.start_pos;
         var last_valid_pos = self.start_pos;
         var invalid_utf8: std.ArrayList(InvalidUtf8) = .empty;
         while (pos < ctx.input.len) {
-            const r = json.trie.parseUtf8Codepoint(ctx.input, pos);
-            if (r.status == .incomplete and ctx.isLenient()) {
+            const step = matcher.next(ctx.input, ctx.tokens, pos);
+            if (step.status == .incomplete and ctx.isLenient()) {
                 return self.withNodes(.need_more_input, self.start_pos, last_valid_pos, &.{}, invalid_utf8.items);
             }
-            if (r.status != .success) {
-                try invalid_utf8.append(self.scratch(), .{ .pos = pos, .len = r.bytes_consumed });
-                pos += r.bytes_consumed;
+            if (step.status != .success) {
+                try invalid_utf8.append(self.scratch(), .{ .pos = pos, .len = step.bytes_consumed });
+                pos += step.bytes_consumed;
                 last_valid_pos = pos;
                 continue;
             }
-            switch (matcher.checkAt(ctx.input, pos)) {
+            switch (matcher.checkAtTokens(ctx.input, ctx.tokens, pos)) {
                 .complete_match => return self.withNodes(.success, self.start_pos, pos, &.{}, invalid_utf8.items),
                 // Found a partial match extending to end of input, return everything before it.
                 // On a complete input the delimiter can no longer form, so the bytes belong to the text
                 .partial_match => if (!ctx.isComplete()) return self.withNodes(.success, self.start_pos, pos, &.{}, invalid_utf8.items),
                 .no_match => {},
             }
-            pos += r.bytes_consumed;
+            pos += step.bytes_consumed;
             last_valid_pos = pos;
         }
         if (last_valid_pos == ctx.input.len and ctx.isLenient()) return self.withNodes(.need_more_input, self.start_pos, last_valid_pos, &.{}, invalid_utf8.items);
         return self.withNodes(.success, self.start_pos, last_valid_pos, &.{}, invalid_utf8.items);
     }
 
-    /// Ports the executor's arms for `common_peg_rule_parser` (peg-parser.cpp:745 @b1b770d90)
-    /// and `common_peg_tag_parser` (peg-parser.cpp:779 @b1b770d90): the
+    /// Ports `parse_through` (peg-parser.cpp:872 @171527522): the content,
+    /// then the first branch whose delimiter and rest follow it, as
+    /// `C (D1 R1 | D2 R2 | ...)`.
+    fn parseThrough(self: *Executor, p: Parser.Until) mod.errors.Error!ParseResult {
+        const ctx = self.ctx;
+        const content = try self.arena.parseAt(p.content, ctx, self.start_pos);
+        if (content.fail() or content.needMoreInput()) return content;
+
+        const pos = content.end;
+        for (p.branches) |branch| {
+            var nodes: std.ArrayList(AstId) = .empty;
+            try nodes.appendSlice(self.scratch(), content.nodes);
+            var invalid_utf8: std.ArrayList(InvalidUtf8) = .empty;
+            try invalid_utf8.appendSlice(self.scratch(), content.invalid_utf8);
+            var end = pos;
+            var matched = true;
+
+            for ([_]ParserId{ branch.delimiter, branch.rest }) |id| {
+                if (id == invalid_parser_id) continue;
+                const result = try self.arena.parseAt(id, ctx, end);
+                if (result.fail()) {
+                    matched = false;
+                    break;
+                }
+                try nodes.appendSlice(self.scratch(), result.nodes);
+                try invalid_utf8.appendSlice(self.scratch(), result.invalid_utf8);
+                end = result.end;
+                if (result.needMoreInput()) {
+                    return self.withNodes(.need_more_input, self.start_pos, end, nodes.items, invalid_utf8.items);
+                }
+            }
+            if (matched) return self.withNodes(.success, self.start_pos, end, nodes.items, invalid_utf8.items);
+        }
+
+        if (p.optional and pos == ctx.input.len) {
+            const t: ResultType = if (ctx.isLenient()) .need_more_input else .success;
+            return self.withNodes(t, self.start_pos, pos, content.nodes, content.invalid_utf8);
+        }
+        return span(.fail, self.start_pos, pos);
+    }
+
+    /// Ports the executor's arms for `common_peg_rule_parser` (peg-parser.cpp:917 @171527522)
+    /// and `common_peg_tag_parser` (peg-parser.cpp:951 @171527522): the
     /// child, and a node for it unless it failed; the node and the result
     /// both carry the child's invalid UTF-8.
     fn named(self: *Executor, child: ParserId, rule_name: []const u8, tag: []const u8) mod.errors.Error!ParseResult {
@@ -1208,7 +1527,7 @@ const Executor = struct {
     }
 
     /// The depth check of the executor's arm for `common_peg_rule_parser`
-    /// (peg-parser.cpp:745 @b1b770d90): only rules recurse, a recursive rule
+    /// (peg-parser.cpp:917 @171527522): only rules recurse, a recursive rule
     /// is entered once per input level. The C leaves the count raised on a
     /// throw, and `parse` zeroes it again.
     fn rule(self: *Executor, child: ParserId, name: []const u8) mod.errors.Error!ParseResult {
@@ -1226,13 +1545,13 @@ const Executor = struct {
         return self.named(child, "", tag);
     }
 
-    /// Ports the executor's arm for `common_peg_ref_parser` (peg-parser.cpp:809 @b1b770d90).
+    /// Ports the executor's arm for `common_peg_ref_parser` (peg-parser.cpp:981 @171527522).
     fn ref(self: *Executor, name: []const u8) mod.errors.Error!ParseResult {
         const rule_id = try self.arena.getRule(name);
         return self.arena.parseAt(rule_id, self.ctx, self.start_pos);
     }
 
-    /// Ports the executor's arm for `common_peg_atomic_parser` (peg-parser.cpp:814 @b1b770d90):
+    /// Ports the executor's arm for `common_peg_atomic_parser` (peg-parser.cpp:986 @171527522):
     /// a partial match carries no nodes.
     fn atomic(self: *Executor, child: ParserId) mod.errors.Error!ParseResult {
         var result = try self.arena.parseAt(child, self.ctx, self.start_pos);

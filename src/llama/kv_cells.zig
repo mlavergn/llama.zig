@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-kv-cells.h` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/llama-kv-cells.h` at v1.1.0 (`171527522`):
 //! `llama_kv_cell_ext`, `llama_kv_rows_slice` and `llama_kv_cells`.
 //!
 //! # The ordered containers
@@ -20,7 +20,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 
-/// `LLAMA_MAX_SEQ` (llama-cparams.h:8 @b1b770d90).
+/// `LLAMA_MAX_SEQ` (llama-cparams.h:8 @171527522).
 pub const max_seq = 256;
 
 /// `std::bitset<LLAMA_MAX_SEQ>`: which sequences hold a cell.
@@ -30,7 +30,7 @@ fn oom() noreturn {
     mod.impl.abort("llama-kv-cells.h", 0, "out of memory");
 }
 
-/// Mirrors `llama_kv_cell_ext` (llama-kv-cells.h:37 @b1b770d90): the 2D
+/// Mirrors `llama_kv_cell_ext` (llama-kv-cells.h:45 @171527522): the 2D
 /// position M-RoPE models give a cell, and the token it holds. It travels
 /// in a saved state as its raw bytes.
 pub const CellExt = extern struct {
@@ -40,7 +40,7 @@ pub const CellExt = extern struct {
     /// input; the n-gram embeddings hash it.
     tok: i32 = -1,
 
-    /// Ports `llama_kv_cell_ext`'s `is_2d_gt` (llama-kv-cells.h:47 @b1b770d90).
+    /// Ports `llama_kv_cell_ext`'s `is_2d_gt` (llama-kv-cells.h:55 @171527522).
     pub fn is2dGt(self: CellExt, ox: i32, oy: i32) bool {
         return (self.y > oy) or (self.y == oy and self.x > ox);
     }
@@ -52,7 +52,7 @@ comptime {
     std.debug.assert(@sizeOf(CellExt) == 12);
 }
 
-/// Mirrors `llama_kv_rows_slice` (llama-kv-cells.h:59 @b1b770d90): the data
+/// Mirrors `llama_kv_rows_slice` (llama-kv-cells.h:67 @171527522): the data
 /// of one slice of a ubatch, used to build the cell rows of the kv_rows
 /// attention (`ggml_flash_attn_ext_rows`).
 pub const RowsSlice = struct {
@@ -128,7 +128,7 @@ const PosSet = struct {
 /// A (position, cell) pair of a sequence, as `seqPosGet` returns them.
 pub const PosCell = PosSet.Key;
 
-/// Ports `llama_kv_cells` (llama-kv-cells.h:68 @b1b770d90).
+/// Ports `llama_kv_cells` (llama-kv-cells.h:76 @171527522).
 pub const KvCells = struct {
     has_shift: bool = false,
     /// `used`: a bit per cell, and how many are set.
@@ -176,7 +176,7 @@ pub const KvCells = struct {
         }
     }
 
-    /// Ports `llama_kv_cells`'s `reset` (llama-kv-cells.h:72 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `reset` (llama-kv-cells.h:80 @171527522).
     pub fn reset(self: *KvCells) void {
         @memset(self.pos.items, -1);
         @memset(self.ext.items, .{});
@@ -189,18 +189,18 @@ pub const KvCells = struct {
         for (&self.seq_bits) |*sb| @memset(sb.items, 0);
     }
 
-    /// Ports `llama_kv_cells`'s `reset_shift` (llama-kv-cells.h:90 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `reset_shift` (llama-kv-cells.h:98 @171527522).
     pub fn resetShift(self: *KvCells) void {
         self.has_shift = false;
         @memset(self.shift.items, 0);
     }
 
-    /// Ports `llama_kv_cells`'s `size` (llama-kv-cells.h:98 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `size` (llama-kv-cells.h:106 @171527522).
     pub fn size(self: *const KvCells) u32 {
         return @intCast(self.pos.items.len);
     }
 
-    /// Ports `llama_kv_cells`'s `resize` (llama-kv-cells.h:102 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `resize` (llama-kv-cells.h:110 @171527522).
     pub fn resize(self: *KvCells, n: u32) void {
         self.pos.resize(std.heap.c_allocator, n) catch oom();
         self.ext.resize(std.heap.c_allocator, n) catch oom();
@@ -211,37 +211,37 @@ pub const KvCells = struct {
         self.reset();
     }
 
-    /// Ports `llama_kv_cells`'s `is_empty` (llama-kv-cells.h:115 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `is_empty` (llama-kv-cells.h:123 @171527522).
     pub fn isEmpty(self: *const KvCells, i: u32) bool {
         return self.pos.items[i] == -1;
     }
 
-    /// Ports `llama_kv_cells`'s `get_used` (llama-kv-cells.h:122 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `get_used` (llama-kv-cells.h:130 @171527522).
     pub fn getUsed(self: *const KvCells) u32 {
         return self.n_used;
     }
 
-    /// Ports `llama_kv_cells`'s `used_min` (llama-kv-cells.h:128 @b1b770d90):
+    /// Ports `llama_kv_cells`'s `used_min` (llama-kv-cells.h:136 @171527522):
     /// the first used cell, or 0 when none is.
     pub fn usedMin(self: *const KvCells) u32 {
         if (self.n_used == 0) return 0;
         return @intCast(self.used.findFirstSet().?);
     }
 
-    /// Ports `llama_kv_cells`'s `used_max_p1` (llama-kv-cells.h:134 @b1b770d90):
+    /// Ports `llama_kv_cells`'s `used_max_p1` (llama-kv-cells.h:142 @171527522):
     /// one past the last used cell, or 0 when none is.
     pub fn usedMaxP1(self: *const KvCells) u32 {
         if (self.n_used == 0) return 0;
         return @intCast(self.used.findLastSet().? + 1);
     }
 
-    /// Ports `llama_kv_cells`'s `get_has_shift` (llama-kv-cells.h:138 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `get_has_shift` (llama-kv-cells.h:146 @171527522).
     pub fn getHasShift(self: *const KvCells) bool {
         return self.has_shift;
     }
 
-    /// Ports `llama_kv_cells`'s `cp` over a range (llama-kv-cells.h:163
-    /// @b1b770d90): cells `[i, i + n)`, for saving the state.
+    /// Ports `llama_kv_cells`'s `cp` over a range (llama-kv-cells.h:171
+    /// @171527522): cells `[i, i + n)`, for saving the state.
     ///
     /// Return: the copy, the caller's to `deinit`.
     pub fn cpRange(self: *const KvCells, i: u32, n: u32) KvCells {
@@ -257,8 +257,8 @@ pub const KvCells = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cells`'s `cp` over indices (llama-kv-cells.h:184
-    /// @b1b770d90).
+    /// Ports `llama_kv_cells`'s `cp` over indices (llama-kv-cells.h:192
+    /// @171527522).
     ///
     /// Return: the copy, the caller's to `deinit`.
     pub fn cpIdxs(self: *const KvCells, idxs: []const u32) KvCells {
@@ -284,20 +284,20 @@ pub const KvCells = struct {
         std.debug.assert(self.shift.items[idx] == 0);
     }
 
-    /// Ports `llama_kv_cells`'s `set` over a range (llama-kv-cells.h:203
-    /// @b1b770d90): cells `[i, i + other.size())` take `other`'s state.
+    /// Ports `llama_kv_cells`'s `set` over a range (llama-kv-cells.h:211
+    /// @171527522): cells `[i, i + other.size())` take `other`'s state.
     pub fn setRange(self: *KvCells, i: u32, other: *const KvCells) void {
         for (0..other.pos.items.len) |j| self.setOne(i + @as(u32, @intCast(j)), other, j);
     }
 
-    /// Ports `llama_kv_cells`'s `set` over indices (llama-kv-cells.h:234
-    /// @b1b770d90).
+    /// Ports `llama_kv_cells`'s `set` over indices (llama-kv-cells.h:242
+    /// @171527522).
     pub fn setIdxs(self: *KvCells, idxs: []const u32, other: *const KvCells) void {
         std.debug.assert(idxs.len == other.pos.items.len);
         for (idxs, 0..) |idx, j| self.setOne(idx, other, j);
     }
 
-    /// Ports `llama_kv_cells`'s `rm` (llama-kv-cells.h:265 @b1b770d90): clear a
+    /// Ports `llama_kv_cells`'s `rm` (llama-kv-cells.h:273 @171527522): clear a
     /// non-empty cell.
     pub fn rm(self: *KvCells, i: u32) void {
         std.debug.assert(self.pos.items[i] != -1);
@@ -309,7 +309,7 @@ pub const KvCells = struct {
         self.usedErase(i);
     }
 
-    /// Ports `llama_kv_cells`'s `seq_rm` (llama-kv-cells.h:281 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_rm` (llama-kv-cells.h:289 @171527522).
     ///
     /// Return: true when the cell becomes empty.
     pub fn seqRm(self: *KvCells, i: u32, seq_id: i32) bool {
@@ -328,7 +328,36 @@ pub const KvCells = struct {
         return false;
     }
 
-    /// Ports `llama_kv_cells`'s `seq_keep` (llama-kv-cells.h:304 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_rm` over positions (llama-kv-cells.h:313
+    /// @171527522): remove `seq_id` from its cells at positions in
+    /// `[p0, p1)`, walking only the sequence's own cells.
+    ///
+    /// Parameters:
+    /// - `seq_id`: the sequence, in `[0, LLAMA_MAX_SEQ)`.
+    /// - `p0`, `p1`: the half-open position range.
+    ///
+    /// Return: the lowest index of a cell that becomes empty, or `size()`
+    /// when none does.
+    pub fn seqRmRange(self: *KvCells, seq_id: i32, p0: i32, p1: i32) u32 {
+        std.debug.assert(seq_id >= 0 and seq_id < max_seq);
+
+        var res: u32 = self.size();
+
+        const sp = &self.seq_pos[@intCast(seq_id)];
+        const it = sp.lowerBound(.{ .pos = p0, .cell = 0 });
+        // `seqRm(i, seq_id)` erases the entry at `it`, so the next one moves
+        // into its place: the C++ advances its iterator before the erase.
+        while (it < sp.items.items.len and sp.items.items[it].pos < p1) {
+            const i = sp.items.items[it].cell;
+            if (self.seqRm(i, seq_id)) {
+                res = @min(res, i);
+            }
+        }
+
+        return res;
+    }
+
+    /// Ports `llama_kv_cells`'s `seq_keep` (llama-kv-cells.h:333 @171527522).
     ///
     /// Return: true when the cell becomes empty, i.e. did not hold `seq_id`.
     pub fn seqKeep(self: *KvCells, i: u32, seq_id: i32) bool {
@@ -353,26 +382,26 @@ pub const KvCells = struct {
         return false;
     }
 
-    /// Ports `llama_kv_cells`'s `seq_count` (llama-kv-cells.h:336 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_count` (llama-kv-cells.h:365 @171527522).
     pub fn seqCount(self: *const KvCells, i: u32) c_int {
         std.debug.assert(self.pos.items[i] != -1);
         return @intCast(self.seq.items[i].count());
     }
 
-    /// Ports `llama_kv_cells`'s `seq_get_all` (llama-kv-cells.h:344
-    /// @b1b770d90): every sequence the cell is visible to.
+    /// Ports `llama_kv_cells`'s `seq_get_all` (llama-kv-cells.h:373
+    /// @171527522): every sequence the cell is visible to.
     pub fn seqGetAll(self: *const KvCells, i: u32) SeqSet {
         return self.seq.items[i];
     }
 
-    /// Ports `llama_kv_cells`'s `seq_has` (llama-kv-cells.h:351 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_has` (llama-kv-cells.h:380 @171527522).
     pub fn seqHas(self: *const KvCells, i: u32, seq_id: i32) bool {
         std.debug.assert(seq_id >= 0);
         return self.seq.items[i].isSet(@intCast(seq_id));
     }
 
-    /// Ports `llama_kv_cells`'s `seq_pos_get` (llama-kv-cells.h:359
-    /// @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_pos_get` (llama-kv-cells.h:388
+    /// @171527522).
     ///
     /// Return: the sequence's (position, cell) pairs, ordered by position,
     /// then cell; borrowed until the cells next change.
@@ -381,8 +410,8 @@ pub const KvCells = struct {
         return self.seq_pos[@intCast(seq_id)].items.items;
     }
 
-    /// Ports `llama_kv_cells`'s `seq_pos_tok_le` (llama-kv-cells.h:370
-    /// @b1b770d90): the token of the sequence's cell at the largest
+    /// Ports `llama_kv_cells`'s `seq_pos_tok_le` (llama-kv-cells.h:399
+    /// @171527522): the token of the sequence's cell at the largest
     /// position at or before `p`, the highest cell among equal positions;
     /// `LLAMA_TOKEN_NULL` when there is none. The n-gram input embeddings
     /// recover a ubatch's preceding tokens with it.
@@ -394,7 +423,7 @@ pub const KvCells = struct {
         return self.ext.items[sp.items.items[it - 1].cell].tok;
     }
 
-    /// Ports `llama_kv_cells`'s `seq_add` (llama-kv-cells.h:385 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_add` (llama-kv-cells.h:414 @171527522).
     pub fn seqAdd(self: *KvCells, i: u32, seq_id: i32) void {
         const s: usize = @intCast(seq_id);
         std.debug.assert(self.pos.items[i] != -1);
@@ -403,7 +432,7 @@ pub const KvCells = struct {
         self.seqPosInc(s, i);
     }
 
-    /// Ports `llama_kv_cells`'s `seq_get` (llama-kv-cells.h:396 @b1b770d90): the
+    /// Ports `llama_kv_cells`'s `seq_get` (llama-kv-cells.h:425 @171527522): the
     /// one sequence of a cell with exactly one.
     pub fn seqGet(self: *const KvCells, i: u32) i32 {
         std.debug.assert(self.seq.items[i].count() == 1);
@@ -411,15 +440,15 @@ pub const KvCells = struct {
         return -1;
     }
 
-    /// Ports `llama_kv_cells`'s `seq_n_cells` (llama-kv-cells.h:409
-    /// @b1b770d90): the number of cells that contain `seq_id`.
+    /// Ports `llama_kv_cells`'s `seq_n_cells` (llama-kv-cells.h:438
+    /// @171527522): the number of cells that contain `seq_id`.
     pub fn seqNCells(self: *const KvCells, seq_id: i32) u32 {
         std.debug.assert(seq_id >= 0 and seq_id < max_seq);
         return @intCast(self.seq_pos[@intCast(seq_id)].items.items.len);
     }
 
     /// Ports `llama_kv_cells`'s `seq_n_cells` over positions
-    /// (llama-kv-cells.h:417 @b1b770d90): the number of cells that contain
+    /// (llama-kv-cells.h:446 @171527522): the number of cells that contain
     /// `seq_id` at a position `>= p_min`.
     pub fn seqNCellsFrom(self: *const KvCells, seq_id: i32, p_min: i32) u32 {
         std.debug.assert(seq_id >= 0 and seq_id < max_seq);
@@ -427,8 +456,8 @@ pub const KvCells = struct {
         return @intCast(sp.items.items.len - sp.lowerBound(.{ .pos = p_min, .cell = 0 }));
     }
 
-    /// Ports `llama_kv_cells`'s `get_seq_cells` (llama-kv-cells.h:430
-    /// @b1b770d90): per slice, the list of the cells that contain any of
+    /// Ports `llama_kv_cells`'s `get_seq_cells` (llama-kv-cells.h:459
+    /// @171527522): per slice, the list of the cells that contain any of
     /// its sequences, in cell order, at most `n_per_seq` long and padded
     /// with -1; a slice's cells below its `p_min` are skipped.
     pub fn getSeqCells(self: *const KvCells, slices: []const RowsSlice, data: [*]i32, n_per_seq: i64) void {
@@ -456,7 +485,7 @@ pub const KvCells = struct {
                 while (b != 0) : (b &= b - 1) {
                     const i: u32 = @intCast(64 * w + @ctz(b));
                     if (self.pos.items[i] >= pm) {
-                        mod.impl.assert(at < n_per, "llama-kv-cells.h", 455, "dst < end");
+                        mod.impl.assert(at < n_per, "llama-kv-cells.h", 484, "dst < end");
                         dst[at] = @intCast(i);
                         at += 1;
                     }
@@ -467,7 +496,7 @@ pub const KvCells = struct {
         }
     }
 
-    /// Ports `llama_kv_cells`'s `seq_pos_min` (llama-kv-cells.h:467 @b1b770d90):
+    /// Ports `llama_kv_cells`'s `seq_pos_min` (llama-kv-cells.h:496 @171527522):
     /// -1 when the sequence is absent.
     pub fn seqPosMin(self: *const KvCells, seq_id: i32) i32 {
         const sp = &self.seq_pos[@intCast(seq_id)];
@@ -475,7 +504,7 @@ pub const KvCells = struct {
         return sp.items.items[0].pos;
     }
 
-    /// Ports `llama_kv_cells`'s `seq_pos_max` (llama-kv-cells.h:480 @b1b770d90):
+    /// Ports `llama_kv_cells`'s `seq_pos_max` (llama-kv-cells.h:509 @171527522):
     /// -1 when the sequence is absent.
     pub fn seqPosMax(self: *const KvCells, seq_id: i32) i32 {
         const sp = &self.seq_pos[@intCast(seq_id)];
@@ -483,31 +512,31 @@ pub const KvCells = struct {
         return sp.items.items[sp.items.items.len - 1].pos;
     }
 
-    /// Ports `llama_kv_cells`'s `pos_get` (llama-kv-cells.h:492 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `pos_get` (llama-kv-cells.h:521 @171527522).
     pub fn posGet(self: *const KvCells, i: u32) i32 {
         std.debug.assert(self.pos.items[i] != -1);
         return self.pos.items[i];
     }
 
-    /// Ports `llama_kv_cells`'s `ext_get` (llama-kv-cells.h:499 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `ext_get` (llama-kv-cells.h:528 @171527522).
     pub fn extGet(self: *const KvCells, i: u32) CellExt {
         std.debug.assert(self.pos.items[i] != -1);
         return self.ext.items[i];
     }
 
-    /// Ports `llama_kv_cells`'s `get_shift` (llama-kv-cells.h:507 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `get_shift` (llama-kv-cells.h:536 @171527522).
     pub fn getShift(self: *const KvCells, i: u32) i32 {
         std.debug.assert(self.pos.items[i] != -1);
         return self.shift.items[i];
     }
 
-    /// Ports `llama_kv_cells`'s `pos_in` (llama-kv-cells.h:515 @b1b770d90):
+    /// Ports `llama_kv_cells`'s `pos_in` (llama-kv-cells.h:544 @171527522):
     /// whether the cell's position is in `[p0, p1)`.
     pub fn posIn(self: *const KvCells, i: u32, p0: i32, p1: i32) bool {
         return self.pos.items[i] >= p0 and self.pos.items[i] < p1;
     }
 
-    /// Ports `llama_kv_cells`'s `pos_set` (llama-kv-cells.h:524 @b1b770d90): the
+    /// Ports `llama_kv_cells`'s `pos_set` (llama-kv-cells.h:553 @171527522): the
     /// position of an empty cell.
     pub fn posSet(self: *KvCells, i: u32, p: i32) void {
         std.debug.assert(self.pos.items[i] == -1);
@@ -516,12 +545,12 @@ pub const KvCells = struct {
         self.usedInsert(i);
     }
 
-    /// Ports `llama_kv_cells`'s `ext_set` (llama-kv-cells.h:534 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `ext_set` (llama-kv-cells.h:563 @171527522).
     pub fn extSet(self: *KvCells, i: u32, p: CellExt) void {
         self.ext.items[i] = p;
     }
 
-    /// Ports `llama_kv_cells`'s `pos_add` (llama-kv-cells.h:542 @b1b770d90):
+    /// Ports `llama_kv_cells`'s `pos_add` (llama-kv-cells.h:571 @171527522):
     /// shift a cell's position, emptying it when it goes negative.
     ///
     /// Return: true when the cell becomes empty.
@@ -542,7 +571,7 @@ pub const KvCells = struct {
         return false;
     }
 
-    /// Ports `llama_kv_cells`'s `pos_div` (llama-kv-cells.h:571 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `pos_div` (llama-kv-cells.h:600 @171527522).
     pub fn posDiv(self: *KvCells, i: u32, d: c_int) void {
         std.debug.assert(self.pos.items[i] != -1);
         const p_old = self.pos.items[i];
@@ -553,14 +582,14 @@ pub const KvCells = struct {
         self.has_shift = true;
     }
 
-    /// Ports `llama_kv_cells`'s `seq_pos_dec` (llama-kv-cells.h:634 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_pos_dec` (llama-kv-cells.h:663 @171527522).
     fn seqPosDec(self: *KvCells, s: usize, i: u32) void {
         self.seq_pos[s].erase(.{ .pos = self.pos.items[i], .cell = i });
 
         self.seq_bits[s].items[i / 64] &= ~(@as(u64, 1) << @intCast(i % 64));
     }
 
-    /// Ports `llama_kv_cells`'s `seq_pos_inc` (llama-kv-cells.h:642 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_pos_inc` (llama-kv-cells.h:671 @171527522).
     fn seqPosInc(self: *KvCells, s: usize, i: u32) void {
         self.seq_pos[s].insert(.{ .pos = self.pos.items[i], .cell = i });
 
@@ -571,13 +600,13 @@ pub const KvCells = struct {
         self.seq_bits[s].items[i / 64] |= @as(u64, 1) << @intCast(i % 64);
     }
 
-    /// Ports `llama_kv_cells`'s `seq_pos_rm` (llama-kv-cells.h:653 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_pos_rm` (llama-kv-cells.h:682 @171527522).
     fn seqPosRm(self: *KvCells, i: u32) void {
         var it = self.seq.items[i].iterator(.{});
         while (it.next()) |s| self.seqPosDec(s, i);
     }
 
-    /// Ports `llama_kv_cells`'s `seq_pos_add` (llama-kv-cells.h:662 @b1b770d90).
+    /// Ports `llama_kv_cells`'s `seq_pos_add` (llama-kv-cells.h:691 @171527522).
     fn seqPosAdd(self: *KvCells, i: u32) void {
         var it = self.seq.items[i].iterator(.{});
         while (it.next()) |s| self.seqPosInc(s, i);

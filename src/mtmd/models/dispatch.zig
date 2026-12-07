@@ -1,5 +1,5 @@
-//! `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`, v1.0.0,
-//! `b1b770d90`), which picks a model's builder by projector type, with
+//! `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`, v1.1.0,
+//! `171527522`), which picks a model's builder by projector type, with
 //! `list_gen_state_slots` and `list_enc_state_slots`
 //! (`llama.cpp/tools/mtmd/mtmd-subcontext.cpp`), which list the state slots
 //! of the builders that keep state between calls. `support_batch()` is the
@@ -24,7 +24,7 @@ pub const Built = struct {
     }
 };
 
-/// The `support_batch()` override of each builder (models.h @b1b770d90),
+/// The `support_batch()` override of each builder (models.h @171527522),
 /// or null for a projector `mtmd_get_graph_builder` has no builder for.
 pub fn supportBatch(t: mtmd.names.ProjectorType) ?bool {
     return switch (t) {
@@ -80,17 +80,24 @@ pub fn supportBatch(t: mtmd.names.ProjectorType) ?bool {
         .granite4_vision => false,
         .lfm3a => false,
         .soprano => false,
+        .kokoro, .tiny_voca => false,
         .sensenova_u1 => false,
         .lfm3vl => false,
         .voxtral_rt => false,
         .muse_spark_audio => false,
         .lfm3a_gen => false,
         .drama3_gen => false,
+        .zonos3_spkenc, .fish_s2_spkenc, .zonos3_gen, .fish_s2_gen => false,
+        .moshi, .moshi_gen, .voxcpm2_gen, .voxcpm2_spkenc => false,
+        .yue2_gen, .minimax_music3_gen => false,
+        .inkling2v => false,
+        .higgs_audio, .vibevoice_asr => false,
+        .hy_v4_flash => false,
         else => null,
     };
 }
 
-/// Ports `mtmd_get_graph_builder` (mtmd-graph.cpp:749 @b1b770d90) and the
+/// Ports `mtmd_get_graph_builder` (mtmd-graph.cpp:749 @171527522) and the
 /// builder's `build()`.
 pub fn buildGraph(ctx: *mtmd.clip.Ctx, imgs: *const mtmd.impl.ImageF32Batch, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!Built {
     const img = &imgs.entries.items[0];
@@ -121,7 +128,7 @@ pub fn buildGraph(ctx: *mtmd.clip.Ctx, imgs: *const mtmd.impl.ImageF32Batch, par
         .nemotron_v2_vl => try mtmd.models.nemotron_v2_vl.build(&g, params),
         .nemotron_omni => try mtmd.models.nemotron_omni.build(&g, params),
         .llama4 => try mtmd.models.llama4.build(&g, params),
-        .ultravox, .voxtral, .qwen2a, .glma, .meralion, .music_flamingo => try mtmd.models.whisper_enc.build(&g, params),
+        .ultravox, .voxtral, .qwen2a, .higgs_audio, .glma, .meralion, .music_flamingo => try mtmd.models.whisper_enc.build(&g, params),
         .kimivl => try mtmd.models.kimivl.build(&g, params),
         .paddleocr => try mtmd.models.paddleocr.build(&g, params),
         .kimik25, .kimik31 => try mtmd.models.kimik25.build(&g, params),
@@ -151,18 +158,33 @@ pub fn buildGraph(ctx: *mtmd.clip.Ctx, imgs: *const mtmd.impl.ImageF32Batch, par
         .granite4_vision => try mtmd.models.granite4_vision.build(&g, params),
         .lfm3a => try mtmd.models.lfm3a.build(&g, params),
         .soprano => try mtmd.models.soprano.build(&g, params),
+        .kokoro => try mtmd.models.kokoro.build(&g, params),
+        .tiny_voca => try mtmd.models.tiny_voca.build(&g, params),
         .sensenova_u1 => try mtmd.models.sensenova_u1.build(&g, params),
         .lfm3vl => try mtmd.models.lfm3vl.build(&g, params),
         .voxtral_rt => try mtmd.models.voxtral_rt.build(&g, params),
         .muse_spark_audio => try mtmd.models.muse_spark_audio.build(&g, params),
         .lfm3a_gen => try mtmd.models.lfm3a_gen.build(&g, params),
         .drama3_gen => try mtmd.models.drama3_gen.build(&g, params),
-        else => mtmd.impl.abort("mtmd-graph.cpp", 1056, "missing cgraph builder"),
+        .zonos3_spkenc => try mtmd.models.zonos3_spkenc.build(&g, params),
+        .fish_s2_spkenc => try mtmd.models.fish_s2_spkenc.build(&g, params),
+        .zonos3_gen => try mtmd.models.zonos3_gen.build(&g, params),
+        .fish_s2_gen => try mtmd.models.fish_s2_gen.build(&g, params),
+        .voxcpm2_spkenc => try mtmd.models.voxcpm2_spkenc.build(&g, params),
+        .moshi => try mtmd.models.moshi.build(&g, params),
+        .moshi_gen => try mtmd.models.moshi.buildGen(&g, params),
+        .voxcpm2_gen => try mtmd.models.voxcpm2_gen.build(&g, params),
+        .yue2_gen => try mtmd.models.yue2_gen.build(&g, params),
+        .minimax_music3_gen => try mtmd.models.music3_gen.build(&g, params),
+        .inkling2v => try mtmd.models.inkling2v.build(&g, params),
+        .vibevoice_asr => try mtmd.models.vibevoice_asr.build(&g, params),
+        .hy_v4_flash => try mtmd.models.hy_v4.build(&g, params),
+        else => mtmd.impl.abort("mtmd-graph.cpp", 1183, "missing cgraph builder"),
     };
     return .{ .gf = gf, .support_batch = supportBatch(ctx.projType()).?, .ctx0 = g.ctx0 };
 }
 
-/// Ports `c2w_state_slot` (mtmd/models/models.h:498 @b1b770d90): a persisted
+/// Ports `c2w_state_slot` (mtmd/models/models.h:659 @171527522): a persisted
 /// state slot of a gen-audio decoder or a streaming audio encoder.
 pub const StateSlot = struct {
     name: [:0]const u8,
@@ -172,26 +194,32 @@ pub const StateSlot = struct {
     in_place: bool = false,
 };
 
-/// Ports `list_gen_state_slots` (mtmd-subcontext.cpp:389 @b1b770d90): the
+/// Ports `list_gen_state_slots` (mtmd-subcontext.cpp:389 @171527522): the
 /// persisted state slots of the gen-audio decoders. The caller frees the
 /// slice with `freeSlots`.
 pub fn genStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.model.Model) mtmd.clip.Error![]StateSlot {
     return switch (model.proj_type) {
         .qwen3tts_gen => mtmd.models.qwen3tts_gen.listStateSlots(hparams, model),
         .drama3_gen => mtmd.models.drama3_gen.listStateSlots(hparams, model),
+        .fish_s2_gen => mtmd.models.qwen3tts_gen.listStateSlots(hparams, model),
+        .zonos3_gen => mtmd.models.zonos3_gen.listStateSlots(hparams, model),
         .pockettts_gen => mtmd.models.pockettts_gen.listStateSlots(hparams, model),
         .lfm3a_gen => mtmd.models.lfm3a_gen.listStateSlots(hparams, model),
+        .moshi_gen => mtmd.models.pockettts_gen.listStateSlots(hparams, model),
+        .voxcpm2_gen => mtmd.models.voxcpm2_gen.listStateSlots(hparams, model),
         else => &.{},
     };
 }
 
-/// Ports `list_enc_state_slots` (mtmd-subcontext.cpp:400 @b1b770d90): the
+/// Ports `list_enc_state_slots` (mtmd-subcontext.cpp:404 @171527522): the
 /// state slots of the streaming audio encoders. The caller frees the slice
 /// with `freeSlots`.
 pub fn encStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.model.Model) mtmd.clip.Error![]StateSlot {
     return switch (model.proj_type) {
         .lfm3a => mtmd.models.lfm3a.listStateSlots(hparams, model),
         .gemma4a => mtmd.models.gemma4a.listStateSlots(hparams, model),
+        .moshi => mtmd.models.moshi.listStateSlots(hparams, model),
+        .vibevoice_asr => mtmd.models.vibevoice_asr.listStateSlots(hparams, model),
         else => &.{},
     };
 }

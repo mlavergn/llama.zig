@@ -100,6 +100,9 @@ if [ $extra = 1 ]; then
     run "$FIXTURES/llama-dense.gguf" --hadamard-tied --model gpu
     run "$model" --section-order zyxt --model gpu --case-exact default
     run "$FIXTURES/dflash-gemma.gguf" --target "$FIXTURES/qwen3-dense.gguf" --model gpu --case-exact default
+    # A DSpark without an LM head reads its target's, whose rows past the
+    # draft's vocabulary build_logits drops; arch-model-diff passes no target.
+    run "$FIXTURES/dflash-dspark-padhead.gguf" --target "$FIXTURES/qwen3-dense.gguf" --model gpu --case-exact default
     # `no_alloc` is a parameter of every memory, not a hparam, so each
     # kind of memory builds with dummy buffers and reports the same breakdown.
     for f in qwen3-dense gemma3-dense mamba-dense qwen35moe-moe jamba-dense glm-dsa-moe deepseek32-moe deepseek4-moe minimax-m3-moe glm5-next-moe; do

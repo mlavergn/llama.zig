@@ -4,14 +4,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/softcap.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/softcap.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/softcap.cuh` at v1.1.0 (`171527522`). The
 //! kernel, `softcap_f32`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_SOFTCAP_BLOCK_SIZE` (softcap.cuh:3 @b1b770d90).
+/// Ports `CUDA_SOFTCAP_BLOCK_SIZE` (softcap.cuh:3 @171527522).
 const block_size = 256;
 
-/// Ports `softcap_f32_cuda` (softcap.cu:15 @b1b770d90).
+/// Ports `softcap_f32_cuda` (softcap.cu:15 @171527522).
 fn softcapF32Cuda(x: ?*const anyopaque, dst: ?*anyopaque, scale: f32, softcap: f32, k: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: c_int = @divTrunc(k + block_size - 1, block_size);
     ggml.cuda.kernels.launchPdl(ggml.cuda.kernels.get("softcap", "softcap_f32"), .{
@@ -21,7 +21,7 @@ fn softcapF32Cuda(x: ?*const anyopaque, dst: ?*anyopaque, scale: f32, softcap: f
     }, .{ x, dst, scale, softcap, k });
 }
 
-/// Ports `ggml_cuda_op_softcap` (softcap.cu:22 @b1b770d90): `src` is the
+/// Ports `ggml_cuda_op_softcap` (softcap.cu:22 @171527522): `src` is the
 /// first `SCALE`, `dst` the last.
 pub fn opSoftcap(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, src: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, src.src[0]);

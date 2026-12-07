@@ -6,8 +6,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.0.0
-//! (`b1b770d90`). The C++ spells each family of pipelines as a macro pasting the
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
+//! (`171527522`). The C++ spells each family of pipelines as a macro pasting the
 //! shader's variable name together (`NAMELC ## F16ACC ## _cm2_data`); the
 //! port pastes the same name at comptime and looks it up in the generated
 //! shader table with `@field`, so a misspelt name is a compile error rather
@@ -61,7 +61,35 @@ pub const Tile = struct {
     }
 };
 
-/// Ports `ggml_vk_matmul_shmem_support` (ggml-vulkan.cpp:1617 @b1b770d90):
+/// Ports `ggml_vk_mul_mat_vec_max_cols` (ggml-vulkan.cpp:1671 @171527522):
+/// the widest N the matrix-vector path takes. CM2 uses narrow tiles for
+/// 5 <= N <= 32; CM1 uses them for 9 <= N <= 32.
+pub fn mulMatVecMaxCols(device: *const ggml.vulkan.device.Device) u32 {
+    return if (device.coopmat2 and !device.disable_narrow_mul_mat) 4 else ggml.vulkan.device.mul_mat_vec_max_cols;
+}
+
+/// Ports `ggml_vk_gated_delta_net_shmem_size` (ggml-vulkan.cpp:1675 @171527522):
+/// the shared memory the chunked gated-delta-net shaders declare for value
+/// width `v`. The C++ defaults `replay` to false.
+pub fn gatedDeltaNetShmemSize(v: u32, coopmat2: bool, replay: bool) u32 {
+    const C: u32 = 16;
+    const LDP: u32 = ggml.vulkan.device.gdn_cm_ldp;
+    const bf16_size: u32 = @sizeOf(ggml.impl.ggml_c.ggml_bf16_t);
+    const gmem_mirror = !coopmat2 and v == 128;
+
+    const qk = 4 * C * LDP * bf16_size;
+    const state: u32 = if (gmem_mirror) 0 else 2 * v * LDP * bf16_size;
+    const p_inv = 4 * C * C * bf16_size;
+    const delta_solved: u32 = if (coopmat2) 2 * C * (v + ggml.vulkan.device.gdn_cm_pad) * bf16_size else 4 * C * v * bf16_size;
+    const lower_elements: u32 = if (coopmat2) C * (C - 1) / 2 else C * C;
+    const replay_partials: u32 = if (replay and !coopmat2) (128 / 16) * v else 0;
+    const lower = @max(lower_elements, replay_partials) * @sizeOf(f32);
+    const scan = 4 * C * @sizeOf(f32);
+
+    return qk + state + p_inv + delta_solved + lower + scan;
+}
+
+/// Ports `ggml_vk_matmul_shmem_support` (ggml-vulkan.cpp:1693 @171527522):
 /// whether a float matmul tile fits in shared memory.
 pub fn matmulShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Tile, mul_mat_id: bool, src0_type: ggml.impl.ggml_c.ggml_type) bool {
     const lut_size: u32 = switch (src0_type) {
@@ -87,13 +115,20 @@ pub fn matmulShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Ti
 
     const load_bufs = (warptile.at(1) + warptile.at(2)) * (warptile.at(3) + bank_conflict_offset) * type_size;
     const mmid_row_ids: u32 = if (mul_mat_id) warptile.at(2) * 2 * @sizeOf(u16) else 0;
-    const coopmat_stage: u32 = if (device.coopmat_support) warptile.at(7) * warptile.at(8) / warps * @sizeOf(f32) else 0;
+    const coopmat_stage: u32 = if (device.coopmat_support) warptile.at(7) * warptile.at(8) * warps * @sizeOf(f32) else 0;
 
     const total_size = load_bufs + mmid_row_ids + coopmat_stage + lut_size;
     return total_size <= device.properties.limits.maxComputeSharedMemorySize;
 }
 
-/// Ports `ggml_vk_matmul_int_shmem_support` (ggml-vulkan.cpp:1676 @b1b770d90):
+/// Ports `ggml_vk_mmq_use_sudot` (ggml-vulkan.cpp:1753 @171527522): MMQ uses
+/// the mixed signedness dot product (MMQ_SUDOT) when the signed one is not
+/// accelerated.
+pub fn mmqUseSudot(device: *const ggml.vulkan.device.Device) bool {
+    return device.integer_dot_mixed and !device.integer_dot_signed;
+}
+
+/// Ports `ggml_vk_matmul_int_shmem_support` (ggml-vulkan.cpp:1757 @171527522):
 /// the same question for the q8_1 integer-dot matmul's layout.
 pub fn matmulIntShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Tile, mul_mat_id: bool, src0_type: ggml.impl.ggml_c.ggml_type) bool {
     // FLOAT_TYPE in the shader is float16_t with fp16 support, otherwise float.
@@ -150,11 +185,16 @@ pub fn matmulIntShmemSupport(device: *const ggml.vulkan.device.Device, warptile:
     const buf_b_size = BN * BK_STEP * block_b_size;
     const mmid_row_ids: u32 = if (mul_mat_id) BN * 2 * @sizeOf(u16) else 0;
 
-    const total_size = buf_a_size + buf_b_size + mmid_row_ids + lut_size;
+    // Signed quants declare buf_b_qsum: 2 int32_t per B block with MMQ_SUDOT, a single int32_t without
+    const b_sums = src0_type == ggml.impl.ggml_c.GGML_TYPE_Q8_0 or src0_type == ggml.impl.ggml_c.GGML_TYPE_MXFP4 or src0_type == ggml.impl.ggml_c.GGML_TYPE_IQ4_XS or
+        src0_type == ggml.impl.ggml_c.GGML_TYPE_IQ3_S or src0_type == ggml.impl.ggml_c.GGML_TYPE_Q3_K or src0_type == ggml.impl.ggml_c.GGML_TYPE_Q6_K;
+    const qsum_size: u32 = if (!b_sums) 0 else if (mmqUseSudot(device)) BN * BK_STEP * 2 * 4 else 4;
+
+    const total_size = buf_a_size + buf_b_size + mmid_row_ids + lut_size + qsum_size;
     return total_size <= device.properties.limits.maxComputeSharedMemorySize;
 }
 
-/// Ports `ggml_vk_matmul_cm1_int_shmem_support` (ggml-vulkan.cpp:1741 @b1b770d90):
+/// Ports `ggml_vk_matmul_cm1_int_shmem_support` (ggml-vulkan.cpp:1827 @171527522):
 /// the same question for the coopmat1 integer-dot matmul (`mul_mmq_cm1.comp`),
 /// whose tiles stage packed q8 quants and per-block scales.
 pub fn matmulCm1IntShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Tile, mul_mat_id: bool, src0_type: ggml.impl.ggml_c.ggml_type) bool {
@@ -205,7 +245,7 @@ pub fn matmulCm1IntShmemSupport(device: *const ggml.vulkan.device.Device, warpti
     return total <= device.properties.limits.maxComputeSharedMemorySize;
 }
 
-/// Ports `fa_block_bytes` (ggml-vulkan.cpp:1409 @b1b770d90): bytes per
+/// Ports `fa_block_bytes` (ggml-vulkan.cpp:1462 @171527522): bytes per
 /// buffer block for the FaBlockBytesK/V spec constants. F32 is fed as a
 /// vec4 "block" of 4 floats, everything else uses its ggml block size.
 fn faBlockBytes(t: ggml.impl.ggml_c.ggml_type) u32 {
@@ -213,7 +253,7 @@ fn faBlockBytes(t: ggml.impl.ggml_c.ggml_type) u32 {
     return @intCast(ggml.types.ggml_type_size(t));
 }
 
-/// Ports `get_fa_spec_constants` (ggml-vulkan.cpp:1416 @b1b770d90).
+/// Ports `get_fa_spec_constants` (ggml-vulkan.cpp:1469 @171527522).
 pub fn faSpecConstants(state: ggml.vulkan.device.FaPipelineState) Tile {
     return Tile.of(.{
         state.workgroup_size, // 0 WorkGroupSize
@@ -235,16 +275,16 @@ pub fn faSpecConstants(state: ggml.vulkan.device.FaPipelineState) Tile {
     });
 }
 
-/// Ports `ggml_vk_fa_type_needs_shmem` (ggml-vulkan.cpp:1845 @b1b770d90).
+/// Ports `ggml_vk_fa_type_needs_shmem` (ggml-vulkan.cpp:1931 @171527522).
 fn faTypeNeedsShmem(t: ggml.impl.ggml_c.ggml_type) bool {
     return t == ggml.impl.ggml_c.GGML_TYPE_IQ4_NL;
 }
 
-/// Ports `ggml_vk_fa_scalar_uses_mmq` (ggml-vulkan.cpp:1854 @b1b770d90):
+/// Ports `ggml_vk_fa_scalar_uses_mmq` (ggml-vulkan.cpp:1940 @171527522):
 /// whether scalar flash attention takes the integer-dot path.
 pub fn faScalarUsesMmq(device: *const ggml.vulkan.device.Device, k_type: ggml.impl.ggml_c.ggml_type, v_type: ggml.impl.ggml_c.ggml_type) bool {
     if (comptime !ggml.vulkan.instance.glslc.integer_dot) return false;
-    return device.integer_dot_product and device.subgroup_clustered and
+    return device.integer_dot_product and device.integer_dot_signed and device.subgroup_clustered and
         !faTypeNeedsShmem(v_type) and
         (k_type == ggml.impl.ggml_c.GGML_TYPE_Q4_0 or k_type == ggml.impl.ggml_c.GGML_TYPE_Q4_1 or
             k_type == ggml.impl.ggml_c.GGML_TYPE_Q5_0 or k_type == ggml.impl.ggml_c.GGML_TYPE_Q5_1 or
@@ -272,7 +312,7 @@ const Walk = struct {
     wait_pipeline: ?*ggml.vulkan.pipeline.Pipeline = null,
     claimed: ?struct { pipeline: *ggml.vulkan.pipeline.Pipeline, args: ggml.vulkan.pipeline.CompileArgs } = null,
 
-    /// The `ggml_vk_create_pipeline` lambda (ggml-vulkan.cpp:2164 @b1b770d90):
+    /// The `ggml_vk_create_pipeline` lambda (ggml-vulkan.cpp:2250 @171527522):
     /// records the pipeline's description on first sight, and claims it for
     /// compilation if it is the one requested and nobody has yet.
     fn create(w: *Walk, base: *?*ggml.vulkan.pipeline.Pipeline, name: []const u8, a: Args) void {
@@ -384,11 +424,11 @@ const Tiles = struct {
     s_align: u32 = 0,
 };
 
-/// Ports `WARP_SIZE_IDX` (ggml-vulkan.cpp:1911 @b1b770d90): where a
+/// Ports `WARP_SIZE_IDX` (ggml-vulkan.cpp:1997 @171527522): where a
 /// warptile holds WARP, the required subgroup size.
 const warp_size_idx = 10;
 
-/// `ggml_vk_mul_mm_spec` (ggml-vulkan.cpp:2362 @b1b770d90): the matmul spec
+/// `ggml_vk_mul_mm_spec` (ggml-vulkan.cpp:2459 @171527522): the matmul spec
 /// constants with ALIGNED, and the Intel Windows shared-memory switches.
 fn mulMmSpec(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned: bool) Tile {
     var spec = spec_in;
@@ -402,7 +442,7 @@ fn mulMmSpec(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned: b
     return spec;
 }
 
-/// `ggml_vk_mul_mm_spec_quant` (ggml-vulkan.cpp:2372 @b1b770d90): as
+/// `ggml_vk_mul_mm_spec_quant` (ggml-vulkan.cpp:2469 @171527522): as
 /// `mulMmSpec`, with the A type the unified quant shader decodes.
 fn mulMmSpecQuant(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned: bool, ty: ggml.impl.ggml_c.ggml_type) Tile {
     var spec = spec_in;
@@ -417,7 +457,7 @@ fn mulMmSpecQuant(device: *const ggml.vulkan.device.Device, spec_in: Tile, align
     return spec;
 }
 
-/// `ggml_vk_mul_mm_cm2_spec` (ggml-vulkan.cpp:2476 @b1b770d90): ALIGNED and
+/// `ggml_vk_mul_mm_cm2_spec` (ggml-vulkan.cpp:2647 @171527522): ALIGNED and
 /// the subgroup size, then for the unified quant shader the A type and its
 /// block size.
 fn mulMmCm2Spec(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned: bool, ty: ?ggml.impl.ggml_c.ggml_type) Tile {
@@ -438,6 +478,8 @@ const SpecFn = union(enum) {
     cm2,
     cm2_quant: ggml.impl.ggml_c.ggml_type,
     identity,
+    /// `sg_create_mmq`'s: the warptile, then constant_id 11, MMQ_SUDOT.
+    mmq,
 
     fn apply(self: SpecFn, device: *const ggml.vulkan.device.Device, wt: Tile, aligned: bool) Tile {
         return switch (self) {
@@ -446,25 +488,36 @@ const SpecFn = union(enum) {
             .cm2 => mulMmCm2Spec(device, wt, aligned, null),
             .cm2_quant => |t| mulMmCm2Spec(device, wt, aligned, t),
             .identity => wt,
+            .mmq => blk: {
+                var spec = wt;
+                spec.push_(@intFromBool(mmqUseSudot(device)));
+                break :blk spec;
+            },
         };
     }
 };
 
-/// Ports `vk_tile_config` (ggml-vulkan-types.h:275 @b1b770d90).
+/// Ports `vk_tile_config` (ggml-vulkan-types.h:298 @171527522).
 const TileConfig = struct {
     warptile: Tile,
     wg_denoms: [3]u32,
     @"align": u32,
+    narrow_n_max: u32 = 0,
 };
 
-/// A `std::vector<vk_tile_config>` of at most the three sizes, smallest
-/// first.
+/// A `std::vector<vk_tile_config>`: the three sizes, smallest first, then at
+/// most two narrow-N tiles.
 const TileConfigs = struct {
-    v: [3]TileConfig = undefined,
+    v: [5]TileConfig = undefined,
     n: usize = 0,
 
     fn slice(self: *const TileConfigs) []const TileConfig {
         return self.v[0..self.n];
+    }
+
+    fn push(self: *TileConfigs, tc: TileConfig) void {
+        self.v[self.n] = tc;
+        self.n += 1;
     }
 };
 
@@ -474,11 +527,13 @@ fn tcOf(t: *const Tiles, comptime warptile: []const u8, comptime wg: []const u8)
         .{ .warptile = @field(t, "s_" ++ warptile), .wg_denoms = @field(t, "s_" ++ wg), .@"align" = t.s_align },
         .{ .warptile = @field(t, "m_" ++ warptile), .wg_denoms = @field(t, "m_" ++ wg), .@"align" = t.m_align },
         .{ .warptile = @field(t, "l_" ++ warptile), .wg_denoms = @field(t, "l_" ++ wg), .@"align" = t.l_align },
+        undefined,
+        undefined,
     } };
 }
 
-/// The `filter_tc` lambda (ggml-vulkan.cpp:2453 @b1b770d90): the configs
-/// whose size the device enables for `ty`.
+/// The `filter_tc` lambda (ggml-vulkan.cpp:2576 @171527522): the configs
+/// whose size the device enables for `ty`, and every narrow-N tile.
 fn filterTc(device: *const ggml.vulkan.device.Device, configs: TileConfigs, ty: ggml.impl.ggml_c.ggml_type, is_id: bool, is_int: bool) TileConfigs {
     const i: usize = @intCast(ty);
     var enabled: [3]bool = undefined;
@@ -493,16 +548,13 @@ fn filterTc(device: *const ggml.vulkan.device.Device, configs: TileConfigs, ty: 
     }
     var result: TileConfigs = .{};
     for (configs.slice(), 0..) |cfg, k| {
-        if (k >= 3) break;
-        if (enabled[k]) {
-            result.v[result.n] = cfg;
-            result.n += 1;
-        }
+        if (cfg.narrow_n_max != 0 or (k < 3 and enabled[k])) result.push(cfg);
     }
     return result;
 }
 
 const mul_mat_id_param_count = 5;
+const stream_k_spec_id = 15;
 
 /// `create_mm_pipelines`'s trailing defaulted arguments.
 const MmOpts = struct {
@@ -513,44 +565,59 @@ const MmOpts = struct {
     pin_subgroup_to_warp: bool = false,
 };
 
-/// The `create_mm_pipelines` lambda (ggml-vulkan.cpp:2408 @b1b770d90): one
+/// The `create_mm_pipelines` lambda (ggml-vulkan.cpp:2506 @171527522): one
 /// pair per tile config under `key`, created on the first walk and walked
 /// again on every later one. Pipelines are named `<shader>_<i>` and
-/// `<shader>_aligned_<i>`.
-fn createMmPipelines(w: *Walk, mm_key: ggml.vulkan.pipeline.MatmulPipelineKey, tile_configs: TileConfigs, shader_name: []const u8, spv: []const u8, push_constant_size: u32, param_count: u32, spec_fn: SpecFn, o: MmOpts) void {
+/// `<shader>_aligned_<i>`; a Stream-K key has only the aligned pipeline,
+/// named `<shader>_stream_k_<i>`, which its unaligned slot aliases.
+fn createMmPipelines(w: *Walk, mm_key: ggml.vulkan.pipeline.MatmulPipelineKey, tile_configs: TileConfigs, shader_name: []const u8, spv: []const u8, push_constant_size: u32, param_count_in: u32, spec_fn: SpecFn, o: MmOpts) void {
     const device = w.device;
+    ggml.impl.assert(!mm_key.stream_k or (!mm_key.mul_mat_id and param_count_in == 3 and push_constant_size == @sizeOf(ggml.vulkan.push.MatMat) and o.create_aligned), "!key.stream_k || (!key.mul_mat_id && param_count == 3 && push_constant_size == sizeof(vk_mat_mat_push_constants) && create_aligned)");
+    var param_count = param_count_in;
+    // Non-ID matmul shaders declare the Stream-K scratch binding in all specializations.
+    if (!mm_key.mul_mat_id) param_count += 1;
     const vec = ggml.vulkan.device.matmulPipelines(device, mm_key);
     const first_call = vec.items.len == 0;
     for (tile_configs.slice(), 0..) |tc, i| {
+        if (tc.narrow_n_max != 0 and (mm_key.mul_mat_id or device.disable_narrow_mul_mat)) continue;
+
         // Intel coopmat1 pins the required subgroup size to each warptile's WARP element.
-        const rsgs = if (o.pin_subgroup_to_warp) tc.warptile.at(warp_size_idx) else o.required_subgroup_size;
-        const rfs = o.require_full_subgroups or o.pin_subgroup_to_warp;
+        const pin_sg = o.pin_subgroup_to_warp or (!device.coopmat2 and tc.narrow_n_max != 0);
+        const rsgs = if (pin_sg) tc.warptile.at(warp_size_idx) else o.required_subgroup_size;
+        const rfs = o.require_full_subgroups or pin_sg;
 
         if (first_call) {
-            vec.append(std.heap.c_allocator, .{
-                .@"align" = tc.@"align",
-                .unaligned = ggml.vulkan.pipeline.Pipeline.create(),
-                .aligned = if (o.create_aligned) ggml.vulkan.pipeline.Pipeline.create() else null,
-            }) catch oom();
+            var pair: ggml.vulkan.pipeline.MatmulPipelinePair = .{ .@"align" = tc.@"align", .narrow_n_max = tc.narrow_n_max };
+            if (!mm_key.stream_k) pair.unaligned = ggml.vulkan.pipeline.Pipeline.create();
+            if (o.create_aligned) pair.aligned = ggml.vulkan.pipeline.Pipeline.create();
+            // Tile selection reads unaligned even when selecting an aligned pipeline.
+            if (mm_key.stream_k) pair.unaligned = pair.aligned;
+            vec.append(std.heap.c_allocator, pair) catch oom();
         }
 
         const pair = &vec.items[i];
-        const spec = spec_fn.apply(device, tc.warptile, false);
-        w.createFmt(&pair.unaligned, "{s}_{d}", .{ shader_name, i }, .{
-            .spv = spv,
-            .parameter_count = param_count,
-            .push_constant_size = push_constant_size,
-            .wg_denoms = tc.wg_denoms,
-            .spec = spec.slice(),
-            .@"align" = 1,
-            .disable_robustness = o.disable_robustness,
-            .require_full_subgroups = rfs,
-            .required_subgroup_size = rsgs,
-        });
+        if (!mm_key.stream_k) {
+            const spec = spec_fn.apply(device, tc.warptile, false);
+            w.createFmt(&pair.unaligned, "{s}_{d}", .{ shader_name, i }, .{
+                .spv = spv,
+                .parameter_count = param_count,
+                .push_constant_size = push_constant_size,
+                .wg_denoms = tc.wg_denoms,
+                .spec = spec.slice(),
+                .@"align" = 1,
+                .disable_robustness = o.disable_robustness,
+                .require_full_subgroups = rfs,
+                .required_subgroup_size = rsgs,
+            });
+        }
 
         if (pair.aligned != null) {
-            const spec_a = spec_fn.apply(device, tc.warptile, true);
-            w.createFmt(&pair.aligned, "{s}_aligned_{d}", .{ shader_name, i }, .{
+            var spec_a = spec_fn.apply(device, tc.warptile, true);
+            if (mm_key.stream_k) {
+                while (spec_a.n <= stream_k_spec_id) spec_a.push_(0);
+                spec_a.v[stream_k_spec_id] = 1;
+            }
+            w.createFmt(&pair.aligned, "{s}{s}{d}", .{ shader_name, if (mm_key.stream_k) "_stream_k_" else "_aligned_", i }, .{
                 .spv = spv,
                 .parameter_count = param_count,
                 .push_constant_size = push_constant_size,
@@ -565,7 +632,7 @@ fn createMmPipelines(w: *Walk, mm_key: ggml.vulkan.pipeline.MatmulPipelineKey, t
     }
 }
 
-/// Ports `non_lut_quant_types` (ggml-vulkan.cpp:2383 @b1b770d90): the types
+/// Ports `non_lut_quant_types` (ggml-vulkan.cpp:2480 @171527522): the types
 /// the unified quant matmul shader decodes, selected by `MmTypeA`.
 const non_lut_quant_types = [_]ggml.impl.ggml_c.ggml_type{
     ggml.impl.ggml_c.GGML_TYPE_Q1_0, ggml.impl.ggml_c.GGML_TYPE_Q2_0, ggml.impl.ggml_c.GGML_TYPE_Q4_0, ggml.impl.ggml_c.GGML_TYPE_Q4_1, ggml.impl.ggml_c.GGML_TYPE_Q5_0, ggml.impl.ggml_c.GGML_TYPE_Q5_1,  ggml.impl.ggml_c.GGML_TYPE_Q8_0,
@@ -575,7 +642,7 @@ const non_lut_quant_types = [_]ggml.impl.ggml_c.ggml_type{
 /// A type and its shader-name fragment.
 const MmRow = struct { ty: ggml.impl.ggml_c.ggml_type, frag: []const u8 };
 
-/// Ports `FOR_EACH_LUT_TYPE_NONFP4` (ggml-vulkan.cpp:2388 @b1b770d90): the
+/// Ports `FOR_EACH_LUT_TYPE_NONFP4` (ggml-vulkan.cpp:2485 @171527522): the
 /// lookup-table types, each with its own shader.
 const lut_nonfp4_rows = [_]MmRow{
     .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ1_S, .frag = "iq1_s" },
@@ -589,7 +656,7 @@ const lut_nonfp4_rows = [_]MmRow{
     .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, .frag = "iq4_nl" },
 };
 
-/// Ports `FOR_EACH_LUT_FP4_TYPE` (ggml-vulkan.cpp:2398 @b1b770d90): the fp4
+/// Ports `FOR_EACH_LUT_FP4_TYPE` (ggml-vulkan.cpp:2495 @171527522): the fp4
 /// lookup-table types, which have an `_ocp` variant on coopmat paths.
 const lut_fp4_rows = [_]MmRow{
     .{ .ty = ggml.impl.ggml_c.GGML_TYPE_MXFP4, .frag = "mxfp4" },
@@ -622,7 +689,7 @@ fn ocp(device: *const ggml.vulkan.device.Device) bool {
     return ggml.vulkan.instance.glslc.float_e2m1 and ggml.vulkan.instance.glslc.float_e4m3 and device.ocp_fp4;
 }
 
-/// Ports `ggml_vk_amd_large_tile_supported` (ggml-vulkan.cpp:1870 @b1b770d90):
+/// Ports `ggml_vk_amd_large_tile_supported` (ggml-vulkan.cpp:1956 @171527522):
 /// AMD proprietary drivers before 2.0.416 (Adrenalin 26.10.1) run the large
 /// coopmat matmul tile much slower than the medium one.
 pub fn amdLargeTileSupported(device: *const ggml.vulkan.device.Device) bool {
@@ -633,7 +700,7 @@ pub fn amdLargeTileSupported(device: *const ggml.vulkan.device.Device) bool {
     return major > 2 or (major == 2 and build >= 416);
 }
 
-/// Ports `ggml_vk_load_shaders` (ggml-vulkan.cpp:1880 @b1b770d90).
+/// Ports `ggml_vk_load_shaders` (ggml-vulkan.cpp:1966 @171527522).
 ///
 /// Parameters:
 /// - `device`: the device whose pipeline slots are walked.
@@ -962,13 +1029,22 @@ fn walkFlashAttention(w: *Walk) void {
                 if (st.path != .coopmat1) continue;
                 const fa_sgs = st.subgroup_size;
                 const fa_ds = st.subgroup_size == 0;
+                const flip = (st.flags & 64) != 0;
                 var spv: []const u8 = undefined;
                 var name: []const u8 = undefined;
                 if (st.k_type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
                     if (comptime !ggml.vulkan.instance.glslc.bfloat16) continue;
                     if (!device.coopmat_bf16_support) continue;
-                    spv = vulkan_shaders.flash_attn_f32_f16_bf16_cm1_data;
-                    name = if (st.aligned) "flash_attn_f32_bf16_aligned_cm1" else "flash_attn_f32_bf16_cm1";
+                    if (flip) {
+                        spv = vulkan_shaders.flash_attn_f32_f16_bf16_flip_cm1_data;
+                        name = if (st.aligned) "flash_attn_f32_bf16_aligned_flip_cm1" else "flash_attn_f32_bf16_flip_cm1";
+                    } else {
+                        spv = vulkan_shaders.flash_attn_f32_f16_bf16_cm1_data;
+                        name = if (st.aligned) "flash_attn_f32_bf16_aligned_cm1" else "flash_attn_f32_bf16_cm1";
+                    }
+                } else if (flip) {
+                    spv = if (st.f32acc) vulkan_shaders.flash_attn_f32_f16_flip_cm1_data else vulkan_shaders.flash_attn_f32_f16_flip_f16acc_cm1_data;
+                    name = if (st.aligned) "flash_attn_f32_f16_aligned_flip_cm1" else "flash_attn_f32_f16_flip_cm1";
                 } else {
                     spv = if (st.f32acc) vulkan_shaders.flash_attn_f32_f16_cm1_data else vulkan_shaders.flash_attn_f32_f16_f16acc_cm1_data;
                     name = if (st.aligned) "flash_attn_f32_f16_aligned_cm1" else "flash_attn_f32_f16_cm1";
@@ -1028,10 +1104,28 @@ fn cm2LutRows(w: *Walk, comptime rows: []const MmRow, tc_base: TileConfigs, is_i
         const tc = filterTc(w.device, tc_base, row.ty, is_id, false);
         if (tc.n != 0) {
             const base = prefix ++ row.frag ++ "_f16" ++ ocp_sfx;
-            createMmPipelines(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, true), tc, base ++ "_f16acc", @field(vulkan_shaders, base ++ "_f16acc_cm2_data"), push_size, param_count, .cm2, .{ .disable_robustness = true });
-            createMmPipelines(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, false), tc, base, @field(vulkan_shaders, base ++ "_cm2_data"), push_size, param_count, .cm2, .{ .disable_robustness = true });
+            // The matmul rows go through `create_cm2_pipelines`, the matmul_id
+            // rows through `create_mm_pipelines`.
+            const create = if (is_id) &createMmCm2Id else &createCm2Pipelines;
+            create(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, true), tc, base ++ "_f16acc", @field(vulkan_shaders, base ++ "_f16acc_cm2_data"), push_size, param_count, .cm2);
+            create(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, false), tc, base, @field(vulkan_shaders, base ++ "_cm2_data"), push_size, param_count, .cm2);
         }
     }
+}
+
+/// `create_mm_pipelines(key, ..., spec, true)`: a coopmat2 family without a
+/// Stream-K variant.
+fn createMmCm2Id(w: *Walk, k: ggml.vulkan.pipeline.MatmulPipelineKey, tc: TileConfigs, name: []const u8, spv: []const u8, pc_size: u32, pc: u32, spec: SpecFn) void {
+    createMmPipelines(w, k, tc, name, spv, pc_size, pc, spec, .{ .disable_robustness = true });
+}
+
+/// The `create_cm2_pipelines` lambda (ggml-vulkan.cpp:2668 @171527522): a
+/// coopmat2 matmul family, then its Stream-K variant under the same key.
+fn createCm2Pipelines(w: *Walk, k: ggml.vulkan.pipeline.MatmulPipelineKey, tc: TileConfigs, name: []const u8, spv: []const u8, pc_size: u32, pc: u32, spec: SpecFn) void {
+    var sk = k;
+    createMmPipelines(w, sk, tc, name, spv, pc_size, pc, spec, .{ .disable_robustness = true });
+    sk.stream_k = true;
+    createMmPipelines(w, sk, tc, name, spv, pc_size, pc, spec, .{ .disable_robustness = true });
 }
 
 /// The coopmat2 matmul and matmul_id pipelines.
@@ -1041,30 +1135,37 @@ fn walkMatmulCm2(w: *Walk, t: *const Tiles) void {
     const pcid: u32 = @sizeOf(ggml.vulkan.push.MatMatId);
     const dr: MmOpts = .{ .disable_robustness = true };
 
-    const tc_mm = tcOf(t, "warptile", "wg_denoms");
-    const tc_mmq = tcOf(t, "warptile_mmq", "mmq_wg_denoms");
-    const tc_mmq_k = tcOf(t, "warptile_mmq_k", "mmq_wg_denoms_k");
+    var tc_mm = tcOf(t, "warptile", "wg_denoms");
+    var tc_mmq = tcOf(t, "warptile_mmq", "mmq_wg_denoms");
+    var tc_mmq_k = tcOf(t, "warptile_mmq_k", "mmq_wg_denoms_k");
     const tc_mmqid = tcOf(t, "warptile_mmqid", "mmqid_wg_denoms");
 
+    const narrow_n16: TileConfig = .{ .warptile = Tile.of(.{ 128, 32, 16, 64, 0 }), .wg_denoms = .{ 32, 16, 1 }, .@"align" = 64, .narrow_n_max = 16 };
+    const narrow_n32: TileConfig = .{ .warptile = Tile.of(.{ 128, 32, 32, 128, 0 }), .wg_denoms = .{ 32, 32, 1 }, .@"align" = 128, .narrow_n_max = 32 };
+    for ([_]*TileConfigs{ &tc_mm, &tc_mmq, &tc_mmq_k }) |tc| {
+        tc.push(narrow_n16);
+        tc.push(narrow_n32);
+    }
+
     // F16 x F16
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mm, "matmul_f16_f16acc", vulkan_shaders.matmul_f16_f16acc_cm2_data, pc, 3, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mm, "matmul_f16", vulkan_shaders.matmul_f16_cm2_data, pc, 3, .cm2, dr);
+    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mm, "matmul_f16_f16acc", vulkan_shaders.matmul_f16_f16acc_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mm, "matmul_f16", vulkan_shaders.matmul_f16_cm2_data, pc, 3, .cm2);
     if (comptime ggml.vulkan.instance.glslc.bfloat16) {
         if (device.coopmat_bf16_support) {
-            createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, false, false), tc_mm, "matmul_bf16", vulkan_shaders.matmul_bf16_cm2_data, pc, 3, .cm2, dr);
+            createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, false, false), tc_mm, "matmul_bf16", vulkan_shaders.matmul_bf16_cm2_data, pc, 3, .cm2);
         }
     }
     for (non_lut_quant_types) |ty| {
         // regression in unified shader on Ampere
         if (ty == ggml.impl.ggml_c.GGML_TYPE_Q4_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q5_K) continue;
         const tc = if ((ty >= ggml.impl.ggml_c.GGML_TYPE_Q2_K and ty <= ggml.impl.ggml_c.GGML_TYPE_Q6_K) or ty == ggml.impl.ggml_c.GGML_TYPE_TQ1_0 or ty == ggml.impl.ggml_c.GGML_TYPE_TQ2_0) tc_mmq_k else tc_mmq;
-        createMmPipelines(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc, "matmul_quant_f16_f16acc", vulkan_shaders.matmul_quant_f16_f16acc_cm2_data, pc, 3, .{ .cm2_quant = ty }, dr);
-        createMmPipelines(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc, "matmul_quant_f16", vulkan_shaders.matmul_quant_f16_cm2_data, pc, 3, .{ .cm2_quant = ty }, dr);
+        createCm2Pipelines(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc, "matmul_quant_f16_f16acc", vulkan_shaders.matmul_quant_f16_f16acc_cm2_data, pc, 3, .{ .cm2_quant = ty });
+        createCm2Pipelines(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc, "matmul_quant_f16", vulkan_shaders.matmul_quant_f16_cm2_data, pc, 3, .{ .cm2_quant = ty });
     }
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mmq_k, "matmul_q4_k_f16_f16acc", vulkan_shaders.matmul_q4_k_f16_f16acc_cm2_data, pc, 3, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mmq_k, "matmul_q4_k_f16", vulkan_shaders.matmul_q4_k_f16_cm2_data, pc, 3, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mmq_k, "matmul_q5_k_f16_f16acc", vulkan_shaders.matmul_q5_k_f16_f16acc_cm2_data, pc, 3, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mmq_k, "matmul_q5_k_f16", vulkan_shaders.matmul_q5_k_f16_cm2_data, pc, 3, .cm2, dr);
+    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mmq_k, "matmul_q4_k_f16_f16acc", vulkan_shaders.matmul_q4_k_f16_f16acc_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mmq_k, "matmul_q4_k_f16", vulkan_shaders.matmul_q4_k_f16_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mmq_k, "matmul_q5_k_f16_f16acc", vulkan_shaders.matmul_q5_k_f16_f16acc_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mmq_k, "matmul_q5_k_f16", vulkan_shaders.matmul_q5_k_f16_cm2_data, pc, 3, .cm2);
     cm2LutRows(w, &lut_nonfp4_rows, tc_mmq, false, "matmul_", "", pc, 3);
     if (ocp(device)) {
         if (comptime ggml.vulkan.instance.glslc.float_e2m1 and ggml.vulkan.instance.glslc.float_e4m3) cm2LutRows(w, &lut_fp4_rows, tc_mmq, false, "matmul_", "_ocp", pc, 3);
@@ -1098,10 +1199,62 @@ fn walkMatmulCm2(w: *Walk, t: *const Tiles) void {
     }
 }
 
-/// The coopmat1 `cm1_create` and `cm1_create_quant` lambdas: filtered by
-/// the key's A type, full subgroups, pinned to WARP on Intel.
+/// The `add_narrow_n_cm1_tile` lambda (ggml-vulkan.cpp:2594 @171527522): a
+/// 32 x `bn` coopmat1 tile for narrow N, when the device's native matrix
+/// shape and subgroup size can tile it and it fits in shared memory.
+fn addNarrowNCm1Tile(device: *const ggml.vulkan.device.Device, configs: *TileConfigs, ty: ggml.impl.ggml_c.ggml_type, bn: u32) void {
+    const bm: u32 = 32;
+    const bk: u32 = 32;
+    const tm = device.coopmat_m;
+    const tn = device.coopmat_n;
+    const tk = device.coopmat_k;
+    // `mul_mat_subgroup_size`, as `loadShaders` computes it.
+    const mul_mat_subgroup_size = if (device.vendor_id == ggml.vulkan.common.vendor_id.intel and device.subgroup_size_control) device.subgroup_min_size else device.subgroup_size;
+
+    const rdna = device.architecture == .amd_rdna3 or device.architecture == .amd_rdna4;
+    const base_subgroup_size = if (rdna and device.subgroup_size_control) device.subgroup_min_size else mul_mat_subgroup_size;
+    const subgroup_size = @max(base_subgroup_size, tm);
+
+    const wm: u32 = if (subgroup_size > 32) 32 else 16;
+    const wn = @min(bn, @as(u32, if (subgroup_size > 64) 32 else 16));
+    const subgroup_count = (bm / wm) * (bn / wn);
+    const workgroup_size = subgroup_count * subgroup_size;
+
+    // Two-element loads need at least BK/2 invocations; eight-element loads must fit both tiles.
+    if (workgroup_size < bk / 2 or workgroup_size > @min(bm, bn) * bk / 8) return;
+
+    // Native matrices must tile each subgroup's output region and the K tile.
+    if (tm == 0 or tn == 0 or tk == 0 or wm % tm != 0 or wn % tn != 0 or bk % tk != 0) return;
+    const subgroup_size_supported = if (device.subgroup_size_control)
+        subgroup_size >= device.subgroup_min_size and subgroup_size <= device.subgroup_max_size
+    else
+        subgroup_size == device.subgroup_size;
+
+    // Tail stores use lane%TM for rows and lane/TM for columns of one native matrix.
+    if (!subgroup_size_supported or subgroup_size % tm != 0 or subgroup_size > tm * tn) return;
+    if (subgroup_size > device.properties.limits.maxComputeWorkGroupInvocations / subgroup_count or
+        subgroup_size > device.properties.limits.maxComputeWorkGroupSize[0] / subgroup_count) return;
+
+    const wt = Tile.of(.{ workgroup_size, bm, bn, bk, wm, wn, 2, tm, tn, tk, subgroup_size });
+    if (matmulShmemSupport(device, wt, false, ty)) {
+        configs.push(.{ .warptile = wt, .wg_denoms = .{ bm, bn, 1 }, .@"align" = bk, .narrow_n_max = bn });
+    }
+}
+
+/// The `add_narrow_n_cm1` lambda (ggml-vulkan.cpp:2634 @171527522): the
+/// 16- and 32-wide narrow tiles, for non-ID matmuls that kept a tile.
+fn addNarrowNCm1(device: *const ggml.vulkan.device.Device, configs: *TileConfigs, ty: ggml.impl.ggml_c.ggml_type, is_id: bool) void {
+    if (is_id or configs.n == 0) return;
+    addNarrowNCm1Tile(device, configs, ty, 16);
+    addNarrowNCm1Tile(device, configs, ty, 32);
+}
+
+/// The coopmat1 `cm1_create` and `cm1_create_quant` lambdas (ggml-vulkan.cpp:2780, 2786 @171527522):
+/// filtered by the key's A type plus the narrow-N tiles, full subgroups,
+/// pinned to WARP on Intel.
 fn cm1Create(w: *Walk, k: ggml.vulkan.pipeline.MatmulPipelineKey, tc_base: TileConfigs, name: []const u8, spv: []const u8, pc_size: u32, pc: u32, spec_fn: SpecFn, cm1_pin: bool) void {
-    const tc = filterTc(w.device, tc_base, k.type_a, k.mul_mat_id, false);
+    var tc = filterTc(w.device, tc_base, k.type_a, k.mul_mat_id, false);
+    addNarrowNCm1(w.device, &tc, k.type_a, k.mul_mat_id);
     if (tc.n != 0) createMmPipelines(w, k, tc, name, spv, pc_size, pc, spec_fn, .{ .require_full_subgroups = true, .create_aligned = true, .pin_subgroup_to_warp = cm1_pin });
 }
 
@@ -1222,7 +1375,7 @@ fn walkMatmulCm1(w: *Walk, t: *const Tiles) void {
     }
 }
 
-/// The `cm1_create_mmq` lambda (ggml-vulkan.cpp:2609 @b1b770d90): the
+/// The `cm1_create_mmq` lambda (ggml-vulkan.cpp:2795 @171527522): the
 /// coopmat1 integer-dot (q8_1) matmul, one shader per type, the warptile
 /// passed as the spec constants unchanged -- it carries `DEVICE_ARCH` past
 /// WARP -- the required subgroup size pinned to WARP, and no aligned
@@ -1253,7 +1406,7 @@ const cm1_mmq_rows = [_]struct { ty: ggml.impl.ggml_c.ggml_type, frag: []const u
 
 /// The two `cm1_create_mmq` blocks of the coopmat1 walk, each under
 /// `coopmat_int_support` and `coopmat_int_support`
-/// (ggml-vulkan.cpp:2687, 2760 @b1b770d90). RDNA4 skips the types that are
+/// (ggml-vulkan.cpp:2873, 2946 @171527522). RDNA4 skips the types that are
 /// not performant there, which then fall back to the f16 matmul: q4_1,
 /// q5_1, q4_k, q5_k and nvfp4 for matmul, nvfp4 alone for matmul_id.
 fn cm1MmqRows(w: *Walk, comptime is_id: bool, rdna4: bool, tc_int: TileConfigs, tc_int_k: TileConfigs, comptime prefix: []const u8, pc_size: u32, pc: u32) void {
@@ -1266,19 +1419,19 @@ fn cm1MmqRows(w: *Walk, comptime is_id: bool, rdna4: bool, tc_int: TileConfigs, 
     }
 }
 
-/// The `sg_create` and `sg_create_quant` lambdas (ggml-vulkan.cpp:2779,
-/// 2787 @b1b770d90): filtered by the key's A type; a required subgroup
+/// The `sg_create` and `sg_create_quant` lambdas (ggml-vulkan.cpp:2965,
+/// 2973 @171527522): filtered by the key's A type; a required subgroup
 /// size forces full subgroups.
 fn sgCreate(w: *Walk, k: ggml.vulkan.pipeline.MatmulPipelineKey, tc_base: TileConfigs, name: []const u8, spv: []const u8, pc_size: u32, pc: u32, spec_fn: SpecFn, rsgs: u32) void {
     const tc = filterTc(w.device, tc_base, k.type_a, k.mul_mat_id, false);
     if (tc.n != 0) createMmPipelines(w, k, tc, name, spv, pc_size, pc, spec_fn, .{ .require_full_subgroups = rsgs > 0, .required_subgroup_size = rsgs });
 }
 
-/// The `sg_create_mmq` lambda (ggml-vulkan.cpp:2797 @b1b770d90): the
-/// integer-dot switches, the warptile as is, no aligned variant.
+/// The `sg_create_mmq` lambda (ggml-vulkan.cpp:2983 @171527522): the
+/// integer-dot switches, the warptile plus MMQ_SUDOT, no aligned variant.
 fn sgCreateMmq(w: *Walk, k: ggml.vulkan.pipeline.MatmulPipelineKey, tc_base: TileConfigs, name: []const u8, spv: []const u8, pc_size: u32, pc: u32, rsgs: u32) void {
     const tc = filterTc(w.device, tc_base, k.type_a, k.mul_mat_id, true);
-    if (tc.n != 0) createMmPipelines(w, k, tc, name, spv, pc_size, pc, .identity, .{ .require_full_subgroups = rsgs > 0, .required_subgroup_size = rsgs, .create_aligned = false });
+    if (tc.n != 0) createMmPipelines(w, k, tc, name, spv, pc_size, pc, .mmq, .{ .require_full_subgroups = rsgs > 0, .required_subgroup_size = rsgs, .create_aligned = false });
 }
 
 /// One family of integer-dot matmul rows: `prefix<t>_q8_1<sfx>`, the K
@@ -1425,6 +1578,8 @@ fn walkMatmul(w: *Walk, t: *const Tiles, subgroup_min_size_16: bool, mul_mat_sub
             .{ .warptile = .of(.{ subgroup_size_32, 32, 32, 16, s_warptile_wm_8, 32, 2, 2, 2, 1, subgroup_size_8 }), .wg_denoms = .{ 32, 32, 1 }, .@"align" = t.s_align },
             .{ .warptile = .of(.{ 128, 64, 64, 16, mm_warp_8, 32, 2, 4, 2, 1, mm_warp_8 }), .wg_denoms = .{ 64, 64, 1 }, .@"align" = t.m_align },
             .{ .warptile = .of(.{ 128, 128, 128, 16, mm_warp_8 * 2, 64, 2, 4, 4, 1, mm_warp_8 }), .wg_denoms = .{ 128, 128, 1 }, .@"align" = t.l_align },
+            undefined,
+            undefined,
         } };
         const tc_bf16_filtered = filterTc(device, tc_bf16_fb, ggml.impl.ggml_c.GGML_TYPE_BF16, false, false);
         const tc_bf16_id_filtered = filterTc(device, tc_bf16_fb, ggml.impl.ggml_c.GGML_TYPE_BF16, true, false);
@@ -1451,12 +1606,17 @@ fn ceilDiv(a: u32, b: u32) u32 {
     return (a +% b -% 1) / b;
 }
 
-/// The coopmat2 `matmul_tile_selector` lambda (ggml-vulkan.cpp:3023 @b1b770d90).
+/// The coopmat2 `matmul_tile_selector` lambda (ggml-vulkan.cpp:3214 @171527522).
 fn cm2TileSelector(mm: u32, n: u32, k: u32, shader_core_count: u32, configs: []const ggml.vulkan.pipeline.MatmulPipelinePair) u32 {
     _ = k;
     if (configs.len <= 1) return 0;
-    const last: u32 = @intCast(configs.len - 1);
-    if (configs.len == 2) {
+    for (configs, 0..) |cfg, i| {
+        if (cfg.narrow_n_max != 0 and n <= cfg.narrow_n_max) return @intCast(i);
+    }
+    var last: u32 = @intCast(configs.len - 1);
+    while (last > 0 and configs[last].narrow_n_max != 0) last -= 1;
+    if (last == 0) return 0;
+    if (last == 1) {
         const crossover = configs[0].unaligned.?.wg_denoms[1];
         return if (n > crossover) 1 else 0;
     }
@@ -1473,7 +1633,7 @@ fn cm2TileSelector(mm: u32, n: u32, k: u32, shader_core_count: u32, configs: []c
     return 0;
 }
 
-/// The coopmat2 `matmul_id_tile_selector` lambda (ggml-vulkan.cpp:3043 @b1b770d90).
+/// The coopmat2 `matmul_id_tile_selector` lambda (ggml-vulkan.cpp:3239 @171527522).
 fn cm2IdTileSelector(mm: u32, n: u32, k: u32, shader_core_count: u32, configs: []const ggml.vulkan.pipeline.MatmulPipelinePair) u32 {
     _ = mm;
     _ = k;
@@ -1491,19 +1651,24 @@ fn cm2IdTileSelector(mm: u32, n: u32, k: u32, shader_core_count: u32, configs: [
     return 0;
 }
 
-/// The other paths' `matmul_tile_selector` lambda (ggml-vulkan.cpp:3058 @b1b770d90),
+/// The other paths' `matmul_tile_selector` lambda (ggml-vulkan.cpp:3254 @171527522),
 /// shared by matmul_id.
 fn defaultTileSelector(mm: u32, n: u32, k: u32, shader_core_count: u32, configs: []const ggml.vulkan.pipeline.MatmulPipelinePair) u32 {
     _ = k;
     _ = shader_core_count;
     if (configs.len <= 1) return 0;
-    if (mm <= 32 or n <= 32) return 0;
-    if (configs.len == 2) return 1;
+    for (configs, 0..) |cfg, i| {
+        if (cfg.narrow_n_max != 0 and n <= cfg.narrow_n_max) return @intCast(i);
+    }
+    var last: u32 = @intCast(configs.len - 1);
+    while (last > 0 and configs[last].narrow_n_max != 0) last -= 1;
+    if (last == 0 or mm <= 32 or n <= 32) return 0;
+    if (last == 1) return 1;
     if (mm <= 64 or n <= 64) return 1;
-    return @intCast(configs.len - 1);
+    return last;
 }
 
-/// Ports `shader_reduction_mode` (ggml-vulkan-types.h:491 @b1b770d90), the
+/// Ports `shader_reduction_mode` (ggml-vulkan-types.h:515 @171527522), the
 /// index into a dmmv shader's three variants.
 const ReductionMode = enum(usize) { shmem, hybrid, subgroup };
 
@@ -1609,13 +1774,7 @@ fn walkMulMatVec(w: *Walk, subgroup_min_size_16: bool) void {
         rm_stdq = 2;
         rm_stdq_int = 2;
     }
-    // RDNA3/4: above four columns, static 4 rows for all types bench faster than the default
     const is_rdna3_or_4 = device.vendor_id == ggml.vulkan.common.vendor_id.amd and (device.architecture == .amd_rdna3 or device.architecture == .amd_rdna4);
-    const rm_int_n = struct {
-        fn f(rdna3_or_4: bool, rows: u32, i: usize) u32 {
-            return if (rdna3_or_4 and i >= 4) 4 else rows;
-        }
-    }.f;
     // RDNA3/4 and NVIDIA except pre-Turing: use 4 rows for MUL_MAT_ID MMVQ.
     const nvidia_turing_up = device.vendor_id == ggml.vulkan.common.vendor_id.nvidia and device.architecture != .nvidia_pre_turing;
     const rm_id = struct {
@@ -1688,14 +1847,20 @@ fn walkMulMatVec(w: *Walk, subgroup_min_size_16: bool) void {
                 if (device.integer_dot_product) {
                     const subgroup_size_int = if (device.vendor_id == ggml.vulkan.common.vendor_id.intel and device.subgroup_size_control) device.subgroup_min_size else device.subgroup_size;
                     const wg_size_subgroup_int = if (is_sub) subgroup_size_int else subgroup_size_int * 4;
+                    const use_four_rows = is_rdna3_or_4 and i >= 4;
+                    const rdna4_amd_prop = device.architecture == .amd_rdna4 and device.driver_id == ggml.vulkan.common.vulkan_c.VK_DRIVER_ID_AMD_PROPRIETARY;
                     inline for (dmmv_int_rows) |row| {
-                        const rows: u32 = switch (row.rm) {
-                            .kq2 => rm_int_n(is_rdna3_or_4, 2 * rm_kq_int, i),
-                            .stdq1 => rm_int_n(is_rdna3_or_4, 1 * rm_stdq_int, i),
-                            .stdq2 => rm_int_n(is_rdna3_or_4, 2 * rm_stdq_int, i),
-                            .kq1 => rm_int_n(is_rdna3_or_4, 1 * rm_kq_int, i),
-                            .iq => 1 * rmIqInt(@intCast(i)),
+                        const default_rows: u32 = switch (row.rm) {
+                            .kq2 => 2 * rm_kq_int,
+                            .stdq1 => rm_stdq_int,
+                            .stdq2 => 2 * rm_stdq_int,
+                            .kq1 => rm_kq_int,
+                            .iq => rmIqInt(@intCast(i)),
                         };
+                        // Four rows can be slower for these quants on the AMD proprietary driver.
+                        const use_default_rows = rdna4_amd_prop and
+                            (row.ty == ggml.impl.ggml_c.GGML_TYPE_Q3_K or row.ty == ggml.impl.ggml_c.GGML_TYPE_Q5_K or row.ty == ggml.impl.ggml_c.GGML_TYPE_IQ4_XS);
+                        const rows: u32 = if (use_four_rows and !use_default_rows) 4 else default_rows;
                         const spec = [_]u32{ wg_size_subgroup_int, rows, cols };
                         w.create(&device.pipeline_dequant_mul_mat_vec_q8_1_f32[wi][@intCast(row.ty)][i], "mul_mat_vec_" ++ row.frag ++ "_q8_1_f32", .{
                             .spv = @field(vulkan_shaders, "arr_dmmv_" ++ row.frag ++ "_q8_1_f32_data")[@backingInt(reduc)],
@@ -1853,6 +2018,7 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     cp(w, &device.pipeline_get_rows_back_f32, "get_rows_back_f32", vulkan_shaders.get_rows_back_f32_data, 3, pcb, .{ 256, 1, 1 }, &.{}, 1, true);
 
     cp(w, &device.pipeline_matmul_split_k_reduce, "split_k_reduce", vulkan_shaders.split_k_reduce_data, 2, 2 * @sizeOf(u32), .{ 256 * 4, 1, 1 }, &.{}, 1, false);
+    cp(w, &device.pipeline_matmul_stream_k_fixup, "stream_k_fixup", vulkan_shaders.stream_k_fixup_data, 2, @sizeOf(ggml.vulkan.push.MatMatStreamKFixup), .{ 1, 32, 1 }, &.{}, 1, false);
     cp(w, &device.pipeline_flash_attn_split_k_reduce, "fa_split_k_reduce", vulkan_shaders.fa_split_k_reduce_data, 3, @sizeOf(ggml.vulkan.push.FlashAttnSplitKReduce), .{ 1, device.subgroup_size, 1 }, &.{device.subgroup_size}, 1, true);
 
     // `fa_decode_ph1`/`ph2` and `fa_prefill` are generated only where glslc
@@ -1938,26 +2104,34 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
             return if (subgroups) @field(vulkan_shaders, name ++ "_subgroup_data") else @field(vulkan_shaders, name ++ "_data");
         }
     }.f;
+    // the unrolled fixed-count loop variants miscompile on Qualcomm's driver
+    const rms_unroll: u32 = @intFromBool(device.driver_id != ggml.vulkan.common.vulkan_c.VK_DRIVER_ID_QUALCOMM_PROPRIETARY);
     // 128/256/512 block sizes, picked by row length
     for (0..3) |i| {
         const block_size = @as(u32, 128) << @intCast(i);
-        w.createFmt(&device.pipeline_rms_norm_f32[i], "rms_norm_f32_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_f32", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 0, 0, block_size }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
-        w.createFmt(&device.pipeline_rms_norm_mul_f32[i], "rms_norm_mul_f32_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_f32", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, 0, block_size }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
-        w.createFmt(&device.pipeline_rms_norm_mul_add_f32[i], "rms_norm_mul_add_f32_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_mul_add_f32", rms_subgroups), .parameter_count = 5, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, 0, block_size }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
-        w.createFmt(&device.pipeline_rms_norm_mul_add_mul_f32[i], "rms_norm_mul_add_mul_f32_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_mul_add_f32", rms_subgroups), .parameter_count = 5, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, 1, block_size }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+        w.createFmt(&device.pipeline_rms_norm[0][0][i], "rms_norm_f32_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_f32", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 0, 0, block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+        w.createFmt(&device.pipeline_rms_norm[0][1][i], "rms_norm_mul_f32_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_f32", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, 0, block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+        w.createFmt(&device.pipeline_rms_norm[1][0][i], "rms_norm_bf16_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_bf16", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 0, 0, block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+        w.createFmt(&device.pipeline_rms_norm[1][1][i], "rms_norm_mul_bf16_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_bf16", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, 0, block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+        for ([_]u32{ 0, 1 }) |pm| {
+            const name = if (pm != 0) "rms_norm_mul_add_mul" else "rms_norm_mul_add";
+            w.createFmt(&device.pipeline_rms_norm_mul_add[0][0][pm][i], "{s}_f32_{d}", .{ name, block_size }, .{ .spv = rmsShader("rms_norm_mul_add_f32", rms_subgroups), .parameter_count = 5, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, pm, block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+            w.createFmt(&device.pipeline_rms_norm_mul_add[1][0][pm][i], "{s}_bf16_f32_{d}", .{ name, block_size }, .{ .spv = rmsShader("rms_norm_mul_add_bf16_f32", rms_subgroups), .parameter_count = 5, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, pm, block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+            w.createFmt(&device.pipeline_rms_norm_mul_add[1][1][pm][i], "{s}_bf16_bf16_{d}", .{ name, block_size }, .{ .spv = rmsShader("rms_norm_mul_add_bf16_bf16", rms_subgroups), .parameter_count = 5, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, pm, block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+        }
     }
     cp(w, &device.pipeline_rms_norm_mul_add_partials_f32, "rms_norm_mul_add_partials_f32", vulkan_shaders.rms_norm_mul_add_partials_f32_data, 6, pcb, .{ 1, 1, 1 }, &.{ 0, 1, 0 }, 1, true);
     cp(w, &device.pipeline_rms_norm_mul_add_mul_partials_f32, "rms_norm_mul_add_mul_partials_f32", vulkan_shaders.rms_norm_mul_add_partials_f32_data, 6, pcb, .{ 1, 1, 1 }, &.{ 0, 1, 1 }, 1, true);
-    w.create(&device.pipeline_rms_norm_set_rows_f32_f32, "rms_norm_set_rows_f32_f32", .{ .spv = rmsShader("rms_norm_set_rows_f32_f32", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 0, 0, rms_set_rows_block_size }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
-    w.create(&device.pipeline_rms_norm_set_rows_f32_f16, "rms_norm_set_rows_f32_f16", .{ .spv = rmsShader("rms_norm_set_rows_f32_f16", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 0, 0, rms_set_rows_block_size }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+    w.create(&device.pipeline_rms_norm_set_rows_f32_f32, "rms_norm_set_rows_f32_f32", .{ .spv = rmsShader("rms_norm_set_rows_f32_f32", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 0, 0, rms_set_rows_block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+    w.create(&device.pipeline_rms_norm_set_rows_f32_f16, "rms_norm_set_rows_f32_f16", .{ .spv = rmsShader("rms_norm_set_rows_f32_f16", rms_subgroups), .parameter_count = 4, .push_constant_size = pcb, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 0, 0, rms_set_rows_block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
     cp(w, &device.pipeline_rms_norm_partials_f32, "rms_norm_partials_f32", vulkan_shaders.rms_norm_partials_f32_data, 4, pcb, .{ 1, 1, 1 }, &.{ 0, 0 }, 1, true);
     cp(w, &device.pipeline_rms_norm_mul_partials_f32, "rms_norm_mul_partials_f32", vulkan_shaders.rms_norm_partials_f32_data, 4, pcb, .{ 1, 1, 1 }, &.{ 0, 1 }, 1, true);
 
     if (@sizeOf(ggml.vulkan.push.RmsNormMulRope) <= device.properties.limits.maxPushConstantsSize) {
         for (0..3) |i| {
             const block_size = @as(u32, 128) << @intCast(i);
-            w.createFmt(&device.pipeline_rms_norm_mul_rope_f32_f32[i], "rms_norm_mul_rope_f32_f32_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_mul_rope_f32_f32", rms_subgroups), .parameter_count = 7, .push_constant_size = @sizeOf(ggml.vulkan.push.RmsNormMulRope), .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, 0, block_size }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
-            w.createFmt(&device.pipeline_rms_norm_mul_rope_f32_f16[i], "rms_norm_mul_rope_f32_f16_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_mul_rope_f32_f16", rms_subgroups), .parameter_count = 7, .push_constant_size = @sizeOf(ggml.vulkan.push.RmsNormMulRope), .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, 0, block_size }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+            w.createFmt(&device.pipeline_rms_norm_mul_rope_f32_f32[i], "rms_norm_mul_rope_f32_f32_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_mul_rope_f32_f32", rms_subgroups), .parameter_count = 7, .push_constant_size = @sizeOf(ggml.vulkan.push.RmsNormMulRope), .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, 0, block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
+            w.createFmt(&device.pipeline_rms_norm_mul_rope_f32_f16[i], "rms_norm_mul_rope_f32_f16_{d}", .{block_size}, .{ .spv = rmsShader("rms_norm_mul_rope_f32_f16", rms_subgroups), .parameter_count = 7, .push_constant_size = @sizeOf(ggml.vulkan.push.RmsNormMulRope), .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 0, 1, 0, block_size, rms_unroll }, .disable_robustness = true, .require_full_subgroups = rms_subgroups });
         }
     }
 
@@ -2007,6 +2181,18 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
         };
     }
 
+    // CREATE_BINARY_BF16(name, namemod, spec, bindings)
+    inline for (.{
+        .{ "add", "", 0, 4 }, .{ "add", "_norepeat", 1, 4 },
+        .{ "sub", "", 0, 3 }, .{ "sub", "_norepeat", 1, 3 },
+        .{ "mul", "", 0, 3 }, .{ "mul", "_norepeat", 1, 3 },
+        .{ "div", "", 0, 3 }, .{ "div", "_norepeat", 1, 3 },
+    }) |b| {
+        const table = &@field(device, "pipeline_" ++ b[0] ++ b[1]);
+        w.create(&table[2][0][2], b[0] ++ "_bf16_f32_bf16" ++ b[1], .{ .spv = @field(vulkan_shaders, b[0] ++ "_bf16_f32_bf16_data"), .parameter_count = b[3], .push_constant_size = pcb, .wg_denoms = .{ 512, 1, 1 }, .spec = &.{b[2]} });
+        w.create(&table[2][2][2], b[0] ++ "_bf16_bf16_bf16" ++ b[1], .{ .spv = @field(vulkan_shaders, b[0] ++ "_bf16_bf16_bf16_data"), .parameter_count = b[3], .push_constant_size = pcb, .wg_denoms = .{ 512, 1, 1 }, .spec = &.{b[2]} });
+    }
+
     if (device.multi_add) {
         for (0..ggml.vulkan.pipeline.max_fused_adds) |i| {
             const spec = [_]u32{@intCast(i + 2)};
@@ -2034,13 +2220,6 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     cp(w, &device.pipeline_upscale_bicubic_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.impl.ggml_c.GGML_SCALE_MODE_BICUBIC}, 1, false);
     cp(w, &device.pipeline_upscale_bilinear_antialias_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.impl.ggml_c.GGML_SCALE_MODE_BILINEAR | ggml.impl.ggml_c.GGML_SCALE_FLAG_ANTIALIAS}, 1, false);
 
-    cp(w, &device.pipeline_scale_f32, "scale_f32", vulkan_shaders.scale_f32_data, 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
-
-    inline for (.{ "log", "tri", "diag" }) |op| {
-        cp(w, &@field(device, "pipeline_" ++ op)[0], op ++ "_f32", @field(vulkan_shaders, op ++ "_f32_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
-        cp(w, &@field(device, "pipeline_" ++ op)[1], op ++ "_f16", @field(vulkan_shaders, op ++ "_f16_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
-    }
-
     cp(w, &device.pipeline_pad_f32, "pad_f32", vulkan_shaders.pad_f32_data, 2, @sizeOf(ggml.vulkan.push.Pad), .{ 512, 1, 1 }, &.{}, 1, false);
     cp(w, &device.pipeline_pad_reflect_1d_f32, "pad_reflect_1d_f32", vulkan_shaders.pad_reflect_1d_f32_data, 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
 
@@ -2052,16 +2231,45 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     cp(w, &device.pipeline_repeat_i16, "repeat_i16", vulkan_shaders.repeat_i16_data, 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
 
     // CREATE_UNARY(name)
-    inline for (.{ "elu", "gelu", "gelu_erf", "gelu_quick", "silu", "relu", "sqr", "sqrt", "sin", "cos", "clamp", "leaky_relu", "xielu", "neg", "tanh", "sigmoid", "hardsigmoid", "hardswish", "abs", "softplus", "step", "round", "ceil", "floor", "trunc", "sgn", "exp", "expm1" }) |op| {
+    inline for (.{ "scale", "log", "sqr", "sqrt", "sin", "cos", "clamp", "leaky_relu" }) |op| {
         cp(w, &@field(device, "pipeline_" ++ op)[0], op ++ "_f32", @field(vulkan_shaders, op ++ "_f32_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
         cp(w, &@field(device, "pipeline_" ++ op)[1], op ++ "_f16", @field(vulkan_shaders, op ++ "_f16_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
+        cp(w, &@field(device, "pipeline_" ++ op)[2], op ++ "_bf16", @field(vulkan_shaders, op ++ "_bf16_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
+    }
+
+    // CREATE_COPY_OP(name): the op only moves bits, so bf16 takes the 16-bit pipeline.
+    inline for (.{ "tri", "diag" }) |op| {
+        cp(w, &@field(device, "pipeline_" ++ op)[0], op ++ "_32", @field(vulkan_shaders, op ++ "_32_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
+        cp(w, &@field(device, "pipeline_" ++ op)[1], op ++ "_16", @field(vulkan_shaders, op ++ "_16_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
+        @field(device, "pipeline_" ++ op)[2] = @field(device, "pipeline_" ++ op)[1];
+    }
+
+    // CREATE_UNARY_OP(name, op)
+    inline for (.{
+        .{ "elu", ggml.impl.ggml_c.GGML_UNARY_OP_ELU },                 .{ "gelu", ggml.impl.ggml_c.GGML_UNARY_OP_GELU },
+        .{ "gelu_erf", ggml.impl.ggml_c.GGML_UNARY_OP_GELU_ERF },       .{ "gelu_quick", ggml.impl.ggml_c.GGML_UNARY_OP_GELU_QUICK },
+        .{ "silu", ggml.impl.ggml_c.GGML_UNARY_OP_SILU },               .{ "relu", ggml.impl.ggml_c.GGML_UNARY_OP_RELU },
+        .{ "xielu", ggml.impl.ggml_c.GGML_UNARY_OP_XIELU },             .{ "neg", ggml.impl.ggml_c.GGML_UNARY_OP_NEG },
+        .{ "tanh", ggml.impl.ggml_c.GGML_UNARY_OP_TANH },               .{ "sigmoid", ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID },
+        .{ "hardsigmoid", ggml.impl.ggml_c.GGML_UNARY_OP_HARDSIGMOID }, .{ "hardswish", ggml.impl.ggml_c.GGML_UNARY_OP_HARDSWISH },
+        .{ "abs", ggml.impl.ggml_c.GGML_UNARY_OP_ABS },                 .{ "softplus", ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS },
+        .{ "step", ggml.impl.ggml_c.GGML_UNARY_OP_STEP },               .{ "round", ggml.impl.ggml_c.GGML_UNARY_OP_ROUND },
+        .{ "ceil", ggml.impl.ggml_c.GGML_UNARY_OP_CEIL },               .{ "floor", ggml.impl.ggml_c.GGML_UNARY_OP_FLOOR },
+        .{ "trunc", ggml.impl.ggml_c.GGML_UNARY_OP_TRUNC },             .{ "sgn", ggml.impl.ggml_c.GGML_UNARY_OP_SGN },
+        .{ "exp", ggml.impl.ggml_c.GGML_UNARY_OP_EXP },                 .{ "expm1", ggml.impl.ggml_c.GGML_UNARY_OP_EXPM1 },
+    }) |u| {
+        const name = u[0];
+        const slot = &device.pipeline_unary[@intCast(u[1])];
+        cp(w, &slot[0], name ++ "_f32", @field(vulkan_shaders, name ++ "_f32_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
+        cp(w, &slot[1], name ++ "_f16", @field(vulkan_shaders, name ++ "_f16_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
+        cp(w, &slot[2], name ++ "_bf16", @field(vulkan_shaders, name ++ "_bf16_data"), 2, pcu, .{ 512, 1, 1 }, &.{}, 1, false);
     }
 
     // CREATE_UNARY_MUL(name, idx); spec constants: {norepeat, op_on_b}
     inline for (.{ "gelu", "sigmoid", "silu", "softplus" }, 0..) |op, idx| {
-        for (0..2) |dt| {
-            const data = if (dt != 0) @field(vulkan_shaders, op ++ "_mul_f16_data") else @field(vulkan_shaders, op ++ "_mul_f32_data");
-            const dts: []const u8 = if (dt != 0) "f16" else "f32";
+        for (0..3) |dt| {
+            const data = if (dt == 2) @field(vulkan_shaders, op ++ "_mul_bf16_data") else if (dt != 0) @field(vulkan_shaders, op ++ "_mul_f16_data") else @field(vulkan_shaders, op ++ "_mul_f32_data");
+            const dts: []const u8 = if (dt == 2) "bf16" else if (dt != 0) "f16" else "f32";
             for (0..2) |ob| for (0..2) |nr| {
                 const spec = [_]u32{ @intCast(nr), @intCast(ob) };
                 w.createFmt(&device.pipeline_unary_mul[idx][dt][nr][ob], "{s}_mul{s}_{s}{s}", .{ op, if (ob != 0) "_b" else "", dts, if (nr != 0) "_norepeat" else "" }, .{ .spv = data, .parameter_count = 3, .push_constant_size = pcb, .wg_denoms = .{ 512, 1, 1 }, .spec = &spec });
@@ -2074,10 +2282,22 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     cp(w, &device.pipeline_fill_f32, "fill_f32", vulkan_shaders.fill_f32_data, 1, pco, .{ 512, 1, 1 }, &.{}, 1, false);
     cp(w, &device.pipeline_fill_f16, "fill_f16", vulkan_shaders.fill_f16_data, 1, pco, .{ 512, 1, 1 }, &.{}, 1, false);
 
-    // CREATE_GLU(name)
-    inline for (.{ "geglu", "reglu", "swiglu", "swiglu_oai", "swiglu_clamp", "geglu_erf", "geglu_quick" }) |op| {
-        cp(w, &@field(device, "pipeline_" ++ op)[0], op ++ "_f32", @field(vulkan_shaders, op ++ "_f32_data"), 3, @sizeOf(ggml.vulkan.push.Glu), .{ 512, 1, 1 }, &.{}, 1, true);
-        cp(w, &@field(device, "pipeline_" ++ op)[1], op ++ "_f16", @field(vulkan_shaders, op ++ "_f16_data"), 3, @sizeOf(ggml.vulkan.push.Glu), .{ 512, 1, 1 }, &.{}, 1, true);
+    if (device.shader_clock) {
+        cp(w, &device.pipeline_sleep, "sleep", vulkan_shaders.sleep_data, 1, @sizeOf(ggml.vulkan.push.Sleep), .{ 1, 1, 1 }, &.{}, 1, false);
+    }
+
+    // CREATE_GLU(name, op)
+    inline for (.{
+        .{ "geglu", ggml.impl.ggml_c.GGML_GLU_OP_GEGLU },               .{ "reglu", ggml.impl.ggml_c.GGML_GLU_OP_REGLU },
+        .{ "swiglu", ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU },             .{ "swiglu_oai", ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_OAI },
+        .{ "swiglu_clamp", ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_CLAMP }, .{ "geglu_erf", ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_ERF },
+        .{ "geglu_quick", ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_QUICK },
+    }) |g| {
+        const op = g[0];
+        const slot = &device.pipeline_glu[@intCast(g[1])];
+        cp(w, &slot[0], op ++ "_f32", @field(vulkan_shaders, op ++ "_f32_data"), 3, @sizeOf(ggml.vulkan.push.Glu), .{ 512, 1, 1 }, &.{}, 1, true);
+        cp(w, &slot[1], op ++ "_f16", @field(vulkan_shaders, op ++ "_f16_data"), 3, @sizeOf(ggml.vulkan.push.Glu), .{ 512, 1, 1 }, &.{}, 1, true);
+        cp(w, &slot[2], op ++ "_bf16", @field(vulkan_shaders, op ++ "_bf16_data"), 3, @sizeOf(ggml.vulkan.push.Glu), .{ 512, 1, 1 }, &.{}, 1, true);
     }
 
     cp(w, &device.pipeline_silu_back_f32, "silu_back_f32", vulkan_shaders.silu_back_f32_data, 3, pco, .{ 512, 1, 1 }, &.{}, 1, false);
@@ -2142,8 +2362,16 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     {
         const radix_block_size: u32 = @as(u32, 1) << @intCast(@min(10, device.max_workgroup_size_log2));
         const pctr = @sizeOf(ggml.vulkan.push.TopkRadix);
-        cp(w, &device.pipeline_topk_radix_f32, "topk_radix_f32", vulkan_shaders.topk_radix_select_f32_data, 5, pctr, .{ radix_block_size, 1, 1 }, &.{ radix_block_size, 0 }, 1, true);
-        cp(w, &device.pipeline_topk_radix_qsa, "topk_radix_qsa", vulkan_shaders.topk_radix_select_f32_data, 5, pctr, .{ radix_block_size, 1, 1 }, &.{ radix_block_size, 1 }, 1, true);
+        // the bucket scan needs one invocation per radix bucket
+        if (radix_block_size >= 256) {
+            if (device.subgroup_arithmetic and device.subgroup_require_full_support) {
+                w.create(&device.pipeline_topk_radix_f32, "topk_radix_f32", .{ .spv = vulkan_shaders.topk_radix_select_f32_subgroup_data, .parameter_count = 5, .push_constant_size = pctr, .wg_denoms = .{ radix_block_size, 1, 1 }, .spec = &.{ radix_block_size, 0, device.subgroup_size }, .disable_robustness = true, .require_full_subgroups = true, .required_subgroup_size = device.subgroup_size });
+                w.create(&device.pipeline_topk_radix_qsa, "topk_radix_qsa", .{ .spv = vulkan_shaders.topk_radix_select_f32_subgroup_data, .parameter_count = 5, .push_constant_size = pctr, .wg_denoms = .{ radix_block_size, 1, 1 }, .spec = &.{ radix_block_size, 1, device.subgroup_size }, .disable_robustness = true, .require_full_subgroups = true, .required_subgroup_size = device.subgroup_size });
+            } else {
+                cp(w, &device.pipeline_topk_radix_f32, "topk_radix_f32", vulkan_shaders.topk_radix_select_f32_data, 5, pctr, .{ radix_block_size, 1, 1 }, &.{ radix_block_size, 0 }, 1, true);
+                cp(w, &device.pipeline_topk_radix_qsa, "topk_radix_qsa", vulkan_shaders.topk_radix_select_f32_data, 5, pctr, .{ radix_block_size, 1, 1 }, &.{ radix_block_size, 1 }, 1, true);
+            }
+        }
     }
 
     cp(w, &device.pipeline_argmax_f32, "argmax_f32", vulkan_shaders.argmax_f32_data, 2, pco, .{ 1, 1, 1 }, &.{sg}, 1, false);
@@ -2213,6 +2441,10 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     cp(w, &device.pipeline_dsv4_hc_post_f32, "dsv4_hc_post_f32", vulkan_shaders.dsv4_hc_post_f32_data, 5, @sizeOf(ggml.vulkan.push.Dsv4HcPost), .{ 256, 1, 1 }, &.{ 256, 1 }, 1, false);
     cp(w, &device.pipeline_dsv4_hc_post_nocomb_f32, "dsv4_hc_post_nocomb_f32", vulkan_shaders.dsv4_hc_post_f32_data, 5, @sizeOf(ggml.vulkan.push.Dsv4HcPost), .{ 256, 1, 1 }, &.{ 256, 0 }, 1, false);
 
+    const top_k_mask_wg = @min(@min(@as(u32, 256), device.properties.limits.maxComputeWorkGroupInvocations), device.properties.limits.maxComputeWorkGroupSize[0]);
+    cp(w, &device.pipeline_top_k_mask_f16, "top_k_mask_f16", vulkan_shaders.top_k_mask_f16_data, 6, @sizeOf(ggml.vulkan.push.TopKMask), .{ 1, 1, 1 }, &.{top_k_mask_wg}, 1, false);
+    cp(w, &device.pipeline_top_k_mask_f32, "top_k_mask_f32", vulkan_shaders.top_k_mask_f32_data, 6, @sizeOf(ggml.vulkan.push.TopKMask), .{ 1, 1, 1 }, &.{top_k_mask_wg}, 1, false);
+
     var sit = device.pipeline_solve_tri_f32.iterator();
     while (sit.next()) |s| {
         const state = s.key_ptr.*;
@@ -2262,13 +2494,11 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     walkGatedDeltaNet(w);
 
     const pcss = @sizeOf(ggml.vulkan.push.SsmScan);
-    if (device.subgroup_arithmetic and device.subgroup_require_full_support) {
-        w.create(&device.pipeline_ssm_scan_f32_d128, "ssm_scan_128_f32", .{ .spv = vulkan_shaders.ssm_scan_subgroup_f32_data, .parameter_count = 8, .push_constant_size = pcss, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 128, sg }, .disable_robustness = true, .require_full_subgroups = true });
-        w.create(&device.pipeline_ssm_scan_f32_d256, "ssm_scan_256_f32", .{ .spv = vulkan_shaders.ssm_scan_subgroup_f32_data, .parameter_count = 8, .push_constant_size = pcss, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 256, sg }, .disable_robustness = true, .require_full_subgroups = true });
-    } else {
-        w.create(&device.pipeline_ssm_scan_f32_d128, "ssm_scan_128_f32", .{ .spv = vulkan_shaders.ssm_scan_f32_data, .parameter_count = 8, .push_constant_size = pcss, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 128, sg, 16 }, .disable_robustness = true, .require_full_subgroups = true });
-        w.create(&device.pipeline_ssm_scan_f32_d256, "ssm_scan_256_f32", .{ .spv = vulkan_shaders.ssm_scan_f32_data, .parameter_count = 8, .push_constant_size = pcss, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 256, sg, 16 }, .disable_robustness = true, .require_full_subgroups = true });
-    }
+    // Pad 96 states to a 128-thread workgroup for 32- and 64-lane subgroups.
+    const ssm_spv = if (device.subgroup_arithmetic and device.subgroup_require_full_support) vulkan_shaders.ssm_scan_subgroup_f32_data else vulkan_shaders.ssm_scan_f32_data;
+    w.create(&device.pipeline_ssm_scan_f32_d96, "ssm_scan_96_f32", .{ .spv = ssm_spv, .parameter_count = 8, .push_constant_size = pcss, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 128, sg, 96 }, .disable_robustness = true, .require_full_subgroups = true });
+    w.create(&device.pipeline_ssm_scan_f32_d128, "ssm_scan_128_f32", .{ .spv = ssm_spv, .parameter_count = 8, .push_constant_size = pcss, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 128, sg, 128 }, .disable_robustness = true, .require_full_subgroups = true });
+    w.create(&device.pipeline_ssm_scan_f32_d256, "ssm_scan_256_f32", .{ .spv = ssm_spv, .parameter_count = 8, .push_constant_size = pcss, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{ 256, sg, 256 }, .disable_robustness = true, .require_full_subgroups = true });
 
     const pcsc = @sizeOf(ggml.vulkan.push.SsmConv);
     cp(w, &device.pipeline_ssm_conv_f32, "ssm_conv_f32", vulkan_shaders.ssm_conv_f32_data, 4, pcsc, .{ 32, 16, 1 }, &.{ 32, 16, 0, 0 }, 1, false);
@@ -2304,13 +2534,14 @@ fn walkGatedDeltaNet(w: *Walk) void {
         {
             sg = 16;
         }
+        const gdn_packed_rows = S_V == 128 and device.vendor_id == ggml.vulkan.common.vendor_id.nvidia and
+            sg == 32 and device.subgroup_arithmetic and device.subgroup_clustered;
         var lanes_per_column: u32 = undefined;
         if (device.vendor_id == ggml.vulkan.common.vendor_id.intel) {
             // Intel Xe: full-width reduction (min rows/lane) ~10x over the COLS_PER_WG=8 rule.
             lanes_per_column = @min(sg, S_V);
         } else if (S_V >= 128 and device.subgroup_clustered) {
-            // COLS_PER_WG=8: measured optimum (Ampere sg32->4, Vega20 sg64->8).
-            lanes_per_column = @max(1, sg / 8);
+            lanes_per_column = if (gdn_packed_rows) 8 else @max(1, sg / 8);
         } else {
             // Use largest power-of-two that divides both S_V and subgroup_size so that
             // (1) S_V % lanes_per_column == 0 and (2) S_V % (subgroup_size / lanes_per_column) == 0.
@@ -2338,13 +2569,71 @@ fn walkGatedDeltaNet(w: *Walk) void {
 
         const cols_per_wg = sg / lanes_per_column;
         for (0..2) |kda| {
-            const spec = [_]u32{ S_V, @intCast(kda), sg, lanes_per_column };
-            w.create(&device.pipeline_gated_delta_net[si][kda], gdn_names[si][kda], .{ .spv = gdn_data, .parameter_count = 7, .push_constant_size = @sizeOf(ggml.vulkan.push.GatedDeltaNet), .wg_denoms = .{ 1, 1, cols_per_wg }, .spec = &spec, .disable_robustness = true, .require_full_subgroups = use_subgroup_ops, .required_subgroup_size = sg });
+            for (0..2) |rep| {
+                const spec = [_]u32{ S_V, @intCast(kda), sg, lanes_per_column, @intFromBool(gdn_packed_rows), @intCast(rep) };
+                w.createFmt(&device.pipeline_gated_delta_net[si][kda][rep], "{s}{s}", .{ gdn_names[si][kda], if (rep != 0) "_rep" else "" }, .{ .spv = gdn_data, .parameter_count = 11, .push_constant_size = @sizeOf(ggml.vulkan.push.GatedDeltaNet), .wg_denoms = .{ 1, 1, cols_per_wg }, .spec = &spec, .disable_robustness = true, .require_full_subgroups = use_subgroup_ops, .required_subgroup_size = sg });
+            }
+        }
+    }
+
+    // Chunked GDN prefill uses workgroup matrices on CM2 and subgroup matrices on CM1.
+    const gdn_chunked = !ggml.vulkan.common.envSet("GGML_VK_DISABLE_GDN_CHUNKED");
+    const gdn_shmem = device.properties.limits.maxComputeSharedMemorySize;
+    const pcg: u32 = @sizeOf(ggml.vulkan.push.GatedDeltaNet);
+    if (comptime ggml.vulkan.instance.glslc.coopmat2 and ggml.vulkan.instance.glslc.bfloat16) {
+        if (gdn_chunked and device.coopmat2 and device.coopmat2_gdn_support) {
+            w.create(&device.pipeline_gated_delta_net_cm[0], "gated_delta_net_f32_cm2", .{ .spv = vulkan_shaders.gated_delta_net_f32_cm2_data, .parameter_count = 7, .push_constant_size = pcg, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{}, .disable_robustness = true, .require_full_subgroups = true, .required_subgroup_size = 32 });
+            w.create(&device.pipeline_gated_delta_net_cm[1], "gated_delta_net_f32_cm2_rep", .{ .spv = vulkan_shaders.gated_delta_net_f32_cm2_rep_data, .parameter_count = 11, .push_constant_size = pcg, .wg_denoms = .{ 1, 1, 1 }, .spec = &.{}, .disable_robustness = true, .require_full_subgroups = true, .required_subgroup_size = 32 });
+        }
+    }
+    if (comptime ggml.vulkan.instance.glslc.coopmat and ggml.vulkan.instance.glslc.coopmat_maintenance1 and ggml.vulkan.instance.glslc.bfloat16) {
+        // shader needs >= 16 lanes and 16 subgroups per WG; prefer wave64
+        const gdnSgOk = struct {
+            fn f(dev: *const ggml.vulkan.device.Device, sgs: u32) bool {
+                const reachable = if (dev.subgroup_size_control) dev.subgroup_min_size <= sgs and sgs <= dev.subgroup_max_size else dev.subgroup_size == sgs;
+                return reachable and 16 * sgs <= dev.properties.limits.maxComputeWorkGroupInvocations and
+                    16 * sgs <= dev.properties.limits.maxComputeWorkGroupSize[0];
+            }
+        }.f;
+        const gdn_sg: u32 = if (gdnSgOk(device, 64)) 64 else device.subgroup_size;
+        if (gdn_chunked and !device.coopmat2 and device.coopmat_support and device.coopmat_bf16_support and device.coopmat_m1_per_element_ops and
+            gdn_sg >= 16 and gdnSgOk(device, gdn_sg))
+        {
+            const bf16acc = device.coopmat_bf16_acc_support;
+            const gdn_spec = [_]u32{16 * gdn_sg};
+            const Cm1 = struct {
+                // GDN_CM1_SHADER(suffix): the bf16-accumulator variant when the device has it.
+                fn create(ww: *Walk, pipeline: *?*ggml.vulkan.pipeline.Pipeline, params: u32, comptime suffix: []const u8, acc: bool, spec: []const u32, sgs: u32) void {
+                    const name = if (acc) "gated_delta_net_f32_cm1_bf16acc" ++ suffix else "gated_delta_net_f32_cm1" ++ suffix;
+                    const spv = if (acc) @field(vulkan_shaders, "gated_delta_net_f32_cm1_bf16acc" ++ suffix ++ "_data") else @field(vulkan_shaders, "gated_delta_net_f32_cm1" ++ suffix ++ "_data");
+                    ww.create(pipeline, name, .{ .spv = spv, .parameter_count = params, .push_constant_size = @sizeOf(ggml.vulkan.push.GatedDeltaNet), .wg_denoms = .{ 1, 1, 1 }, .spec = spec, .disable_robustness = true, .require_full_subgroups = true, .required_subgroup_size = sgs });
+                }
+            };
+            if (gdn_shmem >= gatedDeltaNetShmemSize(ggml.vulkan.device.gdn_cm_v, false, false)) {
+                Cm1.create(w, &device.pipeline_gated_delta_net_cm[0], 7, "", bf16acc, &gdn_spec, gdn_sg);
+            }
+            if (gdn_shmem >= gatedDeltaNetShmemSize(32, false, false)) {
+                Cm1.create(w, &device.pipeline_gated_delta_net_cm_v32[0], 7, "_v32", bf16acc, &gdn_spec, gdn_sg);
+            }
+            if (gdn_shmem >= gatedDeltaNetShmemSize(128, false, false)) {
+                Cm1.create(w, &device.pipeline_gated_delta_net_cm_v128[0], 8, "_v128", bf16acc, &gdn_spec, gdn_sg);
+            }
+            if (device.coopmat_m1_reductions) {
+                if (gdn_shmem >= gatedDeltaNetShmemSize(ggml.vulkan.device.gdn_cm_v, false, true)) {
+                    Cm1.create(w, &device.pipeline_gated_delta_net_cm[1], 11, "_rep", bf16acc, &gdn_spec, gdn_sg);
+                }
+                if (gdn_shmem >= gatedDeltaNetShmemSize(32, false, true)) {
+                    Cm1.create(w, &device.pipeline_gated_delta_net_cm_v32[1], 11, "_v32_rep", bf16acc, &gdn_spec, gdn_sg);
+                }
+                if (gdn_shmem >= gatedDeltaNetShmemSize(128, false, true)) {
+                    Cm1.create(w, &device.pipeline_gated_delta_net_cm_v128[1], 12, "_v128_rep", bf16acc, &gdn_spec, gdn_sg);
+                }
+            }
         }
     }
 }
 
-/// Ports `ggml_vk_intel_windows_driver_in_range` (ggml-vulkan.cpp:16918 @b1b770d90):
+/// Ports `ggml_vk_intel_windows_driver_in_range` (ggml-vulkan.cpp:17727 @171527522):
 /// whether `lower <= driver_version < upper`, each bound `xxx.yyyy`;
 /// always true off Windows.
 pub fn intelWindowsDriverInRange(driver_version: u32, lower_major: u32, lower_minor: u32, upper_major: u32, upper_minor: u32) bool {
@@ -2492,7 +2781,7 @@ fn walkConv(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
                 var it = @field(ww.device, "pipeline_conv3d" ++ type_suffix)[si].iterator();
                 while (it.next()) |e| {
                     const st = e.key_ptr.*;
-                    const spec = [_]u32{ k.wg, k.k, k.crs, k.npq, k.tsk, k.pad, st.s0, st.s1, st.s2, st.p0, st.p1, st.p2, st.d0, st.d1, st.d2, st.KW, st.KH, st.KD, st.aligned, k.csh, k.wm, k.wn };
+                    const spec = [_]u32{ k.wg, k.k, k.crs, k.npq, k.tsk, k.pad, st.s0, st.s1, st.s2, st.p0, st.p1, st.p2, st.d0, st.d1, st.d2, st.KW, st.KH, st.KD, st.aligned, k.csh, k.wm, k.wn, st.split_k };
                     ww.create(e.value_ptr, "conv3d" ++ type_suffix, .{ .spv = @field(vulkan_shaders, "conv3d" ++ type_suffix ++ spv_suffix ++ "_data"), .parameter_count = 3, .push_constant_size = @sizeOf(ggml.vulkan.push.Conv3d), .wg_denoms = k.denoms, .spec = &spec, .disable_robustness = true, .require_full_subgroups = k.req != 0, .required_subgroup_size = k.req });
                 }
             }

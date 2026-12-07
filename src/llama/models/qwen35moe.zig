@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/qwen35moe.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/qwen35moe.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_qwen35moe`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` and `graph_mtp`.
 
@@ -19,7 +19,7 @@ fn divI64(a: i64, b: i64) i64 {
     return if (b == 0) 0 else @divTrunc(a, b);
 }
 
-/// Ports `llama_model_qwen35moe`'s `load_arch_hparams` (models/qwen35moe.cpp:4 @b1b770d90).
+/// Ports `llama_model_qwen35moe`'s `load_arch_hparams` (models/qwen35moe.cpp:4 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -53,7 +53,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_qwen35moe`'s `load_arch_tensors` (models/qwen35moe.cpp:36 @b1b770d90).
+/// Ports `llama_model_qwen35moe`'s `load_arch_tensors` (models/qwen35moe.cpp:36 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const n_layer: i32 = @intCast(hp.nLayer());
@@ -91,7 +91,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// `load_block_trunk`, a lambda of `load_arch_tensors` (models/qwen35moe.cpp:36
-/// @b1b770d90).
+/// @171527522).
 fn loadBlockTrunk(self: *llama.model.Model, il: i32, flags: u32, n_embd: i64, n_head: i64, n_embd_head_k: i64, n_embd_k_gqa: i64, n_embd_v_gqa: i64, n_ff: i64, n_expert: i64, n_expert_used: i64, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const layer = &self.layers[@intCast(il)];
@@ -146,7 +146,7 @@ fn loadBlockTrunk(self: *llama.model.Model, il: i32, flags: u32, n_embd: i64, n_
 }
 
 /// `load_block_mtp`, a lambda of `load_arch_tensors` (models/qwen35moe.cpp:36
-/// @b1b770d90): the MTP block looks like a full-attention decoder block
+/// @171527522): the MTP block looks like a full-attention decoder block
 /// with an MoE FFN.
 fn loadBlockMtp(self: *llama.model.Model, il: i32, mtp_flags: u32, n_embd: i64, n_head: i64, n_embd_head_k: i64, n_embd_k_gqa: i64, n_embd_v_gqa: i64, n_ff: i64, n_expert: i64, n_expert_used: i64, n_vocab: i64, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
@@ -187,14 +187,14 @@ fn loadBlockMtp(self: *llama.model.Model, il: i32, mtp_flags: u32, n_embd: i64, 
 // -----------------------------------------------------------------------------
 // The graph
 
-/// Ports `llama_model_qwen35moe`'s `build_arch_graph` (models/qwen35moe.cpp:149 @b1b770d90):
+/// Ports `llama_model_qwen35moe`'s `build_arch_graph` (models/qwen35moe.cpp:149 @171527522):
 /// the MTP draft head for that graph type, the main model otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
     return buildGraph(model, b);
 }
 
-/// Ports the constructor of `llama_model_qwen35moe`'s `graph` (models/qwen35moe.cpp:156 @b1b770d90).
+/// Ports the constructor of `llama_model_qwen35moe`'s `graph` (models/qwen35moe.cpp:156 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -278,7 +278,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_logits = cur;
 }
 
-/// Ports `llama_model_qwen35moe::graph`'s `build_qkvz` (models/qwen35moe.cpp:246 @b1b770d90).
+/// Ports `llama_model_qwen35moe::graph`'s `build_qkvz` (models/qwen35moe.cpp:246 @171527522).
 fn buildQkvz(model: *const llama.model.Model, b: *const llama.graph.Builder, input: *llama.impl.llama_c.ggml_tensor, il: c_int) struct { *llama.impl.llama_c.ggml_tensor, *llama.impl.llama_c.ggml_tensor } {
     const layer = &model.layers[@intCast(il)];
     const n_seqs: i64 = b.ubatch.n_seqs;
@@ -294,7 +294,7 @@ fn buildQkvz(model: *const llama.model.Model, b: *const llama.graph.Builder, inp
     return .{ qkv_mixed, z };
 }
 
-/// Ports `llama_model_qwen35moe::graph`'s `build_norm_gated` (models/qwen35moe.cpp:262 @b1b770d90).
+/// Ports `llama_model_qwen35moe::graph`'s `build_norm_gated` (models/qwen35moe.cpp:262 @171527522).
 fn buildNormGated(b: *const llama.graph.Builder, input: *llama.impl.llama_c.ggml_tensor, weights: ?*llama.impl.llama_c.ggml_tensor, gate: *llama.impl.llama_c.ggml_tensor, layer: c_int) *llama.impl.llama_c.ggml_tensor {
     const normalized = b.buildNorm(input, weights, null, .rms, layer);
     const gated_silu = llama.impl.llama_c.ggml_silu(b.ctx0, gate);
@@ -302,7 +302,7 @@ fn buildNormGated(b: *const llama.graph.Builder, input: *llama.impl.llama_c.ggml
 }
 
 /// Ports `llama_model_qwen35moe::graph`'s `build_layer_attn` (models/qwen35moe.cpp:273
-/// @b1b770d90): a joint Q and gate projection, Q and K norms, M-RoPE,
+/// @171527522): a joint Q and gate projection, Q and K norms, M-RoPE,
 /// attention, and the sigmoid gate.
 fn buildLayerAttn(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *llama.graph.InpAttnKv, cur_: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -367,7 +367,7 @@ fn buildLayerAttn(model: *const llama.model.Model, b: *const llama.graph.Builder
 }
 
 /// Ports `llama_model_qwen35moe::graph`'s `build_layer_attn_linear` (models/qwen35moe.cpp:344
-/// @b1b770d90): the gated delta net layer.
+/// @171527522): the gated delta net layer.
 fn buildLayerAttnLinear(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const layer = &model.layers[@intCast(il)];
@@ -472,7 +472,7 @@ fn buildLayerAttnLinear(model: *const llama.model.Model, b: *const llama.graph.B
 }
 
 /// Ports `llama_model_qwen35moe::graph`'s `build_layer_ffn` (models/qwen35moe.cpp:467
-/// @b1b770d90): the routed experts, plus the shared expert behind its
+/// @171527522): the routed experts, plus the shared expert behind its
 /// sigmoid gate when there is one.
 fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -491,9 +491,6 @@ fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder,
         .w_scale = b.hparams.expert_weights_scale,
         .gating_op = .softmax,
         .gate_up_exps = layer.ffn_gate_up_exps,
-        .up_exps_s = layer.ffn_up_exps_s,
-        .gate_exps_s = layer.ffn_gate_exps_s,
-        .down_exps_s = layer.ffn_down_exps_s,
     }, il);
     b.cb(moe_out, "ffn_moe_out", il);
 
@@ -519,25 +516,25 @@ fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder,
     return cur;
 }
 
-/// Ports the constructor of `llama_model_qwen35moe`'s `graph_mtp` (models/qwen35moe.cpp:524
-/// @b1b770d90): the MoE series' MTP draft head.
+/// Ports the constructor of `llama_model_qwen35moe`'s `graph_mtp` (models/qwen35moe.cpp:521
+/// @171527522): the MoE series' MTP draft head.
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
-    llama.impl.assert(hp.n_layer_nextn > 0, "models/qwen35moe.cpp", 526, "hparams.n_layer_nextn > 0 && \"QWEN35MOE MTP requires n_layer_nextn > 0\"");
-    llama.impl.assert(hp.n_layer_nextn == 1, "models/qwen35moe.cpp", 527, "hparams.n_layer_nextn == 1 && \"QWEN35MOE MTP currently only supports a single MTP block\"");
+    llama.impl.assert(hp.n_layer_nextn > 0, "models/qwen35moe.cpp", 523, "hparams.n_layer_nextn > 0 && \"QWEN35MOE MTP requires n_layer_nextn > 0\"");
+    llama.impl.assert(hp.n_layer_nextn == 1, "models/qwen35moe.cpp", 524, "hparams.n_layer_nextn == 1 && \"QWEN35MOE MTP currently only supports a single MTP block\"");
 
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/qwen35moe.cpp", 530, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/qwen35moe.cpp", 527, "n_embd_head == hparams.n_embd_head_k()");
 
     // The MTP layer is stored right after the main layers.
     const il: c_int = @intCast(hp.nLayer());
     const layer = &model.layers[@intCast(il)];
 
-    llama.impl.assert(layer.nextn.eh_proj != null, "models/qwen35moe.cpp", 535, "layer.nextn.eh_proj    && \"MTP block missing nextn.eh_proj\"");
-    llama.impl.assert(layer.nextn.enorm != null, "models/qwen35moe.cpp", 536, "layer.nextn.enorm      && \"MTP block missing nextn.enorm\"");
-    llama.impl.assert(layer.nextn.hnorm != null, "models/qwen35moe.cpp", 537, "layer.nextn.hnorm      && \"MTP block missing nextn.hnorm\"");
-    llama.impl.assert(layer.ffn_gate_inp != null, "models/qwen35moe.cpp", 538, "layer.ffn_gate_inp     && \"MTP block missing ffn_gate_inp\"");
+    llama.impl.assert(layer.nextn.eh_proj != null, "models/qwen35moe.cpp", 532, "layer.nextn.eh_proj    && \"MTP block missing nextn.eh_proj\"");
+    llama.impl.assert(layer.nextn.enorm != null, "models/qwen35moe.cpp", 533, "layer.nextn.enorm      && \"MTP block missing nextn.enorm\"");
+    llama.impl.assert(layer.nextn.hnorm != null, "models/qwen35moe.cpp", 534, "layer.nextn.hnorm      && \"MTP block missing nextn.hnorm\"");
+    llama.impl.assert(layer.ffn_gate_inp != null, "models/qwen35moe.cpp", 535, "layer.ffn_gate_inp     && \"MTP block missing ffn_gate_inp\"");
 
     const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/qwen35moe.cpp", 0, "out of memory");
     inp.* = .{ .n_embd = hp.nEmbdInp(), .n_embd_state = hp.n_embd };
@@ -549,7 +546,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     llama.impl.llama_c.ggml_set_input(inp.embd);
 
     var tok_embd: *llama.impl.llama_c.ggml_tensor = undefined;
-    b.ubatch.assertEmbdOrToken("models/qwen35moe.cpp", 552);
+    b.ubatch.assertEmbdOrToken("models/qwen35moe.cpp", 549);
     if (b.ubatch.token != null) {
         const tok_embd_w = layer.nextn.embed_tokens orelse model.tok_embd.?;
         tok_embd = llama.impl.llama_c.ggml_get_rows(ctx, tok_embd_w, inp.tokens);
@@ -643,9 +640,6 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
         .w_scale = hp.expert_weights_scale,
         .gating_op = .softmax,
         .gate_up_exps = layer.ffn_gate_up_exps,
-        .up_exps_s = layer.ffn_up_exps_s,
-        .gate_exps_s = layer.ffn_gate_exps_s,
-        .down_exps_s = layer.ffn_down_exps_s,
     }, il);
     b.cb(moe_out, "mtp_ffn_moe_out", il);
 
@@ -670,7 +664,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_post_ffn", il);
 
     const head_norm_w = layer.nextn.shared_head_norm orelse model.output_norm;
-    llama.impl.assert(head_norm_w != null, "models/qwen35moe.cpp", 689, "head_norm_w && \"QWEN35MOE MTP: missing both nextn.shared_head_norm and output_norm\"");
+    llama.impl.assert(head_norm_w != null, "models/qwen35moe.cpp", 683, "head_norm_w && \"QWEN35MOE MTP: missing both nextn.shared_head_norm and output_norm\"");
     cur = b.buildNorm(cur, head_norm_w, null, .rms, -1);
 
     b.cb(cur, "h_nextn", -1);
@@ -681,11 +675,19 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
     const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
-    llama.impl.assert(head_w != null, "models/qwen35moe.cpp", 700, "head_w && \"QWEN35MOE MTP: missing LM head (nextn.shared_head_head or model.output)\"");
+    llama.impl.assert(head_w != null, "models/qwen35moe.cpp", 694, "head_w && \"QWEN35MOE MTP: missing LM head (nextn.shared_head_head or model.output)\"");
     cur = b.buildLoraMm(head_w.?, cur, head_s);
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_qwen35moe`'s `graph_nodes_per_tensor` (src/models/models.h:3204
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
 }
 
 // -----------------------------------------------------------------------------

@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/llm-jp-harmony.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`), new at v0.6.0. The parser is built in the order clang
+//! Ports `llama.cpp/common/parsers/llm-jp-harmony.cpp` (llama.cpp v1.1.0,
+//! `171527522`), new at v0.6.0. The parser is built in the order clang
 //! evaluates the C++ expressions, left to right, since a parser's id is its
 //! position.
 
@@ -69,7 +69,7 @@ const Build = struct {
             return b.plus(try b.plus(try b.zeroOrMore(try b.plus(start, analysis)), start), response_format);
         }
 
-        if (self.has_tools and self.inputs.tool_choice != .none) {
+        if (self.has_tools and self.inputs.tool_choice.mode != .none) {
             self.tool_choice = try b.choiceEmpty();
             common_chat.parsers.foreachFunction(&self.inputs.tools, self, tool) catch |e| return common_chat.util.toPeg(e);
 
@@ -80,7 +80,7 @@ const Build = struct {
                 self.tool_choice;
             const tool_call = try b.triggerRule("tool-call", tool_calls);
 
-            if (self.inputs.tool_choice == .required) {
+            if (self.inputs.tool_choice.mode == .required) {
                 return b.plus(try b.plus(try b.zeroOrMore(try b.plus(start, any)), start), tool_call);
             }
 
@@ -148,7 +148,7 @@ fn adjustMessages(a: std.mem.Allocator, messages: *const json.Value) common_chat
     return adjusted;
 }
 
-/// Ports `common_chat_params_init_llm_jp_harmony` (parsers/llm-jp-harmony.cpp:6 @b1b770d90).
+/// Ports `common_chat_params_init_llm_jp_harmony` (parsers/llm-jp-harmony.cpp:6 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -199,7 +199,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
 
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = !inputs.json_schema.isNull() and inputs.json_schema.isObject();
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
     const extract_reasoning = inputs.reasoning_format != .none;
 
     var build: Build = .{
@@ -213,7 +213,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice == .required));
+        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice.mode == .required));
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
 
         try data.grammar_triggers.appendSlice(a, &.{

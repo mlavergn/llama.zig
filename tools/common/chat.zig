@@ -7,7 +7,7 @@
 //! `common_chat_format_single`, `common_chat_format_example` and
 //! `common_chat_templates_apply_legacy` from `llama.cpp/common/chat.cpp`,
 //! and the source normalization of `jinja::lexer::tokenize` from
-//! `llama.cpp/common/jinja/lexer.cpp`, at v1.0.0 (`b1b770d90`). Each
+//! `llama.cpp/common/jinja/lexer.cpp`, at v1.1.0 (`171527522`). Each
 //! declaration names the C++ it replaces and the line it began at.
 //!
 //! # The Jinja path
@@ -26,7 +26,7 @@ const llama = @import("llama");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
-/// `CHATML_TEMPLATE_SRC` (chat.cpp:792 @b1b770d90).
+/// `CHATML_TEMPLATE_SRC` (chat.cpp:845 @171527522).
 const chatml_template_src =
     "{%- for message in messages -%}\n" ++
     "  {{- '<|im_start|>' + message.role + '\n' + message.content + '<|im_end|>\n' -}}\n" ++
@@ -35,7 +35,7 @@ const chatml_template_src =
     "  {{- '<|im_start|>assistant\n' -}}\n" ++
     "{%- endif -%}";
 
-/// Ports `common_chat_msg` (chat.h:90 @b1b770d90) as far as these paths read
+/// Ports `common_chat_msg` (chat.h:90 @171527522) as far as these paths read
 /// it: a role and its text.
 pub const Msg = struct {
     role: []const u8,
@@ -49,7 +49,7 @@ fn terminate(what: [*:0]const u8) noreturn {
     std.process.abort();
 }
 
-/// Ports the normalization of `tokenize` (lexer.cpp:34 @b1b770d90), a
+/// Ports the normalization of `tokenize` (lexer.cpp:34 @171527522), a
 /// member of `jinja::lexer`:
 /// `\r\n` and `\r` become `\n`, and one trailing newline of the original is
 /// dropped. The caller owns the result.
@@ -70,7 +70,8 @@ fn lexerSource(a: std.mem.Allocator, source: []const u8) ![]u8 {
     return src.toOwnedSlice(a);
 }
 
-/// Ports `common_chat_templates` (chat.cpp:314 @b1b770d90).
+/// Ports `common_chat_templates` (chat.cpp:314 @171527522), without the
+/// special tokens and tts dictionaries only the Jinja path reads.
 pub const Templates = struct {
     add_bos: bool,
     add_eos: bool,
@@ -82,7 +83,7 @@ pub const Templates = struct {
     bos_tok: []const u8,
     eos_tok: []const u8,
 
-    /// Ports `common_chat_templates_init` (chat.cpp:916 @b1b770d90).
+    /// Ports `common_chat_templates_init` (chat.cpp:991 @171527522).
     ///
     /// Return: the templates, every string `a`'s.
     pub fn init(a: std.mem.Allocator, model: ?*const llama.impl.llama_c.llama_model, chat_template_override: []const u8) !Templates {
@@ -91,7 +92,7 @@ pub const Templates = struct {
 
         var has_explicit_template = chat_template_override.len != 0;
         if (chat_template_override.len == 0) {
-            if (model == null) _ = llama.impl.llama_c.ggml_abort("chat.cpp", 925, "GGML_ASSERT(%s) failed", "model != nullptr");
+            if (model == null) _ = llama.impl.llama_c.ggml_abort("chat.cpp", 1000, "GGML_ASSERT(%s) failed", "model != nullptr");
             if (llama.api.model.llama_model_chat_template(model, null)) |str| {
                 default_template_src = std.mem.span(str);
                 has_explicit_template = true;
@@ -120,16 +121,6 @@ pub const Templates = struct {
                 "\"<|channel|>final<|message|>\" in message.content %}", "{%- if false %}");
         }
 
-        // TODO @aldehir : this is a temporary fix, pending Minja changes
-        // Ref: https://github.com/ggml-org/llama.cpp/pull/17713#issuecomment-3631342664
-        if (std.mem.indexOf(u8, default_template_src, "[TOOL_CALLS]") != null and
-            std.mem.indexOf(u8, default_template_src, "if (message['content'] is none or") != null)
-        {
-            default_template_src = try stdlib.strings.replaceAll(a, default_template_src, "{%- if (message['content'] is none or message['content'] == '' or " ++
-                "message['content']|length == 0) and (message['tool_calls'] is not defined or " ++
-                "message['tool_calls'] is none or message['tool_calls']|length == 0) %}", "{%- if false %}");
-        }
-
         var token_bos: []const u8 = "";
         var token_eos: []const u8 = "";
         var add_bos = false;
@@ -152,8 +143,8 @@ pub const Templates = struct {
         };
     }
 
-    /// The lambda of `common_chat_templates_init` named `get_token` (chat.cpp:976
-    /// @b1b770d90).
+    /// The lambda of `common_chat_templates_init` named `get_token` (chat.cpp:1040
+    /// @171527522).
     fn getToken(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, token: llama.impl.llama_c.llama_token, comptime name: [*:0]const u8, jinja_variable_name: []const u8, default_src: []const u8, tool_use_src: []const u8) ![]const u8 {
         if (token == llama.impl.llama_c.LLAMA_TOKEN_NULL) {
             if (std.mem.indexOf(u8, default_src, jinja_variable_name) != null or
@@ -167,7 +158,7 @@ pub const Templates = struct {
         return mod.common.tokenToPiece(a, vocab, token, true);
     }
 
-    /// Ports `common_chat_templates_apply_legacy` (chat.cpp:1633 @b1b770d90):
+    /// Ports `common_chat_templates_apply_legacy` (chat.cpp:1725 @171527522):
     /// the conversation through `llama_chat_apply_template`.
     ///
     /// Return: the prompt, `a`'s.
@@ -209,13 +200,13 @@ pub const Templates = struct {
         return buf[0..@intCast(res)];
     }
 
-    /// Ports `common_chat_templates_apply` (chat.cpp:1698 @b1b770d90).
+    /// Ports `common_chat_templates_apply` (chat.cpp:1790 @171527522).
     fn apply(self: *const Templates, a: std.mem.Allocator, messages: []const Msg, add_generation_prompt: bool, use_jinja: bool) ![]const u8 {
         if (use_jinja) terminate("--jinja is not supported by this port of llama-mtmd-cli");
         return self.applyLegacy(a, messages, add_generation_prompt);
     }
 
-    /// Ports `common_chat_format_single` (chat.cpp:741 @b1b770d90): the text
+    /// Ports `common_chat_format_single` (chat.cpp:794 @171527522): the text
     /// `new_msg` adds to the rendered history.
     ///
     /// Return: the new text, `a`'s.
@@ -239,7 +230,7 @@ pub const Templates = struct {
         return ss.toOwnedSlice(a);
     }
 
-    /// Ports `common_chat_format_example` (chat.cpp:771 @b1b770d90): a short
+    /// Ports `common_chat_format_example` (chat.cpp:824 @171527522): a short
     /// conversation rendered, to show the template.
     pub fn formatExample(self: *const Templates, a: std.mem.Allocator, use_jinja: bool) ![]const u8 {
         const msgs = [_]Msg{

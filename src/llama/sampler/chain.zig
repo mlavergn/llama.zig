@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.0.0, `b1b770d90`).
+//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.1.0, `171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # The two C++-linkage entry points
@@ -28,13 +28,13 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_sampler_chain`'s `info` (llama-sampler.h:20 @b1b770d90).
+/// Ports `llama_sampler_chain`'s `info` (llama-sampler.h:20 @171527522).
 const Info = struct {
     is_backend: bool,
     ptr: [*c]llama.impl.llama_c.struct_llama_sampler,
 };
 
-/// Ports `llama_sampler_chain` (llama-sampler.h:12 @b1b770d90).
+/// Ports `llama_sampler_chain` (llama-sampler.h:12 @171527522).
 ///
 /// Its layout never crosses a translation unit: `llama-context.cpp` reaches a
 /// chain only through `llama_sampler_chain_get` and `_n`. That is what lets
@@ -50,13 +50,13 @@ pub const Chain = struct {
     n_sample: i32,
 };
 
-/// Ports `llama_sampler_chain_name` (llama-sampler.cpp:666 @b1b770d90).
+/// Ports `llama_sampler_chain_name` (llama-sampler.cpp:666 @171527522).
 fn chainName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "chain";
 }
 
-/// Ports `llama_sampler_chain_accept` (llama-sampler.cpp:670 @b1b770d90).
+/// Ports `llama_sampler_chain_accept` (llama-sampler.cpp:670 @171527522).
 fn chainAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
     const chain = llama.sampler.core.ctxOf(Chain, smpl);
 
@@ -68,7 +68,7 @@ fn chainAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.i
     chain.n_sample += 1;
 }
 
-/// Ports `llama_sampler_chain_apply` (llama-sampler.cpp:682 @b1b770d90).
+/// Ports `llama_sampler_chain_apply` (llama-sampler.cpp:682 @171527522).
 ///
 /// After `backend_init`, the leading run of samplers that ran on the backend
 /// is skipped: the candidates arriving here are already their output.
@@ -91,13 +91,13 @@ fn chainApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llam
     }
 }
 
-/// Ports `llama_sampler_chain_reset` (llama-sampler.cpp:704 @b1b770d90).
+/// Ports `llama_sampler_chain_reset` (llama-sampler.cpp:704 @171527522).
 fn chainReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const chain = llama.sampler.core.ctxOf(Chain, smpl);
     for (chain.samplers.items) |s| llama.sampler.core.llama_sampler_reset(s.ptr);
 }
 
-/// Ports `llama_sampler_chain_clone` (llama-sampler.cpp:712 @b1b770d90).
+/// Ports `llama_sampler_chain_clone` (llama-sampler.cpp:712 @171527522).
 fn chainClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const chain_src = llama.sampler.core.ctxOf(Chain, smpl);
 
@@ -110,7 +110,7 @@ fn chainClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(
     return result;
 }
 
-/// Ports `llama_sampler_chain_free` (llama-sampler.cpp:724 @b1b770d90).
+/// Ports `llama_sampler_chain_free` (llama-sampler.cpp:724 @171527522).
 fn chainFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const chain = llama.sampler.core.ctxOf(Chain, smpl);
 
@@ -121,7 +121,7 @@ fn chainFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) voi
     llama.sampler.core.destroy(Chain, chain);
 }
 
-/// Ports `llama_sampler_chain_backend_init` (llama-sampler.cpp:734 @b1b770d90).
+/// Ports `llama_sampler_chain_backend_init` (llama-sampler.cpp:734 @171527522).
 ///
 /// Marks the longest prefix of samplers that can run on the backend, then
 /// counts the nodes its graph needs.
@@ -159,7 +159,7 @@ fn chainBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: lla
     return res;
 }
 
-/// Ports `llama_sampler_chain_backend_accept` (llama-sampler.cpp:774 @b1b770d90).
+/// Ports `llama_sampler_chain_backend_accept` (llama-sampler.cpp:774 @171527522).
 fn chainBackendAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, selected_token: [*c]llama.impl.llama_c.struct_ggml_tensor) callconv(.c) void {
     const chain = llama.sampler.core.ctxOf(Chain, smpl);
 
@@ -170,7 +170,7 @@ fn chainBackendAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*
     }
 }
 
-/// Ports `llama_sampler_chain_backend_apply` (llama-sampler.cpp:792 @b1b770d90).
+/// Ports `llama_sampler_chain_backend_apply` (llama-sampler.cpp:792 @171527522).
 fn chainBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data) callconv(.c) void {
     const chain = llama.sampler.core.ctxOf(Chain, smpl);
 
@@ -183,7 +183,7 @@ fn chainBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*l
     }
 }
 
-/// Ports `llama_sampler_chain_backend_set_input` (llama-sampler.cpp:812 @b1b770d90).
+/// Ports `llama_sampler_chain_backend_set_input` (llama-sampler.cpp:812 @171527522).
 fn chainBackendSetInput(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const chain = llama.sampler.core.ctxOf(Chain, smpl);
 
@@ -194,7 +194,7 @@ fn chainBackendSetInput(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callc
     }
 }
 
-/// Ports `llama_sampler_chain_backend_reset` (llama-sampler.cpp:826 @b1b770d90).
+/// Ports `llama_sampler_chain_backend_reset` (llama-sampler.cpp:826 @171527522).
 fn chainBackendReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const chain = llama.sampler.core.ctxOf(Chain, smpl);
 
@@ -204,7 +204,7 @@ fn chainBackendReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv
     }
 }
 
-/// Ports `llama_sampler_chain_copy_state` (llama-sampler.cpp:839 @b1b770d90).
+/// Ports `llama_sampler_chain_copy_state` (llama-sampler.cpp:839 @171527522).
 fn chainCopyState(src_smpl: [*c]const llama.impl.llama_c.struct_llama_sampler, dst_smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const src_chain = llama.sampler.core.ctxOf(Chain, src_smpl);
     const dst_chain = llama.sampler.core.ctxOf(Chain, dst_smpl);
@@ -223,7 +223,7 @@ fn chainCopyState(src_smpl: [*c]const llama.impl.llama_c.struct_llama_sampler, d
     dst_chain.n_sample = src_chain.n_sample;
 }
 
-/// Ports `llama_sampler_chain_i` (llama-sampler.cpp:856 @b1b770d90).
+/// Ports `llama_sampler_chain_i` (llama-sampler.cpp:856 @171527522).
 ///
 /// Compared by address in `llama_sampler_sample`, `llama_sampler_chain_get`
 /// and elsewhere, so it is a single `var`, never copied.
@@ -261,7 +261,7 @@ pub fn chainInit(params: llama.impl.llama_c.llama_sampler_chain_params) [*c]llam
     }));
 }
 
-/// Ports `llama_sampler_chain_init` (llama-sampler.cpp:871 @b1b770d90).
+/// Ports `llama_sampler_chain_init` (llama-sampler.cpp:871 @171527522).
 ///
 /// `params` is a one-byte struct received by value; see the file header.
 ///
@@ -274,7 +274,7 @@ pub fn llama_sampler_chain_init(params_bits: u8) callconv(.c) [*c]llama.impl.lla
     return chainInit(params);
 }
 
-/// Ports `llama_sampler_backend_n_nodes` (llama-sampler.cpp:886 @b1b770d90).
+/// Ports `llama_sampler_backend_n_nodes` (llama-sampler.cpp:886 @171527522).
 ///
 /// C++ linkage; exported under its mangled name. See the file header.
 ///
@@ -292,7 +292,7 @@ pub fn backendNNodes(sampler: [*c]const llama.impl.llama_c.struct_llama_sampler)
     return chain.n_nodes;
 }
 
-/// Ports `llama_sampler_sample` (llama-sampler.cpp:896 @b1b770d90).
+/// Ports `llama_sampler_sample` (llama-sampler.cpp:896 @171527522).
 ///
 /// Returns the token a backend sampler already picked, when there is one;
 /// otherwise builds the candidates from whatever the backend left -- sampled
@@ -370,7 +370,7 @@ pub fn llama_sampler_sample(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, c
     return token;
 }
 
-/// Ports `llama_sampler_chain_add` (llama-sampler.cpp:967 @b1b770d90).
+/// Ports `llama_sampler_chain_add` (llama-sampler.cpp:967 @171527522).
 ///
 /// Parameters:
 /// - `chain`: the chain; takes ownership of `smpl`.
@@ -382,7 +382,7 @@ pub fn llama_sampler_chain_add(chain: [*c]llama.impl.llama_c.struct_llama_sample
     p.samplers.append(std.heap.c_allocator, .{ .is_backend = false, .ptr = smpl }) catch llama.impl.abort(llama.sampler.core.src, 968, "out of memory");
 }
 
-/// Ports `llama_sampler_chain_get` (llama-sampler.cpp:975 @b1b770d90).
+/// Ports `llama_sampler_chain_get` (llama-sampler.cpp:975 @171527522).
 ///
 /// Parameters:
 /// - `chain`: the chain.
@@ -404,7 +404,7 @@ pub fn llama_sampler_chain_get(chain: [*c]llama.impl.llama_c.struct_llama_sample
     return p.samplers.items[@intCast(i)].ptr;
 }
 
-/// Ports `llama_sampler_chain_remove` (llama-sampler.cpp:997 @b1b770d90).
+/// Ports `llama_sampler_chain_remove` (llama-sampler.cpp:997 @171527522).
 ///
 /// Parameters:
 /// - `chain`: the chain.
@@ -423,7 +423,7 @@ pub fn llama_sampler_chain_remove(chain: [*c]llama.impl.llama_c.struct_llama_sam
     return result;
 }
 
-/// Ports `llama_sampler_chain_n` (llama-sampler.cpp:1010 @b1b770d90).
+/// Ports `llama_sampler_chain_n` (llama-sampler.cpp:1010 @171527522).
 ///
 /// Return: the number of samplers in the chain.
 pub fn llama_sampler_chain_n(chain: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) i32 {
@@ -431,7 +431,7 @@ pub fn llama_sampler_chain_n(chain: [*c]const llama.impl.llama_c.struct_llama_sa
     return @intCast(p.samplers.items.len);
 }
 
-/// Ports `llama_sampler_backend_begin` (llama-sampler.cpp:1424 @b1b770d90).
+/// Ports `llama_sampler_backend_begin` (llama-sampler.cpp:1424 @171527522).
 ///
 /// C++ linkage; exported under its mangled name. Starts a transaction for
 /// every transactional `dist` in the backend prefix: its scratch engine
@@ -460,7 +460,7 @@ pub fn backendBegin(sampler: [*c]llama.impl.llama_c.struct_llama_sampler) callco
     }
 }
 
-/// Ports `llama_sampler_copy` (llama-sampler.cpp:4295 @b1b770d90).
+/// Ports `llama_sampler_copy` (llama-sampler.cpp:4295 @171527522).
 ///
 /// Carries `src_smpl`'s state into `dst_smpl`: through `copy_state` where the
 /// type has one, otherwise by cloning and transplanting the clone's context.
@@ -489,7 +489,7 @@ pub fn llama_sampler_copy(src_smpl: [*c]const llama.impl.llama_c.struct_llama_sa
     llama.sampler.core.destroy(llama.impl.llama_c.struct_llama_sampler, tmp);
 }
 
-/// Ports `llama_sampler_get_seed` (llama-sampler.cpp:4323 @b1b770d90).
+/// Ports `llama_sampler_get_seed` (llama-sampler.cpp:4323 @171527522).
 ///
 /// Parameters:
 /// - `smpl`: the sampler.
@@ -522,7 +522,7 @@ pub fn llama_sampler_get_seed(smpl: [*c]const llama.impl.llama_c.struct_llama_sa
     return llama.impl.llama_c.LLAMA_DEFAULT_SEED;
 }
 
-/// Ports `llama_perf_sampler` (llama-sampler.cpp:4351 @b1b770d90).
+/// Ports `llama_perf_sampler` (llama-sampler.cpp:4351 @171527522).
 ///
 /// Parameters:
 /// - `chain`: a chain; anything else aborts.
@@ -543,7 +543,7 @@ pub fn llama_perf_sampler(chain: [*c]const llama.impl.llama_c.struct_llama_sampl
     return data;
 }
 
-/// Ports `llama_perf_sampler_print` (llama-sampler.cpp:4366 @b1b770d90).
+/// Ports `llama_perf_sampler_print` (llama-sampler.cpp:4366 @171527522).
 ///
 /// Return: nothing.
 pub fn llama_perf_sampler_print(chain: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
@@ -552,7 +552,7 @@ pub fn llama_perf_sampler_print(chain: [*c]const llama.impl.llama_c.struct_llama
     llama.impl.logInfo("%s:    samplers time = %10.2f ms / %5d runs\n", .{ "llama_perf_sampler_print", data.t_sample_ms, data.n_sample });
 }
 
-/// Ports `llama_perf_sampler_reset` (llama-sampler.cpp:4372 @b1b770d90).
+/// Ports `llama_perf_sampler_reset` (llama-sampler.cpp:4372 @171527522).
 ///
 /// Return: nothing.
 pub fn llama_perf_sampler_reset(chain: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {

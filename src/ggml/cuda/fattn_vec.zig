@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from the host half of
-//! `llama.cpp/ggml/src/ggml-cuda/fattn-vec.cuh` at v1.0.0 (`b1b770d90`).
+//! `llama.cpp/ggml/src/ggml-cuda/fattn-vec.cuh` at v1.1.0 (`171527522`).
 //! The kernel stays CUDA, one instantiation set per (K type, V type) in
 //! `template-instances/fattn-vec-instance-<K>-<V>.cu`, which every
 //! `ggml_cuda_flash_attn_ext_vec_case` is declared `extern` against.
@@ -12,7 +12,7 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `ggml_cuda_fattn_vec_get_nthreads_host` (fattn-vec.cuh:4 @b1b770d90).
+/// Ports `ggml_cuda_fattn_vec_get_nthreads_host` (fattn-vec.cuh:4 @171527522).
 fn getNthreadsHost(cc: c_int) c_int {
     _ = cc;
     return 128;
@@ -33,7 +33,9 @@ fn typeStem(comptime t: ggml.impl.ggml_c.enum_ggml_type) []const u8 {
     };
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_vec_case_impl` (fattn-vec.cuh:557 @b1b770d90).
+/// Ports `ggml_cuda_flash_attn_ext_vec_case_impl` (fattn-vec.cuh:557 @171527522).
+/// The C's `launch_fattn<D, cols_per_block, 1, char, char>`: K and V strides
+/// in bytes.
 fn vecCaseImpl(comptime D: comptime_int, comptime cols_per_block: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, comptime use_logit_softcap: bool, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const library = comptime std.fmt.comptimePrint("fattn-vec-instance-{s}-{s}", .{ typeStem(type_K), typeStem(type_V) });
     const cc = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
@@ -50,7 +52,7 @@ fn vecCaseImpl(comptime D: comptime_int, comptime cols_per_block: comptime_int, 
     const need_f16_K = type_K == ggml.impl.ggml_c.GGML_TYPE_F16;
     const need_f16_V = type_V == ggml.impl.ggml_c.GGML_TYPE_F16;
     const nbytes_shared: usize = 0;
-    ggml.cuda.fattn_common.launchFattn(library, D, cols_per_block, 1, ctx, dst, .{
+    ggml.cuda.fattn_common.launchFattn(library, D, cols_per_block, 1, u8, u8, ctx, dst, .{
         .kernel = fattn_kernel,
         .nwarps = nwarps,
         .nbytes_shared = nbytes_shared,
@@ -62,7 +64,7 @@ fn vecCaseImpl(comptime D: comptime_int, comptime cols_per_block: comptime_int, 
     });
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_vec_case` (fattn-vec.cuh:570 @b1b770d90).
+/// Ports `ggml_cuda_flash_attn_ext_vec_case` (fattn-vec.cuh:570 @171527522).
 pub fn vecCase(comptime D: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const KQV = dst;
     const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);

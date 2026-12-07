@@ -11,8 +11,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/granite-switch.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_granite_switch`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/granite-switch.cpp` at v1.1.0
+//! (`171527522`): `llama_model_granite_switch`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, its `graph` with
 //! `build_switched_lora_delta`, `build_switched_lora_mm`,
 //! `build_attention_layer` and `build_layer_ffn`, and the graph input
@@ -27,7 +27,7 @@ fn oom() noreturn {
 }
 
 /// Ports `llama_model_granite_switch`'s `load_arch_hparams`
-/// (models/granite-switch.cpp:5 @b1b770d90).
+/// (models/granite-switch.cpp:5 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -105,7 +105,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_granite_switch`'s `load_arch_tensors`
-/// (models/granite-switch.cpp:74 @b1b770d90).
+/// (models/granite-switch.cpp:74 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const gs = &self.granite_switch;
@@ -173,7 +173,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llm_graph_input_switch` (models/granite-switch.cpp:134
-/// @b1b770d90): the substituted token ids and the router's three signals,
+/// @171527522): the substituted token ids and the router's three signals,
 /// set from the batch's tokens.
 const InpSwitch = struct {
     /// I32 `[n_tokens]`: the adapter-substituted token ids.
@@ -188,7 +188,7 @@ const InpSwitch = struct {
     smodel: *const llama.model.Model,
 
     /// Ports `llm_graph_input_switch`'s `set_input`
-    /// (models/granite-switch.cpp:151 @b1b770d90). K's dimension 0 is
+    /// (models/granite-switch.cpp:151 @171527522). K's dimension 0 is
     /// `+gain` for an adapter token and `-gain` otherwise; the causal
     /// softmax then lets a single visible adapter token dominate, so the
     /// readback recovers its slot.
@@ -232,13 +232,13 @@ const InpSwitch = struct {
 };
 
 /// Ports `llama_model_granite_switch`'s `build_arch_graph`
-/// (models/granite-switch.cpp:188 @b1b770d90).
+/// (models/granite-switch.cpp:188 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports `llama_model_granite_switch`'s `graph`'s
-/// `build_switched_lora_delta` (models/granite-switch.cpp:194 @b1b770d90):
+/// `build_switched_lora_delta` (models/granite-switch.cpp:194 @171527522):
 /// the per-token switched LoRA delta `B_a*(A_a*x)`, the adapter chosen per
 /// token by `ids`. `cur` is `{n_in, n_tokens}` and `ids` `{n_tokens}`; the
 /// result is `{n_out, n_tokens}`.
@@ -259,7 +259,7 @@ fn buildSwitchedLoraDelta(b: *const llama.graph.Builder, lora_a: *llama.impl.lla
 }
 
 /// Ports `llama_model_granite_switch`'s `graph`'s `build_switched_lora_mm`
-/// (models/granite-switch.cpp:211 @b1b770d90): the base projection plus the
+/// (models/granite-switch.cpp:211 @171527522): the base projection plus the
 /// switched delta.
 fn buildSwitchedLoraMm(b: *const llama.graph.Builder, w: *llama.impl.llama_c.ggml_tensor, lora_a: *llama.impl.llama_c.ggml_tensor, lora_b: *llama.impl.llama_c.ggml_tensor, cur: *llama.impl.llama_c.ggml_tensor, ids: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     const base: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(b.ctx0, w, cur);
@@ -275,7 +275,7 @@ fn routerLane(b: *const llama.graph.Builder, sig1d: *llama.impl.llama_c.ggml_ten
 }
 
 /// Ports the constructor of `llama_model_granite_switch`'s `graph`
-/// (models/granite-switch.cpp:222 @b1b770d90).
+/// (models/granite-switch.cpp:222 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -383,7 +383,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports `llama_model_granite_switch`'s `graph`'s `build_attention_layer`
-/// (models/granite-switch.cpp:330 @b1b770d90): the fused QKV sliced, each
+/// (models/granite-switch.cpp:330 @171527522): the fused QKV sliced, each
 /// part plus its switched delta, and the output projection switched too.
 fn buildAttentionLayer(
     b: *const llama.graph.Builder,
@@ -446,7 +446,7 @@ fn buildAttentionLayer(
 }
 
 /// Ports `llama_model_granite_switch`'s `graph`'s `build_layer_ffn`
-/// (models/granite-switch.cpp:383 @b1b770d90): Granite's scaled residuals
+/// (models/granite-switch.cpp:383 @171527522): Granite's scaled residuals
 /// around a SwiGLU whose three projections are all switched.
 fn buildLayerFfn(b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, inpSA: *llama.impl.llama_c.ggml_tensor, adapter_ids: *llama.impl.llama_c.ggml_tensor, model: *const llama.model.Model, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;

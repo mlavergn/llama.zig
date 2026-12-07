@@ -4,7 +4,7 @@
 //!
 //! **Not a port of a file.** Each function here reproduces one Intel
 //! intrinsic that `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` or
-//! `arch/x86/repack.cpp` (v1.0.0, `b1b770d90`) calls, and is named after it
+//! `arch/x86/repack.cpp` (v1.1.0, `171527522`) calls, and is named after it
 //! with the leading underscore dropped: `_mm256_maddubs_epi16` is
 //! `mm256_maddubs_epi16`. The semantics are Intel's.
 //!
@@ -133,6 +133,7 @@ extern fn @"llvm.x86.avx2.permps"(m256, i32x8) callconv(sysv) m256;
 extern fn @"llvm.x86.sse3.hadd.ps"(m128, m128) callconv(sysv) m128;
 extern fn @"llvm.x86.avx.hadd.ps.256"(m256, m256) callconv(sysv) m256;
 extern fn @"llvm.x86.avx512.vpdpbusd.256"(i32x8, i8x32, i8x32) callconv(sysv) i32x8;
+extern fn @"llvm.x86.avx512.pmultishift.qb.256"(i8x32, i8x32) callconv(sysv) i8x32;
 
 // -----------------------------------------------------------------------------
 // VNNI
@@ -160,6 +161,21 @@ pub const has_avxvnniint8 = x86Has(.avxvnniint8);
 /// 32 bits -- **no** saturation, where `maddubs` saturates each pair to 16.
 pub inline fn mm256_dpbusd_epi32(src: m256i, a: m256i, b: m256i) m256i {
     return as(m256i, @"llvm.x86.avx512.vpdpbusd.256"(as(i32x8, src), as(i8x32, a), as(i8x32, b)));
+}
+
+/// `__AVX512VBMI__ && __AVX512VL__`: the 256-bit `vpmultishiftqb`.
+pub const has_avx512vbmi_vl = x86Has(.avx512vbmi) and x86Has(.avx512vl);
+
+/// `_mm256_multishift_epi64_epi8`: byte `j` of each 64-bit lane of the
+/// result is the eight bits of the same lane of `b` starting at bit
+/// `a[j] & 63`, wrapping around the lane.
+pub inline fn mm256_multishift_epi64_epi8(a: m256i, b: m256i) m256i {
+    return as(m256i, @"llvm.x86.avx512.pmultishift.qb.256"(as(i8x32, a), as(i8x32, b)));
+}
+
+/// `_mm256_broadcastq_epi64`: the low 64 bits of `a` in all four lanes.
+pub inline fn mm256_broadcastq_epi64(a: m128i) m256i {
+    return @splat(a[0]);
 }
 
 // -----------------------------------------------------------------------------
@@ -439,7 +455,7 @@ pub inline fn mm256_castsi256_si128(a: m256i) m128i {
     return .{ a[0], a[1] };
 }
 
-/// `MM256_SET_M128I` (arch/x86/quants.c:26 @b1b770d90) and
+/// `MM256_SET_M128I` (arch/x86/quants.c:26 @171527522) and
 /// `_mm256_set_m128i`: the first operand high, the second low.
 pub inline fn mm256_set_m128i(hi: m128i, lo: m128i) m256i {
     return .{ lo[0], lo[1], hi[0], hi[1] };

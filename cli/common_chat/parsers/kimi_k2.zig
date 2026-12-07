@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/kimi-k2.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/kimi-k2.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -46,7 +46,7 @@ const Build = struct {
         const generation_prompt = try b.literal(GEN_PROMPT);
 
         // Content only parser (no tools)
-        if (!self.has_tools or self.inputs.tool_choice == .none) {
+        if (!self.has_tools or self.inputs.tool_choice.mode == .none) {
             const x = try b.plus(try b.plus(generation_prompt, reasoning), try p.content(try b.rest()));
             return b.plus(x, end);
         }
@@ -58,7 +58,7 @@ const Build = struct {
         common_chat.parsers.foreachFunction(&self.inputs.tools, self, tool) catch |e| return common_chat.util.toPeg(e);
 
         // Tool calls section: <|tool_calls_section_begin|> tool_calls <|tool_calls_section_end|>
-        const min_calls: c_int = if (self.inputs.tool_choice == .required) 1 else 0;
+        const min_calls: c_int = if (self.inputs.tool_choice.mode == .required) 1 else 0;
         const max_calls: c_int = if (self.inputs.parallel_tool_calls) -1 else 1;
         // Use trigger_rule so grammar generator knows where to start generating rules
         const section_begin = try b.optional(try b.literal(SECTION_BEGIN));
@@ -99,7 +99,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_kimi_k2` (parsers/kimi-k2.cpp:5 @b1b770d90).
+/// Ports `common_chat_params_init_kimi_k2` (parsers/kimi-k2.cpp:5 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -121,7 +121,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
 
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const extract_reasoning = inputs.reasoning_format != .none;
-    const include_grammar = has_tools and inputs.tool_choice != .none;
+    const include_grammar = has_tools and inputs.tool_choice.mode != .none;
 
     data.thinking_start_tag = THINK_START;
     try data.thinking_end_tags.append(a, THINK_END);
@@ -142,7 +142,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = inputs.tool_choice == .auto;
+        data.grammar_lazy = inputs.tool_choice.mode == .auto;
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
         try data.addWordTrigger(a, "<|tool_call_begin|>");
     }

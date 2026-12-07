@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/nemotron-h-moe.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_nemotron_h_moe`'s `build_arch_graph` and its
+//! Ported from `llama.cpp/src/models/nemotron-h-moe.cpp` at v1.1.0
+//! (`171527522`): `llama_model_nemotron_h_moe`'s `build_arch_graph` and its
 //! `graph_mtp`. It reuses `llama_model_nemotron_h`'s loading and `graph`,
 //! in `nemotron_h.zig`.
 
@@ -14,7 +14,7 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `llama_model_nemotron_h_moe`'s `build_arch_graph`
-/// (models/nemotron-h-moe.cpp:3 @b1b770d90): the MTP draft head for that
+/// (models/nemotron-h-moe.cpp:3 @171527522): the MTP draft head for that
 /// graph type, Nemotron-H's graph otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -22,7 +22,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_nemotron_h_moe`'s `graph_mtp`
-/// (models/nemotron-h-moe.cpp:11 @b1b770d90): the MTP draft head.
+/// (models/nemotron-h-moe.cpp:11 @171527522): the MTP draft head.
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -131,9 +131,6 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
             .gating_op = .sigmoid,
             .probs_in = router_logits,
             .gate_up_exps = null,
-            .up_exps_s = layer.ffn_up_exps_s,
-            .gate_exps_s = null, // no gate
-            .down_exps_s = layer.ffn_down_exps_s,
         }, il);
         b.cb(moe_out, "mtp_ffn_moe_out", il);
 
@@ -149,7 +146,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_post_ffn", il);
 
     // The final head norm: the MTP head has its own LayerNorm.
-    llama.impl.assert(layer.nextn.shared_head_norm != null, "models/nemotron-h-moe.cpp", 139, "layer.nextn.shared_head_norm && \"NEMOTRON_H_MOE MTP: missing final head norm\"");
+    llama.impl.assert(layer.nextn.shared_head_norm != null, "models/nemotron-h-moe.cpp", 136, "layer.nextn.shared_head_norm && \"NEMOTRON_H_MOE MTP: missing final head norm\"");
     cur = b.buildNorm(cur, layer.nextn.shared_head_norm, null, .norm, -1);
 
     b.cb(cur, "h_nextn", -1);
@@ -162,7 +159,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     // The LM head.
     const head_w = layer.nextn.shared_head_head orelse model.output;
     const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
-    llama.impl.assert(head_w != null, "models/nemotron-h-moe.cpp", 152, "head_w != nullptr && \"NEMOTRON_H_MOE MTP requires an output projection\"");
+    llama.impl.assert(head_w != null, "models/nemotron-h-moe.cpp", 149, "head_w != nullptr && \"NEMOTRON_H_MOE MTP requires an output projection\"");
     cur = b.buildLoraMm(head_w.?, cur, head_s);
     b.cb(cur, "result_output", -1);
 

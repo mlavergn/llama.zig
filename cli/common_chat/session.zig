@@ -8,7 +8,7 @@
 //! members from `llama.cpp/common/chat.h` and `llama.cpp/common/chat.cpp`,
 //! and `common_sampling_add_preserved_tokens` and
 //! `common_sampling_add_grammar_triggers` from
-//! `llama.cpp/common/sampling.cpp` (llama.cpp v1.0.0, `b1b770d90`), which
+//! `llama.cpp/common/sampling.cpp` (llama.cpp v1.1.0, `171527522`), which
 //! the session's constructor calls. Those two live here because
 //! `tools_common` does not import this module; `tools/common/sampling.zig`
 //! has its own over its own sampling parameters. Each declaration names
@@ -30,8 +30,8 @@ const std = @import("std");
 const mod = @import("module.zig");
 const peg = @import("peg");
 
-/// Ports `common_sampling_add_preserved_tokens` (sampling.cpp:1055
-/// @b1b770d90): each string that is a single token in the vocabulary added
+/// Ports `common_sampling_add_preserved_tokens` (sampling.cpp:1063
+/// @171527522): each string that is a single token in the vocabulary added
 /// to `preserved`, a `std::set` kept sorted and unique.
 ///
 /// Parameters:
@@ -56,8 +56,8 @@ fn setInsert(a: std.mem.Allocator, set: *std.ArrayList(i32), id: i32) mod.except
     try set.insert(a, at, id);
 }
 
-/// Ports `common_sampling_add_grammar_triggers` (sampling.cpp:1065
-/// @b1b770d90): the triggers added to `out`, a trigger word that is a
+/// Ports `common_sampling_add_grammar_triggers` (sampling.cpp:1073
+/// @171527522): the triggers added to `out`, a trigger word that is a
 /// single token becoming a token trigger -- which must then be one of
 /// `preserved`.
 ///
@@ -91,13 +91,22 @@ pub fn addGrammarTriggers(a: std.mem.Allocator, out: *std.ArrayList(mod.params.G
     }
 }
 
-/// Ports `common_chat_session_params` (chat.h:397 @b1b770d90).
+/// Ports `common_chat_session_params` (chat.h:423 @171527522).
 pub const SessionParams = struct {
     echo: bool = false, // include the assistant prefill in the output when continuing a message
     debug: bool = false, // enable debug output for the PEG parser
+    /// tokenize the generation prompt when there is no vocab, for testing
+    tokenize: ?Tokenize = null,
+
+    /// The `std::function<common_chat_input(const std::string &)>`: `func`
+    /// called with `ctx`, its input allocated with `a`.
+    pub const Tokenize = struct {
+        ctx: ?*anyopaque,
+        func: *const fn (ctx: ?*anyopaque, a: std.mem.Allocator, text: []const u8) mod.exception.Error!mod.input.Input,
+    };
 };
 
-/// Ports `common_chat_session` (chat.h:402 @b1b770d90).
+/// Ports `common_chat_session` (chat.h:431 @171527522).
 pub const Session = struct {
     gpa: std.mem.Allocator,
     /// Everything the templates produced; never freed singly.
@@ -127,7 +136,7 @@ pub const Session = struct {
     templated: bool = false,
     finished: bool = false,
 
-    /// Ports `common_chat_session` (chat.h:404 @b1b770d90), the default
+    /// Ports `common_chat_session` (chat.h:433 @171527522), the default
     /// constructor: no template; feeding it parses content only.
     ///
     /// Return: owned by `gpa`; release with `deinit`.
@@ -145,7 +154,7 @@ pub const Session = struct {
         return self;
     }
 
-    /// Ports `common_chat_session` (chat.cpp:1888 @b1b770d90), the
+    /// Ports `common_chat_session` (chat.cpp:1981 @171527522), the
     /// constructor: the inputs applied through `tmpls`; with a vocabulary,
     /// the generation prompt tokenized, the preserved tokens and grammar
     /// triggers resolved and the message delimiters tokenized. When continuing a message and not
@@ -175,12 +184,16 @@ pub const Session = struct {
         self.thinking_ends = applied.thinking_end_tags;
 
         self.parser_format = applied.format;
-        self.parser_generation_prompt = if (vocab) |v|
-            try mod.input.tokenize(a, v, applied.generation_prompt)
-        else
-            try mod.input.Input.fromText(a, applied.generation_prompt);
         self.parser_debug = params.debug;
         self.parser_arena = applied.parser;
+
+        if (vocab) |v| {
+            self.parser_generation_prompt = try mod.input.tokenize(a, v, applied.generation_prompt);
+        } else if (params.tokenize) |t| {
+            self.parser_generation_prompt = try t.func(t.ctx, a, applied.generation_prompt);
+        } else {
+            self.parser_generation_prompt = try mod.input.Input.fromText(a, applied.generation_prompt);
+        }
 
         self.delimiters = applied.message_delimiters;
 
@@ -270,62 +283,62 @@ pub const Session = struct {
         };
     }
 
-    /// Ports `prompt` (chat.h:411 @b1b770d90).
+    /// Ports `prompt` (chat.h:440 @171527522).
     pub fn prompt(self: *const Session) *const mod.prompt.Prompt {
         return &self.prompt_parts;
     }
 
-    /// Ports `format` (chat.h:412 @b1b770d90).
+    /// Ports `format` (chat.h:441 @171527522).
     pub fn format(self: *const Session) mod.msg.Format {
         return self.parser_format;
     }
 
-    /// Ports `msg` (chat.h:413 @b1b770d90).
+    /// Ports `msg` (chat.h:442 @171527522).
     pub fn msg(self: *const Session) *const mod.msg.Msg {
         return &self.result;
     }
 
-    /// Ports `parser` (chat.h:414 @b1b770d90): null for the empty arena.
+    /// Ports `parser` (chat.h:443 @171527522): null for the empty arena.
     pub fn parser(self: *const Session) ?*const peg.Arena {
         return if (self.parser_arena) |*p| p else null;
     }
 
-    /// Ports `grammar` (chat.h:416 @b1b770d90).
+    /// Ports `grammar` (chat.h:445 @171527522).
     pub fn grammar(self: *const Session) []const u8 {
         return self.grammar_text;
     }
 
-    /// Ports `generation_prompt` (chat.h:417 @b1b770d90).
+    /// Ports `generation_prompt` (chat.h:446 @171527522).
     pub fn generationPrompt(self: *const Session) []const u8 {
         return self.generation_prompt_text;
     }
 
-    /// Ports `thinking_start_tag` (chat.h:418 @b1b770d90).
+    /// Ports `thinking_start_tag` (chat.h:447 @171527522).
     pub fn thinkingStartTag(self: *const Session) []const u8 {
         return self.thinking_start;
     }
 
-    /// Ports `thinking_end_tags` (chat.h:419 @b1b770d90).
+    /// Ports `thinking_end_tags` (chat.h:448 @171527522).
     pub fn thinkingEndTags(self: *const Session) []const []const u8 {
         return self.thinking_ends.items;
     }
 
-    /// Ports `additional_stops` (chat.h:420 @b1b770d90).
+    /// Ports `additional_stops` (chat.h:449 @171527522).
     pub fn additionalStops(self: *const Session) []const []const u8 {
         return self.stops.items;
     }
 
-    /// Ports `message_delimiters` (chat.h:422 @b1b770d90).
+    /// Ports `message_delimiters` (chat.h:451 @171527522).
     pub fn messageDelimiters(self: *const Session) *const mod.msg.MsgDelimiters {
         return &self.delimiters;
     }
 
-    /// Ports `has_template` (chat.h:426 @b1b770d90).
+    /// Ports `has_template` (chat.h:455 @171527522).
     pub fn hasTemplate(self: *const Session) bool {
         return self.templated;
     }
 
-    /// Ports `apply_sampling` (chat.cpp:1932 @b1b770d90): the grammar,
+    /// Ports `apply_sampling` (chat.cpp:2031 @171527522): the grammar,
     /// triggers, preserved tokens and generation prompt into a caller's
     /// `common_params_sampling`, nothing without a template.
     ///
@@ -355,23 +368,23 @@ pub const Session = struct {
         }
     }
 
-    /// Ports `feed` (chat.cpp:1945 @b1b770d90): `chunk` appended to the
+    /// Ports `feed` (chat.cpp:2044 @171527522): `chunk` appended to the
     /// reply, which is parsed as partial; the message is replaced only by a
     /// parse that is not empty.
     ///
     /// Return: the message, borrowed until the next `feed` or `finish`.
     pub fn feed(self: *Session, chunk: *const mod.input.Input) mod.exception.Error!*const mod.msg.Msg {
-        @import("llama").impl.assert(!self.finished, "common/chat.cpp", 1946, "!finished && \"feed() after finish()\"");
+        @import("llama").impl.assert(!self.finished, "common/chat.cpp", 2045, "!finished && \"feed() after finish()\"");
         try self.input.appendInput(chunk);
         return self.update(true);
     }
 
-    /// Ports `finish` (chat.cpp:1955 @b1b770d90): the last `chunk`, and the
+    /// Ports `finish` (chat.cpp:2054 @171527522): the last `chunk`, and the
     /// whole reply parsed as complete.
     ///
     /// Return: the message, borrowed until `deinit`.
     pub fn finish(self: *Session, chunk: ?*const mod.input.Input) mod.exception.Error!*const mod.msg.Msg {
-        @import("llama").impl.assert(!self.finished, "common/chat.cpp", 1956, "!finished && \"finish() called twice\"");
+        @import("llama").impl.assert(!self.finished, "common/chat.cpp", 2055, "!finished && \"finish() called twice\"");
         self.finished = true;
         if (chunk) |c| try self.input.appendInput(c);
         return self.update(false);

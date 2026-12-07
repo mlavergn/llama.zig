@@ -8,7 +8,7 @@
 //! - `llama.cpp/src/llama-model.h` -- `llama_meta_device_get_split_state_userdata`
 //! - `llama.cpp/src/llama-model.cpp` -- `llama_meta_device_get_split_state`
 //!
-//! All at v1.0.0 (`b1b770d90`).
+//! All at v1.1.0 (`171527522`).
 //!
 //! # Gating
 //!
@@ -22,8 +22,8 @@ const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_meta_device_get_split_state_userdata` (llama-model.h:693
-/// @b1b770d90).
+/// Ports `llama_meta_device_get_split_state_userdata` (llama-model.h:748
+/// @171527522).
 pub const Userdata = extern struct {
     n_devices: usize = 0,
     model: ?*const mod.model.Model = null,
@@ -67,6 +67,9 @@ const pattern_sources = [_][]const u8{
     "cache_r_l\\d*", // r_cache
     "cache_ple_r_l\\d*", // ple_r_cache
     "cache_s_l\\d*", // s_cache
+    "cache_spk_l\\d*", // spk_cache
+    "cache_spv_l\\d*", // spv_cache
+    "cache_spgb_l\\d*", // spgb_cache
     "blk\\.\\d*\\.ssm_conv1d.weight", // ssm_conv1d
     "blk\\.\\d*\\.ssm_out.weight", // ssm_out_weight
     "blk\\.\\d*\\.ssm_conv1d_(q|k|v)\\.weight", // kda_conv1d
@@ -117,6 +120,9 @@ const P = enum(u8) {
     r_cache,
     ple_r_cache,
     s_cache,
+    spk_cache,
+    spv_cache,
+    spgb_cache,
     ssm_conv1d,
     ssm_out_weight,
     kda_conv1d,
@@ -173,7 +179,7 @@ const Ctx = struct {
     }
 };
 
-/// `tensor_config` (llama-model.cpp:474 @b1b770d90).
+/// `tensor_config` (llama-model.cpp:498 @171527522).
 const TensorConfig = struct {
     axis: c_uint,
     tensor_axis_0: *const mod.impl.llama_c.ggml_tensor,
@@ -191,8 +197,8 @@ fn stoull(s: []const u8) u64 {
     // nothing catches either throw: the process terminates
     return switch (stdlib.num.stoull(s)) {
         .ok => |v| v,
-        .no_conversion => mod.impl.abort("llama-model.cpp", 504, "terminating due to uncaught exception of type std::invalid_argument: stoull: no conversion"),
-        .out_of_range => mod.impl.abort("llama-model.cpp", 504, "terminating due to uncaught exception of type std::out_of_range: stoull: out of range"),
+        .no_conversion => mod.impl.abort("llama-model.cpp", 528, "terminating due to uncaught exception of type std::invalid_argument: stoull: no conversion"),
+        .out_of_range => mod.impl.abort("llama-model.cpp", 528, "terminating due to uncaught exception of type std::out_of_range: stoull: out of range"),
     };
 }
 
@@ -203,7 +209,7 @@ fn lcm(a: i64, b: i64) i64 {
     return @intCast(aa / std.math.gcd(aa, bb) * bb);
 }
 
-/// The `get_tensor_config_impl` lambda (llama-model.cpp:483 @b1b770d90).
+/// The `get_tensor_config_impl` lambda (llama-model.cpp:507 @171527522).
 fn configImpl(cx: *const Ctx, axis: c_uint, suffix: []const u8, suffix_fallback: []const u8) TensorConfig {
     const hparams = &cx.model.hparams;
     const n_devices = cx.ud.n_devices;
@@ -229,14 +235,14 @@ fn configImpl(cx: *const Ctx, axis: c_uint, suffix: []const u8, suffix_fallback:
     var rotation: usize = 0;
     const name = cx.name;
     if (name.len >= 4 and std.mem.eql(u8, name[0..4], "blk.")) {
-        const length_prefix = std.mem.indexOfScalarPos(u8, name, 4, '.') orelse mod.impl.abort("llama-model.cpp", 502, "GGML_ASSERT(length_prefix != std::string::npos) failed");
+        const length_prefix = std.mem.indexOfScalarPos(u8, name, 4, '.') orelse mod.impl.abort("llama-model.cpp", 526, "GGML_ASSERT(length_prefix != std::string::npos) failed");
         prefix = name[0 .. length_prefix + 1];
         il = @truncate(stoull(name[4..@min(name.len, 4 + length_prefix)]));
         const is_attn = name.len >= prefix.len + 5 and std.mem.eql(u8, name[prefix.len .. prefix.len + 5], "attn_");
         // attention heads must be on the same device as the KV of the source layer
         rotation = getIlEff(hparams, if (is_attn) hparams.kvSource(il) else il) % n_devices;
     } else if (name.len >= 6 and std.mem.eql(u8, name[0..6], "cache_")) {
-        const layer_index_start = std.mem.indexOfPos(u8, name, 6, "_l") orelse mod.impl.abort("llama-model.cpp", 510, "GGML_ASSERT(layer_index_start != std::string::npos) failed");
+        const layer_index_start = std.mem.indexOfPos(u8, name, 6, "_l") orelse mod.impl.abort("llama-model.cpp", 534, "GGML_ASSERT(layer_index_start != std::string::npos) failed");
         il = @truncate(stoull(name[layer_index_start + 2 ..]));
         prefix = std.fmt.bufPrint(&prefix_buf, "blk.{d}.", .{il}) catch unreachable;
         rotation = getIlEff(hparams, il) % n_devices;
@@ -254,15 +260,15 @@ fn configImpl(cx: *const Ctx, axis: c_uint, suffix: []const u8, suffix_fallback:
         tensor_axis_0 = cx.model.getTensor(full);
     }
     if (tensor_axis_0 == null) {
-        mod.impl.assert(suffix_fallback.len != 0, "llama-model.cpp", 520, "!suffix_fallback.empty()");
+        mod.impl.assert(suffix_fallback.len != 0, "llama-model.cpp", 544, "!suffix_fallback.empty()");
         const full = std.fmt.bufPrint(&nb, "{s}{s}", .{ prefix, suffix_fallback }) catch unreachable;
         tensor_axis_0 = cx.model.getTensor(full);
     }
-    mod.impl.assert(tensor_axis_0 != null, "llama-model.cpp", 523, "tensor_axis_0 != nullptr");
+    mod.impl.assert(tensor_axis_0 != null, "llama-model.cpp", 547, "tensor_axis_0 != nullptr");
     return .{ .axis = axis, .tensor_axis_0 = tensor_axis_0.?, .il = il, .rotation = rotation };
 }
 
-/// The `get_tensor_config` lambda (llama-model.cpp:527 @b1b770d90).
+/// The `get_tensor_config` lambda (llama-model.cpp:551 @171527522).
 fn tensorConfig(cx: *const Ctx) TensorConfig {
     if (cx.model.arch == .hrm_text or cx.model.arch == .metis16) {
         // aliased cache slots cannot satisfy the meta-split invariants, so replicate all tensors
@@ -280,7 +286,11 @@ fn tensorConfig(cx: *const Ctx) TensorConfig {
         if (cx.m(.kv_cache)) return configImpl(cx, axis_mirrored, "", "");
         if (cx.m(.attn_q_b_weight) or cx.m(.kda_gate_b) or cx.m(.ssm_beta)) return configImpl(cx, axis_1, "attn_output.weight", "");
         if (cx.m(.attn_kv_b_weight) or cx.m(.kda_conv1d)) return configImpl(cx, axis_2, "attn_output.weight", "");
-        if (cx.m(.ssm_dt) or cx.m(.ssm_a) or cx.m(.r_cache) or cx.m(.s_cache)) return configImpl(cx, axis_0, "attn_output.weight", "");
+        if (cx.m(.ssm_dt) or cx.m(.ssm_a) or cx.m(.r_cache) or cx.m(.s_cache) or
+            cx.m(.spk_cache) or cx.m(.spv_cache) or cx.m(.spgb_cache))
+        {
+            return configImpl(cx, axis_0, "attn_output.weight", "");
+        }
     }
     if (cx.is_dsv4 or cx.is_glm5_next) {
         if (cx.m(.ffn_up_shexp_weight) or cx.m(.ffn_gate_shexp_weight)) return configImpl(cx, axis_1, "ffn_down_shexp.weight", "");
@@ -309,7 +319,7 @@ fn tensorConfig(cx: *const Ctx) TensorConfig {
     if (cx.m(.attn_gate_weight)) return configImpl(cx, axis_1, "attn_output.weight", "ssm_out.weight");
     if (cx.m(.ssm_dt) or cx.m(.ssm_a)) return configImpl(cx, axis_0, "ssm_out.weight", "");
     if (cx.m(.ssm_alpha) or cx.m(.ssm_beta) or cx.m(.ssm_beta_alpha) or cx.m(.ssm_beta_alpha_cat)) return configImpl(cx, axis_1, "ssm_out.weight", "");
-    if (cx.m(.r_cache) or cx.m(.s_cache)) {
+    if (cx.m(.r_cache) or cx.m(.s_cache) or cx.m(.spk_cache) or cx.m(.spv_cache) or cx.m(.spgb_cache)) {
         if (cx.model.arch == .lfm2 or cx.model.arch == .lfm2moe or cx.model.arch == .lfm3) {
             // The LFM2 shortconv block runs fully mirrored, its conv state too.
             return configImpl(cx, axis_mirrored, "", "");
@@ -333,7 +343,7 @@ fn tensorConfig(cx: *const Ctx) TensorConfig {
         return configImpl(cx, axis_1, "", "");
     }
     if (cx.m(.output_bias)) {
-        mod.impl.assert(cx.model.getTensor("output.weight") != null, "llama-model.cpp", 671, "output_weight != nullptr");
+        mod.impl.assert(cx.model.getTensor("output.weight") != null, "llama-model.cpp", 699, "output_weight != nullptr");
         return configImpl(cx, axis_0, "", "");
     }
 
@@ -346,7 +356,7 @@ fn segs(out: *[max_segments]Segment, list: []const Segment) usize {
     return list.len;
 }
 
-/// The `get_split_segments` lambda (llama-model.cpp:680 @b1b770d90): a
+/// The `get_split_segments` lambda (llama-model.cpp:708 @171527522): a
 /// model's fused tensors in their segments.
 fn splitSegments(cx: *const Ctx, axis: usize, il: u32, out: *[max_segments]Segment) usize {
     const hparams = &cx.model.hparams;
@@ -354,18 +364,32 @@ fn splitSegments(cx: *const Ctx, axis: usize, il: u32, out: *[max_segments]Segme
     const a = cx.model.arch;
     if (cx.is_glm5_next and cx.m(.r_cache)) {
         // the conv state holds the q, k and v windows one after the other
-        const conv_state_size: i64 = (hparams.ssm_d_conv -% 1) *% hparams.nHead(il) *% hparams.n_embd_head_kda;
-        mod.impl.assert(t.ne[axis] == 3 * conv_state_size, "llama-model.cpp", 684, "tensor->ne[axis] == 3*conv_state_size");
+        const d_inner: i64 = hparams.nHead(il) *% hparams.n_embd_head_kda;
+        const conv_state_size: i64 = (@as(i64, hparams.ssm_d_conv) - 1) * d_inner;
+        if (t.ne[axis] != 3 * conv_state_size) {
+            // replay: q, k and v histories [d_inner, window + pending],
+            // every column is a block of heads
+            mod.impl.assert(@rem(t.ne[axis], 3 * d_inner) == 0, "llama-model.cpp", 715, "tensor->ne[axis] % (3*d_inner) == 0");
+            return segs(out, &.{.{ .ne = d_inner, .nr = @truncate(@as(u64, @bitCast(@divTrunc(t.ne[axis], d_inner)))) }});
+        }
         return segs(out, &.{.{ .ne = conv_state_size, .nr = 3 }});
     }
-    if (a == .qwen3next or a == .qwen35 or a == .qwen35moe or a == .clef or a == .clover_moe or a == .qwen4exp) {
+    if (cx.is_glm5_next and (cx.m(.spk_cache) or cx.m(.spv_cache) or cx.m(.spgb_cache))) {
+        // replay pending inputs, per token: k [S_k, H], v [S_v, H], then the
+        // gates [S_v, H] and the betas (in element 0)
+        const d_inner: i64 = hparams.nHead(il) *% hparams.n_embd_head_kda;
+        mod.impl.assert(@rem(t.ne[axis], d_inner) == 0, "llama-model.cpp", 724, "tensor->ne[axis] % d_inner == 0");
+        return segs(out, &.{.{ .ne = d_inner, .nr = @truncate(@as(u64, @bitCast(@divTrunc(t.ne[axis], d_inner)))) }});
+    }
+    // zonos3 has the qwen35 GDN layout, its attention layers have no fused qkv
+    if (a == .qwen3next or a == .qwen35 or a == .qwen35moe or a == .clef or a == .clover_moe or a == .qwen4exp or a == .zonos3) {
         // Fused full attention layers with Q gate tensors, which need
         // n_embd doubled.
         if (!hparams.isRecr(il) and (cx.m(.qkv_weight) or cx.m(.qkv_bias))) {
             const n_embd: i64 = hparams.nHead(il) *% hparams.nEmbdHeadK(il) *% 2;
             const n_embd_gqa: i64 = hparams.nEmbdVGqa(il);
-            mod.impl.assert(hparams.nEmbdKGqa(il) == n_embd_gqa, "llama-model.cpp", 695, "hparams.n_embd_k_gqa(il) == n_embd_gqa");
-            mod.impl.assert(t.ne[axis] == n_embd + 2 * n_embd_gqa, "llama-model.cpp", 696, "tensor->ne[axis] == n_embd + 2*n_embd_gqa");
+            mod.impl.assert(hparams.nEmbdKGqa(il) == n_embd_gqa, "llama-model.cpp", 736, "hparams.n_embd_k_gqa(il) == n_embd_gqa");
+            mod.impl.assert(t.ne[axis] == n_embd + 2 * n_embd_gqa, "llama-model.cpp", 737, "tensor->ne[axis] == n_embd + 2*n_embd_gqa");
             return segs(out, &.{ .{ .ne = n_embd, .nr = 1 }, .{ .ne = n_embd_gqa, .nr = 2 } });
         }
 
@@ -382,35 +406,59 @@ fn splitSegments(cx: *const Ctx, axis: usize, il: u32, out: *[max_segments]Segme
         // on the scale of K.
         if (a == .qwen3next) {
             if (cx.m(.qkv_weight) or cx.m(.ssm_conv1d)) {
-                mod.impl.assert(t.ne[axis] == 2 * key_dim + value_dim, "llama-model.cpp", 712, "tensor->ne[axis] == 2*key_dim + value_dim");
+                mod.impl.assert(t.ne[axis] == 2 * key_dim + value_dim, "llama-model.cpp", 753, "tensor->ne[axis] == 2*key_dim + value_dim");
                 return segs(out, &.{ .{ .ne = key_dim, .nr = 2 }, .{ .ne = value_dim, .nr = 1 } });
             }
-            if (cx.m(.r_cache)) return segs(out, &.{ .{ .ne = key_dim * d_conv_1, .nr = 2 }, .{ .ne = value_dim * d_conv_1, .nr = 1 } });
+            if (cx.m(.r_cache)) {
+                // the replay layouts need the Qwen 3.5 pattern, llama_context
+                // keeps Qwen 3 Next on snapshots
+                mod.impl.assert(t.ne[axis] == (2 * key_dim + value_dim) * d_conv_1, "llama-model.cpp", 758, "tensor->ne[axis] == (2*key_dim + value_dim) * (hparams.ssm_d_conv - 1)");
+                return segs(out, &.{ .{ .ne = key_dim * d_conv_1, .nr = 2 }, .{ .ne = value_dim * d_conv_1, .nr = 1 } });
+            }
         } else {
             const head_ratio = @divTrunc(n_v_heads, n_k_heads);
             const hr: u32 = @truncate(@as(u64, @bitCast(head_ratio)));
             if (cx.m(.qkv_gate_weight)) {
-                mod.impl.assert(t.ne[axis] == 2 * key_dim + 2 * value_dim, "llama-model.cpp", 721, "tensor->ne[axis] == 2*key_dim + 2*value_dim");
+                mod.impl.assert(t.ne[axis] == 2 * key_dim + 2 * value_dim, "llama-model.cpp", 764, "tensor->ne[axis] == 2*key_dim + 2*value_dim");
                 return segs(out, &.{.{ .ne = key_dim, .nr = 2 +% 2 *% hr }});
             }
             if (cx.m(.ssm_beta_alpha_cat)) {
-                mod.impl.assert(t.ne[axis] == 2 * n_v_heads, "llama-model.cpp", 725, "tensor->ne[axis] == 2*n_v_heads");
+                mod.impl.assert(t.ne[axis] == 2 * n_v_heads, "llama-model.cpp", 768, "tensor->ne[axis] == 2*n_v_heads");
                 return segs(out, &.{.{ .ne = n_k_heads, .nr = 2 *% hr }});
             }
             if (cx.m(.qkv_weight) or cx.m(.ssm_conv1d)) {
-                mod.impl.assert(t.ne[axis] == 2 * key_dim + value_dim, "llama-model.cpp", 729, "tensor->ne[axis] == 2*key_dim + value_dim");
+                mod.impl.assert(t.ne[axis] == 2 * key_dim + value_dim, "llama-model.cpp", 772, "tensor->ne[axis] == 2*key_dim + value_dim");
                 return segs(out, &.{.{ .ne = key_dim, .nr = 2 +% hr }});
             }
-            if (cx.m(.attn_gate_weight) or cx.m(.ssm_out_weight)) return segs(out, &.{.{ .ne = key_dim, .nr = hr }});
+            if ((hparams.isRecr(il) and cx.m(.attn_gate_weight)) or cx.m(.ssm_out_weight)) return segs(out, &.{.{ .ne = key_dim, .nr = hr }});
             if (cx.m(.ssm_dt) or cx.m(.ssm_a) or cx.m(.ssm_alpha) or cx.m(.ssm_beta)) return segs(out, &.{.{ .ne = n_k_heads, .nr = hr }});
-            if (cx.m(.r_cache)) return segs(out, &.{.{ .ne = key_dim * d_conv_1, .nr = 2 +% hr }});
+            if (cx.m(.r_cache)) {
+                const n_conv_ch = 2 * key_dim + value_dim;
+                if (t.ne[axis] != n_conv_ch * d_conv_1) {
+                    // replay: [channels, window + pending] per cell, every
+                    // column is a q, k, v block
+                    mod.impl.assert(@rem(t.ne[axis], n_conv_ch) == 0, "llama-model.cpp", 786, "tensor->ne[axis] % n_conv_ch == 0");
+                    return segs(out, &.{.{ .ne = key_dim, .nr = @truncate(@as(u64, @bitCast((2 + head_ratio) * @divTrunc(t.ne[axis], n_conv_ch)))) }});
+                }
+                return segs(out, &.{.{ .ne = key_dim * d_conv_1, .nr = 2 +% hr }});
+            }
             if (cx.m(.s_cache)) return segs(out, &.{.{ .ne = n_k_heads * head_v_dim * head_v_dim, .nr = hr }});
+            // replay pending inputs, per token: k [S_k, H_k], v [S_v, H_v],
+            // then the gates and betas [H_v]
+            if (cx.m(.spk_cache) or cx.m(.spv_cache)) {
+                mod.impl.assert(@rem(t.ne[axis], key_dim) == 0, "llama-model.cpp", 796, "tensor->ne[axis] % key_dim == 0");
+                return segs(out, &.{.{ .ne = key_dim, .nr = @truncate(@as(u64, @bitCast(@divTrunc(t.ne[axis], key_dim)))) }});
+            }
+            if (cx.m(.spgb_cache)) {
+                mod.impl.assert(@rem(t.ne[axis], n_k_heads) == 0, "llama-model.cpp", 800, "tensor->ne[axis] % n_k_heads == 0");
+                return segs(out, &.{.{ .ne = n_k_heads, .nr = @truncate(@as(u64, @bitCast(@divTrunc(t.ne[axis], n_k_heads)))) }});
+            }
         }
 
         // The FFN is the same for both.
         if (cx.m(.ffn_gate_up_weight)) {
             const n_ff_exp: i64 = hparams.nFfExp(il);
-            mod.impl.assert(t.ne[axis] == 2 * n_ff_exp, "llama-model.cpp", 750, "tensor->ne[axis] == 2*n_ff_exp");
+            mod.impl.assert(t.ne[axis] == 2 * n_ff_exp, "llama-model.cpp", 808, "tensor->ne[axis] == 2*n_ff_exp");
             return segs(out, &.{.{ .ne = n_ff_exp, .nr = 2 }});
         }
         return segs(out, &.{.{ .ne = t.ne[axis], .nr = 1 }});
@@ -420,7 +468,7 @@ fn splitSegments(cx: *const Ctx, axis: usize, il: u32, out: *[max_segments]Segme
         const n_embd_q: i64 = hparams.nHead(il) *% hparams.nEmbdHeadK(il);
         const n_embd_k: i64 = hparams.nEmbdKGqa(il);
         const n_embd_v: i64 = hparams.nEmbdVGqa(il);
-        mod.impl.assert(t.ne[axis] == n_embd_q + n_embd_k + n_embd_v, "llama-model.cpp", 760, "tensor->ne[axis] == n_embd_q + n_embd_k + n_embd_v");
+        mod.impl.assert(t.ne[axis] == n_embd_q + n_embd_k + n_embd_v, "llama-model.cpp", 818, "tensor->ne[axis] == n_embd_q + n_embd_k + n_embd_v");
         if (n_embd_k == n_embd_v) {
             return segs(out, &.{ .{ .ne = n_embd_q, .nr = 1 }, .{ .ne = n_embd_k, .nr = 2 } });
         }
@@ -436,7 +484,7 @@ fn splitSegments(cx: *const Ctx, axis: usize, il: u32, out: *[max_segments]Segme
     }
     if (cx.m(.ffn_gate_up_weight)) {
         const n_ff_exp: i64 = hparams.nFfExp(il);
-        mod.impl.assert(t.ne[axis] == 2 * n_ff_exp, "llama-model.cpp", 778, "tensor->ne[axis] == 2*n_ff_exp");
+        mod.impl.assert(t.ne[axis] == 2 * n_ff_exp, "llama-model.cpp", 836, "tensor->ne[axis] == 2*n_ff_exp");
         return segs(out, &.{.{ .ne = n_ff_exp, .nr = 2 }});
     }
     return segs(out, &.{.{ .ne = t.ne[axis], .nr = 1 }});
@@ -446,7 +494,7 @@ fn fill(out: *[max_segments]i64, n: usize, v: i64) void {
     for (out[0..n]) |*g| g.* = v;
 }
 
-/// The `get_split_granularity` lambda (llama-model.cpp:784 @b1b770d90).
+/// The `get_split_granularity` lambda (llama-model.cpp:842 @171527522).
 fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, out: *[max_segments]i64) void {
     const hparams = &cx.model.hparams;
     const t = cx.tensor;
@@ -461,7 +509,13 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
             return fill(out, n_segments, granularity_qkv);
         }
         if (cx.m(.ssm_a) or cx.m(.ssm_beta)) return fill(out, n_segments, @divTrunc(granularity_qkv, head_dim));
-        if (cx.m(.r_cache)) return fill(out, n_segments, granularity_qkv * (@as(i64, hparams.ssm_d_conv) - 1));
+        if (cx.m(.r_cache)) {
+            // replay: channels first, each segment is a single conv column
+            const conv_state_size: i64 = (@as(i64, hparams.ssm_d_conv) - 1) * hparams.nHead(il) * head_dim;
+            const replay = t.ne[0] != 3 * conv_state_size;
+            return fill(out, n_segments, granularity_qkv * (if (replay) 1 else @as(i64, hparams.ssm_d_conv) - 1));
+        }
+        if (cx.m(.spk_cache) or cx.m(.spv_cache) or cx.m(.spgb_cache)) return fill(out, n_segments, granularity_qkv);
         if (cx.m(.s_cache)) return fill(out, n_segments, granularity_qkv * head_dim);
     } else if (cx.is_glm5_next) {
         // MLA, each device holds whole heads; an even number of heads per
@@ -483,8 +537,16 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
             return fill(out, n_segments, @divTrunc(granularity_qkv, head_dim));
         }
         if (cx.m(.ssm_beta_alpha)) return fill(out, n_segments, 2 * @divTrunc(granularity_qkv, head_dim));
-        if (cx.m(.r_cache)) return fill(out, n_segments, granularity_qkv * (@as(i64, hparams.ssm_d_conv) - 1));
+        if (cx.m(.r_cache)) {
+            // replay: [channels, window + pending], each segment is a single
+            // conv column
+            const n_conv_ch: i64 = 2 * @as(i64, hparams.ssm_n_group) * hparams.ssm_d_state + hparams.ssm_d_inner;
+            const replay = t.ne[0] != n_conv_ch * (@as(i64, hparams.ssm_d_conv) - 1);
+            return fill(out, n_segments, granularity_qkv * (if (replay) 1 else @as(i64, hparams.ssm_d_conv) - 1));
+        }
         if (cx.m(.s_cache)) return fill(out, n_segments, granularity_qkv * head_dim);
+        if (cx.m(.spk_cache) or cx.m(.spv_cache)) return fill(out, n_segments, granularity_qkv);
+        if (cx.m(.spgb_cache)) return fill(out, n_segments, @divTrunc(granularity_qkv, head_dim));
     } else {
         // Regular attention.
         const n_gqa: u32 = hparams.nGqa(il);
@@ -498,12 +560,12 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
         const granularity_q = lcm(n_embd_q, blck_size_perf);
         const granularity_head = @divTrunc(granularity_q, @as(i64, hparams.nEmbdHeadK(il)));
         if (cx.m(.attn_gate_bias)) {
-            mod.impl.assert(n_segments == 1, "llama-model.cpp", 856, "segments.size() == 1");
+            mod.impl.assert(n_segments == 1, "llama-model.cpp", 930, "segments.size() == 1");
             out[0] = granularity_head;
             return;
         }
         if (cx.m(.attn_sinks)) {
-            mod.impl.assert(n_segments == 1, "llama-model.cpp", 860, "segments.size() == 1");
+            mod.impl.assert(n_segments == 1, "llama-model.cpp", 934, "segments.size() == 1");
             if (cx.is_dsv4) {
                 out[0] = hparams.nHead(il) / hparams.dsv4_o_group_count;
                 return;
@@ -514,27 +576,27 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
 
         if (cx.is_dsv4) {
             if (cx.m(.attn_q_b_weight)) {
-                mod.impl.assert(n_segments == 1, "llama-model.cpp", 869, "segments.size() == 1");
+                mod.impl.assert(n_segments == 1, "llama-model.cpp", 943, "segments.size() == 1");
                 // The grouped output projection needs whole groups of heads.
                 const n_head_group: i64 = hparams.nHead(il) / hparams.dsv4_o_group_count;
                 out[0] = n_head_group * hparams.nEmbdHeadK(il);
                 return;
             }
             if (cx.m(.attn_out_a_weight)) {
-                mod.impl.assert(n_segments == 1, "llama-model.cpp", 875, "segments.size() == 1");
+                mod.impl.assert(n_segments == 1, "llama-model.cpp", 949, "segments.size() == 1");
                 out[0] = 1;
                 return;
             }
             if (cx.m(.attn_out_b_weight)) {
-                mod.impl.assert(n_segments == 1, "llama-model.cpp", 879, "segments.size() == 1");
+                mod.impl.assert(n_segments == 1, "llama-model.cpp", 953, "segments.size() == 1");
                 // The boundaries align with wo_a's per-group split.
-                mod.impl.assert(@rem(@as(i64, hparams.dsv4_o_lora_rank), blck_size) == 0, "llama-model.cpp", 881, "hparams.dsv4_o_lora_rank % blck_size == 0");
+                mod.impl.assert(@rem(@as(i64, hparams.dsv4_o_lora_rank), blck_size) == 0, "llama-model.cpp", 955, "hparams.dsv4_o_lora_rank % blck_size == 0");
                 out[0] = hparams.dsv4_o_lora_rank;
                 return;
             }
         }
         if (cx.m(.q_weight) or cx.m(.q_bias)) {
-            mod.impl.assert(n_segments == 1, "llama-model.cpp", 886, "segments.size() == 1");
+            mod.impl.assert(n_segments == 1, "llama-model.cpp", 960, "segments.size() == 1");
             // Q gate tensors double the granularity.
             const a = cx.model.arch;
             if (a == .qwen3next or a == .qwen35 or a == .qwen35moe or a == .clef or a == .clover_moe or a == .qwen4exp) {
@@ -545,12 +607,12 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
             return;
         }
         if (cx.m(.attn_out_weight)) {
-            mod.impl.assert(n_segments == 1, "llama-model.cpp", 896, "segments.size() == 1");
+            mod.impl.assert(n_segments == 1, "llama-model.cpp", 970, "segments.size() == 1");
             out[0] = granularity_head * hparams.nEmbdHeadV(il);
             return;
         }
         if (cx.m(.attn_gate_weight)) {
-            mod.impl.assert(n_segments == 1, "llama-model.cpp", 900, "segments.size() == 1");
+            mod.impl.assert(n_segments == 1, "llama-model.cpp", 974, "segments.size() == 1");
             out[0] = if (t.ne[1] == hparams.nHead(il)) granularity_head else granularity_q;
             return;
         }
@@ -561,7 +623,7 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
         // three stay in step per device.
         const granularity_v = @divTrunc(granularity_kv, @as(i64, hparams.nEmbdHeadK(il))) * hparams.nEmbdHeadV(il);
         if (cx.m(.kv_weight) or cx.m(.v_exps_weight) or cx.m(.kv_bias) or cx.m(.kv_cache)) {
-            mod.impl.assert(n_segments == 1, "llama-model.cpp", 916, "segments.size() == 1");
+            mod.impl.assert(n_segments == 1, "llama-model.cpp", 990, "segments.size() == 1");
             const is_v = std.mem.indexOf(u8, cx.name, "attn_v") != null or std.mem.indexOf(u8, cx.name, "cache_v") != null;
             out[0] = if (is_v) granularity_v else granularity_kv;
             return;
@@ -582,7 +644,7 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
                 out[2] = granularity_v;
                 return;
             }
-            mod.impl.assert(n_segments == 2, "llama-model.cpp", 931, "segments.size() == 2");
+            mod.impl.assert(n_segments == 2, "llama-model.cpp", 1005, "segments.size() == 2");
             out[0] = granularity_q;
             out[1] = granularity_kv;
             return;
@@ -595,7 +657,7 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
         cx.m(.ffn_gate_shexp_weight) or cx.m(.ffn_down_shexp_weight))
     {
         const blck_size_perf = lcm(blck_size, 128);
-        mod.impl.assert(n_segments == 1, "llama-model.cpp", 945, "segments.size() == 1");
+        mod.impl.assert(n_segments == 1, "llama-model.cpp", 1019, "segments.size() == 1");
         out[0] = blck_size_perf;
         return;
     }
@@ -603,7 +665,7 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
     // Unreachable in the C++ too: `attn_gate.weight` returns from the
     // recurrent or the regular attention arm above, on every layer.
     if (cx.model.arch == .step35 or cx.model.arch == .laguna) {
-        mod.impl.assert(n_segments == 1, "llama-model.cpp", 950, "segments.size() == 1");
+        mod.impl.assert(n_segments == 1, "llama-model.cpp", 1024, "segments.size() == 1");
         if (cx.m(.attn_gate_weight)) {
             out[0] = hparams.nHead(il) / hparams.nHeadKv(il);
             return;
@@ -611,12 +673,12 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
     }
 
     // Everything else.
-    mod.impl.assert(n_segments == 1, "llama-model.cpp", 957, "segments.size() == 1");
+    mod.impl.assert(n_segments == 1, "llama-model.cpp", 1031, "segments.size() == 1");
     out[0] = 1;
 }
 
-/// Ports `llama_meta_device_get_split_state` (llama-model.cpp:415
-/// @b1b770d90): which slice of `tensor` each device holds.
+/// Ports `llama_meta_device_get_split_state` (llama-model.cpp:436
+/// @171527522): which slice of `tensor` each device holds.
 ///
 /// Parameters:
 /// - `tensor`: a weight or a memory tensor, by its name.
@@ -680,9 +742,9 @@ pub fn getSplitState(tensor: ?*const mod.impl.llama_c.ggml_tensor, userdata: ?*a
         split_state.nr[0] = 1;
         split_state.n_segments = 1;
         if (split_state.axis == axis_partial) {
-            mod.impl.assert(tc.tensor_axis_0 != t, "llama-model.cpp", 1002, "tc.tensor_axis_0 != tensor");
+            mod.impl.assert(tc.tensor_axis_0 != t, "llama-model.cpp", 1076, "tc.tensor_axis_0 != tensor");
             const source = getSplitState(tc.tensor_axis_0, userdata);
-            mod.impl.assert(source.axis < mod.impl.llama_c.GGML_MAX_DIMS, "llama-model.cpp", 1004, "source_split_state.axis >= 0 && source_split_state.axis < GGML_MAX_DIMS");
+            mod.impl.assert(source.axis < mod.impl.llama_c.GGML_MAX_DIMS, "llama-model.cpp", 1078, "source_split_state.axis >= 0 && source_split_state.axis < GGML_MAX_DIMS");
             for (0..n_devices) |j| {
                 for (0..source.n_segments) |is| {
                     split_state.ne[j] += source.ne[is * n_devices + j] * source.nr[is];

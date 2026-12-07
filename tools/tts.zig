@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/tts/tts.cpp` at v1.0.0 (`b1b770d90`). Each
+//! Ported from `llama.cpp/tools/tts/tts.cpp` at v1.1.0 (`171527522`). Each
 //! declaration names the C++ it replaces and the line it began at.
 //!
 //! The C++ holds the mtmd context, the speaker bitmap and the generation
@@ -17,7 +17,7 @@ const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
 const common_chat = @import("common_chat");
 
-/// Ports `tts_timings` (tts.cpp:20 @b1b770d90): a progress line every two
+/// Ports `tts_timings` (tts.cpp:20 @171527522): a progress line every two
 /// seconds.
 const Timings = struct {
     t_start_us: i64,
@@ -28,7 +28,7 @@ const Timings = struct {
         return .{ .t_start_us = t, .t_last_us = t };
     }
 
-    /// `report` (tts.cpp:24 @b1b770d90), a member of `tts_timings`.
+    /// `report` (tts.cpp:24 @171527522), a member of `tts_timings`.
     fn report(self: *Timings, n_frames: c_int) void {
         const t_now_us = llama.impl.llama_c.ggml_time_us();
         if (t_now_us - self.t_last_us < 2000000) return;
@@ -39,14 +39,14 @@ const Timings = struct {
     }
 };
 
-/// Ports `print_usage` (tts.cpp:36 @b1b770d90).
+/// Ports `print_usage` (tts.cpp:36 @171527522).
 fn printUsage(argv: []const [:0]const u8) void {
     tools_common.log.out("\nexample usage:\n", .{});
     tools_common.log.out("\n    %s -m backbone.gguf -mm mmproj.gguf -p \"text to speak\" -o output.wav", .{argv[0].ptr});
     tools_common.log.out("\n    %s -hf user/model -p \"text to speak\" -o output.wav\n", .{argv[0].ptr});
     tools_common.log.out("\nnote: --tts-lang, --tts-voice and --tts-speaker-file may not be supported in all models", .{});
     tools_common.log.out("\n      use -n to limit the output length", .{});
-    tools_common.log.out("\n      see tts/README.md for per-model usage notes", .{});
+    tools_common.log.out("\n      see docs/multimodal/tts.md for per-model usage notes", .{});
     tools_common.log.out("\n\n", .{});
 }
 
@@ -95,6 +95,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     var mtmd_params = mtmd.mtmd.mtmd_context_params_default();
     mtmd_params.use_gpu = params.mmproj_use_gpu;
     mtmd_params.device = params.mmproj_device;
+    mtmd_params.n_threads = params.cpuparams.n_threads;
     const mctx = mtmd.mtmd.mtmd_init_from_file(mmproj_path.ptr, model, mtmd_params) orelse {
         tools_common.log.err("failed to load mmproj %s\n", .{mmproj_path.ptr});
         return 1;
@@ -149,10 +150,32 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     // a model with a "tts" chat template (e.g. LFM3-Audio) speaks the prompt rendered from it
     var info = try common_chat.templates.modelInfo(a, @ptrCast(model.?));
     var tmpls = try common_chat.templates.init(a, &info, "", "", "");
-    var prompt_str = try common_chat.templates.getTtsPrompt(a, &tmpls, params.prompt, params.tts_lang, params.tts_voice);
+    const G2p = struct {
+        /// The `[&](const std::string & word)` lambda: the word's
+        /// pronunciation by the mmproj's letter-to-sound model, empty when
+        /// it has none.
+        fn call(ctx: ?*anyopaque, ga: std.mem.Allocator, word: []const u8) common_chat.exception.Error![]const u8 {
+            var buf: [512]u8 = undefined;
+            const word_z = try ga.dupeSentinel(u8, word, 0);
+            if (mtmd.mtmd.mtmd_gen_audio_g2p(@ptrCast(@alignCast(ctx.?)), word_z.ptr, &buf, buf.len) > 0) {
+                return ga.dupe(u8, std.mem.sliceTo(&buf, 0));
+            }
+            return "";
+        }
+    };
+    const g2p: common_chat.tts_norm.G2p = .{ .ctx = mctx, .func = G2p.call };
+    var prompt_str = common_chat.templates.getTtsPrompt(a, &tmpls, params.prompt, params.tts_lang, params.tts_voice, g2p) catch |e| {
+        const what = common_chat.exception.what(e);
+        tools_common.log.err("failed to prepare the text to speak: %.*s\n", .{ @as(c_int, @intCast(what.len)), what.ptr });
+        return 1;
+    };
     if (prompt_str.len == 0) prompt_str = params.prompt;
 
-    const gen = mtmd.helper_gen.mtmd_helper_gen_audio_init(lctx, mctx);
+    // `gen.valid()`: the helper is null when the context cannot run it
+    const gen = mtmd.helper_gen.mtmd_helper_gen_audio_init(lctx, mctx) orelse {
+        tools_common.log.err("the context cannot run the audio generation of this model\n", .{});
+        return 1;
+    };
     defer mtmd.helper_gen.mtmd_helper_gen_audio_free(gen);
     const prompt = try a.dupeSentinel(u8, prompt_str, 0);
     const lang = try a.dupeSentinel(u8, params.tts_lang, 0);
@@ -161,6 +184,8 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     inp.prompt = prompt.ptr;
     inp.prompt_len = prompt.len;
     inp.speaker_ref = speaker_bitmap;
+    const speaker_text = try a.dupeSentinel(u8, params.tts_speaker_text, 0);
+    inp.speaker_ref_text = if (params.tts_speaker_text.len == 0) null else speaker_text.ptr;
     inp.lang = lang.ptr;
     inp.top_k = params.sampling.top_k;
     inp.top_p = params.sampling.top_p;
@@ -182,7 +207,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     const t_prompt_start_us = llama.impl.llama_c.ggml_time_us();
 
     while (true) {
-        const ret = mtmd.helper_gen.mtmd_helper_gen_audio_step_prompt(gen, params.n_batch);
+        const ret = mtmd.helper_gen.mtmd_helper_gen_audio_step_prompt(gen, @bitCast(llama.api.context.llama_n_batch(lctx)));
         if (ret < 0) {
             tools_common.log.err("prompt processing failed\n", .{});
             return 1;
@@ -199,7 +224,9 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
         }
     };
 
-    const max_new: c_int = if (params.n_predict > 0) params.n_predict else 512;
+    // `max_frames`: the caller's limit if > 0, else the limit of the model
+    const n_model = mtmd.helper_gen.mtmd_helper_gen_audio_max_frames(gen);
+    const max_new: c_int = if (params.n_predict > 0) params.n_predict else if (n_model > 0) n_model else std.math.maxInt(i32);
     var n_frames: c_int = 0;
     var sampled = try Sample.semanticCode(smpl, lctx);
     var h_state: ?[*]const f32 = llama.api.context.llama_get_embeddings_ith(lctx, -1).?;
@@ -257,7 +284,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     return 0;
 }
 
-/// Ports `main` (tts.cpp:46 @b1b770d90).
+/// Ports `main` (tts.cpp:46 @171527522).
 pub fn main(init: std.process.Init) !u8 {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports the rest of `common_params_parser_init` (arg.cpp:1365 @b1b770d90)
-//! from `llama.cpp/common/arg.cpp` (v1.0.0, `b1b770d90`), as
+//! Ports the rest of `common_params_parser_init` (arg.cpp:1377 @171527522)
+//! from `llama.cpp/common/arg.cpp` (v1.1.0, `171527522`), as
 //! `arg_options.zig` describes, with the helpers its handlers call:
 //! `parse_tensor_buffer_overrides`, `kv_cache_type_from_str`,
 //! `get_all_kv_cache_types`, `parse_device_list`,
@@ -25,7 +25,7 @@ const stdlib = @import("stdlib");
 
 const S = [:0]const u8;
 
-/// Ports `list_builtin_chat_templates` (arg.cpp:1293 @b1b770d90): libllama's
+/// Ports `list_builtin_chat_templates` (arg.cpp:1305 @171527522): libllama's
 /// built-in template names, comma-separated.
 pub fn listBuiltinChatTemplates(a: std.mem.Allocator) ![:0]const u8 {
     const n = llama.api.chat.llama_chat_builtin_templates(null, 0);
@@ -39,7 +39,7 @@ pub fn listBuiltinChatTemplates(a: std.mem.Allocator) ![:0]const u8 {
     return msg.toOwnedSliceSentinel(a, 0);
 }
 
-/// `mmproj_examples` (arg.cpp:37 @b1b770d90): the examples that load an
+/// `mmproj_examples` (arg.cpp:37 @171527522): the examples that load an
 /// mmproj.
 pub const mmproj_examples = [_]mod.params.Example{ .mtmd, .server, .cli, .tts };
 
@@ -47,14 +47,14 @@ fn tf(b: bool) [*:0]const u8 {
     return if (b) "true" else "false";
 }
 
-/// Ports `kv_cache_types` (arg.cpp:281 @b1b770d90).
+/// Ports `kv_cache_types` (arg.cpp:281 @171527522).
 const kv_cache_types = [_]llama.impl.llama_c.ggml_type{
     llama.impl.llama_c.GGML_TYPE_F32,  llama.impl.llama_c.GGML_TYPE_F16,  llama.impl.llama_c.GGML_TYPE_BF16, llama.impl.llama_c.GGML_TYPE_F8_E4M3,
     llama.impl.llama_c.GGML_TYPE_Q8_0, llama.impl.llama_c.GGML_TYPE_Q4_0, llama.impl.llama_c.GGML_TYPE_Q4_1, llama.impl.llama_c.GGML_TYPE_IQ4_NL,
     llama.impl.llama_c.GGML_TYPE_Q5_0, llama.impl.llama_c.GGML_TYPE_Q5_1,
 };
 
-/// Ports `kv_cache_type_from_str` (arg.cpp:294 @b1b770d90).
+/// Ports `kv_cache_type_from_str` (arg.cpp:294 @171527522).
 pub fn kvCacheTypeFromStr(s: []const u8) !llama.impl.llama_c.ggml_type {
     for (kv_cache_types) |t| {
         if (std.mem.eql(u8, std.mem.span(llama.impl.llama_c.ggml_type_name(t)), s)) return t;
@@ -63,7 +63,7 @@ pub fn kvCacheTypeFromStr(s: []const u8) !llama.impl.llama_c.ggml_type {
     return mod.arg.throwStr(std.fmt.bufPrint(&buf, "Unsupported cache type: {s}", .{s}) catch "Unsupported cache type");
 }
 
-/// Ports `get_all_kv_cache_types` (arg.cpp:303 @b1b770d90).
+/// Ports `get_all_kv_cache_types` (arg.cpp:303 @171527522).
 pub fn allKvCacheTypes(a: std.mem.Allocator) ![:0]const u8 {
     var s: std.ArrayList(u8) = .empty;
     for (kv_cache_types, 0..) |t, i| {
@@ -73,7 +73,7 @@ pub fn allKvCacheTypes(a: std.mem.Allocator) ![:0]const u8 {
     return a.dupeSentinel(u8, s.items, 0);
 }
 
-/// Ports `parse_device_list` (arg.cpp:1127 @b1b770d90).
+/// Ports `parse_device_list` (arg.cpp:1139 @171527522).
 pub fn parseDeviceList(p: *mod.params.Params, value: []const u8) !std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) {
     var devices: std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) = .empty;
     const dev_names = try stdlib.strings.split(p.arena, value, ',');
@@ -95,7 +95,7 @@ pub fn parseDeviceList(p: *mod.params.Params, value: []const u8) !std.ArrayList(
     return devices;
 }
 
-/// Ports `common_print_available_devices` (arg.cpp:1149 @b1b770d90).
+/// Ports `common_print_available_devices` (arg.cpp:1161 @171527522).
 pub fn printAvailableDevices(a: std.mem.Allocator) !void {
     const MiB: usize = 1024 * 1024;
     var devices: std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) = .empty;
@@ -121,7 +121,7 @@ pub fn printAvailableDevices(a: std.mem.Allocator) !void {
     }
 }
 
-/// Ports `parse_tensor_buffer_overrides` (arg.cpp:229 @b1b770d90).
+/// Ports `parse_tensor_buffer_overrides` (arg.cpp:229 @171527522).
 pub fn parseTensorBufferOverrides(p: *mod.params.Params, value: []const u8, overrides_out: *std.ArrayList(llama.impl.llama_c.llama_model_tensor_buft_override)) !void {
     llama.impl.llama_c.ggml_backend_load_all();
 
@@ -168,20 +168,20 @@ pub fn parseTensorBufferOverrides(p: *mod.params.Params, value: []const u8, over
     }
 }
 
-/// Ports `LLM_FFN_EXPS_REGEX` (common/common.h:1279 @b1b770d90).
+/// Ports `LLM_FFN_EXPS_REGEX` (common/common.h:1293 @171527522).
 pub const llm_ffn_exps_regex = "\\.ffn_(up|down|gate|gate_up)_(ch|)exps";
 
-/// Ports `LLM_FFN_DENSE_REGEX` (common/common.h:1281 @b1b770d90).
+/// Ports `LLM_FFN_DENSE_REGEX` (common/common.h:1295 @171527522).
 const llm_ffn_dense_regex = "\\.ffn_(up|down|gate)\\.";
 
-/// Ports `llm_ffn_block_regex` (common/common.h:1283 @b1b770d90).
+/// Ports `llm_ffn_block_regex` (common/common.h:1297 @171527522).
 ///
 /// Return: `blk\.<idx><ffn_regex>`, the arena's.
 fn llmFfnBlockRegex(p: *mod.params.Params, idx: c_int, ffn_regex: []const u8) ![:0]const u8 {
     return std.fmt.allocPrintSentinel(p.arena, "blk\\.{d}{s}", .{ idx, ffn_regex }, 0);
 }
 
-/// Ports `llm_add_n_cpu_ffn_overrides` (common/common.h:1291 @b1b770d90):
+/// Ports `llm_add_n_cpu_ffn_overrides` (common/common.h:1305 @171527522):
 /// one CPU buffer-type override per layer below `n`. The C keeps the
 /// patterns alive in a static list; here the arena does.
 pub fn llmAddNCpuFfnOverrides(p: *mod.params.Params, n: c_int, ffn_regex: []const u8, overrides: *std.ArrayList(llama.impl.llama_c.llama_model_tensor_buft_override)) !void {
@@ -214,7 +214,7 @@ fn splitCommaSlash(a: std.mem.Allocator, s: []const u8) !std.ArrayList([:0]const
     return out;
 }
 
-/// Ports `string_split` (common/common.h:838 @b1b770d90): each field as
+/// Ports `string_split` (common/common.h:848 @171527522): each field as
 /// `std::getline` cuts them -- no empty last field -- read by `operator>>`,
 /// which throws where it reads nothing or overflows.
 fn splitInts(a: std.mem.Allocator, s: []const u8) !std.ArrayList(i32) {
@@ -577,7 +577,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
         .handler = .{
             .void_ = struct {
                 fn f(q: *mod.params.Params) !void {
-                    // `llm_ffn_exps_cpu_override` (common/common.h:1287 @b1b770d90)
+                    // `llm_ffn_exps_cpu_override` (common/common.h:1301 @171527522)
                     try q.tensor_buft_overrides.append(q.arena, .{ .pattern = llm_ffn_exps_regex, .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() });
                 }
             }.f,
@@ -611,7 +611,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
             }.f,
         },
     }).setEnv("LLAMA_ARG_MOE_CACHE_MIB"));
-    // arg.cpp:2749 @b1b770d90
+    // arg.cpp:2761 @171527522
     try ctx.add((mod.arg.Arg{
         .args = &.{"--moe-cache-cpu-share"},
         .value_hint = "F",
@@ -686,7 +686,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
                     // split string by , and /
                     const split_arg = try splitCommaSlash(q.arena, value);
                     const max = llama.api.llama.llama_max_devices();
-                    if (split_arg.items.len >= max) return mod.arg.throw("got %zu input configs, but system only has %zu devices", .{ split_arg.items.len, max });
+                    if (split_arg.items.len > max) return mod.arg.throw("got %zu input configs, but system only has %zu devices", .{ split_arg.items.len, max });
                     var i: usize = 0;
                     while (i < max) : (i += 1) {
                         q.tensor_split[i] = if (i < split_arg.items.len) try mod.arg.stof(split_arg.items[i]) else 0.0;
@@ -738,7 +738,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
                     // split string by , and /
                     const split_arg = try splitCommaSlash(q.arena, value);
                     const max = llama.api.llama.llama_max_devices();
-                    if (split_arg.items.len >= max) return mod.arg.throw("got %zu input configs, but system only has %zu devices", .{ split_arg.items.len, max });
+                    if (split_arg.items.len > max) return mod.arg.throw("got %zu input configs, but system only has %zu devices", .{ split_arg.items.len, max });
                     if (split_arg.items.len == 1) {
                         const v = (try mod.arg.stoull(split_arg.items[0])) *% 1024 *% 1024;
                         for (q.fit_params_target.items) |*t| t.* = v;
@@ -849,7 +849,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
             q.model.path = try mod.arg.dupe(q, value);
         }
     }.f } }).setExamples(&.{ .common, .export_lora, .download, .tokenize }).setEnv("LLAMA_ARG_MODEL"));
-    // arg.cpp:3027 @b1b770d90
+    // arg.cpp:3039 @171527522
     try ctx.add((mod.arg.Arg{ .args = &.{ "--ple", "--shard" }, .value_hint = "FNAME,...", .help = "extra GGUF shards for the model, comma separated; may be given more than once\npaths may live anywhere, including on different drives; --ple is an alias for --shard", .handler = .{ .string = struct {
         fn f(q: *mod.params.Params, value: S) !void {
             const items = try mod.arg_options.parseCsvRow(q.arena, value);

@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/tools/mtmd/mtmd-audio.cpp` and
-//! `llama.cpp/tools/mtmd/mtmd-audio.h` at v1.0.0 (`b1b770d90`), and
+//! `llama.cpp/tools/mtmd/mtmd-audio.h` at v1.1.0 (`171527522`), and
 //! `mtmd_audio_log_mel` of `llama.cpp/tools/mtmd/mtmd-subcontext.cpp`. Each
 //! declaration names the C++ it replaces and the line it began at. The C++'s
 //! class hierarchy -- an abstract `mtmd_audio_preprocessor` and eleven
@@ -33,6 +33,7 @@
 //! computed it on the CPU are gone.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const llama = @import("llama");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
@@ -44,12 +45,13 @@ fn ggmlAssert(ok: bool, comptime line: c_int, comptime expr: [*:0]const u8) void
     mod.impl.ggmlAssert(ok, "mtmd-audio.cpp", line, expr);
 }
 
-/// Ports `mtmd_audio_mel` (mtmd-audio.h:13 @b1b770d90): `n_mel` rows of
+/// Ports `mtmd_audio_mel` (mtmd-audio.h:13 @171527522): `n_mel` rows of
 /// `n_len` frames, row-major.
 pub const Mel = struct {
     n_len: i64 = 0,
     n_len_org: i64 = 0,
     n_mel: i64 = 0,
+    n_ctx: i64 = 0, // see mtmd_image_f32::audio_n_ctx
     data: std.ArrayList(f32) = .empty,
 
     pub fn deinit(self: *Mel) void {
@@ -57,14 +59,14 @@ pub const Mel = struct {
     }
 };
 
-/// Ports `mtmd_audio_mel_filters` (mtmd-audio.h:21 @b1b770d90).
+/// Ports `mtmd_audio_mel_filters` (mtmd-audio.h:22 @171527522).
 pub const MelFilters = struct {
     n_mel: i64 = 0,
     n_fft: i64 = 0,
     data: std.ArrayList(f32) = .empty,
 };
 
-/// Ports `mtmd_audio_cache` (mtmd-audio.h:29 @b1b770d90): the sine and cosine
+/// Ports `mtmd_audio_cache` (mtmd-audio.h:30 @171527522): the sine and cosine
 /// tables, the window and the filterbank one preprocessor owns.
 pub const Cache = struct {
     sin_vals: std.ArrayList(f32) = .empty,
@@ -79,7 +81,7 @@ pub const Cache = struct {
         self.filters.data.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `fill_sin_cos_table` (mtmd-audio.cpp:17 @b1b770d90), a member of `mtmd_audio_cache`.
+    /// Ports `fill_sin_cos_table` (mtmd-audio.cpp:17 @171527522), a member of `mtmd_audio_cache`.
     pub fn fillSinCosTable(self: *Cache, n: u32) !void {
         try self.sin_vals.resize(std.heap.c_allocator, n);
         try self.cos_vals.resize(std.heap.c_allocator, n);
@@ -92,7 +94,7 @@ pub const Cache = struct {
         }
     }
 
-    /// Ports `fill_hann_window` (mtmd-audio.cpp:27 @b1b770d90), a member of `mtmd_audio_cache`.
+    /// Ports `fill_hann_window` (mtmd-audio.cpp:27 @171527522), a member of `mtmd_audio_cache`.
     /// `length + offset` is unsigned arithmetic in the C++.
     pub fn fillHannWindow(self: *Cache, length: u32, periodic: bool) !void {
         try self.hann_window.resize(std.heap.c_allocator, length);
@@ -105,7 +107,7 @@ pub const Cache = struct {
         }
     }
 
-    /// Ports `fill_mel_filterbank_matrix` (mtmd-audio.cpp:35 @b1b770d90), a member of `mtmd_audio_cache`:
+    /// Ports `fill_mel_filterbank_matrix` (mtmd-audio.cpp:35 @171527522), a member of `mtmd_audio_cache`:
     /// an `n_mel` by `n_fft / 2 + 1` filterbank, Slaney or HTK scale.
     pub fn fillMelFilterbankMatrix(
         self: *Cache,
@@ -194,137 +196,161 @@ pub const Cache = struct {
     }
 };
 
-/// Ports `dft_impl` (mtmd-audio.cpp:139 @b1b770d90): the DFT, or the inverse
-/// DFT scaled by `1/N`, over real or interleaved complex input.
-fn dftImpl(comptime inverse: bool, comptime real_input: bool, cache: *const Cache, in: [*]const f32, N: c_int, out: [*]f32) void {
+/// Ports `fft_impl` (mtmd-audio.cpp:141 @171527522): the FFT, or the
+/// inverse FFT scaled by `1/N`, of `N = n_sub * n_odd` points: a batched
+/// odd-size DFT of the `n_sub` subsequences into bit-reversed blocks, then
+/// iterative radix-2 stages. `in` is not modified; `out` holds the `2N`
+/// results followed by `2 * max(N / 2, n_sub)` floats of scratch.
+fn fftImpl(comptime inverse: bool, comptime real_input: bool, cache: *const Cache, in: [*]const f32, N: c_int, out: [*]f32) void {
+    ggmlAssert(N > 0, 142, "N > 0");
     const n_sin_cos_vals: c_int = @intCast(cache.sin_vals.items.len);
-    const sin_cos_step = @divTrunc(n_sin_cos_vals, N);
-
-    const sign: f32 = if (inverse) 1.0 else -1.0;
-    const scale: f32 = if (inverse) (1.0 / @as(f32, @floatFromInt(N))) else 1.0;
-
-    var k: c_int = 0;
-    while (k < N) : (k += 1) {
-        var re: f32 = 0;
-        var im: f32 = 0;
-
-        var n: c_int = 0;
-        while (n < N) : (n += 1) {
-            const idx: usize = @intCast(@rem(k *% n *% sin_cos_step, n_sin_cos_vals));
-            const cos_val = cache.cos_vals.items[idx];
-            const sin_val = cache.sin_vals.items[idx];
-            const nu: usize = @intCast(n);
-
-            if (real_input) {
-                const in_re = in[nu];
-                re = @mulAdd(f32, in_re, cos_val, re);
-                im = @mulAdd(f32, sign * in_re, sin_val, im);
-            } else {
-                const in_re = in[nu * 2 + 0];
-                const in_im = in[nu * 2 + 1];
-                // (a + bi) * (cos + sign*i*sin) = (a*cos - sign*b*sin) + (sign*a*sin + b*cos)i
-                re += @mulAdd(f32, in_re, cos_val, -(sign * in_im * sin_val));
-                im += @mulAdd(f32, sign * in_re, sin_val, in_im * cos_val);
-            }
-        }
-
-        const ku: usize = @intCast(k);
-        out[ku * 2 + 0] = re * scale;
-        out[ku * 2 + 1] = im * scale;
-    }
-}
-
-/// Ports `fft_impl` (mtmd-audio.cpp:183 @b1b770d90): recursive radix-2
-/// Cooley-Tukey, falling back to the DFT at an odd length. `in` is scratch
-/// past the input and `out` past the `2N` results, as in the C++.
-fn fftImpl(comptime inverse: bool, comptime real_input: bool, cache: *const Cache, in: [*]f32, N: c_int, out: [*]f32) void {
-    ggmlAssert(N > 0, 184, "N > 0");
-    const n_sin_cos_vals: c_int = @intCast(cache.sin_vals.items.len);
-
-    if (N == 1) {
-        out[0] = in[0];
-        out[1] = if (real_input) 0.0 else in[1];
-        return;
-    }
-
-    const half_N = @divTrunc(N, 2);
-    if (N - half_N * 2 == 1) {
-        // Odd N: fall back to DFT
-        dftImpl(inverse, real_input, cache, in, N, out);
-        return;
-    }
-
-    const Nu: usize = @intCast(N);
-    const hu: usize = @intCast(half_N);
-
-    // Split into even and odd
-    if (real_input) {
-        // Real input: stride is 1, copy only real values
-        const even = in + Nu;
-        for (0..hu) |i| even[i] = in[2 * i];
-        const even_fft = out + 2 * Nu;
-        fftImpl(inverse, true, cache, even, half_N, even_fft);
-
-        const odd = even;
-        for (0..hu) |i| odd[i] = in[2 * i + 1];
-        const odd_fft = even_fft + Nu;
-        fftImpl(inverse, true, cache, odd, half_N, odd_fft);
-    } else {
-        // Complex input: stride is 2, copy complex pairs
-        const even = in + Nu * 2;
-        for (0..hu) |i| {
-            even[i * 2 + 0] = in[2 * i * 2 + 0];
-            even[i * 2 + 1] = in[2 * i * 2 + 1];
-        }
-        const even_fft = out + 2 * Nu;
-        fftImpl(inverse, false, cache, even, half_N, even_fft);
-
-        const odd = even;
-        for (0..hu) |i| {
-            odd[i * 2 + 0] = in[(2 * i + 1) * 2 + 0];
-            odd[i * 2 + 1] = in[(2 * i + 1) * 2 + 1];
-        }
-        const odd_fft = even_fft + Nu;
-        fftImpl(inverse, false, cache, odd, half_N, odd_fft);
-    }
-
-    const even_fft = out + 2 * Nu;
-    const odd_fft = even_fft + Nu;
-
-    const sin_cos_step = @divTrunc(n_sin_cos_vals, N);
 
     const sign: f32 = if (inverse) 1.0 else -1.0;
     const scale: f32 = if (inverse) 0.5 else 1.0;
+    const n_in: usize = if (real_input) 1 else 2; // floats per input value
 
-    for (0..hu) |k| {
-        const idx: usize = k * @as(usize, @intCast(sin_cos_step)); // t = 2*M_PI*k/N
-        const re = cache.cos_vals.items[idx];
-        const im = sign * cache.sin_vals.items[idx];
+    var n_odd: c_int = N;
+    while (@rem(n_odd, 2) == 0) n_odd = @divTrunc(n_odd, 2);
+    const n_sub: c_int = @divTrunc(N, n_odd);
 
-        const re_odd = odd_fft[2 * k + 0];
-        const im_odd = odd_fft[2 * k + 1];
-        const e_re = even_fft[2 * k + 0];
-        const e_im = even_fft[2 * k + 1];
+    const Nu: usize = @intCast(N);
+    const scratch = out + 2 * Nu;
+    var len: c_int = 2 * n_odd; // size of the blocks after the next stage
+    if (n_odd > 1) {
+        const sin_cos_step = @divTrunc(n_sin_cos_vals, n_odd);
+        const dft_scale: f32 = if (inverse) (1.0 / @as(f32, @floatFromInt(n_odd))) else 1.0;
+        const acc = scratch;
+        const n_sub_u: usize = @intCast(n_sub);
+        const n_odd_u: usize = @intCast(n_odd);
+        var k: c_int = 0;
+        while (k < n_odd) : (k += 1) {
+            @memset(acc[0 .. 2 * n_sub_u], 0.0);
+            var idx: c_int = 0; // (k * n * sin_cos_step) % n_sin_cos_vals
+            var n: usize = 0;
+            while (n < n_odd_u) : (n += 1) {
+                const cos_val = cache.cos_vals.items[@intCast(idx)];
+                const sin_val = cache.sin_vals.items[@intCast(idx)];
+                const x = in + n * n_sub_u * n_in;
+                for (0..n_sub_u) |r| {
+                    if (real_input) {
+                        acc[2 * r + 0] = @mulAdd(f32, x[r], cos_val, acc[2 * r + 0]);
+                        acc[2 * r + 1] = @mulAdd(f32, sign * x[r], sin_val, acc[2 * r + 1]);
+                    } else {
+                        // (a + bi) * (cos + sign*i*sin) = (a*cos - sign*b*sin) + (sign*a*sin + b*cos)i
+                        acc[2 * r + 0] += @mulAdd(f32, x[2 * r + 0], cos_val, -(sign * x[2 * r + 1] * sin_val));
+                        acc[2 * r + 1] += @mulAdd(f32, sign * x[2 * r + 0], sin_val, x[2 * r + 1] * cos_val);
+                    }
+                }
+                idx += k * sin_cos_step;
+                if (idx >= n_sin_cos_vals) idx -= n_sin_cos_vals;
+            }
+            const ku: usize = @intCast(k);
+            var j: c_int = 0;
+            for (0..n_sub_u) |r| {
+                const o = 2 * (@as(usize, @intCast(j)) * n_odd_u + ku);
+                out[o + 0] = acc[2 * r + 0] * dft_scale;
+                out[o + 1] = acc[2 * r + 1] * dft_scale;
+                bitrevNext(&j, @divTrunc(n_sub, 2));
+            }
+        }
+    } else if (N == 1) {
+        out[0] = in[0];
+        out[1] = if (real_input) 0.0 else in[1];
+        return;
+    } else {
+        // size 1 subsequences: the values r and r + N / 2 form block bitrev(r) of the first stage
+        const half_N = @divTrunc(N, 2);
+        var r: c_int = 0;
+        var j: usize = 0;
+        while (j < @as(usize, @intCast(half_N))) : (j += 1) {
+            const a = in + @as(usize, @intCast(r)) * n_in;
+            const b = in + @as(usize, @intCast(r + half_N)) * n_in;
+            if (real_input) {
+                out[4 * j + 0] = scale * (a[0] + b[0]);
+                out[4 * j + 1] = 0.0;
+                out[4 * j + 2] = scale * (a[0] - b[0]);
+                out[4 * j + 3] = 0.0;
+            } else {
+                out[4 * j + 0] = scale * (a[0] + b[0]);
+                out[4 * j + 1] = scale * (a[1] + b[1]);
+                out[4 * j + 2] = scale * (a[0] - b[0]);
+                out[4 * j + 3] = scale * (a[1] - b[1]);
+            }
+            bitrevNext(&r, @divTrunc(half_N, 2));
+        }
+        len = 4;
+    }
 
-        out[2 * k + 0] = scale * @mulAdd(f32, -im, im_odd, @mulAdd(f32, re, re_odd, e_re));
-        out[2 * k + 1] = scale * @mulAdd(f32, im, re_odd, @mulAdd(f32, re, im_odd, e_im));
+    while (len <= N) : (len *= 2) {
+        const hu: usize = @intCast(@divTrunc(len, 2));
+        const sin_cos_step: usize = @intCast(@divTrunc(n_sin_cos_vals, len));
+        // twiddles of this stage, contiguous
+        const twiddle = scratch;
+        for (0..hu) |k| {
+            twiddle[2 * k + 0] = cache.cos_vals.items[k * sin_cos_step]; // t = 2*M_PI*k/len
+            twiddle[2 * k + 1] = sign * cache.sin_vals.items[k * sin_cos_step];
+        }
+        const lu: usize = @intCast(len);
+        var i: usize = 0;
+        while (i < Nu) : (i += lu) {
+            const even_fft = out + 2 * i;
+            const odd_fft = even_fft + 2 * hu;
+            for (0..hu) |k| {
+                const re = twiddle[2 * k + 0];
+                const im = twiddle[2 * k + 1];
+                const e_re = even_fft[2 * k + 0];
+                const e_im = even_fft[2 * k + 1];
+                const re_odd = odd_fft[2 * k + 0];
+                const im_odd = odd_fft[2 * k + 1];
 
-        out[2 * (k + hu) + 0] = scale * @mulAdd(f32, im, im_odd, @mulAdd(f32, -re, re_odd, e_re));
-        out[2 * (k + hu) + 1] = scale * @mulAdd(f32, -im, re_odd, @mulAdd(f32, -re, im_odd, e_im));
+                even_fft[2 * k + 0] = scale * @mulAdd(f32, -im, im_odd, @mulAdd(f32, re, re_odd, e_re));
+                even_fft[2 * k + 1] = scale * @mulAdd(f32, im, re_odd, @mulAdd(f32, re, im_odd, e_im));
+
+                odd_fft[2 * k + 0] = scale * @mulAdd(f32, im, im_odd, @mulAdd(f32, -re, re_odd, e_re));
+                odd_fft[2 * k + 1] = scale * @mulAdd(f32, -im, re_odd, @mulAdd(f32, -re, im_odd, e_im));
+            }
+        }
     }
 }
 
-/// Ports `fft` (mtmd-audio.cpp:264 @b1b770d90): forward, real input.
-fn fft(cache: *const Cache, in: [*]f32, N: c_int, out: [*]f32) void {
+/// Ports `fft_impl`'s `bitrev_next` lambda (mtmd-audio.cpp:156 @171527522):
+/// `j = bitrev(r)` for `r = 0, 1, ...`, adding 1 to `j` from its highest bit `h`.
+fn bitrevNext(j: *c_int, h0: c_int) void {
+    var h = h0;
+    while (j.* & h != 0) : (h >>= 1) j.* ^= h;
+    j.* |= h;
+}
+
+/// Ports `fft` (mtmd-audio.cpp:252 @171527522): forward, real input.
+fn fft(cache: *const Cache, in: [*]const f32, N: c_int, out: [*]f32) void {
     fftImpl(false, true, cache, in, N, out);
 }
 
-/// Ports `ifft` (mtmd-audio.cpp:269 @b1b770d90): inverse, complex input.
-fn ifft(cache: *const Cache, in: [*]f32, N: c_int, out: [*]f32) void {
+/// Ports `ifft` (mtmd-audio.cpp:257 @171527522): inverse, complex input.
+fn ifft(cache: *const Cache, in: [*]const f32, N: c_int, out: [*]f32) void {
     fftImpl(true, false, cache, in, N, out);
 }
 
-/// Ports `mtmd_audio_mel_config` (mtmd-audio.h:57 @b1b770d90): what the
+/// Ports `mtmd_audio_fft` (mtmd-audio.cpp:261 @171527522): FFT of `N` real
+/// samples into `N` interleaved complex values; `out` needs `8 * N` floats.
+///
+/// Parameters: `cache` with a sin/cos table of a multiple of `N`; `in` `N`
+/// floats, borrowed; `out` `8 * N` floats (results then scratch).
+/// Return: nothing.
+pub fn audioFft(cache: *const Cache, in: [*]const f32, N: c_int, out: [*]f32) void {
+    fft(cache, in, N, out);
+}
+
+/// Ports `mtmd_audio_ifft` (mtmd-audio.cpp:265 @171527522): inverse FFT of
+/// `N` interleaved complex values, scaled by `1 / N`.
+///
+/// Parameters: as `audioFft`, with `in` holding `2 * N` floats.
+/// Return: nothing.
+pub fn audioIfft(cache: *const Cache, in: [*]const f32, N: c_int, out: [*]f32) void {
+    ifft(cache, in, N, out);
+}
+
+/// Ports `mtmd_audio_mel_config` (mtmd-audio.h:63 @171527522): what the
 /// log-mel graph and its padding read, filled by `initialize` of the
 /// preprocessors that use it.
 ///
@@ -355,7 +381,7 @@ pub const MelConfig = struct {
     sched: llama.impl.llama_c.ggml_backend_sched_t = null,
 };
 
-/// Ports `mtmd_backend_cpu_set_n_threads` (mtmd-subcontext.cpp:24 @b1b770d90).
+/// Ports `mtmd_backend_cpu_set_n_threads` (mtmd-subcontext.cpp:24 @171527522).
 pub fn backendCpuSetNThreads(backend_cpu: llama.impl.llama_c.ggml_backend_t, n_threads: c_int) void {
     const dev = llama.impl.llama_c.ggml_backend_get_device(backend_cpu);
     const reg: llama.impl.llama_c.ggml_backend_reg_t = if (dev != null) llama.impl.llama_c.ggml_backend_dev_backend_reg(dev) else null;
@@ -373,7 +399,7 @@ fn tensorNb1(t: ?*llama.impl.llama_c.ggml_tensor) usize {
     return t.?.nb[1];
 }
 
-/// Ports `mtmd_audio_log_mel` (mtmd-subcontext.cpp:274 @b1b770d90): the
+/// Ports `mtmd_audio_log_mel` (mtmd-subcontext.cpp:274 @171527522): the
 /// log-mel of `n_frames` frames as a ggml graph on `config.sched`. The
 /// waveform must already be padded and `window` must hold one whole frame;
 /// `out` has the layout `[n_frames, n_mel]`. Must not run at the same time
@@ -505,13 +531,13 @@ pub fn strictSquareSum(row: []const f32, mean: f64) f64 {
     return sum;
 }
 
-/// Ports `mtmd_audio_log_mel_frame` (mtmd-audio.cpp:313 @b1b770d90): one
+/// Ports `mtmd_audio_log_mel_frame` (mtmd-audio.cpp:310 @171527522): one
 /// log10-mel frame from `n_fft` windowed samples; `cache` must be initialized
 /// for `n_fft`.
 pub fn logMelFrame(cache: *const Cache, samples: [*]const f32, n_fft: c_int, n_mel: c_int, out: [*]f32) !void {
     const n_fft_bins: usize = @intCast(@divTrunc(n_fft, 2) + 1);
     ggmlAssert(cache.hann_window.items.len == @as(usize, @intCast(n_fft)), 315, "(int) cache.hann_window.size() == n_fft");
-    ggmlAssert(cache.filters.n_mel == n_mel and cache.filters.n_fft == n_fft, 316, "cache.filters.n_mel == n_mel && cache.filters.n_fft == n_fft");
+    ggmlAssert(cache.filters.n_mel == n_mel and cache.filters.n_fft == n_fft, 313, "cache.filters.n_mel == n_mel && cache.filters.n_fft == n_fft");
 
     const nf: usize = @intCast(n_fft);
     const fft_in = try std.heap.c_allocator.alloc(f32, nf * 2);
@@ -538,7 +564,7 @@ pub fn logMelFrame(cache: *const Cache, samples: [*]const f32, n_fft: c_int, n_m
     }
 }
 
-/// Ports `log_mel_spectrogram` (mtmd-audio.cpp:339 @b1b770d90), after
+/// Ports `log_mel_spectrogram` (mtmd-audio.cpp:336 @171527522), after
 /// openai/whisper's `audio.py`. `shape_only` skips the log-mel graph: the
 /// shapes are right and the data is zero-filled.
 fn logMelSpectrogram(samples_in: []const f32, params: *const MelConfig, cache: *const Cache, shape_only: bool, out: *Mel) !bool {
@@ -602,8 +628,8 @@ fn logMelSpectrogram(samples_in: []const f32, params: *const MelConfig, cache: *
         hann = hann_window_padded.items.ptr;
     }
 
-    ggmlAssert(params.n_fft_bins > 0, 414, "params.n_fft_bins > 0");
-    ggmlAssert(params.hop_length > 0, 415, "params.hop_length > 0");
+    ggmlAssert(params.n_fft_bins > 0, 411, "params.n_fft_bins > 0");
+    ggmlAssert(params.hop_length > 0, 412, "params.hop_length > 0");
     out.n_mel = params.n_mel;
     out.n_len = @divTrunc(n_samples - frame_size, frame_step) + 1;
     // Validate dimensions before allocation to prevent integer overflow
@@ -632,7 +658,7 @@ fn logMelSpectrogram(samples_in: []const f32, params: *const MelConfig, cache: *
     const n_len_u: usize = @intCast(out.n_len);
     const d = out.data.items;
     if (params.norm_per_feature) {
-        ggmlAssert(effective_n_len > 1, 440, "effective_n_len > 1");
+        ggmlAssert(effective_n_len > 1, 437, "effective_n_len > 1");
         const eff: usize = @intCast(effective_n_len);
         var i: usize = 0;
         while (i < out.n_mel) : (i += 1) {
@@ -692,7 +718,7 @@ const CbxFftBufs = struct {
     }
 };
 
-/// Ports `mtmd_audio_reflect_frame` (mtmd-audio.cpp:910 @b1b770d90): a
+/// Ports `mtmd_audio_reflect_frame` (mtmd-audio.cpp:921 @171527522): a
 /// windowed frame of a centered, reflect padded signal, `dst[i] = x[start +
 /// i] * win[i]`, zeros past the window.
 fn cbxReflectFrame(x: [*]const f32, n: c_int, start: c_int, win: []const f32, dst: []f32) void {
@@ -709,7 +735,7 @@ fn cbxReflectFrame(x: [*]const f32, n: c_int, start: c_int, win: []const f32, ds
     }
 }
 
-/// Ports `mtmd_audio_mel_energies` (mtmd-audio.cpp:925 @b1b770d90): mel
+/// Ports `mtmd_audio_mel_energies` (mtmd-audio.cpp:936 @171527522): mel
 /// energies of the frame in `fft_in`, the power (or magnitude) spectrum
 /// through `cache.filters`, into `mel`.
 fn cbxMelEnergies(cache: *const Cache, fft_in: []f32, fft_out: []f32, magnitude: bool, mel: *std.ArrayList(f64)) !void {
@@ -734,7 +760,7 @@ fn cbxMelEnergies(cache: *const Cache, fft_in: []f32, fft_out: []f32, magnitude:
     }
 }
 
-/// Ports `mtmd_audio_s3tok_log_mel` (mtmd-audio.cpp:944 @b1b770d90): the
+/// Ports `mtmd_audio_s3tok_log_mel` (mtmd-audio.cpp:955 @171527522): the
 /// whisper style log-mel of the chatterbox s3 tokenizer (s3tokenizer.py),
 /// mel major.
 fn cbxS3tokLogMel(cache: *const Cache, samples: []const f32, out: *std.ArrayList(f32), n_frames: *c_int) !bool {
@@ -778,7 +804,7 @@ fn cbxS3tokLogMel(cache: *const Cache, samples: []const f32, out: *std.ArrayList
     return true;
 }
 
-/// Ports `mtmd_audio_upsample_3_2` (mtmd-audio.cpp:976 @b1b770d90): 16 kHz
+/// Ports `mtmd_audio_upsample_3_2` (mtmd-audio.cpp:987 @171527522): 16 kHz
 /// to 24 kHz, a hann windowed sinc cut just under the source nyquist.
 fn cbxUpsample32(samples: []const f32, out: *std.ArrayList(f32)) !void {
     const W: c_int = 16; // sinc half width in source samples
@@ -805,7 +831,7 @@ fn cbxUpsample32(samples: []const f32, out: *std.ArrayList(f32)) !void {
     }
 }
 
-/// Ports `mtmd_audio_matcha_log_mel` (mtmd-audio.cpp:999 @b1b770d90): the
+/// Ports `mtmd_audio_matcha_log_mel` (mtmd-audio.cpp:1010 @171527522): the
 /// matcha style log-mel of the s3gen prompt features (s3gen/utils/mel.py),
 /// frame major.
 fn cbxMatchaLogMel(cache: *const Cache, samples: []const f32, out: *std.ArrayList(f32), n_frames: *c_int) !bool {
@@ -838,7 +864,7 @@ fn cbxMatchaLogMel(cache: *const Cache, samples: []const f32, out: *std.ArrayLis
     return true;
 }
 
-/// Ports `mtmd_audio_trim_silence` (mtmd-audio.cpp:1026 @b1b770d90):
+/// Ports `mtmd_audio_trim_silence` (mtmd-audio.cpp:1037 @171527522):
 /// librosa.effects.trim, non-silent where the rms window is within `top_db`
 /// of the peak.
 fn cbxTrimSilence(samples: []const f32, top_db: f32, start: *usize, end: *usize) !void {
@@ -887,7 +913,7 @@ fn cbxTrimSilence(samples: []const f32, top_db: f32, start: *usize, end: *usize)
     end.* = @min(@as(usize, @intCast(last + 1)) * @as(usize, @intCast(hop)), samples.len);
 }
 
-/// Ports `mtmd_audio_ve_mel` (mtmd-audio.cpp:1066 @b1b770d90): the power mel
+/// Ports `mtmd_audio_ve_mel` (mtmd-audio.cpp:1077 @171527522): the power mel
 /// of the voice encoder front-end, frame major, no log.
 fn cbxVeMel(cache: *const Cache, samples: []const f32, out: *std.ArrayList(f32), n_frames: *c_int) !bool {
     const n_fft: c_int = 400;
@@ -918,8 +944,8 @@ fn cbxVeMel(cache: *const Cache, samples: []const f32, out: *std.ArrayList(f32),
     return true;
 }
 
-/// A lambda of `mtmd_audio_lufs`, its `biquad` (mtmd-audio.cpp:1095
-/// @b1b770d90), in place over `y`.
+/// A lambda of `mtmd_audio_lufs`, its `biquad` (mtmd-audio.cpp:1106
+/// @171527522), in place over `y`.
 fn cbxBiquad(y: []f64, b0: f64, b1: f64, b2: f64, a1: f64, a2: f64) void {
     var x1: f64 = 0.0;
     var x2: f64 = 0.0;
@@ -936,8 +962,8 @@ fn cbxBiquad(y: []f64, b0: f64, b1: f64, b2: f64, a1: f64, a2: f64) void {
     }
 }
 
-/// A lambda of `mtmd_audio_lufs`, its `gated_mean` (mtmd-audio.cpp:1149
-/// @b1b770d90).
+/// A lambda of `mtmd_audio_lufs`, its `gated_mean` (mtmd-audio.cpp:1160
+/// @171527522).
 fn cbxGatedMean(z: []const f64, thr_lufs: f64) f64 {
     var acc: f64 = 0.0;
     var n: c_int = 0;
@@ -950,7 +976,7 @@ fn cbxGatedMean(z: []const f64, thr_lufs: f64) f64 {
     return if (n > 0) acc / @as(f64, @floatFromInt(n)) else 0.0;
 }
 
-/// Ports `mtmd_audio_lufs` (mtmd-audio.cpp:1092 @b1b770d90): the ITU-R
+/// Ports `mtmd_audio_lufs` (mtmd-audio.cpp:1103 @171527522): the ITU-R
 /// BS.1770 integrated loudness of a mono signal, matching pyloudnorm.
 fn cbxLufs(samples: []const f32, sample_rate: c_int) !f32 {
     const y = try std.heap.c_allocator.alloc(f64, samples.len);
@@ -1026,56 +1052,122 @@ fn cbxLufs(samples: []const f32, sample_rate: c_int) !f32 {
     return @floatCast(@mulAdd(f64, 10.0, stdlib.libm.log10(z_rel), -0.691));
 }
 
-/// A lambda of `mtmd_audio_preprocessor_chatterbox_ref`'s `initialize`,
-/// its `mel` (mtmd-audio.cpp:1192 @b1b770d90): kaldi's mel scale.
+/// A lambda of `mtmd_audio_kaldi_fbank_init`, its `mel`
+/// (mtmd-audio.cpp:1203 @171527522): kaldi's mel scale.
 fn cbxKaldiMel(f: f64) f64 {
     return 1127.0 * stdlib.libm.log(1.0 + f / 700.0);
 }
 
-/// Ports `initialize` (mtmd-audio.cpp:1177 @b1b770d90), a member of
+// torchaudio kaldi.fbank at 16 kHz, the nyquist bin is left out of the mel banks
+const kaldi_frame_len: c_int = 400; // Ports `kaldi_frame_len` (mtmd-audio.cpp:1189 @171527522)
+const kaldi_hop: c_int = 160; // Ports `kaldi_hop` (mtmd-audio.cpp:1190 @171527522)
+const kaldi_n_fft: c_int = 512; // Ports `kaldi_n_fft` (mtmd-audio.cpp:1191 @171527522)
+
+/// Ports `mtmd_audio_kaldi_fbank_init` (mtmd-audio.cpp:1193 @171527522):
+/// a povey (or hamming) window and kaldi mel banks over the 512-point
+/// spectrum, the nyquist bin left out.
+///
+/// Parameters: `cache` to fill; `n_mel` bands; `sr` the sample rate;
+/// `povey` the window (else hamming).
+/// Return: an allocation failure, else nothing.
+pub fn kaldiFbankInit(cache: *Cache, n_mel: c_int, sr: f64, povey: bool) !void {
+    const n_bins: usize = @intCast(@divTrunc(kaldi_n_fft, 2) + 1);
+
+    try cache.fillSinCosTable(kaldi_n_fft);
+    try cache.hann_window.resize(std.heap.c_allocator, kaldi_frame_len);
+    for (cache.hann_window.items, 0..) |*w, i| {
+        const c = stdlib.libm.cos(2.0 * m_pi * @as(f64, @floatFromInt(i)) / @as(f64, kaldi_frame_len - 1));
+        w.* = @floatCast(if (povey) stdlib.libm.pow(@mulAdd(f64, -0.5, c, 0.5), 0.85) else @mulAdd(f64, -0.46, c, 0.54));
+    }
+
+    const mel_lo = cbxKaldiMel(20.0);
+    const mel_hi = cbxKaldiMel(sr / 2.0);
+    const delta = (mel_hi - mel_lo) / @as(f64, @floatFromInt(n_mel + 1));
+    const bin_hz = sr / @as(f64, kaldi_n_fft);
+
+    const filters = &cache.filters;
+    filters.n_mel = n_mel;
+    filters.n_fft = kaldi_n_fft;
+    filters.data.clearRetainingCapacity();
+    try filters.data.appendNTimes(std.heap.c_allocator, 0.0, @as(usize, @intCast(n_mel)) * n_bins);
+    for (0..@intCast(n_mel)) |m| {
+        const left = @mulAdd(f64, @floatFromInt(m), delta, mel_lo);
+        const center = left + delta;
+        const right = center + delta;
+        for (0..n_bins - 1) |i| {
+            const f = cbxKaldiMel(bin_hz * @as(f64, @floatFromInt(i)));
+            if (f > left and f < right) {
+                const w = if (f <= center) (f - left) / (center - left) else (right - f) / (right - center);
+                filters.data.items[m * n_bins + i] = @floatCast(w);
+            }
+        }
+    }
+}
+
+/// Ports `mtmd_audio_kaldi_fbank` (mtmd-audio.cpp:1229 @171527522): snip
+/// edges, dc removal, preemphasis 0.97, log mel energies mean subtracted
+/// over time; `out` is mel major.
+///
+/// Parameters: `cache` from `kaldiFbankInit`; `pcm` borrowed; `n_mel`
+/// bands; `scale` applied to each sample first; `out` written (its data
+/// replaced).
+/// Return: false when the clip is shorter than one frame.
+pub fn kaldiFbank(cache: *const Cache, pcm: []const f32, n_mel: c_int, scale: f32, out: *Mel) !bool {
+    if (@as(c_int, @intCast(pcm.len)) < kaldi_frame_len) {
+        return false;
+    }
+    const n_frames: c_int = 1 + @divTrunc(@as(c_int, @intCast(pcm.len)) - kaldi_frame_len, kaldi_hop);
+    const nf: usize = @intCast(n_frames);
+    const nm: usize = @intCast(n_mel);
+
+    out.n_len = n_frames;
+    out.n_len_org = n_frames;
+    out.n_mel = n_mel;
+    out.data.clearRetainingCapacity();
+    try out.data.appendNTimes(std.heap.c_allocator, 0.0, nm * nf);
+
+    const win = cache.hann_window.items;
+    var bufs = try CbxFftBufs.init(kaldi_n_fft);
+    defer bufs.deinit();
+    var e: std.ArrayList(f64) = .empty;
+    defer e.deinit(std.heap.c_allocator);
+    const fl: usize = @intCast(kaldi_frame_len);
+    var x: [@intCast(kaldi_frame_len)]f32 = undefined;
+    for (0..nf) |fr| {
+        for (0..fl) |i| x[i] = pcm[fr * @as(usize, @intCast(kaldi_hop)) + i] * scale;
+
+        var mean: f64 = 0.0;
+        for (x) |v| mean += v;
+        mean /= @as(f64, kaldi_frame_len);
+
+        @memset(bufs.in, 0.0);
+        bufs.in[0] = @floatCast((@as(f64, x[0]) - mean) * (@as(f64, 1.0) - 0.97) * @as(f64, win[0]));
+        for (1..fl) |i| {
+            bufs.in[i] = @floatCast(@mulAdd(f64, -0.97, @as(f64, x[i - 1]) - mean, @as(f64, x[i]) - mean) * @as(f64, win[i]));
+        }
+        try cbxMelEnergies(cache, bufs.in, bufs.out, false, &e);
+        for (0..nm) |m| {
+            out.data.items[m * nf + fr] = @floatCast(stdlib.libm.log(stdlib.libcxx.max(f64, e.items[m], @as(f64, std.math.floatEps(f32)))));
+        }
+    }
+
+    for (0..nm) |m| {
+        const row = out.data.items[m * nf ..][0..nf];
+        var mean: f64 = 0.0;
+        for (row) |v| mean += v;
+        mean /= @as(f64, @floatFromInt(n_frames));
+        for (row) |*v| v.* -= @as(f32, @floatCast(mean));
+    }
+    return true;
+}
+
+/// Ports `initialize` (mtmd-audio.cpp:1281 @171527522), a member of
 /// `mtmd_audio_preprocessor_chatterbox_ref`. `self.cache` is its
 /// `fbank_cache`.
 fn cbxRefInitialize(self: *Preprocessor) !void {
     const hp = self.hparams;
-    // kaldi fbank: povey window, kaldi mel banks over the 512-point spectrum, the nyquist bin left out
-    {
-        const frame_len: c_int = 400;
-        const n_fft: c_int = 512;
-        const n_bins: usize = @intCast(@divTrunc(n_fft, 2) + 1);
-        const n_mel: c_int = hp.n_mel_bins;
-        const sr: f64 = @floatFromInt(hp.audio_sample_rate);
-        const fc = &self.cache;
-
-        try fc.fillSinCosTable(n_fft);
-        try fc.hann_window.resize(std.heap.c_allocator, frame_len);
-        for (fc.hann_window.items, 0..) |*w, i| {
-            const arg = 2.0 * m_pi * @as(f64, @floatFromInt(i)) / @as(f64, frame_len - 1);
-            w.* = @floatCast(stdlib.libm.pow(@mulAdd(f64, -0.5, stdlib.libm.cos(arg), 0.5), 0.85));
-        }
-
-        const mel_lo = cbxKaldiMel(20.0);
-        const mel_hi = cbxKaldiMel(sr / 2.0);
-        const delta = (mel_hi - mel_lo) / @as(f64, @floatFromInt(n_mel + 1));
-        const bin_hz = sr / @as(f64, n_fft);
-
-        const filters = &fc.filters;
-        filters.n_mel = n_mel;
-        filters.n_fft = n_fft;
-        filters.data.clearRetainingCapacity();
-        try filters.data.appendNTimes(std.heap.c_allocator, 0.0, @as(usize, @intCast(n_mel)) * n_bins);
-        for (0..@intCast(n_mel)) |m| {
-            const left = @mulAdd(f64, @floatFromInt(m), delta, mel_lo);
-            const center = left + delta;
-            const right = center + delta;
-            for (0..n_bins - 1) |i| {
-                const f = cbxKaldiMel(bin_hz * @as(f64, @floatFromInt(i)));
-                if (f > left and f < right) {
-                    const w = if (f <= center) (f - left) / (center - left) else (right - f) / (right - center);
-                    filters.data.items[m * n_bins + i] = @floatCast(w);
-                }
-            }
-        }
-    }
+    // kaldi fbank of CAMPPlus: povey window
+    try kaldiFbankInit(&self.cache, hp.n_mel_bins, @floatFromInt(hp.audio_sample_rate), true);
 
     // s3 tokenizer: librosa slaney mel, 128 bands
     try self.s3tok_cache.fillSinCosTable(400);
@@ -1105,7 +1197,7 @@ fn cbxCapClip(pcm: []const f32, cap: usize) !std.ArrayList(f32) {
 }
 
 /// A lambda of `mtmd_audio_preprocessor_chatterbox_ref`'s `preprocess`,
-/// its `s3tok_entry` (mtmd-audio.cpp:1311 @b1b770d90).
+/// its `s3tok_entry` (mtmd-audio.cpp:1332 @171527522).
 fn cbxS3tokEntry(self: *const Preprocessor, pcm: []const f32, cap: usize, output: *std.ArrayList(Mel)) !bool {
     var clip = try cbxCapClip(pcm, cap);
     defer clip.deinit(std.heap.c_allocator);
@@ -1120,7 +1212,7 @@ fn cbxS3tokEntry(self: *const Preprocessor, pcm: []const f32, cap: usize, output
     return true;
 }
 
-/// Ports `process` (mtmd-audio.cpp:1233 @b1b770d90), a member of
+/// Ports `process` (mtmd-audio.cpp:1301 @171527522), a member of
 /// `mtmd_audio_preprocessor_chatterbox_ref`: one clip to five entries --
 /// the CAMPPlus kaldi fbank, the s3 tokenizer log-mels at the flow and t3
 /// caps, the s3gen prompt features and the voice encoder's power mel.
@@ -1143,56 +1235,14 @@ fn cbxRefPreprocess(self: *const Preprocessor, samples: []const f32, output: *st
         }
     }
 
-    // entry 0: torchaudio kaldi.fbank of CAMPPlus (snip edges, dc removal, preemphasis 0.97), mean subtracted over time
+    // entry 0: torchaudio kaldi.fbank of CAMPPlus
     {
-        const frame_len: c_int = 400;
-        const hop: c_int = 160;
-        const n_fft: c_int = 512;
-        const n_mel: c_int = hp.n_mel_bins;
-
-        if (@as(c_int, @intCast(pcm.len)) < frame_len) {
+        var out: Mel = .{};
+        errdefer out.deinit();
+        if (!try kaldiFbank(&self.cache, pcm, hp.n_mel_bins, 1.0, &out)) {
+            out.deinit();
             return false;
         }
-        const n_frames: c_int = 1 + @divTrunc(@as(c_int, @intCast(pcm.len)) - frame_len, hop);
-        const nf: usize = @intCast(n_frames);
-        const nm: usize = @intCast(n_mel);
-
-        var out: Mel = .{ .n_len = n_frames, .n_len_org = n_frames, .n_mel = n_mel };
-        errdefer out.deinit();
-        try out.data.appendNTimes(std.heap.c_allocator, 0.0, nm * nf);
-
-        const win = self.cache.hann_window.items;
-        var bufs = try CbxFftBufs.init(n_fft);
-        defer bufs.deinit();
-        var e: std.ArrayList(f64) = .empty;
-        defer e.deinit(std.heap.c_allocator);
-        const fl: usize = @intCast(frame_len);
-        for (0..nf) |fr| {
-            const x = pcm[fr * @as(usize, @intCast(hop)) ..][0..fl];
-
-            var mean: f64 = 0.0;
-            for (x) |v| mean += v;
-            mean /= @as(f64, frame_len);
-
-            @memset(bufs.in, 0.0);
-            bufs.in[0] = @floatCast((@as(f64, x[0]) - mean) * (@as(f64, 1.0) - 0.97) * @as(f64, win[0]));
-            for (1..fl) |i| {
-                bufs.in[i] = @floatCast(@mulAdd(f64, -0.97, @as(f64, x[i - 1]) - mean, @as(f64, x[i]) - mean) * @as(f64, win[i]));
-            }
-            try cbxMelEnergies(&self.cache, bufs.in, bufs.out, false, &e);
-            for (0..nm) |m| {
-                out.data.items[m * nf + fr] = @floatCast(stdlib.libm.log(stdlib.libcxx.max(f64, e.items[m], @as(f64, std.math.floatEps(f32)))));
-            }
-        }
-
-        for (0..nm) |m| {
-            const row = out.data.items[m * nf ..][0..nf];
-            var mean: f64 = 0.0;
-            for (row) |v| mean += v;
-            mean /= @as(f64, @floatFromInt(n_frames));
-            for (row) |*v| v.* -= @as(f32, @floatCast(mean));
-        }
-
         try output.append(std.heap.c_allocator, out);
     }
 
@@ -1257,7 +1307,23 @@ fn cbxRefPreprocess(self: *const Preprocessor, samples: []const f32, output: *st
     return true;
 }
 
-/// Ports `mtmd_audio_preproc_out` (mtmd-audio.h:78 @b1b770d90): one entry
+/// Ports `mtmd_audio_vibevoice_gain` (mtmd-audio.cpp:2256 @171527522): the
+/// gain to -25 dBFS RMS without clipping the peak; the RMS is floored at
+/// -50 dBFS, so that silence or noise alone is not boosted to full scale.
+///
+/// Parameters: `sum_sq` the sum of squared samples, `n_samples` their
+/// count, `peak` the largest magnitude.
+/// Return: the gain.
+pub fn vibevoiceGain(sum_sq: f64, n_samples: i64, peak: f64) f64 {
+    const rms = stdlib.libcxx.max(f64, @sqrt(sum_sq / @as(f64, @floatFromInt(@max(n_samples, 1)))), stdlib.libm.pow(10.0, -50.0 / 20.0));
+    var gain = stdlib.libm.pow(10.0, -25.0 / 20.0) / (rms + 1e-6);
+    if (peak * gain > 1.0) {
+        gain /= @mulAdd(f64, peak, gain, 1e-6);
+    }
+    return gain;
+}
+
+/// Ports `mtmd_audio_preproc_out` (mtmd-audio.h:84 @171527522): one entry
 /// per chunk (empty on failure), and the input of `compute` when the entries
 /// do not hold the data yet.
 pub const PreprocOut = struct {
@@ -1270,7 +1336,7 @@ pub const PreprocOut = struct {
         self.samples.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `needs_compute` (mtmd-audio.h:82 @b1b770d90), a member of `mtmd_audio_preproc_out`.
+    /// Ports `needs_compute` (mtmd-audio.h:88 @171527522), a member of `mtmd_audio_preproc_out`.
     pub fn needsCompute(self: *const PreprocOut) bool {
         return self.samples.items.len != 0 and (self.entries.items.len == 0 or self.entries.items[0].isPlaceholder());
     }
@@ -1281,18 +1347,19 @@ fn freeMels(mels: *std.ArrayList(Mel)) void {
     mels.deinit(std.heap.c_allocator);
 }
 
-/// Ports `mtmd_audio_fill_entries` (mtmd-audio.cpp:273 @b1b770d90): one
+/// Ports `mtmd_audio_fill_entries` (mtmd-audio.cpp:269 @171527522): one
 /// audio entry per mel, a placeholder when `shape_only` or the mel has no
 /// data. Replaces what `entries` held.
 fn fillEntries(mels: []const Mel, shape_only: bool, entries: *std.ArrayList(mod.impl.ImageF32)) !void {
     for (entries.items) |*e| e.deinit();
     entries.clearRetainingCapacity();
     for (mels) |*mel| {
-        mod.impl.ggmlAssert(mel.n_len <= std.math.maxInt(i32) and mel.n_len >= 0, "mtmd-audio.cpp", 276, "mel.n_len <= INT32_MAX && mel.n_len >= 0");
-        mod.impl.ggmlAssert(mel.n_mel <= std.math.maxInt(i32) and mel.n_mel >= 0, "mtmd-audio.cpp", 277, "mel.n_mel <= INT32_MAX && mel.n_mel >= 0");
+        mod.impl.ggmlAssert(mel.n_len <= std.math.maxInt(i32) and mel.n_len >= 0, "mtmd-audio.cpp", 272, "mel.n_len <= INT32_MAX && mel.n_len >= 0");
+        mod.impl.ggmlAssert(mel.n_mel <= std.math.maxInt(i32) and mel.n_mel >= 0, "mtmd-audio.cpp", 273, "mel.n_mel <= INT32_MAX && mel.n_mel >= 0");
         var entry: mod.impl.ImageF32 = .{};
         errdefer entry.deinit();
         try entry.setSize(.{ .width = @intCast(mel.n_len), .height = @intCast(mel.n_mel) }, shape_only or mel.data.items.len == 0, true);
+        entry.audio_n_ctx = @intCast(mel.n_ctx);
         if (!entry.isPlaceholder()) {
             try entry.cpyBuf(mel.data.items);
         }
@@ -1301,7 +1368,7 @@ fn fillEntries(mels: []const Mel, shape_only: bool, entries: *std.ArrayList(mod.
 }
 
 /// The sixteen subclasses of `mtmd_audio_preprocessor`
-/// (mtmd-audio.h:87 @b1b770d90), in the header's order -- later ones
+/// (mtmd-audio.h:93 @171527522), in the header's order -- later ones
 /// (`d1omni`, `nemotron_transcribe` and `chatterbox_ref`)
 /// last, so the earlier kinds keep the ordinals `testing/harness/mtmd_audio_ref.cpp`
 /// switches on.
@@ -1317,23 +1384,38 @@ pub const Kind = enum {
     qwen3tts_spk,
     pockettts,
     parakeet,
-    /// `mtmd_audio_preprocessor_d1omni` (mtmd-audio.h:141 @b1b770d90): the
+    /// `mtmd_audio_preprocessor_d1omni` (mtmd-audio.h:168 @171527522): the
     /// conformer's, on audio cut to 30 s and padded to 0.5 s
     d1omni,
-    /// `mtmd_audio_preprocessor_lfm3a` (mtmd-audio.h:146 @b1b770d90)
+    /// `mtmd_audio_preprocessor_lfm3a` (mtmd-audio.h:173 @171527522)
     lfm3a,
-    /// `mtmd_audio_preprocessor_muse_spark_audio` (mtmd-audio.h:124 @b1b770d90)
+    /// `mtmd_audio_preprocessor_muse_spark_audio` (mtmd-audio.h:131 @171527522)
     muse_spark_audio,
-    /// `mtmd_audio_preprocessor_nemotron_transcribe` (mtmd-audio.h:258
-    /// @b1b770d90): parakeet's `initialize` and log-mel, one raw chunk
+    /// `mtmd_audio_preprocessor_nemotron_transcribe` (mtmd-audio.h:302
+    /// @171527522): parakeet's `initialize` and log-mel, one raw chunk
     nemotron_transcribe,
-    /// `mtmd_audio_preprocessor_chatterbox_ref` (mtmd-audio.h:232
-    /// @b1b770d90): five entries per clip, `Preprocessor.is_mtl` picks the
+    /// `mtmd_audio_preprocessor_chatterbox_ref` (mtmd-audio.h:266
+    /// @171527522): five entries per clip, `Preprocessor.is_mtl` picks the
     /// variant
     chatterbox_ref,
+    /// `mtmd_audio_preprocessor_higgs_audio` (mtmd-audio.h:229 @171527522):
+    /// dots3note's per-chunk log-mel, with 4 s chunks
+    higgs_audio,
+    /// `mtmd_audio_preprocessor_vibevoice_asr` (mtmd-audio.h:151
+    /// @171527522): the raw 24 kHz waveform, cut in chunks that carry their
+    /// causal context
+    vibevoice_asr,
+    /// `mtmd_audio_preprocessor_zonos3_spk` (mtmd-audio.h:280 @171527522):
+    /// the zonos3 speaker encoder front-end, a kaldi fbank with a hamming
+    /// window `[80 x n_frames]` (mel major)
+    zonos3_spk,
+    /// `mtmd_audio_preprocessor_spk_ref` (mtmd-audio.h:138 @171527522): the
+    /// speaker reference of fish_s2 and voxcpm2, muse spark's raw waveform
+    /// truncated to `Preprocessor.max_seconds`
+    spk_ref,
 };
 
-/// Ports `mtmd_audio_preprocessor` (mtmd-audio.h:87 @b1b770d90) and its
+/// Ports `mtmd_audio_preprocessor` (mtmd-audio.h:93 @171527522) and its
 /// subclasses: hparams it borrows from the model, the log-mel config
 /// `initialize` fills, and the cache the subclass owns.
 pub const Preprocessor = struct {
@@ -1349,9 +1431,11 @@ pub const Preprocessor = struct {
     s3tok_cache: Cache = .{},
     matcha_cache: Cache = .{},
     ve_cache: Cache = .{},
+    /// spk_ref only: its `max_seconds`
+    max_seconds: i32 = 0,
 
     /// `segment_seconds` of `mtmd_audio_preprocessor_gemma4a`
-    /// (mtmd-audio.h:164 @b1b770d90): each segment is padded and encoded on
+    /// (mtmd-audio.h:191 @171527522): each segment is padded and encoded on
     /// its own
     pub const gemma4a_segment_seconds: c_int = 30;
 
@@ -1372,22 +1456,22 @@ pub const Preprocessor = struct {
     /// Ports each subclass's `initialize`, not thread-safe. The C++'s
     /// per-class bodies, in its order:
     ///
-    /// - `initialize` of whisper (mtmd-audio.cpp:504 @b1b770d90)
-    /// - `initialize` of qwen3a (mtmd-audio.cpp:591 @b1b770d90)
-    /// - `initialize` of dots3note (mtmd-audio.cpp:694 @b1b770d90)
-    /// - `initialize` of mimo-audio (mtmd-audio.cpp:789 @b1b770d90)
-    /// - `initialize` of qwen3tts-spk (mtmd-audio.cpp:855 @b1b770d90)
-    /// - `initialize` of the conformer (mtmd-audio.cpp:1388 @b1b770d90)
-    /// - `initialize` of lfm3a (mtmd-audio.cpp:1473 @b1b770d90)
-    /// - `initialize` of granite-speech (mtmd-audio.cpp:1529 @b1b770d90)
-    /// - `initialize` of gemma4a (mtmd-audio.cpp:1633 @b1b770d90)
-    /// - `initialize` of parakeet (mtmd-audio.cpp:1715 @b1b770d90)
-    /// - `initialize` of gemma4ua (mtmd-audio.cpp:1849 @b1b770d90)
+    /// - `initialize` of whisper (mtmd-audio.cpp:501 @171527522)
+    /// - `initialize` of qwen3a (mtmd-audio.cpp:591 @171527522)
+    /// - `initialize` of dots3note (mtmd-audio.cpp:691 @171527522)
+    /// - `initialize` of mimo-audio (mtmd-audio.cpp:800 @171527522)
+    /// - `initialize` of qwen3tts-spk (mtmd-audio.cpp:866 @171527522)
+    /// - `initialize` of the conformer (mtmd-audio.cpp:1409 @171527522)
+    /// - `initialize` of lfm3a (mtmd-audio.cpp:1494 @171527522)
+    /// - `initialize` of granite-speech (mtmd-audio.cpp:1550 @171527522)
+    /// - `initialize` of gemma4a (mtmd-audio.cpp:1654 @171527522)
+    /// - `initialize` of parakeet (mtmd-audio.cpp:1736 @171527522)
+    /// - `initialize` of gemma4ua (mtmd-audio.cpp:1870 @171527522)
     pub fn initialize(self: *Preprocessor) !void {
         const hp = self.hparams;
         const n_fft: u32 = @bitCast(hp.audio_n_fft);
         switch (self.kind) {
-            .whisper, .qwen3a, .dots3note, .qwen3tts_spk, .lfm3a => {
+            .whisper, .qwen3a, .dots3note, .higgs_audio, .qwen3tts_spk, .lfm3a => {
                 try self.cache.fillSinCosTable(n_fft);
                 try self.cache.fillHannWindow(@bitCast(hp.audio_window_len), true);
                 try self.cache.fillMelFilterbankMatrix(hp.n_mel_bins, hp.audio_n_fft, hp.audio_sample_rate, 0.0, -1.0, true, 1.0, false);
@@ -1438,14 +1522,16 @@ pub const Preprocessor = struct {
                 self.cache.hann_window.clearRetainingCapacity();
                 try self.cache.hann_window.appendSlice(std.heap.c_allocator, hp.window.items);
             },
-            .gemma4ua, .pockettts, .muse_spark_audio => {},
+            .gemma4ua, .pockettts, .muse_spark_audio, .vibevoice_asr, .spk_ref => {},
             .chatterbox_ref => try cbxRefInitialize(self),
+            // `initialize` of zonos3-spk (mtmd-audio.cpp:1909 @171527522)
+            .zonos3_spk => try kaldiFbankInit(&self.cache, hp.n_mel_bins, @floatFromInt(hp.audio_sample_rate), false),
         }
 
         // the log-mel config, as each subclass's `initialize` fills it
         const mc = &self.mel_config;
         switch (self.kind) {
-            .gemma4ua, .pockettts, .muse_spark_audio, .chatterbox_ref => return,
+            .gemma4ua, .pockettts, .muse_spark_audio, .chatterbox_ref, .vibevoice_asr, .zonos3_spk, .spk_ref => return,
             else => {},
         }
         mc.n_mel = hp.n_mel_bins;
@@ -1465,7 +1551,7 @@ pub const Preprocessor = struct {
                 mc.no_padding = true; // reflection padding applied in preprocess()
                 mc.use_natural_log = false; // log10
             },
-            .dots3note => {
+            .dots3note, .higgs_audio => {
                 mc.no_padding = true; // padding applied in preprocess()
                 mc.use_natural_log = false;
             },
@@ -1518,11 +1604,11 @@ pub const Preprocessor = struct {
                 mc.use_natural_log = true;
                 mc.mel_floor_add = true;
             },
-            .gemma4ua, .pockettts, .muse_spark_audio, .chatterbox_ref => unreachable,
+            .gemma4ua, .pockettts, .muse_spark_audio, .chatterbox_ref, .vibevoice_asr, .zonos3_spk, .spk_ref => unreachable,
         }
     }
 
-    /// Ports `preprocess` (mtmd-audio.cpp:287 @b1b770d90), a member of
+    /// Ports `preprocess` (mtmd-audio.cpp:284 @171527522), a member of
     /// `mtmd_audio_preprocessor`: the entries with their final shapes, and no
     /// data -- the samples kept for `compute` -- when the preprocessor uses
     /// the log-mel graph. Empty entries on failure. The caller owns the
@@ -1542,7 +1628,7 @@ pub const Preprocessor = struct {
         return out;
     }
 
-    /// Ports `compute` (mtmd-audio.cpp:300 @b1b770d90), a member of
+    /// Ports `compute` (mtmd-audio.cpp:297 @171527522), a member of
     /// `mtmd_audio_preprocessor`: runs the log-mel graph `preprocess`
     /// deferred, on `mel_config.sched`. Run it on the thread that encodes.
     ///
@@ -1584,7 +1670,44 @@ pub const Preprocessor = struct {
             .muse_spark_audio => self.museSparkAudio(samples, output),
             .nemotron_transcribe => self.nemotronTranscribe(samples, output, shape_only),
             .chatterbox_ref => cbxRefPreprocess(self, samples, output),
+            .higgs_audio => self.higgsAudio(samples, output, shape_only),
+            .vibevoice_asr => self.vibevoiceAsr(samples, output),
+            .zonos3_spk => self.zonos3Spk(samples, output),
+            .spk_ref => self.spkRef(samples, output),
         };
+    }
+
+    /// Ports `process` (mtmd-audio.cpp:1913 @171527522), a member of
+    /// `mtmd_audio_preprocessor_zonos3_spk`: the kaldi fbank of the first
+    /// 60 s, on the int16 sample scale; `shape_only` is ignored.
+    fn zonos3Spk(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel)) !bool {
+        const hp = self.hparams;
+        // the reference uses the first 60 s, on the int16 sample scale
+        const n = @min(samples.len, @as(usize, @intCast(hp.audio_sample_rate)) * 60);
+        var out: Mel = .{};
+        errdefer out.deinit();
+        if (!try kaldiFbank(&self.cache, samples[0..n], hp.n_mel_bins, 32768.0, &out)) {
+            out.deinit();
+            return false;
+        }
+        for (output.items) |*m| m.deinit();
+        output.clearRetainingCapacity();
+        try output.append(std.heap.c_allocator, out);
+        return true;
+    }
+
+    /// Ports `process` (mtmd-audio.cpp:2239 @171527522), a member of
+    /// `mtmd_audio_preprocessor_spk_ref`: muse spark's raw waveform, the
+    /// clip truncated to `max_seconds`.
+    fn spkRef(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel)) !bool {
+        const hp = self.hparams;
+        var n_samples = samples.len;
+        const max_samples: usize = @as(usize, @intCast(self.max_seconds)) *% @as(usize, @intCast(hp.audio_sample_rate));
+        if (n_samples > max_samples) {
+            mod.impl.logWrn("%s: speaker reference is %.1f s, truncating to the first %d s\n", .{ "process", @as(f64, @floatFromInt(n_samples)) / @as(f64, @floatFromInt(hp.audio_sample_rate)), self.max_seconds });
+            n_samples = max_samples;
+        }
+        return self.museSparkAudio(samples[0..n_samples], output);
     }
 
     fn assertCache(self: *const Preprocessor, comptime line: c_int) void {
@@ -1616,7 +1739,7 @@ pub const Preprocessor = struct {
         return padded;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:521 @b1b770d90), a member of `mtmd_audio_preprocessor_whisper`.
+    /// Ports `process` (mtmd-audio.cpp:518 @171527522), a member of `mtmd_audio_preprocessor_whisper`.
     fn whisper(self: *const Preprocessor, samples_in: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         const hp = self.hparams;
         if (samples_in.len == 0) return false; // empty audio
@@ -1633,7 +1756,7 @@ pub const Preprocessor = struct {
         }
 
         // make sure the cache is initialized
-        self.assertCache(541);
+        self.assertCache(538);
 
         var out_full: Mel = .{};
         defer out_full.deinit();
@@ -1642,10 +1765,12 @@ pub const Preprocessor = struct {
         // the cgraph only accepts 3000 frames each, so the mel is split; it
         // always has 3000 silent frames at the end
         const frames_per_chunk: usize = 3000;
-        ggmlAssert(@as(usize, @intCast(out_full.n_len)) > frames_per_chunk, 557, "(size_t) out_full.n_len > frames_per_chunk");
+        ggmlAssert(@as(usize, @intCast(out_full.n_len)) > frames_per_chunk, 554, "(size_t) out_full.n_len > frames_per_chunk");
         const full_len: usize = @intCast(out_full.n_len);
+        // round up, so a partial audio frame is not dropped with the padding
+        const n_audio_frames: usize = (samples.len - 1) / @as(usize, @intCast(self.mel_config.hop_length)) + 1;
         var off: usize = 0;
-        while (off < full_len) : (off += frames_per_chunk) {
+        while (off < n_audio_frames) : (off += frames_per_chunk) {
             const n_len = @min(@as(i64, frames_per_chunk), out_full.n_len - @as(i64, @intCast(off)));
             if (n_len < frames_per_chunk) break; // last incomplete chunk will always be a padded chunk, safe to ignore
 
@@ -1661,8 +1786,9 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:606 @b1b770d90), a member of `mtmd_audio_preprocessor_qwen3a`:
-    /// the WhisperFeatureExtractor with `truncation=False`.
+    /// Ports `process` (mtmd-audio.cpp:606 @171527522), a member of `mtmd_audio_preprocessor_qwen3a`:
+    /// the WhisperFeatureExtractor with `truncation=False`; the last STFT
+    /// frame is dropped, and the output is split in 800-frame windows.
     fn qwen3a(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         const hp = self.hparams;
         if (samples.len == 0) return false;
@@ -1677,31 +1803,32 @@ pub const Preprocessor = struct {
         defer mel_full.deinit();
         if (!try logMelSpectrogram(padded.items, &self.mel_config, &self.cache, shape_only, &mel_full)) return false;
 
-        // Whisper-style normalization: clamp to (max - 8), scale to [-1, 1]
-        {
+        // WhisperFeatureExtractor drops the last STFT frame, keeping n_samples / hop_length frames;
+        // sub-hop clips would give 0 frames, clamp to 1 so the cgraph stays non-empty
+        const n_eff: i64 = @max(1, @min(mel_full.n_len - 1, @as(i64, @intCast(samples.len / @as(usize, @intCast(hp.audio_hop_len))))));
+
+        // Whisper-style normalization over the kept frames: clamp to (max - 8), scale to [-1, 1]
+        if (!shape_only) {
             var mmax: f64 = -1e20;
-            for (mel_full.data.items) |v| {
-                if (v > mmax) mmax = v;
+            var m: i64 = 0;
+            while (m < mel_full.n_mel) : (m += 1) {
+                var t: i64 = 0;
+                while (t < n_eff) : (t += 1) {
+                    mmax = stdlib.libcxx.max(f64, mmax, mel_full.data.items[@intCast(m * mel_full.n_len + t)]);
+                }
             }
             mmax -= 8.0;
             for (mel_full.data.items) |*v| v.* = @floatCast((stdlib.libcxx.max(f64, v.*, mmax) + 4.0) / 4.0);
         }
 
-        // the center-padded STFT gives ~n_samples/hop_length frames
-        const n_eff = @min(mel_full.n_len, @as(i64, @intCast(samples.len / @as(usize, @intCast(hp.audio_hop_len)))) + 1);
-
-        // inference windows of n_window_infer=800, each padded to the next
-        // multiple of the conv sub-chunk size for the cgraph
-        const chunk_size: i64 = 100; // conv sub-chunk size (n_window * 2, n_window=50)
+        // Split into inference windows matching n_window_infer=800 from model config.
         const window_size: i64 = 800; // mel frames per forward pass (n_window_infer=800)
 
         var off: i64 = 0;
         while (off < n_eff) : (off += window_size) {
             const win_eff = @min(window_size, n_eff - off);
-            const n_chunks = @divTrunc(win_eff + chunk_size - 1, chunk_size);
-            const n_padded = n_chunks * chunk_size;
 
-            var out: Mel = .{ .n_mel = mel_full.n_mel, .n_len = n_padded, .n_len_org = win_eff };
+            var out: Mel = .{ .n_mel = mel_full.n_mel, .n_len = win_eff, .n_len_org = win_eff };
             try out.data.appendNTimes(std.heap.c_allocator, 0, @as(usize, @intCast(out.n_mel)) * @as(usize, @intCast(out.n_len)));
             var m: i64 = 0;
             while (m < out.n_mel) : (m += 1) {
@@ -1716,12 +1843,12 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:709 @b1b770d90), a member of `mtmd_audio_preprocessor_dots3note`:
-    /// whisper-style log-mel per 60 s chunk, only the valid frames kept.
+    /// Ports `process` (mtmd-audio.cpp:706 @171527522), a member of `mtmd_audio_preprocessor_dots3note`:
+    /// whisper-style log-mel per `audio_chunk_len` chunk, only the valid frames kept.
     fn dots3note(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         const hp = self.hparams;
         if (samples.len == 0) return false;
-        self.assertCache(717);
+        self.assertCache(714);
 
         const pad = @divTrunc(hp.audio_n_fft, 2); // center=True padding
         const hop = hp.audio_hop_len;
@@ -1743,7 +1870,7 @@ pub const Preprocessor = struct {
             var mel_full: Mel = .{};
             defer mel_full.deinit();
             if (!try logMelSpectrogram(padded.items, &self.mel_config, &self.cache, shape_only, &mel_full)) return false;
-            ggmlAssert(mel_full.n_len >= n_valid, 753, "mel_full.n_len >= n_valid");
+            ggmlAssert(mel_full.n_len >= n_valid, 750, "mel_full.n_len >= n_valid");
 
             // per-chunk whisper-style normalization, then keep only the valid frames
             var out: Mel = .{ .n_mel = mel_full.n_mel, .n_len = n_valid, .n_len_org = n_valid };
@@ -1770,12 +1897,12 @@ pub const Preprocessor = struct {
         return output.items.len != 0;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:813 @b1b770d90), a member of `mtmd_audio_preprocessor_mimo_audio`:
+    /// Ports `process` (mtmd-audio.cpp:824 @171527522), a member of `mtmd_audio_preprocessor_mimo_audio`:
     /// torchaudio's `MelSpectrogram(power=1.0, center=True)` then `log(clip(spec, 1e-7))`.
     fn mimoAudio(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         const hp = self.hparams;
         if (samples.len == 0) return false;
-        self.assertCache(821);
+        self.assertCache(832);
 
         const pad = @divTrunc(hp.audio_n_fft, 2);
         var padded = try reflectPad(samples, pad, true);
@@ -1790,12 +1917,12 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:872 @b1b770d90), a member of `mtmd_audio_preprocessor_qwen3tts_spk`:
+    /// Ports `process` (mtmd-audio.cpp:883 @171527522), a member of `mtmd_audio_preprocessor_qwen3tts_spk`:
     /// `mel_spectrogram()` of `modeling_qwen3_tts.py`, the whole clip at once.
     fn qwen3ttsSpk(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         const hp = self.hparams;
         if (samples.len == 0) return false;
-        self.assertCache(880);
+        self.assertCache(891);
 
         // reflect pad by (n_fft - hop) / 2, matching center=False STFT framing
         const pad = @divTrunc(hp.audio_n_fft - hp.audio_hop_len, 2);
@@ -1819,13 +1946,13 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:1408 @b1b770d90), a member of `mtmd_audio_preprocessor_conformer`.
+    /// Ports `process` (mtmd-audio.cpp:1429 @171527522), a member of `mtmd_audio_preprocessor_conformer`.
     fn conformer(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         // empty audio
         if (samples.len == 0) return false;
 
         // make sure the cache is initialized
-        self.assertCache(1418);
+        self.assertCache(1439);
 
         var out_full: Mel = .{};
         if (!try logMelSpectrogram(samples, &self.mel_config, &self.cache, shape_only, &out_full)) {
@@ -1836,7 +1963,7 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:1436 @b1b770d90), a member of
+    /// Ports `process` (mtmd-audio.cpp:1457 @171527522), a member of
     /// `mtmd_audio_preprocessor_d1omni`: the conformer's, on the audio cut to
     /// 30 s and padded to 0.5 s (d1-omni audio.py), each mel then cut to one
     /// frame per hop.
@@ -1871,7 +1998,7 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:1488 @b1b770d90), a member of
+    /// Ports `process` (mtmd-audio.cpp:1509 @171527522), a member of
     /// `mtmd_audio_preprocessor_lfm3a`.
     fn lfm3a(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         const hp = self.hparams;
@@ -1888,7 +2015,7 @@ pub const Preprocessor = struct {
         try padded.appendSlice(std.heap.c_allocator, samples);
         try padded.appendNTimes(std.heap.c_allocator, 0.0, n_padded - samples.len);
 
-        self.assertCache(1507);
+        self.assertCache(1528);
 
         var out: Mel = .{};
         if (!try logMelSpectrogram(padded.items, &self.mel_config, &self.cache, shape_only, &out)) {
@@ -1902,7 +2029,7 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:2028 @b1b770d90), a member of
+    /// Ports `process` (mtmd-audio.cpp:2309 @171527522), a member of
     /// `mtmd_audio_preprocessor_muse_spark_audio`: Muse Spark reads the raw
     /// waveform, so the samples pass through, zero padded to a whole number of
     /// embeddings.
@@ -1924,12 +2051,72 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:1550 @b1b770d90), a member of `mtmd_audio_preprocessor_granite_speech`:
+    /// Ports `process` (mtmd-audio.cpp:778 @171527522), a member of
+    /// `mtmd_audio_preprocessor_higgs_audio`: dots3note's, and a tail under 3
+    /// frames, which gives no token, is dropped as the reference drops it.
+    fn higgsAudio(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
+        if (!try self.dots3note(samples, output, shape_only)) {
+            return false;
+        }
+        // a tail under 3 frames gives no token, the reference drops it too
+        if (output.items.len > 1 and output.items[output.items.len - 1].n_len < 3) {
+            var last = output.pop().?;
+            last.deinit();
+        }
+        return output.items.len != 0 and output.items[output.items.len - 1].n_len >= 3;
+    }
+
+    /// Ports `process` (mtmd-audio.cpp:2265 @171527522), a member of
+    /// `mtmd_audio_preprocessor_vibevoice_asr`: the clip scaled to -25 dBFS
+    /// RMS, zero padded to whole frames, cut in chunks that each re-read
+    /// `audio_n_ctx` samples before their start (the reference's streaming
+    /// conv cache gives the same output).
+    fn vibevoiceAsr(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel)) !bool {
+        const hp = self.hparams;
+        if (samples.len == 0) {
+            return false;
+        }
+
+        const hop: i64 = hp.audioSamplesPerToken();
+        const n_ctx: i64 = hp.audio_n_ctx;
+        const n_chunk: i64 = @divTrunc(@as(i64, hp.audio_chunk_len) * hp.audio_sample_rate, hop) * hop;
+        const n_padded: i64 = @divTrunc(@as(i64, @intCast(samples.len)) + hop - 1, hop) * hop;
+        ggmlAssert(n_chunk > 0 and @rem(n_ctx, hop) == 0, 2277, "n_chunk > 0 && n_ctx % hop == 0");
+
+        var sum_sq: f64 = 0.0;
+        var peak: f64 = 0.0;
+        for (samples) |v| {
+            sum_sq = @mulAdd(f64, v, v, sum_sq);
+            peak = stdlib.libcxx.max(f64, peak, @abs(@as(f64, v)));
+        }
+        const scale = vibevoiceGain(sum_sq, @intCast(samples.len), peak);
+
+        const audio = try std.heap.c_allocator.alloc(f32, @intCast(n_padded));
+        defer std.heap.c_allocator.free(audio);
+        @memset(audio, 0.0);
+        for (samples, 0..) |v, i| audio[i] = @floatCast(@as(f64, v) * scale);
+
+        for (output.items) |*m| m.deinit();
+        output.clearRetainingCapacity();
+        var start: i64 = 0;
+        while (start < n_padded) : (start += n_chunk) {
+            const beg = @max(0, start - n_ctx);
+            const end = @min(n_padded, start + n_chunk);
+
+            var mel: Mel = .{ .n_len = end - beg, .n_len_org = end - beg, .n_mel = 1, .n_ctx = start - beg };
+            errdefer mel.deinit();
+            try mel.data.appendSlice(std.heap.c_allocator, audio[@intCast(beg)..@intCast(end)]);
+            try output.append(std.heap.c_allocator, mel);
+        }
+        return true;
+    }
+
+    /// Ports `process` (mtmd-audio.cpp:1571 @171527522), a member of `mtmd_audio_preprocessor_granite_speech`:
     /// HTK log10 mel, whisper normalization, consecutive frames stacked in pairs.
     fn graniteSpeech(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         const hp = self.hparams;
         if (samples.len == 0) return false;
-        self.assertCache(1558);
+        self.assertCache(1579);
 
         const n_fft = hp.audio_n_fft;
         const pad = @divTrunc(n_fft, 2);
@@ -1991,14 +2178,14 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:1666 @b1b770d90), a member of `mtmd_audio_preprocessor_gemma4a`:
+    /// Ports `process` (mtmd-audio.cpp:1687 @171527522), a member of `mtmd_audio_preprocessor_gemma4a`:
     /// 30 s chunks, semicausal padding, trimmed to PyTorch's frame count. The
     /// trim lowers `n_len` and leaves the data at its original stride, as
     /// the C++ does.
     fn gemma4a(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         const hp = self.hparams;
         if (samples.len == 0) return false;
-        self.assertCache(1674);
+        self.assertCache(1695);
 
         // Split into 30-second chunks (model context limit, ~750 tokens each)
         const chunk_samples: usize = @as(usize, gemma4a_segment_seconds) *% @as(usize, @bitCast(@as(isize, hp.audio_sample_rate)));
@@ -2036,11 +2223,11 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `log_mel` (mtmd-audio.cpp:1740 @b1b770d90), a member of
+    /// Ports `log_mel` (mtmd-audio.cpp:1761 @171527522), a member of
     /// `mtmd_audio_preprocessor_parakeet`: the log-mel without normalization,
     /// into `out_full`, which the caller owns and frees on error too.
     fn parakeetLogMel(self: *const Preprocessor, samples_in: []const f32, out_full: *Mel, shape_only: bool) !bool {
-        self.assertCache(1741);
+        self.assertCache(1762);
 
         const frame_size: c_int = @intCast((self.mel_config.n_fft_bins - 1) * 2);
 
@@ -2071,7 +2258,7 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:1768 @b1b770d90), a member of `mtmd_audio_preprocessor_parakeet`.
+    /// Ports `process` (mtmd-audio.cpp:1789 @171527522), a member of `mtmd_audio_preprocessor_parakeet`.
     fn parakeet(self: *const Preprocessor, samples_in: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
         if (samples_in.len == 0) return false;
 
@@ -2118,7 +2305,7 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:1820 @b1b770d90), a member of
+    /// Ports `process` (mtmd-audio.cpp:1841 @171527522), a member of
     /// `mtmd_audio_preprocessor_nemotron_transcribe`: one chunk per
     /// recording, the raw log-mel of its valid frames.
     fn nemotronTranscribe(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel), shape_only: bool) !bool {
@@ -2153,7 +2340,7 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:1853 @b1b770d90), a member of `mtmd_audio_preprocessor_gemma4ua`:
+    /// Ports `process` (mtmd-audio.cpp:1874 @171527522), a member of `mtmd_audio_preprocessor_gemma4ua`:
     /// the raw waveform in 640-sample tokens, mel-major.
     fn gemma4ua(self: *const Preprocessor, samples: []const f32, output: *std.ArrayList(Mel)) !bool {
         const hp = self.hparams;
@@ -2180,7 +2367,7 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `process` (mtmd-audio.cpp:1995 @b1b770d90), a member of `mtmd_audio_preprocessor_pockettts`:
+    /// Ports `process` (mtmd-audio.cpp:2207 @171527522), a member of `mtmd_audio_preprocessor_pockettts`:
     /// mimi convolves the raw 24 kHz waveform, so this only pads it to whole
     /// frames, as one single-row "mel".
     fn pockettts(self: *const Preprocessor, samples_in: []const f32, output: *std.ArrayList(Mel)) !bool {
@@ -2213,7 +2400,278 @@ pub const Preprocessor = struct {
     }
 };
 
-/// Ports `mtmd_audio_streaming_istft` (mtmd-audio.h:266 @b1b770d90): STFT
+/// Ports `mtmd_audio_zonos3_synth` (mtmd-audio.h:311 @171527522): the
+/// zonos3 iSTFT head, streaming: two iSTFT branches, a FIR mixer and the
+/// 44160 -> 44100 Hz resampler. Upstream ports it from the reference ggml
+/// runtime (zac.cpp). Heap allocated, as the C++'s `make_unique`.
+pub const Zonos3Synth = struct {
+    /// Ports `branch` (mtmd-audio.h:321 @171527522), a member of `mtmd_audio_zonos3_synth`.
+    const Branch = struct {
+        n_fft: c_int = 0,
+        cache: Cache = .{},
+        ola: std.ArrayList(f32) = .empty, // from ola_base on
+        env: std.ArrayList(f32) = .empty,
+        ola_base: i64 = 0,
+        mix_in: std.ArrayList(f32) = .empty, // from mix_base on
+        mix_avail: i64 = 0,
+        ifft_in: std.ArrayList(f32) = .empty,
+        ifft_out: std.ArrayList(f32) = .empty,
+
+        fn deinit(b: *Branch) void {
+            b.cache.deinit();
+            b.ola.deinit(std.heap.c_allocator);
+            b.env.deinit(std.heap.c_allocator);
+            b.mix_in.deinit(std.heap.c_allocator);
+            b.ifft_in.deinit(std.heap.c_allocator);
+            b.ifft_out.deinit(std.heap.c_allocator);
+        }
+    };
+
+    br: [2]Branch = .{ .{}, .{} },
+    mixer: std.ArrayList(f32) = .empty,
+    fir_kernel: c_int,
+    hop: c_int,
+    n_frames: i64 = 0,
+    mix_base: i64 = 0,
+    mix_next: i64 = 0,
+    done: bool = false,
+
+    rs_kernel: std.ArrayList(f32) = .empty,
+    rs_orig: c_int,
+    rs_new: c_int,
+    rs_width: c_int = 0,
+    rs_buf: std.ArrayList(f32) = .empty, // from rs_base on
+    rs_base: i64 = 0,
+    rs_in: i64 = 0,
+    rs_block: i64 = 0,
+
+    /// Ports `mtmd_audio_zonos3_synth` (mtmd-audio.cpp:1930 @171527522), the
+    /// constructor.
+    ///
+    /// Parameters: `mixer` `[2, fir_kernel]` and `resample`
+    /// `[rs_new, rs_kernel_len]`, copied; the two FFT sizes, the hop, and the
+    /// resampler's rates.
+    /// Return: the synth, which `destroy` frees.
+    pub fn create(mixer: []const f32, resample_k: []const f32, n_fft0: c_int, n_fft1: c_int, hop: c_int, rs_orig: c_int, rs_new: c_int) !*Zonos3Synth {
+        const self = try std.heap.c_allocator.create(Zonos3Synth);
+        self.* = .{ .fir_kernel = @intCast(mixer.len / 2), .hop = hop, .rs_orig = rs_orig, .rs_new = rs_new };
+        errdefer self.destroy();
+        try self.mixer.appendSlice(std.heap.c_allocator, mixer);
+        try self.rs_kernel.appendSlice(std.heap.c_allocator, resample_k);
+        ggmlAssert(mixer.len % 2 == 0 and @rem(self.fir_kernel, 2) == 1, 1933, "mixer.size() % 2 == 0 && fir_kernel % 2 == 1");
+        ggmlAssert(resample_k.len % @as(usize, @intCast(rs_new)) == 0, 1934, "resample.size() % (size_t) rs_new == 0");
+        const rs_len: c_int = @intCast(resample_k.len / @as(usize, @intCast(rs_new)));
+        ggmlAssert(rs_len >= rs_orig and @rem(rs_len - rs_orig, 2) == 0, 1936, "rs_len >= rs_orig && (rs_len - rs_orig) % 2 == 0");
+        self.rs_width = @divTrunc(rs_len - rs_orig, 2);
+
+        const n_fft = [2]c_int{ n_fft0, n_fft1 };
+        const h: usize = @intCast(@divTrunc(self.fir_kernel - 1, 2));
+        for (&self.br, 0..) |*b, i| {
+            b.n_fft = n_fft[i];
+            const nu: usize = @intCast(b.n_fft);
+            try b.cache.fillSinCosTable(@intCast(b.n_fft));
+            try b.cache.fillHannWindow(@intCast(b.n_fft), true);
+            try b.ifft_in.appendNTimes(std.heap.c_allocator, 0.0, nu * 2);
+            try b.ifft_out.appendNTimes(std.heap.c_allocator, 0.0, nu * 2 * 4);
+            try b.mix_in.appendNTimes(std.heap.c_allocator, 0.0, h);
+            b.mix_avail = @intCast(h);
+        }
+        return self;
+    }
+
+    /// Frees the synth and everything it owns.
+    pub fn destroy(self: *Zonos3Synth) void {
+        for (&self.br) |*b| b.deinit();
+        self.mixer.deinit(std.heap.c_allocator);
+        self.rs_kernel.deinit(std.heap.c_allocator);
+        self.rs_buf.deinit(std.heap.c_allocator);
+        std.heap.c_allocator.destroy(self);
+    }
+
+    fn eraseFront(list: *std.ArrayList(f32), n: usize) void {
+        const items = list.items;
+        std.mem.copyForwards(f32, items[0 .. items.len - n], items[n..]);
+        list.shrinkRetainingCapacity(items.len - n);
+    }
+
+    /// Ports `ola_finalize` (mtmd-audio.cpp:1954 @171527522), a member of
+    /// `mtmd_audio_zonos3_synth`: the overlap-added samples up to `pf`,
+    /// normalized by the window envelope, into the mixer input; the first
+    /// `n_fft / 2` samples are the centering pad.
+    fn olaFinalize(b: *Branch, pf: i64) !void {
+        const pad: i64 = @divTrunc(b.n_fft, 2);
+        const n = @min(pf - b.ola_base, @as(i64, @intCast(b.ola.items.len)));
+        if (n <= 0) {
+            return;
+        }
+        var j: i64 = 0;
+        while (j < n) : (j += 1) {
+            if (b.ola_base + j < pad) {
+                continue;
+            }
+            const ju: usize = @intCast(j);
+            try b.mix_in.append(std.heap.c_allocator, if (b.env.items[ju] > 1e-11) b.ola.items[ju] / b.env.items[ju] else 0.0);
+            b.mix_avail += 1;
+        }
+        eraseFront(&b.ola, @intCast(n));
+        eraseFront(&b.env, @intCast(n));
+        b.ola_base += n;
+    }
+
+    /// Ports `mix_emit` (mtmd-audio.cpp:1972 @171527522), a member of
+    /// `mtmd_audio_zonos3_synth`: the FIR mix of both branches, as far as
+    /// both have samples, then the resampler.
+    fn mixEmit(self: *Zonos3Synth, out: *std.ArrayList(f32)) !void {
+        const avail = @min(self.br[0].mix_avail, self.br[1].mix_avail);
+        const m1 = avail - self.fir_kernel + 1;
+        if (m1 <= self.mix_next) {
+            return;
+        }
+        const n: usize = @intCast(m1 - self.mix_next);
+        const y = try std.heap.c_allocator.alloc(f32, n);
+        defer std.heap.c_allocator.free(y);
+        @memset(y, 0.0);
+        const fk: usize = @intCast(self.fir_kernel);
+        for (0..2) |c| {
+            const w = self.mixer.items[c * fk ..];
+            const sp = self.br[c].mix_in.items[@intCast(self.mix_next - self.mix_base)..];
+            for (0..fk) |k| {
+                for (0..n) |i| {
+                    y[i] = @mulAdd(f32, w[k], sp[i + k], y[i]);
+                }
+            }
+        }
+        self.mix_next = m1;
+        for (&self.br) |*b| {
+            eraseFront(&b.mix_in, @intCast(self.mix_next - self.mix_base));
+        }
+        self.mix_base = self.mix_next;
+
+        try self.rs_buf.appendSlice(std.heap.c_allocator, y);
+        self.rs_in += @intCast(n);
+        try self.resample(false, out);
+    }
+
+    /// Ports `resample` (mtmd-audio.cpp:2001 @171527522), a member of
+    /// `mtmd_audio_zonos3_synth`: the polyphase resampler over whole blocks;
+    /// on flush the input is zero-extended and the output is
+    /// `ceil(new * rs_in / orig)` samples.
+    fn resample(self: *Zonos3Synth, flush_: bool, out: *std.ArrayList(f32)) !void {
+        const KL: usize = @intCast(2 * self.rs_width + self.rs_orig);
+        const total: i64 = if (flush_) @divTrunc(@as(i64, self.rs_new) * self.rs_in + self.rs_orig - 1, self.rs_orig) else -1;
+        const xw = try std.heap.c_allocator.alloc(f32, KL);
+        defer std.heap.c_allocator.free(xw);
+        while (true) : (self.rs_block += 1) {
+            const x0 = self.rs_block * self.rs_orig - self.rs_width;
+            if (if (flush_) self.rs_block * self.rs_new >= total else x0 + @as(i64, @intCast(KL)) > self.rs_in) {
+                break;
+            }
+            for (0..KL) |k| {
+                const j = x0 + @as(i64, @intCast(k));
+                xw[k] = if (j < 0 or j >= self.rs_in) 0.0 else self.rs_buf.items[@intCast(j - self.rs_base)];
+            }
+            const n_emit: i64 = if (flush_) @min(@as(i64, self.rs_new), total - self.rs_block * self.rs_new) else self.rs_new;
+            var i: i64 = 0;
+            while (i < n_emit) : (i += 1) {
+                const ki = self.rs_kernel.items[@as(usize, @intCast(i)) * KL ..];
+                try out.append(std.heap.c_allocator, stdlib.strict.strictDot(ki.ptr, xw.ptr, 0, KL, 0.0));
+            }
+        }
+        // drop the samples no later block reads
+        const keep_from = @min(self.rs_in, @max(@as(i64, 0), self.rs_block * self.rs_orig - self.rs_width));
+        if (keep_from > self.rs_base) {
+            eraseFront(&self.rs_buf, @intCast(keep_from - self.rs_base));
+            self.rs_base = keep_from;
+        }
+    }
+
+    /// Ports `push` (mtmd-audio.cpp:2032 @171527522), a member of
+    /// `mtmd_audio_zonos3_synth`.
+    ///
+    /// Parameters: `spec` `n_cols` frames of [log magnitude, phase] of each
+    /// branch, borrowed; `out` receives the samples produced.
+    /// Return: an allocation failure, else nothing.
+    pub fn push(self: *Zonos3Synth, spec: [*]const f32, n_cols: i64, out: *std.ArrayList(f32)) !void {
+        const n_rows: i64 = (self.br[0].n_fft + 2) + (self.br[1].n_fft + 2);
+        const max_log_mag = stdlib.libm.logf(100.0);
+        for (&self.br, 0..) |*b, bi| {
+            const n: c_int = b.n_fft;
+            const nu: usize = @intCast(n);
+            const bins: usize = @intCast(@divTrunc(n, 2) + 1);
+            const row0: i64 = if (bi == 0) 0 else self.br[0].n_fft + 2;
+            var c: i64 = 0;
+            while (c < n_cols) : (c += 1) {
+                const logmag = spec + @as(usize, @intCast(c * n_rows + row0));
+                const phase = logmag + bins;
+                // irfft ignores the imaginary parts of DC and Nyquist
+                for (0..bins) |k| {
+                    const a = stdlib.libm.expf(@min(logmag[k], max_log_mag));
+                    b.ifft_in.items[2 * k + 0] = a * stdlib.libm.cosf(phase[k]);
+                    b.ifft_in.items[2 * k + 1] = if (k == 0 or k == nu / 2) 0.0 else a * stdlib.libm.sinf(phase[k]);
+                }
+                var k: usize = 1;
+                while (k < nu - bins + 1) : (k += 1) {
+                    b.ifft_in.items[2 * (nu - k) + 0] = b.ifft_in.items[2 * k + 0];
+                    b.ifft_in.items[2 * (nu - k) + 1] = -b.ifft_in.items[2 * k + 1];
+                }
+                ifft(&b.cache, b.ifft_in.items.ptr, n, b.ifft_out.items.ptr);
+
+                const t = self.n_frames + c;
+                const need: usize = @intCast(t * self.hop + n - b.ola_base);
+                if (b.ola.items.len < need) {
+                    try b.ola.appendNTimes(std.heap.c_allocator, 0.0, need - b.ola.items.len);
+                    try b.env.appendNTimes(std.heap.c_allocator, 0.0, need - b.env.items.len);
+                }
+                const off: usize = @intCast(t * self.hop - b.ola_base);
+                const ola = b.ola.items[off..];
+                const env = b.env.items[off..];
+                const win = b.cache.hann_window.items;
+                for (0..nu) |j| {
+                    ola[j] = @mulAdd(f32, win[j], b.ifft_out.items[2 * j], ola[j]);
+                    env[j] = @mulAdd(f32, win[j], win[j], env[j]);
+                }
+            }
+        }
+        self.n_frames += n_cols;
+        for (&self.br) |*b| {
+            try olaFinalize(b, self.n_frames * self.hop);
+        }
+        try self.mixEmit(out);
+    }
+
+    /// Ports `flush` (mtmd-audio.cpp:2077 @171527522), a member of
+    /// `mtmd_audio_zonos3_synth`: the tail, the mixer's right padding and
+    /// the resampler's zero extension; once.
+    pub fn flush(self: *Zonos3Synth, out: *std.ArrayList(f32)) !void {
+        if (self.done or self.n_frames == 0) {
+            return;
+        }
+        self.done = true;
+        // the mixer has h zeros of right padding
+        const h: i64 = @divTrunc(self.fir_kernel - 1, 2);
+        const L = self.n_frames * self.hop;
+        for (&self.br) |*b| {
+            try olaFinalize(b, b.ola_base + @as(i64, @intCast(b.ola.items.len)));
+            const keep = h + L - self.mix_base;
+            try resizeZero(&b.mix_in, @intCast(keep));
+            try resizeZero(&b.mix_in, @intCast(keep + h));
+            b.mix_avail = self.mix_base + keep + h;
+        }
+        try self.mixEmit(out);
+        try self.resample(true, out);
+    }
+
+    /// `std::vector<float>::resize(n, 0.0f)`.
+    fn resizeZero(list: *std.ArrayList(f32), n: usize) !void {
+        if (n > list.items.len) {
+            try list.appendNTimes(std.heap.c_allocator, 0.0, n - list.items.len);
+        } else {
+            list.shrinkRetainingCapacity(n);
+        }
+    }
+};
+
+/// Ports `mtmd_audio_streaming_istft` (mtmd-audio.h:355 @171527522): STFT
 /// frames back to audio, one frame at a time, overlap-added.
 pub const StreamingIstft = struct {
     n_fft: c_int,
@@ -2232,7 +2690,7 @@ pub const StreamingIstft = struct {
     ifft_in: []f32,
     ifft_out: []f32,
 
-    /// Ports `mtmd_audio_streaming_istft` (mtmd-audio.cpp:1888 @b1b770d90), a member of `mtmd_audio_streaming_istft`.
+    /// Ports `mtmd_audio_streaming_istft` (mtmd-audio.cpp:2100 @171527522), a member of `mtmd_audio_streaming_istft`.
     pub fn init(n_fft: c_int, hop_length: c_int) !StreamingIstft {
         const nu: usize = @intCast(n_fft);
         var self: StreamingIstft = .{
@@ -2242,14 +2700,14 @@ pub const StreamingIstft = struct {
             .overlap_buffer = try std.heap.c_allocator.alloc(f32, nu),
             .window_sum_buffer = try std.heap.c_allocator.alloc(f32, nu),
             .padding_to_remove = @divTrunc(n_fft - hop_length, 2),
-            .ifft_in = try std.heap.c_allocator.alloc(f32, nu * 2 * 4), // extra space for recursive IFFT
+            .ifft_in = try std.heap.c_allocator.alloc(f32, nu * 2),
             .ifft_out = try std.heap.c_allocator.alloc(f32, nu * 2 * 4),
         };
         @memset(self.overlap_buffer, 0.0);
         @memset(self.window_sum_buffer, 0.0);
         @memset(self.ifft_in, 0.0);
         @memset(self.ifft_out, 0.0);
-        ggmlAssert(n_fft > 0 and hop_length > 0 and hop_length <= n_fft, 1897, "n_fft > 0 && hop_length > 0 && hop_length <= n_fft");
+        ggmlAssert(n_fft > 0 and hop_length > 0 and hop_length <= n_fft, 2109, "n_fft > 0 && hop_length > 0 && hop_length <= n_fft");
         try self.cache.fillSinCosTable(@intCast(n_fft));
         try self.cache.fillHannWindow(@intCast(n_fft), true);
         return self;
@@ -2263,7 +2721,7 @@ pub const StreamingIstft = struct {
         std.heap.c_allocator.free(self.ifft_out);
     }
 
-    /// Ports `reset` (mtmd-audio.cpp:1902 @b1b770d90), a member of `mtmd_audio_streaming_istft`.
+    /// Ports `reset` (mtmd-audio.cpp:2114 @171527522), a member of `mtmd_audio_streaming_istft`.
     pub fn reset(self: *StreamingIstft) void {
         @memset(self.overlap_buffer, 0.0);
         @memset(self.window_sum_buffer, 0.0);
@@ -2284,7 +2742,7 @@ pub const StreamingIstft = struct {
         @memset(self.window_sum_buffer[len - n ..], 0.0);
     }
 
-    /// Ports `process_frame` (mtmd-audio.cpp:1908 @b1b770d90), a member of `mtmd_audio_streaming_istft`:
+    /// Ports `process_frame` (mtmd-audio.cpp:2120 @171527522), a member of `mtmd_audio_streaming_istft`:
     /// one frame, `n_fft_bins` interleaved real/imaginary pairs.
     ///
     /// Return: up to `hop_length` samples; the caller owns them.
@@ -2331,7 +2789,7 @@ pub const StreamingIstft = struct {
         return output;
     }
 
-    /// Ports `flush` (mtmd-audio.cpp:1956 @b1b770d90), a member of `mtmd_audio_streaming_istft`:
+    /// Ports `flush` (mtmd-audio.cpp:2168 @171527522), a member of `mtmd_audio_streaming_istft`:
     /// what is left in the overlap buffer at the end of the stream.
     ///
     /// Return: the remaining samples; the caller owns them.

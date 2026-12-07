@@ -362,7 +362,8 @@ static void print_order(size_t i, const char * name, struct ggml_cgraph * g, ggm
     struct ggml_tensor ** orig = (struct ggml_tensor **) malloc(sizeof(*orig) * (size_t) n);
     for (int k = 0; k < n; k++) orig[k] = ggml_graph_node(g, k);
     struct alloc_dep_ctx dep = { orig, n };
-    struct ggml_backend_graph_optimize_params params = { record_alloc_dep, &dep };
+    /* add_scratch (v1.1.0) left NULL: no backend calls it at this pin. */
+    struct ggml_backend_graph_optimize_params params = { .add_alloc_dep = record_alloc_dep, .add_scratch = NULL, .user_data = &dep };
     be->iface.graph_optimize(be, g, &params);
     printf("dev %zu graph_optimize %s (%d nodes):", i, name, n);
     for (int k = 0; k < n; k++) {

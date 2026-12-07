@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/binbcast.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/binbcast.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/binbcast.cuh` at v1.1.0 (`171527522`). The
 //! kernels -- `k_bin_bcast`, `k_bin_bcast_unravel`, `k_repeat_back` -- stay
 //! CUDA.
 //!
@@ -56,7 +56,7 @@ fn binKernel(comptime unravel: bool, comptime op: Op, comptime S0: type, comptim
 
 const u32_max = std.math.maxInt(u32);
 
-/// Ports `launch_bin_bcast_pack` (binbcast.cu:169 @b1b770d90).
+/// Ports `launch_bin_bcast_pack` (binbcast.cu:169 @171527522).
 fn launchBinBcastPack(
     comptime op: Op,
     comptime S0: type,
@@ -139,19 +139,31 @@ fn launchBinBcastPack(
     const nb12 = cnb1[2];
     const nb13 = cnb1[3];
 
-    const s1 = nb1 / @sizeOf(D);
-    const s2 = nb2 / @sizeOf(D);
-    const s3 = nb3 / @sizeOf(D);
+    var s1 = nb1 / @sizeOf(D);
+    var s2 = nb2 / @sizeOf(D);
+    var s3 = nb3 / @sizeOf(D);
 
     const s10 = nb10 / @sizeOf(S1);
-    const s11 = nb11 / @sizeOf(S1);
-    const s12 = nb12 / @sizeOf(S1);
-    const s13 = nb13 / @sizeOf(S1);
+    var s11 = nb11 / @sizeOf(S1);
+    var s12 = nb12 / @sizeOf(S1);
+    var s13 = nb13 / @sizeOf(S1);
 
     const s00 = nb00 / @sizeOf(S0);
-    const s01 = nb01 / @sizeOf(S0);
-    const s02 = nb02 / @sizeOf(S0);
-    const s03 = nb03 / @sizeOf(S0);
+    var s01 = nb01 / @sizeOf(S0);
+    var s02 = nb02 / @sizeOf(S0);
+    var s03 = nb03 / @sizeOf(S0);
+
+    // the index of a dim of size 1 is always 0, so its stride is never applied,
+    // but after collapsing contiguous dims it can be the whole tensor size and exceed 32 bits
+    if (cne0[1] == 1) s01 = 0;
+    if (cne0[2] == 1) s02 = 0;
+    if (cne0[3] == 1) s03 = 0;
+    if (cne1[1] == 1) s11 = 0;
+    if (cne1[2] == 1) s12 = 0;
+    if (cne1[3] == 1) s13 = 0;
+    if (ne1 == 1) s1 = 0;
+    if (ne2 == 1) s2 = 0;
+    if (ne3 == 1) s3 = 0;
 
     ggml.impl.assert(ne0 <= u32_max, "ne0 <= std::numeric_limits<uint32_t>::max()");
     ggml.impl.assert(ne1 <= u32_max, "ne1 <= std::numeric_limits<uint32_t>::max()");
@@ -275,8 +287,8 @@ fn launchBinBcastPack(
     }
 }
 
-/// Ports `ggml_cuda_op_bin_bcast` (binbcast.cu:413 @b1b770d90) with the
-/// functor `bin_bcast_cuda` (binbcast.cu:390 @b1b770d90) it is instantiated
+/// Ports `ggml_cuda_op_bin_bcast` (binbcast.cu:425 @171527522) with the
+/// functor `bin_bcast_cuda` (binbcast.cu:402 @171527522) it is instantiated
 /// with, as `bin_bcast_cuda<op, n_fuse>`.
 fn opBinBcast(comptime op: Op, comptime n_fuse: usize, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, src0_dd: ?*const anyopaque, src1_dd: ?*const anyopaque, dst_dd: ?*anyopaque, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_F16 || src1->type == GGML_TYPE_BF16");
@@ -307,7 +319,7 @@ fn srcOf(dst: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *const ggml.impl.gg
     return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[i]);
 }
 
-/// Ports `ggml_cuda_op_repeat` (binbcast.cu:438 @b1b770d90): `src0` is `dst`
+/// Ports `ggml_cuda_op_repeat` (binbcast.cu:450 @171527522): `src0` is `dst`
 /// itself, read through a null pointer, so the kernel starts every element
 /// from zero.
 pub fn opRepeat(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -315,14 +327,14 @@ pub fn opRepeat(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
 }
 
 /// Ports `ggml_cuda_op_add`, `ggml_cuda_op_sub`, `ggml_cuda_op_mul` and
-/// `ggml_cuda_op_div` (binbcast.cu:442, 446, 450, 454 @b1b770d90).
+/// `ggml_cuda_op_div` (binbcast.cu:454, 458, 462, 466 @171527522).
 pub fn opBinary(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const s0 = srcOf(dst, 0);
     const s1 = srcOf(dst, 1);
     opBinBcast(op, 1, s0, s1, dst, s0.data, s1.data, dst.data, ctx.stream());
 }
 
-/// Ports `ggml_cuda_op_fused_binbcast_impl` (binbcast.cu:459 @b1b770d90).
+/// Ports `ggml_cuda_op_fused_binbcast_impl` (binbcast.cu:471 @171527522).
 fn fusedBinBcastImpl(comptime op: Op, comptime n_fuse: usize, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const stream = ctx.stream();
     const src0 = srcOf(dst, 0);
@@ -351,7 +363,7 @@ fn fusedBinBcastImpl(comptime op: Op, comptime n_fuse: usize, ctx: *ggml.cuda.co
 }
 
 /// Ports `ggml_cuda_op_fused_add` and `ggml_cuda_op_fused_mul`
-/// (binbcast.cu:498, 528 @b1b770d90).
+/// (binbcast.cu:510, 540 @171527522).
 pub fn opFused(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, n_fuse: c_int) void {
     ggml.impl.assert(2 <= n_fuse and n_fuse <= 8, "2 <= n_fuse && n_fuse <= 8");
     switch (n_fuse) {
@@ -360,8 +372,8 @@ pub fn opFused(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.
     }
 }
 
-/// Ports `ggml_cuda_op_repeat_back` (binbcast.cu:558 @b1b770d90) with
-/// `repeat_back_cuda` (binbcast.cu:401 @b1b770d90), which launches with
+/// Ports `ggml_cuda_op_repeat_back` (binbcast.cu:570 @171527522) with
+/// `repeat_back_cuda` (binbcast.cu:413 @171527522), which launches with
 /// `<<<>>>`, not PDL.
 pub fn opRepeatBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = srcOf(dst, 0);

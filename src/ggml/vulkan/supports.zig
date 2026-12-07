@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.0.0
-//! (`b1b770d90`): `ggml_backend_vk_device_supports_op`. The device vtable
+//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.0
+//! (`171527522`): `ggml_backend_vk_device_supports_op`. The device vtable
 //! answers this AND-ed with `ops.ported`, so the scheduler sends nothing to
 //! host code the port does not have yet.
 
@@ -30,7 +30,7 @@ const quant_types = [_]ggml.impl.ggml_c.ggml_type{
 /// The types a CPY converts f32 to and from.
 const cpy_types = [_]ggml.impl.ggml_c.ggml_type{ ggml.impl.ggml_c.GGML_TYPE_Q1_0, ggml.impl.ggml_c.GGML_TYPE_Q2_0, ggml.impl.ggml_c.GGML_TYPE_Q4_0, ggml.impl.ggml_c.GGML_TYPE_Q4_1, ggml.impl.ggml_c.GGML_TYPE_Q5_0, ggml.impl.ggml_c.GGML_TYPE_Q5_1, ggml.impl.ggml_c.GGML_TYPE_Q8_0, ggml.impl.ggml_c.GGML_TYPE_IQ4_NL };
 
-/// Ports `ggml_backend_vk_device_supports_op` (ggml-vulkan.cpp:15895 @b1b770d90).
+/// Ports `ggml_backend_vk_device_supports_op` (ggml-vulkan.cpp:16687 @171527522).
 pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool {
     const device = ggml.vulkan.device.getDevice(dev_idx);
 
@@ -74,13 +74,12 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
             ggml.impl.ggml_c.GGML_UNARY_OP_FLOOR,
             ggml.impl.ggml_c.GGML_UNARY_OP_TRUNC,
             ggml.impl.ggml_c.GGML_UNARY_OP_SGN,
-            => return (s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16) and (op.type == ggml.impl.ggml_c.GGML_TYPE_F32 or op.type == ggml.impl.ggml_c.GGML_TYPE_F16) and s(op, 0).type == op.type,
+            => return ggml.vulkan.op_pipeline.isFloatElementwise(op),
             else => return false,
         },
         ggml.impl.ggml_c.GGML_OP_GLU => switch (ggml.types.ggml_get_glu_op(op)) {
             ggml.impl.ggml_c.GGML_GLU_OP_GEGLU, ggml.impl.ggml_c.GGML_GLU_OP_REGLU, ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU, ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_OAI, ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_ERF, ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_QUICK, ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_CLAMP => {
-                return (s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16) and (op.type == ggml.impl.ggml_c.GGML_TYPE_F32 or op.type == ggml.impl.ggml_c.GGML_TYPE_F16) and
-                    s(op, 0).type == op.type and (op.src[1] == null or s(op, 1).type == s(op, 0).type);
+                return ggml.vulkan.op_pipeline.isFloatElementwise(op) and (op.src[1] == null or s(op, 1).type == op.type);
             },
             else => return false,
         },
@@ -109,8 +108,7 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
             return true;
         },
         ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT => {
-            // K/V row lists (ggml_flash_attn_ext_rows) are not supported
-            if (op.src[5] != null) return false;
+            if (op.src[5] != null or ggml.ops.ggml_flash_attn_ext_has_indexed_bias(op)) return false;
             const HSK = ggml.vulkan.ops.u32Of(s(op, 1).ne[0]);
             const HSV = ggml.vulkan.ops.u32Of(s(op, 2).ne[0]);
             if (HSK % 8 != 0 or HSV % 8 != 0) return false;
@@ -148,16 +146,16 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
             return sz == ggml.types.ggml_type_size(s(op, 0).type) and (sz == @sizeOf(f32) or sz == 2);
         },
         ggml.impl.ggml_c.GGML_OP_REPEAT_BACK => return op.type == ggml.impl.ggml_c.GGML_TYPE_F32 and s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32,
-        ggml.impl.ggml_c.GGML_OP_ROPE => return ggml.types.ggml_is_contiguous_rows(op) and ggml.types.ggml_is_contiguous_rows(s(op, 0)),
-        ggml.impl.ggml_c.GGML_OP_ROPE_BACK, ggml.impl.ggml_c.GGML_OP_NONE, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_PERMUTE, ggml.impl.ggml_c.GGML_OP_TRANSPOSE, ggml.impl.ggml_c.GGML_OP_RMS_NORM => return true,
+        ggml.impl.ggml_c.GGML_OP_ROPE => return (s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16) and ggml.types.ggml_is_contiguous_rows(op) and ggml.types.ggml_is_contiguous_rows(s(op, 0)),
+        ggml.impl.ggml_c.GGML_OP_ROPE_BACK => return s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16,
+        ggml.impl.ggml_c.GGML_OP_NONE, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_PERMUTE, ggml.impl.ggml_c.GGML_OP_TRANSPOSE => return true,
         ggml.impl.ggml_c.GGML_OP_GROUP_NORM => return ggml.types.ggml_is_contiguous(s(op, 0)),
         ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_L2_NORM => return s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 and op.type == ggml.impl.ggml_c.GGML_TYPE_F32,
-        ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_SUB, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_DIV => return (s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16) and (s(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F32 or s(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F16) and (op.type == ggml.impl.ggml_c.GGML_TYPE_F32 or op.type == ggml.impl.ggml_c.GGML_TYPE_F16),
+        ggml.impl.ggml_c.GGML_OP_RMS_NORM => return ggml.vulkan.op_pipeline.isFloatElementwise(op) and op.type != ggml.impl.ggml_c.GGML_TYPE_F16,
+        ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_SUB, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_DIV => return ggml.vulkan.op_pipeline.binaryTypesSupported(s(op, 0).type, s(op, 1).type, op.type),
         ggml.impl.ggml_c.GGML_OP_ADD_ID => return s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 and s(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F32 and s(op, 2).type == ggml.impl.ggml_c.GGML_TYPE_I32 and op.type == ggml.impl.ggml_c.GGML_TYPE_F32,
         ggml.impl.ggml_c.GGML_OP_SILU_BACK, ggml.impl.ggml_c.GGML_OP_RMS_NORM_BACK => return ggml.types.ggml_is_contiguous(s(op, 0)) and s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32,
-        ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_COS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_LEAKY_RELU, ggml.impl.ggml_c.GGML_OP_LOG, ggml.impl.ggml_c.GGML_OP_TRI, ggml.impl.ggml_c.GGML_OP_DIAG => {
-            return (s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16) and op.type == s(op, 0).type;
-        },
+        ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_COS, ggml.impl.ggml_c.GGML_OP_LOG, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_LEAKY_RELU, ggml.impl.ggml_c.GGML_OP_TRI, ggml.impl.ggml_c.GGML_OP_DIAG => return ggml.vulkan.op_pipeline.isFloatElementwise(op),
         ggml.impl.ggml_c.GGML_OP_OPT_STEP_ADAMW, ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD => return ggml.types.ggml_is_contiguous(s(op, 0)) and s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32,
         ggml.impl.ggml_c.GGML_OP_OUT_PROD => return ggml.types.ggml_is_contiguous(s(op, 0)) and s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(s(op, 1)) and s(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F32 and op.type == ggml.impl.ggml_c.GGML_TYPE_F32,
         ggml.impl.ggml_c.GGML_OP_ARGSORT => {
@@ -183,7 +181,8 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
         ggml.impl.ggml_c.GGML_OP_CONCAT => return ggml.vulkan.op_pipeline.concatSupported(s(op, 0), s(op, 1), op),
         ggml.impl.ggml_c.GGML_OP_ARANGE => return op.type == ggml.impl.ggml_c.GGML_TYPE_F32,
         ggml.impl.ggml_c.GGML_OP_FILL => return op.type == ggml.impl.ggml_c.GGML_TYPE_F32 or op.type == ggml.impl.ggml_c.GGML_TYPE_F16,
-        ggml.impl.ggml_c.GGML_OP_SCALE => return ggml.types.ggml_is_contiguous(s(op, 0)) and s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32,
+        ggml.impl.ggml_c.GGML_OP_SLEEP => return device.shader_clock,
+        ggml.impl.ggml_c.GGML_OP_SCALE => return ggml.vulkan.op_pipeline.isFloatElementwise(op),
         ggml.impl.ggml_c.GGML_OP_PAD, ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D, ggml.impl.ggml_c.GGML_OP_ROLL => return s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32,
         ggml.impl.ggml_c.GGML_OP_SOFT_MAX => return ggml.types.ggml_is_contiguous(s(op, 0)) and s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 and (op.src[1] == null or s(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F32 or s(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F16),
         ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK => return ggml.types.ggml_is_contiguous(s(op, 0)) and s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(s(op, 1)) and s(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F32,
@@ -264,6 +263,21 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
             }
             return true;
         },
+        ggml.impl.ggml_c.GGML_OP_TOP_K_MASK => {
+            const mask = s(op, 0);
+            if ((op.type != ggml.impl.ggml_c.GGML_TYPE_F16 and op.type != ggml.impl.ggml_c.GGML_TYPE_F32) or mask.type != op.type) return false;
+
+            // one workgroup per row
+            const max_wg = &device.properties.limits.maxComputeWorkGroupCount;
+            if (op.ne[1] > max_wg[0] or op.ne[2] > max_wg[1] or op.ne[3] > max_wg[2]) return false;
+
+            // the shader expects contiguous rows in mask and dst, and contiguous tensors in the other inputs
+            if (!ggml.types.ggml_is_contiguous_rows(op) or !ggml.types.ggml_is_contiguous_rows(mask)) return false;
+            for (1..5) |i| {
+                if (op.src[i] != null and !ggml.types.ggml_is_contiguous(s(op, i))) return false;
+            }
+            return true;
+        },
         ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET => {
             const S_v = ggml.vulkan.ops.u32Of(s(op, 2).ne[0]);
             if (S_v != 16 and S_v != 32 and S_v != 64 and S_v != 128) return false;
@@ -282,8 +296,8 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
             const head_dim = ggml.vulkan.ops.u32Of(s(op, 0).ne[1]);
             const is_mamba2 = op.src[3] != null and s(op, 3).nb[1] == @sizeOf(f32);
             if (!is_mamba2) return false;
-            if ((d_state != 128 and d_state != 256) or head_dim % 16 != 0) return false;
-            if (@as(usize, d_state) * @sizeOf(f32) > device.properties.limits.maxComputeSharedMemorySize) return false;
+            if ((d_state != 96 and d_state != 128 and d_state != 256) or head_dim % 16 != 0) return false;
+            if (@as(usize, if (d_state == 96) 128 else d_state) * @sizeOf(f32) > device.properties.limits.maxComputeSharedMemorySize) return false;
             if (!device.subgroup_basic) return false;
             return true;
         },

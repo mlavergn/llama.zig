@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports that stretch of `common_params_parser_init` (arg.cpp:1365 @b1b770d90)
-//! from `llama.cpp/common/arg.cpp` (v1.0.0, `b1b770d90`), as
+//! Ports that stretch of `common_params_parser_init` (arg.cpp:1377 @171527522)
+//! from `llama.cpp/common/arg.cpp` (v1.1.0, `171527522`), as
 //! `arg_options.zig` describes, with `arg_removed` from the same file and
 //! the speculative type names from `llama.cpp/common/speculative.cpp`:
 //! `common_speculative_type_from_name_map`,
@@ -31,23 +31,24 @@ fn tf(b: bool) [*:0]const u8 {
     return if (b) "true" else "false";
 }
 
-/// Ports `arg_removed` (arg.cpp:321 @b1b770d90).
+/// Ports `arg_removed` (arg.cpp:321 @171527522).
 fn argRemoved(comptime msg: []const u8) error{Throw} {
     return mod.arg.throwStr("the argument has been removed. " ++ msg);
 }
 
-/// Ports `common_speculative_type_from_name_map` (speculative.cpp:72 @b1b770d90),
+/// Ports `common_speculative_type_from_name_map` (speculative.cpp:72 @171527522),
 /// in the `std::map`'s key order.
 const type_from_name_map = [_]struct { []const u8, mod.params.SpeculativeType }{
-    .{ "draft-dflash", .draft_dflash }, .{ "draft-dspark", .draft_dspark },
-    .{ "draft-eagle3", .draft_eagle3 }, .{ "draft-mtp", .draft_mtp },
-    .{ "draft-simple", .draft_simple }, .{ "ngram-cache", .ngram_cache },
-    .{ "ngram-map-k", .ngram_map_k },   .{ "ngram-map-k4v", .ngram_map_k4v },
-    .{ "ngram-mod", .ngram_mod },       .{ "ngram-simple", .ngram_simple },
+    .{ "draft-dflash", .draft_dflash },     .{ "draft-dflash2", .draft_dflash2 },
+    .{ "draft-dspark", .draft_dspark },     .{ "draft-eagle3", .draft_eagle3 },
+    .{ "draft-lilicorr", .draft_lilicorr }, .{ "draft-mtp", .draft_mtp },
+    .{ "draft-simple", .draft_simple },     .{ "ngram-cache", .ngram_cache },
+    .{ "ngram-map-k", .ngram_map_k },       .{ "ngram-map-k4v", .ngram_map_k4v },
+    .{ "ngram-mod", .ngram_mod },           .{ "ngram-simple", .ngram_simple },
     .{ "none", .none },
 };
 
-/// Ports `common_speculative_type_name_str` (speculative.cpp:2512 @b1b770d90).
+/// Ports `common_speculative_type_name_str` (speculative.cpp:2911 @171527522).
 fn typeNameStr(a: std.mem.Allocator, types: []const mod.params.SpeculativeType) ![:0]const u8 {
     var result: std.ArrayList(u8) = .empty;
     for (types, 0..) |t, i| {
@@ -57,14 +58,14 @@ fn typeNameStr(a: std.mem.Allocator, types: []const mod.params.SpeculativeType) 
     return result.toOwnedSliceSentinel(a, 0);
 }
 
-/// Ports `common_speculative_all_types_str` (speculative.cpp:2524 @b1b770d90).
+/// Ports `common_speculative_all_types_str` (speculative.cpp:2923 @171527522).
 fn allTypesStr(a: std.mem.Allocator) ![:0]const u8 {
     var types: [@backingInt(mod.params.SpeculativeType.count)]mod.params.SpeculativeType = undefined;
     for (&types, 0..) |*t, i| t.* = @fromBackingInt(@intCast(i));
     return typeNameStr(a, &types);
 }
 
-/// Ports `common_speculative_types_from_names` (speculative.cpp:2553 @b1b770d90).
+/// Ports `common_speculative_types_from_names` (speculative.cpp:2954 @171527522).
 fn typesFromNames(a: std.mem.Allocator, names: []const []const u8) !std.ArrayList(mod.params.SpeculativeType) {
     var types: std.ArrayList(mod.params.SpeculativeType) = .empty;
     for (names) |name| {
@@ -229,7 +230,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
         .handler = .{
             .void_ = struct {
                 fn f(q: *mod.params.Params) !void {
-                    // `llm_ffn_exps_cpu_override` (common/common.h:1287 @b1b770d90)
+                    // `llm_ffn_exps_cpu_override` (common/common.h:1301 @171527522)
                     try q.speculative.draft.tensor_buft_overrides.append(q.arena, .{ .pattern = mod.arg_options2.llm_ffn_exps_regex, .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() });
                 }
             }.f,
@@ -480,13 +481,13 @@ pub fn add(ctx: *mod.arg.Context) !void {
     //
 
     // arg.cpp:4507
-    try ctx.add((mod.arg.Arg{ .args = &.{"--tts-lang"}, .value_hint = "FNAME", .help = "language (ISO 639-1) for audio generation\nsee tts/README.md for per-model usage notes", .handler = .{ .string = struct {
+    try ctx.add((mod.arg.Arg{ .args = &.{"--tts-lang"}, .value_hint = "FNAME", .help = "language (ISO 639-1) for audio generation\nsee docs/multimodal/tts.md for per-model usage notes", .handler = .{ .string = struct {
         fn f(q: *mod.params.Params, value: S) !void {
             q.tts_lang = try mod.arg.dupe(q, value);
         }
     }.f } }).setExamples(&.{ .tts, .server }));
     // arg.cpp:4515
-    try ctx.add((mod.arg.Arg{ .args = &.{"--tts-voice"}, .value_hint = "VOICE", .help = "voice for audio generation (model-dependent)\nsee tts/README.md for per-model usage notes", .handler = .{ .string = struct {
+    try ctx.add((mod.arg.Arg{ .args = &.{"--tts-voice"}, .value_hint = "VOICE", .help = "voice for audio generation (model-dependent)\nsee docs/multimodal/tts.md for per-model usage notes", .handler = .{ .string = struct {
         fn f(q: *mod.params.Params, value: S) !void {
             q.tts_voice = try mod.arg.dupe(q, value);
         }
@@ -495,6 +496,12 @@ pub fn add(ctx: *mod.arg.Context) !void {
     try ctx.add((mod.arg.Arg{ .args = &.{"--tts-speaker-file"}, .value_hint = "FNAME", .help = "speaker file path for audio generation", .handler = .{ .string = struct {
         fn f(q: *mod.params.Params, value: S) !void {
             q.tts_speaker_file = try mod.arg.dupe(q, value);
+        }
+    }.f } }).setExamples(&.{.tts}));
+    // arg.cpp:4545 @171527522
+    try ctx.add((mod.arg.Arg{ .args = &.{"--tts-speaker-text"}, .value_hint = "TEXT", .help = "transcript of --tts-speaker-file, for models that need it to clone the voice\nsee docs/multimodal/tts.md for per-model usage notes", .handler = .{ .string = struct {
+        fn f(q: *mod.params.Params, value: S) !void {
+            q.tts_speaker_text = try mod.arg.dupe(q, value);
         }
     }.f } }).setExamples(&.{.tts}));
     // arg.cpp:4617
@@ -647,7 +654,7 @@ test "the speculative type names are upstream's, in its order" {
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
     try std.testing.expectEqualStrings(
-        "none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,ngram-simple,ngram-map-k,ngram-map-k4v,ngram-mod,ngram-cache",
+        "none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,draft-dflash2,draft-lilicorr,ngram-simple,ngram-map-k,ngram-map-k4v,ngram-mod,ngram-cache",
         try allTypesStr(arena.allocator()),
     );
 }

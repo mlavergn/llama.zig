@@ -9,7 +9,7 @@
 //! - `llama.cpp/src/llama.cpp` -- `llama_model_save_to_file`, which lives
 //!   there rather than in `llama-model-saver.cpp`
 //!
-//! All at v1.0.0 (`b1b770d90`). The work is `quant.zig`'s and
+//! All at v1.1.0 (`171527522`). The work is `quant.zig`'s and
 //! `model_saver.zig`'s.
 //!
 //! Each function has the C signature and is `pub`, not `export`: the
@@ -24,12 +24,12 @@ fn span(p: [*c]const u8) [:0]const u8 {
     return std.mem.span(z);
 }
 
-/// Ports `llama_model_quantize_default_params` (llama-quant.cpp:1468 @b1b770d90).
+/// Ports `llama_model_quantize_default_params` (llama-quant.cpp:3766 @171527522).
 pub fn llama_model_quantize_default_params() callconv(.c) llama.impl.llama_c.llama_model_quantize_params {
     return llama.quant.defaultParams();
 }
 
-/// Ports `llama_model_quantize` (llama-quant.cpp:1490 @b1b770d90): every
+/// Ports `llama_model_quantize` (llama-quant.cpp:3797 @171527522): every
 /// exception is caught, logged and reported as 1.
 pub fn llama_model_quantize(fname_inp: [*c]const u8, fname_out: [*c]const u8, params: [*c]const llama.impl.llama_c.llama_model_quantize_params) callconv(.c) u32 {
     var exc: llama.impl.Exception = .{};
@@ -40,7 +40,7 @@ pub fn llama_model_quantize(fname_inp: [*c]const u8, fname_out: [*c]const u8, pa
     return 0;
 }
 
-/// Ports `llama_model_save_to_file` (src/llama.cpp:492 @b1b770d90). Nothing
+/// Ports `llama_model_save_to_file` (src/llama.cpp:492 @171527522). Nothing
 /// catches what the saver throws, so it terminates.
 pub fn llama_model_save_to_file(model: ?*const llama.impl.llama_c.struct_llama_model, path_model: [*c]const u8) callconv(.c) void {
     var ms = llama.model_saver.Saver.init(llama.api.context.modelOf(model));

@@ -40,6 +40,7 @@ pub extern "c" fn sin(x: f64) f64;
 pub extern "c" fn cosf(x: f32) f32;
 pub extern "c" fn cos(x: f64) f64;
 pub extern "c" fn tanhf(x: f32) f32;
+pub extern "c" fn atan2f(y: f32, x: f32) f32;
 pub extern "c" fn erff(x: f32) f32;
 pub extern "c" fn nearbyintf(x: f32) f32;
 pub extern "c" fn nearbyint(x: f64) f64;

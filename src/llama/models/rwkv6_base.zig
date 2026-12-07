@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/rwkv6-base.cpp` at v1.0.0
-//! (`b1b770d90`): `llm_build_rwkv6_base`'s `build_rwkv6_channel_mix` and
+//! Ported from `llama.cpp/src/models/rwkv6-base.cpp` at v1.1.0
+//! (`171527522`): `llm_build_rwkv6_base`'s `build_rwkv6_channel_mix` and
 //! `build_rwkv6_time_mix`. Its constructor only stores the model, which the
 //! port passes to each function instead.
 
@@ -14,7 +14,7 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `llm_build_rwkv6_base`'s `build_rwkv6_channel_mix`
-/// (models/rwkv6-base.cpp:8 @b1b770d90): the squared-ReLU feed-forward,
+/// (models/rwkv6-base.cpp:8 @171527522): the squared-ReLU feed-forward,
 /// gated by the receptance.
 pub fn buildRwkv6ChannelMix(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur_: *llama.impl.llama_c.ggml_tensor, x_prev: *llama.impl.llama_c.ggml_tensor, arch: llama.arch_table.Arch) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -35,7 +35,7 @@ pub fn buildRwkv6ChannelMix(b: *const llama.graph.Builder, layer: *const llama.m
 }
 
 /// Ports `llm_build_rwkv6_base`'s `build_rwkv6_time_mix`
-/// (models/rwkv6-base.cpp:30 @b1b770d90): the WKV-6 recurrence, or for a
+/// (models/rwkv6-base.cpp:30 @171527522): the WKV-6 recurrence, or for a
 /// QRWKV model (one without `time_mix_first`) gated linear attention.
 pub fn buildRwkv6TimeMix(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *const llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, x_prev: *llama.impl.llama_c.ggml_tensor, ubatch: *const llama.batch.Ubatch, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;

@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-impl.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/llama-impl.cpp` at v1.1.0 (`171527522`):
 //! `llama_logger_state`, `g_logger_state`, `llama_log_internal_v`,
 //! `llama_log_internal` and `llama_log_callback_default`. The rest of that
 //! file is ported elsewhere: `time_meas` in `impl.zig`, `replace_all` in
@@ -20,17 +20,17 @@ const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_logger_state` (llama-impl.cpp:15 @b1b770d90).
+/// Ports `llama_logger_state` (llama-impl.cpp:15 @171527522).
 pub const LoggerState = struct {
     log_callback: mod.impl.llama_c.ggml_log_callback = callbackDefault,
     log_callback_user_data: ?*anyopaque = null,
 };
 
-/// Ports `g_logger_state` (llama-impl.cpp:20 @b1b770d90).
+/// Ports `g_logger_state` (llama-impl.cpp:20 @171527522).
 pub var g_logger_state: LoggerState = .{};
 
-/// Ports `llama_log_internal` (llama-impl.cpp:77 @b1b770d90) and
-/// `llama_log_internal_v` (llama-impl.cpp:60 @b1b770d90): formats into 128
+/// Ports `llama_log_internal` (llama-impl.cpp:77 @171527522) and
+/// `llama_log_internal_v` (llama-impl.cpp:60 @171527522): formats into 128
 /// bytes on the stack, and again on the heap when that was too short, then
 /// hands the text to the callback.
 ///
@@ -61,7 +61,7 @@ pub fn logInternal(level: mod.impl.llama_c.enum_ggml_log_level, comptime format:
     }
 }
 
-/// Ports `llama_log_callback_default` (llama-impl.cpp:84 @b1b770d90): the
+/// Ports `llama_log_callback_default` (llama-impl.cpp:84 @171527522): the
 /// text to `stderr`, flushed.
 ///
 /// Parameters:

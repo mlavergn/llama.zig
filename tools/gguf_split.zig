@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/gguf-split/gguf-split.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names the C++ it replaces and the line it
+//! Ported from `llama.cpp/tools/gguf-split/gguf-split.cpp` at v1.1.0
+//! (`171527522`). Each declaration names the C++ it replaces and the line it
 //! began at.
 //!
 //! # Upstream's output, byte for byte
@@ -27,16 +27,16 @@ const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const tools_common = @import("tools_common");
 
-/// `PATH_MAX`, or `MAX_PATH` on Windows (gguf-split.cpp:24 @b1b770d90).
+/// `PATH_MAX`, or `MAX_PATH` on Windows (gguf-split.cpp:24 @171527522).
 const path_max = if (builtin.os.tag == .windows) 260 else if (builtin.os.tag.isDarwin()) 1024 else 4096;
 
-/// Mirrors `split_operation` (gguf-split.cpp:29 @b1b770d90).
+/// Mirrors `split_operation` (gguf-split.cpp:29 @171527522).
 const Operation = enum { none, split, merge };
 
-/// Mirrors `split_mode` (gguf-split.cpp:35 @b1b770d90).
+/// Mirrors `split_mode` (gguf-split.cpp:35 @171527522).
 const Mode = enum { none, tensor, size };
 
-/// Mirrors `split_params` (gguf-split.cpp:41 @b1b770d90).
+/// Mirrors `split_params` (gguf-split.cpp:41 @171527522).
 const Params = struct {
     operation: Operation = .none,
     mode: Mode = .none,
@@ -49,7 +49,7 @@ const Params = struct {
     delete_splits: bool = false,
 };
 
-/// Ports `split_print_usage` (gguf-split.cpp:53 @b1b770d90).
+/// Ports `split_print_usage` (gguf-split.cpp:53 @171527522).
 fn printUsage(executable: [*:0]const u8) void {
     const default_params: Params = .{};
     tools_common.io.printf("\n", .{});
@@ -72,7 +72,7 @@ fn printUsage(executable: [*:0]const u8) void {
 
 /// What the C++ throws as `std::invalid_argument`: the message is printed,
 /// then the usage, and the process exits 1, as `split_params_parse`
-/// (gguf-split.cpp:183 @b1b770d90) does.
+/// (gguf-split.cpp:183 @171527522) does.
 const ParseError = struct {
     buf: [512]u8 = undefined,
     len: usize = 0,
@@ -98,7 +98,7 @@ fn scanInt(s: []const u8) ?c_int {
     return @truncate(v);
 }
 
-/// Ports `split_str_to_n_bytes` (gguf-split.cpp:74 @b1b770d90).
+/// Ports `split_str_to_n_bytes` (gguf-split.cpp:74 @171527522).
 ///
 /// Where `sscanf` converts nothing the C reads `n` uninitialised; here that
 /// is reported as a non-positive size, the C's next check.
@@ -120,7 +120,7 @@ fn strToNBytes(err: *ParseError, str: []const u8) error{Invalid}!usize {
     return n_bytes;
 }
 
-/// Ports `split_params_parse_ex` (gguf-split.cpp:92 @b1b770d90).
+/// Ports `split_params_parse_ex` (gguf-split.cpp:92 @171527522).
 fn parseEx(argv: []const [:0]const u8, params: *Params, err: *ParseError, arena: std.mem.Allocator) error{ Invalid, OutOfMemory }!void {
     var arg: []u8 = &.{};
     var invalid_param = false;
@@ -200,7 +200,7 @@ fn parseEx(argv: []const [:0]const u8, params: *Params, err: *ParseError, arena:
     params.output = argv[arg_idx + 1];
 }
 
-/// Ports `split_params_parse` (gguf-split.cpp:183 @b1b770d90).
+/// Ports `split_params_parse` (gguf-split.cpp:183 @171527522).
 fn parse(argv: []const [:0]const u8, params: *Params, arena: std.mem.Allocator) !void {
     var err: ParseError = .{};
     parseEx(argv, params, &err, arena) catch |e| switch (e) {
@@ -233,7 +233,7 @@ fn writeAll(f: *stdlib.file.Out, bytes: []const u8) void {
     f.write(bytes) catch terminate();
 }
 
-/// Ports `zeros` (gguf-split.cpp:196 @b1b770d90).
+/// Ports `zeros` (gguf-split.cpp:196 @171527522).
 fn zeros(f: *stdlib.file.Out, n: usize) void {
     f.zeros(n) catch terminate();
 }
@@ -251,7 +251,7 @@ fn pad(x: usize) usize {
 // -----------------------------------------------------------------------------
 // Split
 
-/// Ports `split_strategy` (gguf-split.cpp:203 @b1b770d90).
+/// Ports `split_strategy` (gguf-split.cpp:203 @171527522).
 const Strategy = struct {
     params: Params,
     std_io: std.Io,
@@ -312,7 +312,7 @@ const Strategy = struct {
         return self;
     }
 
-    /// The C++ constructor's `new_ctx_out` lambda (gguf-split.cpp:229 @b1b770d90).
+    /// The C++ constructor's `new_ctx_out` lambda (gguf-split.cpp:229 @171527522).
     fn newCtxOut(self: *Strategy, i_split: *c_int, ctx_out: *?*llama.impl.llama_c.gguf_context, allow_no_tensors: bool) !void {
         i_split.* += 1;
         if (ctx_out.*) |prev| {
@@ -337,7 +337,7 @@ const Strategy = struct {
         self.read_buf.deinit(self.allocator);
     }
 
-    /// Ports `should_split` (gguf-split.cpp:287 @b1b770d90).
+    /// Ports `should_split` (gguf-split.cpp:287 @171527522).
     fn shouldSplit(self: *const Strategy, i_tensor: c_int, next_size: usize) bool {
         return switch (self.params.mode) {
             // split by max size per file
@@ -349,7 +349,7 @@ const Strategy = struct {
         };
     }
 
-    /// Ports `print_info` (gguf-split.cpp:299 @b1b770d90).
+    /// Ports `print_info` (gguf-split.cpp:299 @171527522).
     fn printInfo(self: *const Strategy) void {
         tools_common.io.printf("n_split: %zu\n", .{self.ctx_outs.items.len});
         var i_split: c_int = 0;
@@ -367,7 +367,7 @@ const Strategy = struct {
         }
     }
 
-    /// Ports `write` (gguf-split.cpp:315 @b1b770d90).
+    /// Ports `write` (gguf-split.cpp:315 @171527522).
     fn write(self: *Strategy) !void {
         var i_split: c_int = 0;
         const n_split: c_int = @intCast(self.ctx_outs.items.len);
@@ -412,7 +412,7 @@ const Strategy = struct {
         }
     }
 
-    /// Ports `copy_file_to_file` (gguf-split.cpp:358 @b1b770d90).
+    /// Ports `copy_file_to_file` (gguf-split.cpp:358 @171527522).
     fn copyFileToFile(self: *Strategy, f_out: *stdlib.file.Out, in_offset: usize, len: usize) !void {
         if (self.read_buf.items.len < len) try self.read_buf.resize(self.allocator, len);
         if (!stdlib.file.readAt(self.std_io, self.f_input, self.read_buf.items[0..len], in_offset)) {
@@ -423,7 +423,7 @@ const Strategy = struct {
     }
 };
 
-/// Ports `gguf_split` (gguf-split.cpp:373 @b1b770d90).
+/// Ports `gguf_split` (gguf-split.cpp:373 @171527522).
 fn ggufSplit(allocator: std.mem.Allocator, std_io: std.Io, split_params: Params) !void {
     var ctx_meta: ?*llama.impl.llama_c.ggml_context = null;
 
@@ -457,7 +457,7 @@ fn ggufSplit(allocator: std.mem.Allocator, std_io: std.Io, split_params: Params)
     tools_common.io.eprintf("%s: %d gguf split written with a total of %d tensors.\n", .{ "gguf_split", n_split, strategy.n_tensors });
 }
 
-/// Ports `gguf_merge` (gguf-split.cpp:411 @b1b770d90).
+/// Ports `gguf_merge` (gguf-split.cpp:411 @171527522).
 fn ggufMerge(allocator: std.mem.Allocator, std_io: std.Io, split_params: Params) !void {
     const func = "gguf_merge";
     tools_common.io.eprintf("%s: %s -> %s\n", .{ func, split_params.input.ptr, split_params.output.ptr });
@@ -649,7 +649,7 @@ fn ggufMerge(allocator: std.mem.Allocator, std_io: std.Io, split_params: Params)
     if (merge_error) stdlib.stdio.exit(1);
 }
 
-/// Ports `main` (gguf-split.cpp:620 @b1b770d90).
+/// Ports `main` (gguf-split.cpp:620 @171527522).
 pub fn main(init: std.process.Init) !void {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

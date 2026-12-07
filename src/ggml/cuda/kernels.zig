@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ports the launch helpers of `llama.cpp/ggml/src/ggml-cuda/common.cuh` at
-//! v1.0.0 (`b1b770d90`): `ggml_cuda_kernel_launch`, `ggml_cuda_pdl_config`,
+//! v1.1.0 (`171527522`): `ggml_cuda_kernel_launch`, `ggml_cuda_pdl_config`,
 //! `ggml_cuda_kernel_can_use_pdl` and `CUDA_SET_SHARED_MEMORY_LIMIT`. The
 //! lookup and the loader are not ports; they replace what `nvcc`'s host
 //! stubs and cudart's fatbin registration do for the C++.
@@ -145,7 +145,7 @@ pub const Dim3 = struct {
     }
 };
 
-/// Ports `ggml_cuda_kernel_launch_params` (common.cuh:1480 @b1b770d90).
+/// Ports `ggml_cuda_kernel_launch_params` (common.cuh:1526 @171527522).
 pub const LaunchParams = struct {
     grid: Dim3,
     block: Dim3,
@@ -226,7 +226,7 @@ pub fn launch(k: Kernel, p: LaunchParams, args: anytype) void {
     mod.common.cuCheck(mod.common.cuda_c.cuLaunchKernel(@ptrCast(h), p.grid.x, p.grid.y, p.grid.z, p.block.x, p.block.y, p.block.z, @intCast(p.shmem), @ptrCast(p.stream), &ptrs, null), "kernel launch", @src());
 }
 
-/// Ports `ggml_cuda_kernel_launch` (common.cuh:1533 @b1b770d90): `launch`
+/// Ports `ggml_cuda_kernel_launch` (common.cuh:1579 @171527522): `launch`
 /// with programmatic dependent launch where the kernel's PTX allows it and
 /// `GGML_CUDA_PDL` does not forbid it.
 pub fn launchPdl(k: Kernel, p: LaunchParams, args: anytype) void {
@@ -234,7 +234,7 @@ pub fn launchPdl(k: Kernel, p: LaunchParams, args: anytype) void {
     if (pdlEnabled() and canUsePdl(k, h)) {
         var a = toRuntime(args);
         var ptrs = pack(k, h, &a);
-        // Ports `ggml_cuda_pdl_config` (common.cuh:1496 @b1b770d90).
+        // Ports `ggml_cuda_pdl_config` (common.cuh:1542 @171527522).
         var attr: mod.common.cuda_c.CUlaunchAttribute = std.mem.zeroes(mod.common.cuda_c.CUlaunchAttribute);
         attr.id = mod.common.cuda_c.CU_LAUNCH_ATTRIBUTE_PROGRAMMATIC_STREAM_SERIALIZATION;
         attr.value.programmaticStreamSerializationAllowed = 1;
@@ -293,7 +293,7 @@ fn pdlEnabled() bool {
     return S.value;
 }
 
-/// Ports `ggml_cuda_kernel_can_use_pdl` (ggml-cuda.cu:843 @b1b770d90), which
+/// Ports `ggml_cuda_kernel_can_use_pdl` (ggml-cuda.cu:919 @171527522), which
 /// asks `GGML_CUDA_PDL` itself (`launchPdl` asks `pdlEnabled` first, the same answer).
 ///
 /// The C caches the answer per (device, kernel) behind a mutex; the PTX
@@ -318,7 +318,7 @@ fn canUsePdl(k: Kernel, h: mod.common.cuda_c.CUkernel) bool {
 
 var pdl_cache: [mod.common.max_devices][cuda_kernels.kernel_count]std.atomic.Value(u8) = @splat(@splat(.init(0)));
 
-/// Ports `CUDA_SET_SHARED_MEMORY_LIMIT` (common.cuh:251 @b1b770d90): raise
+/// Ports `CUDA_SET_SHARED_MEMORY_LIMIT` (common.cuh:254 @171527522): raise
 /// the kernel's dynamic shared memory limit on the current device, once.
 pub fn setSharedMemoryLimit(k: Kernel, nbytes: usize) void {
     const device = mod.common.getDevice();
@@ -358,7 +358,7 @@ pub const half2 = enum(u32) { _ };
 /// `nv_bfloat162`.
 pub const bf162 = enum(u32) { _ };
 
-/// `ggml_fp8_e4m3_t` (ggml.h:211 @b1b770d90), the OCP FP8 type the
+/// `ggml_fp8_e4m3_t` (ggml.h:211 @171527522), the OCP FP8 type the
 /// kernels take as a template argument.
 pub const fp8_e4m3 = enum(u8) { _ };
 

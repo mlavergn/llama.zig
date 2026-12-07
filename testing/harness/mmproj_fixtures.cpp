@@ -8,7 +8,7 @@
 // each projector type's keys and tensor shapes here are read off
 // `llama.cpp/tools/mtmd/mtmd-model.cpp` (`load_hparams`, `load_tensors`,
 // `mtmd_model::n_mmproj_embd`) and the graph builders under `models/`, at
-// v1.0.0 (`b1b770d90`). Weights are small and random (fixed seed per
+// v1.1.0 (`171527522`). Weights are small and random (fixed seed per
 // type), so a fixture checks plumbing and numerics, not output quality.
 //
 // Every projector targets n_embd 256, the arch fixtures' width. The text
@@ -24,12 +24,12 @@
 // Manifest: one fixture per line, tab-separated:
 //   projector  mmproj-path  text-model-path  modality  inputs
 // where modality is vision|audio|vision+audio|tts-qwen3|tts-pocket|tts-soprano|tts-lfm3a|
-// tts-chatterbox|tts-chatterbox-mtl|tts-drama3, or
+// tts-chatterbox|tts-chatterbox-mtl|tts-drama3|tts-voxcpm2|duplex-moshi|tts-yue2|tts-music3|tts-zonos3|tts-fish-s2|tts-kokoro|tts-tiny-voca, or
 // expect-fail for a type upstream declares but cannot load, and inputs lists
 // what to feed, `;`-separated: `img:WxH,...` for images, `vid:WxHxN,...` for
 // N mergeable frames of one video, `aud:N,...` audio sample counts,
 // `tts:N` generation steps, `strm:N,...` PCM samples through
-// `mtmd_audio_stream`. `check` runs each line in a
+// `mtmd_audio_stream`, `dplx:N` frames of a full-duplex exchange. `check` runs each line in a
 // child process (`one`), so an upstream abort is reported, not fatal.
 
 #include "ggml.h"
@@ -248,6 +248,320 @@ static void patch_embd(G & g, int P, int E, int n_pos, bool bias = true) {
 }
 
 static constexpr int N_TEXT = 256; // every text fixture's n_embd
+
+// the Fish DAC decoder drama-3 and Fish S2 share (models/drama3-gen.cpp's
+// build_codec): NCB codebooks, the first one V rows, the residual ones 48;
+// 8 transformer layers of 16 heads, 2 upsample blocks, 4 DAC blocks
+static void fish_dac_codec(G & g, int NCB, int V) {
+    const int C1 = 32, dht = 2, Ft = 64, Vr = 48;
+    g.t(fmt(TN_A_GEN_WAV_QUANT_FIRST_CB, "weight"), {C1, V}, 0.5f);
+    g.t(fmt(TN_A_GEN_WAV_QUANT_REST_CB, "weight"), {C1, Vr, NCB - 1}, 0.5f);
+    for (int il = 0; il < 8; il++) {
+        const char * p = "a.gen.wav.tfm";
+        g.w(fmt(TN_ATTN_Q, p, il, "weight"), C1, 16 * dht);
+        g.w(fmt(TN_ATTN_K, p, il, "weight"), C1, 16 * dht);
+        g.w(fmt(TN_ATTN_V, p, il, "weight"), C1, 16 * dht);
+        g.w(fmt(TN_ATTN_OUTPUT, p, il, "weight"), 16 * dht, C1);
+        g.norm(fmt(TN_LN_1, p, il, "weight"), C1);
+        g.norm(fmt(TN_LN_2, p, il, "weight"), C1);
+        g.t(fmt(TN_LS_1, p, il, "weight"), {C1}, 0.05f, 0.1f);
+        g.t(fmt(TN_LS_2, p, il, "weight"), {C1}, 0.05f, 0.1f);
+        g.w(fmt(TN_FFN_GATE, p, il, "weight"), C1, Ft);
+        g.w(fmt(TN_FFN_UP, p, il, "weight"), C1, Ft);
+        g.w(fmt(TN_FFN_DOWN, p, il, "weight"), Ft, C1);
+    }
+    g.norm(fmt(TN_A_GEN_WAV_TFM_OUT_NORM, "weight"), C1);
+    for (int il = 0; il < 2; il++) {
+        g.t(fmt(TN_A_GEN_WAV_UP_CONV, il, "weight"), {2, C1, C1}, 0.15f);
+        g.bias(fmt(TN_A_GEN_WAV_UP_CONV, il, "bias"), C1);
+        g.t(fmt(TN_A_GEN_WAV_UP_DWCONV, il, "weight"), {7, 1, C1}, 0.2f);
+        g.bias(fmt(TN_A_GEN_WAV_UP_DWCONV, il, "bias"), C1);
+        g.norm(fmt(TN_A_GEN_WAV_UP_NORM, il, "weight"), C1);
+        g.bias(fmt(TN_A_GEN_WAV_UP_NORM, il, "bias"), C1);
+        g.w(fmt(TN_A_GEN_WAV_UP_PW1, il, "weight"), C1, 4 * C1);
+        g.bias(fmt(TN_A_GEN_WAV_UP_PW1, il, "bias"), 4 * C1);
+        g.w(fmt(TN_A_GEN_WAV_UP_PW2, il, "weight"), 4 * C1, C1);
+        g.bias(fmt(TN_A_GEN_WAV_UP_PW2, il, "bias"), C1);
+        g.t(fmt(TN_A_GEN_WAV_UP_GAMMA, il), {C1}, 0.05f, 0.1f);
+    }
+    const int Cd[5] = { 32, 32, 16, 16, 8 };
+    g.t(fmt(TN_A_GEN_WAV_DAC_ENTRY, "weight"), {7, C1, Cd[0]}, 0.1f);
+    g.bias(fmt(TN_A_GEN_WAV_DAC_ENTRY, "bias"), Cd[0]);
+    for (int il = 0; il < 4; il++) {
+        const int IC = Cd[il], OC = Cd[il + 1];
+        g.t(fmt(TN_A_GEN_WAV_DAC_SNAKE, il, "alpha"), {IC}, 0.1f, 1.0f);
+        g.t(fmt(TN_A_GEN_WAV_DAC_SNAKE, il, "beta"), {IC}, 0.1f, 1.0f);
+        g.t(fmt(TN_A_GEN_WAV_DAC_CONV, il, "weight"), {4, OC, IC}, 0.15f); // kernel 4 = 2 x stride 2
+        g.bias(fmt(TN_A_GEN_WAV_DAC_CONV, il, "bias"), OC);
+        for (int ir = 0; ir < 3; ir++) {
+            g.t(fmt(TN_A_GEN_WAV_DAC_RES_ACT1, il, ir, "alpha"), {OC}, 0.1f, 1.0f);
+            g.t(fmt(TN_A_GEN_WAV_DAC_RES_ACT1, il, ir, "beta"), {OC}, 0.1f, 1.0f);
+            g.t(fmt(TN_A_GEN_WAV_DAC_RES_CONV1, il, ir, "weight"), {7, OC, OC}, 0.1f);
+            g.bias(fmt(TN_A_GEN_WAV_DAC_RES_CONV1, il, ir, "bias"), OC);
+            g.t(fmt(TN_A_GEN_WAV_DAC_RES_ACT2, il, ir, "alpha"), {OC}, 0.1f, 1.0f);
+            g.t(fmt(TN_A_GEN_WAV_DAC_RES_ACT2, il, ir, "beta"), {OC}, 0.1f, 1.0f);
+            g.t(fmt(TN_A_GEN_WAV_DAC_RES_CONV2, il, ir, "weight"), {1, OC, OC}, 0.2f);
+            g.bias(fmt(TN_A_GEN_WAV_DAC_RES_CONV2, il, ir, "bias"), OC);
+        }
+    }
+    g.t(fmt(TN_A_GEN_WAV_DAC_POST_SNAKE, "alpha"), {Cd[4]}, 0.1f, 1.0f);
+    g.t(fmt(TN_A_GEN_WAV_DAC_POST_SNAKE, "beta"), {Cd[4]}, 0.1f, 1.0f);
+    g.t(fmt(TN_A_GEN_WAV_DAC_POST_CONV, "weight"), {7, Cd[4], 1}, 0.2f);
+    g.bias(fmt(TN_A_GEN_WAV_DAC_POST_CONV, "bias"), 1);
+}
+
+// the zonos3 ZAC codec decoder (models/zonos3-gen.cpp's build_gen_wav):
+// what the graph and the host fix is kept (5 stages, 64-wide heads, the
+// 736/2208-point iSTFT head, the 736 -> 735 resampler, 4096-row tables);
+// one layer per stage, 64 wide, a 16-wide latent, 32-wide semantic convs
+static void zonos3_codec(G & g) {
+    const ggml_type H16 = GGML_TYPE_F16;
+    const std::string p = "a.gen.wav";
+    const int S = 32, L = 16, D = 64, Fz = 128, K = 7;
+    auto convnext = [&](const std::string & q, int C) {
+        g.t(q + ".dw.weight", {K, C}, 0.2f);
+        g.bias(q + ".dw.bias", C);
+        g.norm(q + ".norm.weight", C);
+        g.bias(q + ".norm.bias", C);
+        g.w(q + ".pw1.weight", C, 2 * C);
+        g.bias(q + ".pw1.bias", 2 * C);
+        g.w(q + ".pw2.weight", 2 * C, C);
+        g.bias(q + ".pw2.bias", C);
+    };
+    g.t(p + ".sem.table", {S, 4096}, 0.5f, 0.0f, H16);
+    g.bias(p + ".sem.bias", S);
+    convnext(p + ".sem.0", S);
+    g.w(p + ".sem.out.weight", S, L);
+    g.bias(p + ".sem.out.bias", L);
+    g.t(p + ".res.table", {L, 4096 * 9}, 0.3f, 0.0f, H16);
+    g.t(p + ".res.bias", {L, 9}, 0.02f);
+    for (int s = 0; s < 5; s++) {
+        const std::string q = p + ".stage." + std::to_string(s);
+        g.w(q + ".in.weight", L, D);
+        if (s < 4) g.w(q + ".out.weight", D, 2 * L); // patch up x2 to L channels
+        const std::string b = q + ".blk.0";
+        g.norm(b + ".norm1.weight", D);
+        g.bias(b + ".norm1.bias", D);
+        g.w(b + ".qkv.weight", D, 3 * D);
+        g.w(b + ".wo.weight", D, D);
+        g.t(b + ".attn_scale", {D}, 0.05f, 0.1f);
+        g.norm(b + ".norm2.weight", D);
+        g.bias(b + ".norm2.bias", D);
+        g.w(b + ".ffn1.weight", D, Fz);
+        g.w(b + ".ffn2.weight", Fz, D);
+        g.t(b + ".ffn_scale", {D}, 0.05f, 0.1f);
+    }
+    convnext(p + ".head.0", D);
+    g.norm(p + ".head.norm.weight", D);
+    g.bias(p + ".head.norm.bias", D);
+    g.w(p + ".head.out.weight", D, 736 + 2 + 2208 + 2);
+    g.bias(p + ".head.out.bias", 736 + 2 + 2208 + 2);
+    g.t(p + ".mixer.weight", {5, 2}, 0.3f, 0.2f);
+    g.t(p + ".resample.weight", {736 + 4, 735}, 0.01f, 0.0f);
+}
+
+// zonos3's gen side (models/zonos3-gen.cpp): 10 codebooks of 4098 logits
+// (4096 codes, EOA, pad) from the backbone's width, the tables F16; the ZAC
+// codec as zonos3_codec writes it
+static void zonos3_gen_tensors(G & g) {
+    g.b(KEY_HAS_GEN_AUDIO_ENC, true);
+    g.str(KEY_GEN_AUDIO_PROJ_TYPE, "zonos3_gen");
+    hp(g, "gen.audio", 64, 128, 1, 0, N_TEXT, 1e-5f);
+    g.t(fmt(TN_A_GEN_CODE_HEAD, "weight"), {N_TEXT, 4098 * 10}, 0.2f, 0.0f, GGML_TYPE_F16);
+    g.t(fmt(TN_A_GEN_CODE_OUT_EMBD, "weight"), {N_TEXT, 4098 * 10}, 0.02f, 0.0f, GGML_TYPE_F16);
+    zonos3_codec(g);
+}
+
+// zonos3's speaker encoder (audio modality, ZONOS3_SPKENC,
+// models/zonos3-spkenc.cpp): MECT-B2's block layout and strides as the
+// graph fixes them, its 2560-wide features (80 fbank mels by 32 channels,
+// then 40 x 64, 20 x 128, 10 x 256 after each frequency stride); the
+// grouped 3x3 convs are depthwise (one slot per group), the ASTP pooling
+// 64 wide, the speaker embedding 192, projected to the backbone's width
+static void zonos3_spkenc_tensors(G & g) {
+    g.b(KEY_HAS_AUDIO_ENC, true);
+    g.str(KEY_AUDIO_PROJ_TYPE, "zonos3_spkenc");
+    g.u32(KEY_A_NUM_MEL_BINS, 80);
+    hp(g, "audio", 64, 128, 1, 0, N_TEXT);
+    const std::string P = "a.spk.";
+    auto bn = [&](const std::string & p, int C) {
+        g.t(P + p + ".scale", {C}, 0.05f, 0.8f);
+        g.bias(P + p + ".shift", C);
+    };
+    auto conv = [&](const std::string & p, int k, int IC, int OC, bool bias) {
+        g.t(P + p + ".weight", {k, k, IC, OC}, 1.0f / std::sqrt((float) (k * k * IC)));
+        if (bias) g.bias(P + p + ".bias", OC);
+    };
+    auto lin = [&](const std::string & p, int in, int out) {
+        g.w(P + p + ".weight", in, out);
+        g.bias(P + p + ".bias", out);
+    };
+    auto ln = [&](const std::string & p, int n) {
+        g.norm(P + p + ".weight", n);
+        g.bias(P + p + ".bias", n);
+    };
+    conv("fe.head.conv", 3, 1, 32, true);
+    bn("fe.head.bn", 32);
+    struct B { int cnn, s_f, s_t; };
+    const std::vector<std::vector<B>> cfg = {
+        { {3, 1, 1}, {3, 1, 1} },
+        { {3, 2, 1}, {3, 1, 2}, {3, 1, 2}, {3, 1, 2} },
+        { {3, 2, 1}, {3, 1, 2}, {3, 1, 2}, {3, 1, 2}, {3, 1, 2} },
+        { {3, 2, 1}, {2, 1, 2}, {2, 1, 2} },
+    };
+    const int H = 64, NX = 4, FEAT = 2560;
+    int C = 32;
+    for (size_t s = 0; s < cfg.size(); s++) {
+        for (size_t k = 0; k < cfg[s].size(); k++) {
+            const B & b = cfg[s][k];
+            const std::string p = "fe.b" + std::to_string(s + 1) + "." + std::to_string(k) + ".";
+            for (int r = 0; r < b.cnn; r++) {
+                const std::string q = p + "cnn." + std::to_string(r) + ".";
+                const int IC = C, OC = r == 0 && b.s_f == 2 ? 2 * C : C;
+                const bool strided = r == 0 && (b.s_f > 1 || b.s_t > 1);
+                g.t(P + q + "conv1.w0", {3, 3, 1, IC}, 0.3f);
+                conv(q + "pw1", 1, IC, OC, true);
+                bn(q + "bn1", OC);
+                g.t(P + q + "conv2.w0", {3, 3, 1, OC}, 0.3f);
+                conv(q + "pw2", 1, OC, OC, true);
+                bn(q + "bn2", OC);
+                if (IC != OC || strided) {
+                    conv(q + "sc", 1, IC, OC, false);
+                    bn(q + "sc.bn", OC);
+                }
+                C = OC;
+            }
+            lin(p + "rproj", FEAT, H);
+            ln(p + "rproj.ln", H);
+            g.t(P + p + "pos.dw.weight", {113, H}, 0.05f);
+            g.bias(P + p + "pos.dw.bias", H);
+            g.t(P + p + "pos.bn.scale", {H}, 0.05f, 0.8f);
+            g.bias(P + p + "pos.bn.shift", H);
+            lin(p + "pos.pw", H, H);
+            for (const char * a : { "attn.q", "attn.k", "attn.v", "attn.o" }) lin(p + a, H, H);
+            ln(p + "ln1", H);
+            g.w(P + p + "moe.gate.weight", H, NX);
+            g.w(P + p + "moe.experts.weight", H, H * NX);
+            lin(p + "ffn_out", H, H);
+            ln(p + "ln2", H);
+            lin(p + "eproj", H, FEAT);
+        }
+    }
+    g.t(P + "fe.dense_w", {FEAT, (int64_t) cfg.size()}, 0.1f, 0.25f);
+    lin("pool.l1", FEAT, H);
+    lin("pool.l2", H, FEAT);
+    g.t(P + "bn.scale", {2 * FEAT}, 0.05f, 0.5f);
+    g.bias(P + "bn.shift", 2 * FEAT);
+    g.w(P + "linear.weight", 2 * FEAT, 192);
+    lin("proj", 192, N_TEXT);
+}
+
+// Fish S2's gen side (models/fish-s2-gen.cpp): drama-3's tokens and Fish DAC
+// codec, a fast AR as wide as the backbone (its row 0 is the backbone's
+// hidden state) instead of the codebook tower: 2 layers, no qk norm, 10
+// codebooks, a 4096-row input embedding shared by all (code 0 is a semantic
+// token), 48-entry residual heads
+static void fish_s2_gen_tensors(G & g) {
+    const ggml_type H16 = GGML_TYPE_F16;
+    g.b(KEY_HAS_GEN_AUDIO_ENC, true);
+    g.str(KEY_GEN_AUDIO_PROJ_TYPE, "fish_s2_gen");
+    const int NCB = 10, NL = 2, V = 4096, Vh = 48, NH = 4, NKV = 2, DH = 64, F = 512;
+    hp(g, "gen.audio", N_TEXT, F, NH, NL, N_TEXT, 1e-5f);
+    g.u32(fmt(KEY_N_HEAD_KV, "gen.audio"), NKV);
+    for (int il = 0; il < NL; il++) {
+        const char * p = "a.gen.code";
+        g.w(fmt(TN_ATTN_Q, p, il, "weight"), N_TEXT, NH * DH);
+        g.w(fmt(TN_ATTN_K, p, il, "weight"), N_TEXT, NKV * DH);
+        g.w(fmt(TN_ATTN_V, p, il, "weight"), N_TEXT, NKV * DH);
+        g.w(fmt(TN_ATTN_OUTPUT, p, il, "weight"), NH * DH, N_TEXT);
+        g.norm(fmt(TN_LN_1, p, il, "weight"), N_TEXT);
+        g.norm(fmt(TN_LN_2, p, il, "weight"), N_TEXT);
+        g.w(fmt(TN_FFN_GATE, p, il, "weight"), N_TEXT, F);
+        g.w(fmt(TN_FFN_UP, p, il, "weight"), N_TEXT, F);
+        g.w(fmt(TN_FFN_DOWN, p, il, "weight"), F, N_TEXT);
+    }
+    g.t(fmt(TN_A_GEN_CODE_TOK_EMBD, "weight"), {N_TEXT, V}, 0.05f, 0.0f, H16);
+    g.w(fmt(TN_A_GEN_CODE_HEAD, "weight"), N_TEXT, Vh);
+    g.norm(fmt(TN_A_GEN_CODE_NORM, "weight"), N_TEXT);
+    g.t(fmt(TN_A_GEN_CODE_EMBD, "weight"), {N_TEXT, V, NCB}, 0.05f, 0.0f, H16);
+    g.t(fmt(TN_A_GEN_CODE_OUT_EMBD, "weight"), {N_TEXT, V}, 0.05f, 0.0f, H16);
+    fish_dac_codec(g, NCB, V);
+}
+
+// Fish S2's speaker encoder (audio modality, FISH_S2_SPKENC,
+// models/fish-s2-spkenc.cpp): the codec encoder (entry conv, 4 blocks of 3
+// residual units and a strided conv at strides 2, 4, 8, 8, 4 transformer
+// layers of 16 heads, post conv), the quantizer's 2 stride-2 downsamples and
+// 8 layers, then the VQ search against the gen side's codebook tables
+// (fish_dac_codec), so the encoder is as wide as those (32)
+static void fish_s2_spkenc_tensors(G & g) {
+    const int C = 32, Ft = 64, Dv = 8, V = 4096, Vr = 48, NCB = 10, K = 7;
+    g.b(KEY_HAS_AUDIO_ENC, true);
+    g.str(KEY_AUDIO_PROJ_TYPE, "fish_s2_spkenc");
+    g.u32(KEY_A_NUM_MEL_BINS, 1);
+    hp(g, "audio", C, Ft, 16, 12, N_TEXT, 1e-5f);
+    // taps-major [stride * IC, OC, K / stride]
+    g.t(fmt(TN_A_CODEC_ENC_ENTRY, "weight"), {1, C, K}, 0.3f);
+    g.bias(fmt(TN_A_CODEC_ENC_ENTRY, "bias"), C);
+    const int strides[4] = { 2, 4, 8, 8 };
+    for (int il = 0; il < 4; il++) {
+        for (int ir = 0; ir < 3; ir++) {
+            g.t(fmt(TN_A_CODEC_ENC_RES_ACT1, il, ir, "alpha"), {C}, 0.1f, 1.0f);
+            g.t(fmt(TN_A_CODEC_ENC_RES_ACT1, il, ir, "beta"), {C}, 0.1f, 1.0f);
+            g.t(fmt(TN_A_CODEC_ENC_RES_CONV1, il, ir, "weight"), {C, C, K}, 0.05f);
+            g.bias(fmt(TN_A_CODEC_ENC_RES_CONV1, il, ir, "bias"), C);
+            g.t(fmt(TN_A_CODEC_ENC_RES_ACT2, il, ir, "alpha"), {C}, 0.1f, 1.0f);
+            g.t(fmt(TN_A_CODEC_ENC_RES_ACT2, il, ir, "beta"), {C}, 0.1f, 1.0f);
+            g.t(fmt(TN_A_CODEC_ENC_RES_CONV2, il, ir, "weight"), {C, C, 1}, 0.1f);
+            g.bias(fmt(TN_A_CODEC_ENC_RES_CONV2, il, ir, "bias"), C);
+        }
+        g.t(fmt(TN_A_CODEC_ENC_SNAKE, il, "alpha"), {C}, 0.1f, 1.0f);
+        g.t(fmt(TN_A_CODEC_ENC_SNAKE, il, "beta"), {C}, 0.1f, 1.0f);
+        g.t(fmt(TN_A_CODEC_ENC_CONV, il, "weight"), {strides[il] * C, C, 2}, 0.05f); // kernel 2 x stride
+        g.bias(fmt(TN_A_CODEC_ENC_CONV, il, "bias"), C);
+    }
+    for (int il = 0; il < 12; il++) {
+        const char * p = "a";
+        g.w(fmt(TN_ATTN_Q, p, il, "weight"), C, C);
+        g.w(fmt(TN_ATTN_K, p, il, "weight"), C, C);
+        g.w(fmt(TN_ATTN_V, p, il, "weight"), C, C);
+        g.w(fmt(TN_ATTN_OUTPUT, p, il, "weight"), C, C);
+        g.norm(fmt(TN_LN_1, p, il, "weight"), C);
+        g.norm(fmt(TN_LN_2, p, il, "weight"), C);
+        g.t(fmt(TN_LS_1, p, il, "weight"), {C}, 0.05f, 0.1f);
+        g.t(fmt(TN_LS_2, p, il, "weight"), {C}, 0.05f, 0.1f);
+        g.w(fmt(TN_FFN_GATE, p, il, "weight"), C, Ft);
+        g.w(fmt(TN_FFN_UP, p, il, "weight"), C, Ft);
+        g.w(fmt(TN_FFN_DOWN, p, il, "weight"), Ft, C);
+    }
+    g.norm(fmt(TN_LN_POST, "a", "weight"), C);
+    g.t(fmt(TN_A_CODEC_ENC_POST_SNAKE, "alpha"), {C}, 0.1f, 1.0f);
+    g.t(fmt(TN_A_CODEC_ENC_POST_SNAKE, "beta"), {C}, 0.1f, 1.0f);
+    g.t(fmt(TN_A_CODEC_ENC_POST_CONV, "weight"), {C, C, K}, 0.05f);
+    g.bias(fmt(TN_A_CODEC_ENC_POST_CONV, "bias"), C);
+    for (int il = 0; il < 2; il++) {
+        g.t(fmt(TN_A_CODEC_DOWN_CONV, il, "weight"), {2 * C, C, 2}, 0.1f);
+        g.bias(fmt(TN_A_CODEC_DOWN_CONV, il, "bias"), C);
+        g.t(fmt(TN_A_CODEC_DOWN_DWCONV, il, "weight"), {C, K}, 0.2f);
+        g.bias(fmt(TN_A_CODEC_DOWN_DWCONV, il, "bias"), C);
+        g.norm(fmt(TN_A_CODEC_DOWN_NORM, il, "weight"), C);
+        g.bias(fmt(TN_A_CODEC_DOWN_NORM, il, "bias"), C);
+        g.w(fmt(TN_A_CODEC_DOWN_PW1, il, "weight"), C, 4 * C);
+        g.bias(fmt(TN_A_CODEC_DOWN_PW1, il, "bias"), 4 * C);
+        g.w(fmt(TN_A_CODEC_DOWN_PW2, il, "weight"), 4 * C, C);
+        g.bias(fmt(TN_A_CODEC_DOWN_PW2, il, "bias"), C);
+        g.t(fmt(TN_A_CODEC_DOWN_GAMMA, il), {C}, 0.05f, 0.1f);
+    }
+    g.norm(fmt(TN_A_CODEC_PRE_NORM, "weight"), C);
+    g.w(fmt(TN_A_CODEC_VQ_FIRST_IN, "weight"), C, Dv);
+    g.bias(fmt(TN_A_CODEC_VQ_FIRST_IN, "bias"), Dv);
+    g.t(fmt(TN_A_CODEC_VQ_FIRST_CB, "weight"), {Dv, V}, 0.5f);
+    g.t(fmt(TN_A_CODEC_VQ_REST_IN, "weight"), {C, Dv, NCB - 1}, 1.0f / std::sqrt((float) C));
+    g.t(fmt(TN_A_CODEC_VQ_REST_IN, "bias"), {Dv, NCB - 1}, 0.02f);
+    g.t(fmt(TN_A_CODEC_VQ_REST_CB, "weight"), {Dv, Vr, NCB - 1}, 0.5f);
+}
+
+
 
 // -----------------------------------------------------------------------------
 // fixtures
@@ -1670,16 +1984,11 @@ static std::vector<Fixture> fixtures() {
         g.w(fmt(TN_MM_AUDIO_MLP, 3, "weight"), H, N_TEXT);
         g.bias(fmt(TN_MM_AUDIO_MLP, 3, "bias"), N_TEXT);
     }});
-    // expect-fail. ggml's views are bounded by the bytes their
-    // strides reach (ggml.c, bbb02c93e "bound views by the bytes their strides
-    // reach"), and parakeet.cpp's global-attention relative shift views
-    // [n_frame, pos_window] at row stride pos_window over a head of
-    // n_frame * (pos_window + 1): with pos_window = 2 * n_time - 1 the last head
-    // always reaches past its source. Every context takes that path in warmup
-    // (3000 frames, below PARAKEET_LOCAL_ATTN_THRESHOLD), so upstream itself
-    // aborts in mtmd_init_from_file for every parakeet model; the port aborts
-    // alike, which mtmd-diff compares.
-    f.push_back({"parakeet", "qwen3", "expect-fail", AUD, [](G & g) {
+    // Was expect-fail through v1.0.0: the global-attention relative shift
+    // viewed past its source and upstream aborted in warmup. v1.1.0 merges the
+    // rel-pos views (e6d624b9a, "mtmd : merge Parakeet rel-pos views to avoid
+    // OOB"), so it loads and encodes like any audio type.
+    f.push_back({"parakeet", "qwen3", "audio", AUD, [](G & g) {
         // NeMo FastConformer: mel filters and window ship as tensors, the
         // depthwise conv kernel is 9, batch norm is unfolded (mean / var)
         const int E = 64, NH = 4, DH = 16, F = 128, NM = 32, C = 16, H = 128, K = 9;
@@ -2158,6 +2467,167 @@ static std::vector<Fixture> fixtures() {
         g.t(fmt(TN_A_GEN_WAV_DAC_POST_CONV, "weight"), {7, Cd[4], 1}, 0.2f);
         g.bias(fmt(TN_A_GEN_WAV_DAC_POST_CONV, "bias"), 1);
     }});
+
+    // a.gen.vae.* (models/snake-vae.cpp): conv_in, one up block per
+    // stride (ConvTranspose1d, k = 2 * stride, three dilated residual units),
+    // post snake, conv_out; `C` are the widths, `n_in` the latent channels
+    auto snake_vae = [](G & g, int n_in, const std::vector<int> & strides, const std::vector<int> & C, int n_out) {
+        const char * p = "a.gen.vae";
+        g.t(fmt("%s.conv_in.weight", p), {7, n_in, C[0]}, 0.1f);
+        g.bias(fmt("%s.conv_in.bias", p), C[0]);
+        for (size_t b = 0; b < strides.size(); b++) {
+            const int IC = C[b], OC = C[b + 1], st = strides[b];
+            g.t(fmt("%s.blk.%d.snake.alpha", p, (int) b), {IC}, 0.1f, 1.0f);
+            g.t(fmt("%s.blk.%d.snake.beta", p, (int) b), {IC}, 0.1f, 1.0f);
+            g.t(fmt("%s.blk.%d.up.weight", p, (int) b), {2 * st, OC, IC}, 0.15f);
+            g.bias(fmt("%s.blk.%d.up.bias", p, (int) b), OC);
+            for (int r = 0; r < 3; r++) {
+                g.t(fmt("%s.blk.%d.res.%d.snake1.alpha", p, (int) b, r), {OC}, 0.1f, 1.0f);
+                g.t(fmt("%s.blk.%d.res.%d.snake1.beta", p, (int) b, r), {OC}, 0.1f, 1.0f);
+                g.t(fmt("%s.blk.%d.res.%d.conv1.weight", p, (int) b, r), {7, OC, OC}, 0.1f);
+                g.bias(fmt("%s.blk.%d.res.%d.conv1.bias", p, (int) b, r), OC);
+                g.t(fmt("%s.blk.%d.res.%d.snake2.alpha", p, (int) b, r), {OC}, 0.1f, 1.0f);
+                g.t(fmt("%s.blk.%d.res.%d.snake2.beta", p, (int) b, r), {OC}, 0.1f, 1.0f);
+                g.t(fmt("%s.blk.%d.res.%d.conv2.weight", p, (int) b, r), {1, OC, OC}, 0.2f);
+                g.bias(fmt("%s.blk.%d.res.%d.conv2.bias", p, (int) b, r), OC);
+            }
+        }
+        g.t(fmt("%s.post_snake.alpha", p), {C.back()}, 0.1f, 1.0f);
+        g.t(fmt("%s.post_snake.beta", p), {C.back()}, 0.1f, 1.0f);
+        g.t(fmt("%s.conv_out.weight", p), {7, C.back(), n_out}, 0.2f);
+        g.bias(fmt("%s.conv_out.bias", p), n_out);
+    };
+
+    // --- v1.1.0: YuE2 (92192d31e) (models/yue2-gen.cpp, mtmd_gen_flow_yue2):
+    // the NAR is a qwen3 model under a.gen.nar. with libllama's names, loaded
+    // by libllama and fed the backbone's keys/values, so its layout is the
+    // text fixture's (2 layers, 4 heads of 64, one KV head, ff 384); 64
+    // latent channels, a 1920x stereo VAE (strides 2, 4, 4, 6, 10: even, so
+    // each block gives exactly T * stride samples). The time embedder is read
+    // on the host, F32.
+    f.push_back({"yue2_gen", "qwen3-yue2", "tts-yue2", "tts:3", [snake_vae](G & g) {
+        g.b(KEY_HAS_GEN_AUDIO_ENC, true);
+        g.str(KEY_GEN_AUDIO_PROJ_TYPE, "yue2_gen");
+        const int L = 64, FF = 384, NL = 2;
+        hp(g, "gen.audio", N_TEXT, FF, 4, NL, N_TEXT, 1e-5f);
+        g.u32(fmt(KEY_N_HEAD_KV, "gen.audio"), 1);
+        g.w("a.gen.nar.inp.weight", L, N_TEXT);
+        g.bias("a.gen.nar.inp.bias", N_TEXT);
+        g.w("a.gen.nar.out.weight", N_TEXT, L);
+        g.bias("a.gen.nar.out.bias", L);
+        g.t("a.gen.nar.time.0.weight", {256, N_TEXT}, 0.05f);
+        g.bias("a.gen.nar.time.0.bias", N_TEXT);
+        g.t("a.gen.nar.time.2.weight", {N_TEXT, N_TEXT}, 0.05f);
+        g.bias("a.gen.nar.time.2.bias", N_TEXT);
+        for (int il = 0; il < NL; il++) {
+            const std::string b = fmt("a.gen.nar.blk.%d.", il);
+            g.norm(b + "attn_norm.weight", N_TEXT);
+            g.w(b + "attn_q.weight", N_TEXT, 256);
+            g.w(b + "attn_k.weight", N_TEXT, 64);
+            g.w(b + "attn_v.weight", N_TEXT, 64);
+            g.w(b + "attn_output.weight", 256, N_TEXT);
+            g.norm(b + "attn_q_norm.weight", 64);
+            g.norm(b + "attn_k_norm.weight", 64);
+            g.norm(b + "ffn_norm.weight", N_TEXT);
+            g.w(b + "ffn_gate.weight", N_TEXT, FF);
+            g.w(b + "ffn_up.weight", N_TEXT, FF);
+            g.w(b + "ffn_down.weight", FF, N_TEXT);
+        }
+        g.norm("a.gen.nar.output_norm.weight", N_TEXT);
+        snake_vae(g, L, { 2, 4, 4, 6, 10 }, { 16, 16, 8, 8, 4, 4 }, 2);
+    }});
+
+    // --- v1.1.0: MiniMax Music 3 (d1599fca) (models/music3-gen.cpp,
+    // mtmd_gen_code_music3 / mtmd_gen_wav_music3): the depth decoder is the
+    // generic a.gen.code.* stack at the backbone's width (3 residual
+    // codebooks of 64 rows, the out_embd table spans the 16384 semantic
+    // codes, F16); a 128-wide DiT of 2 layers, a 32-wide condition, and a
+    // 512x mono VAE (strides 2, 4, 8, 8) run once per channel half.
+    f.push_back({"minimax_music3_gen", "qwen3-music3", "tts-music3", "tts:3", [snake_vae](G & g) {
+        g.b(KEY_HAS_GEN_AUDIO_ENC, true);
+        g.str(KEY_GEN_AUDIO_PROJ_TYPE, "minimax_music3_gen");
+        const int D = N_TEXT, F = 512, NH = 4, NL = 2, NCB = 3, V = 64, NSEM = 16384;
+        hp(g, "gen.audio", D, F, NH, NL, N_TEXT, 1e-6f);
+        const char * p = "a.gen.code";
+        for (int il = 0; il < NL; il++) {
+            g.w(fmt(TN_ATTN_Q, p, il, "weight"), D, D);
+            g.w(fmt(TN_ATTN_K, p, il, "weight"), D, D);
+            g.w(fmt(TN_ATTN_V, p, il, "weight"), D, D);
+            g.w(fmt(TN_ATTN_OUTPUT, p, il, "weight"), D, D);
+            g.norm(fmt(TN_LN_1, p, il, "weight"), D);
+            g.norm(fmt(TN_LN_2, p, il, "weight"), D);
+            g.w(fmt(TN_FFN_GATE, p, il, "weight"), D, F);
+            g.w(fmt(TN_FFN_UP, p, il, "weight"), D, F);
+            g.w(fmt(TN_FFN_DOWN, p, il, "weight"), F, D);
+        }
+        g.norm(fmt(TN_LN_POST, p, "weight"), D);
+        g.t(fmt(TN_POS_EMBD, p), {D, NCB + 1}, 0.05f);
+        g.w(fmt(TN_A_GEN_CODE_PROJ_IN, "weight"), D, D);
+        g.t(fmt(TN_A_GEN_CODE_EMBD, "weight"), {D, V, NCB}, 0.05f);
+        g.t(fmt(TN_A_GEN_CODE_HEAD, "weight"), {D, V, NCB}, 0.3f);
+        g.t(fmt(TN_A_GEN_CODE_OUT_EMBD, "weight"), {D, NSEM}, 0.05f, 0.0f, GGML_TYPE_F16);
+
+        const int NC = 32, ND = 128, NF = 16, NT = 64, LAT = 128;
+        g.t("a.gen.cond.layer_w", {NCB + 1}, 0.2f, 0.25f);
+        g.t("a.gen.cond.proj.weight", {3, D, NC}, 0.05f);
+        g.bias("a.gen.cond.proj.bias", NC);
+        g.t("a.gen.flow.time_freq", {NF}, 3.0f);
+        g.w("a.gen.flow.time_in.weight", 2 * NF, NT);
+        g.bias("a.gen.flow.time_in.bias", NT);
+        g.w("a.gen.flow.time_out.weight", NT, ND);
+        g.bias("a.gen.flow.time_out.bias", ND);
+        g.w("a.gen.flow.pre.weight", 2 * LAT + NC, 2 * LAT + NC);
+        g.w("a.gen.flow.proj_in.weight", 2 * LAT + NC, ND);
+        g.w("a.gen.flow.proj_out.weight", ND, LAT);
+        g.w("a.gen.flow.post.weight", LAT, LAT);
+        const char * q = "a.gen.flow";
+        for (int il = 0; il < 2; il++) {
+            g.norm(fmt(TN_LN_1, q, il, "weight"), ND);
+            g.bias(fmt(TN_LN_1, q, il, "bias"), ND);
+            g.w(fmt(TN_ATTN_Q, q, il, "weight"), ND, ND);
+            g.w(fmt(TN_ATTN_K, q, il, "weight"), ND, ND);
+            g.w(fmt(TN_ATTN_V, q, il, "weight"), ND, ND);
+            g.w(fmt(TN_ATTN_OUTPUT, q, il, "weight"), ND, ND);
+            g.norm(fmt(TN_LN_2, q, il, "weight"), ND);
+            g.bias(fmt(TN_LN_2, q, il, "bias"), ND);
+            g.w(fmt(TN_FFN_UP, q, il, "weight"), ND, 2 * ND);
+            g.bias(fmt(TN_FFN_UP, q, il, "bias"), 2 * ND);
+            g.w(fmt(TN_FFN_GATE, q, il, "weight"), ND, 2 * ND);
+            g.bias(fmt(TN_FFN_GATE, q, il, "bias"), 2 * ND);
+            g.w(fmt(TN_FFN_DOWN, q, il, "weight"), 2 * ND, ND);
+            g.bias(fmt(TN_FFN_DOWN, q, il, "bias"), ND);
+        }
+        snake_vae(g, LAT / 2, { 2, 4, 8, 8 }, { 16, 16, 8, 8, 4 }, 1);
+    }});
+
+    // --- TTS: zonos3 (models/zonos3-gen.cpp): 10 codebooks of 4098 logits
+    // (4096 codes, EOA, pad) from the backbone's width, the tables F16;
+    // the ZAC codec as zonos3_codec writes it. No speaker encoder: the
+    // check runs without a speaker reference.
+    f.push_back({"zonos3_gen", "qwen3-zonos3", "tts-zonos3", "tts:16", [](G & g) { zonos3_gen_tensors(g); }});
+
+    // --- TTS: Fish Audio S2 (models/fish-s2-gen.cpp): drama-3's tokens
+    // and Fish DAC codec, a fast AR as wide as the backbone (its row 0 is
+    // the backbone's hidden state) instead of the codebook tower: 2 layers,
+    // no qk norm, 10 codebooks, a 4096-row input embedding shared by all
+    // (code 0 is a semantic token), 48-entry residual heads. No speaker
+    // encoder: the check runs without a speaker reference.
+    f.push_back({"fish_s2_gen", "qwen35moe-drama3", "tts-fish-s2", "tts:3", [](G & g) { fish_s2_gen_tensors(g); }});
+
+    // --- TTS: zonos3 with its speaker encoder (zonos3_spkenc_tensors):
+    // the check clones the speaker clip
+    f.push_back({"zonos3_spkenc", "qwen3-zonos3", "tts-zonos3", "tts:16", [](G & g) {
+        zonos3_spkenc_tensors(g);
+        zonos3_gen_tensors(g);
+    }});
+
+    // --- TTS: Fish S2 with its speaker encoder (fish_s2_spkenc_tensors):
+    // the check clones the speaker clip
+    f.push_back({"fish_s2_spkenc", "qwen35moe-drama3", "tts-fish-s2", "tts:3", [](G & g) {
+        fish_s2_spkenc_tensors(g);
+        fish_s2_gen_tensors(g);
+    }});
+
 
     // --- TTS: pocket-tts (mimi speaker encoder + flow decoder / mimi decoder)
     f.push_back({"pockettts", "pockettts", "tts-pocket", "tts:3", [](G & g) {
@@ -2737,6 +3207,200 @@ static std::vector<Fixture> fixtures() {
     };
     f.push_back({"soprano", "qwen3-soprano", "tts-soprano", "tts:4", [soprano_tensors](G & g) { soprano_tensors(g, true); }});
     f.push_back({"soprano-linear", "qwen3-soprano", "tts-soprano", "tts:4", [soprano_tensors](G & g) { soprano_tensors(g, false); }});
+    // --- TTS: kokoro (307e3f155) (models/kokoro.cpp): every tensor is read
+    // by name. The host side fixes the text width (512), the style width
+    // (128) and the LSTMs (256 per direction): those keep their sizes, the
+    // host-read LSTMs as F16. What the graphs leave free is small: the
+    // prosody curves and the decoder at 32 channels, the generator at 16
+    // then 8 (strides 10 and 6, the 300 samples per F0 step with the ISTFT
+    // hop of 5), one text CNN layer and one duration encoder layer, 8
+    // duration bins. The backbone is the plain text model: any hidden
+    // state works, one token per phoneme character.
+    f.push_back({"kokoro", "qwen3", "tts-kokoro", "tts:1", [](G & g) {
+        const ggml_type H16 = GGML_TYPE_F16;
+        const int H = 512, S = 128, HL = 256, NV = 128, NB = 8, CAT = H + S;
+        const int Cp = 32, Cd = 32, Ca = 8, C1 = 16, C2 = 8, NF = 22;
+        g.b(KEY_HAS_GEN_AUDIO_ENC, true);
+        g.str(KEY_GEN_AUDIO_PROJ_TYPE, "kokoro");
+        hp(g, "gen.audio", 64, 128, 2, 1, N_TEXT);
+        auto lstm = [&](const std::string & p, int n_in) {
+            for (const char * sfx : { "", "_reverse" }) {
+                g.t(p + ".weight_ih_l0" + sfx, {n_in, 4 * HL}, 0.05f, 0.0f, H16);
+                g.t(p + ".weight_hh_l0" + sfx, {HL, 4 * HL}, 0.05f, 0.0f, H16);
+                g.t(p + ".bias_l0" + sfx, {4 * HL}, 0.1f);
+            }
+        };
+        // AdaIN fc of `c` channels, from the style
+        auto adain = [&](const std::string & p, int c) {
+            g.t(p + ".fc.weight", {S, 2 * c}, 0.05f);
+            g.t(p + ".fc.bias", {2 * c}, 0.05f);
+        };
+        auto conv = [&](const std::string & p, int k, int ic, int oc, bool bias = true) {
+            g.t(p + ".weight", {k, ic, oc}, 1.0f / std::sqrt((float) (k * ic)));
+            if (bias) g.bias(p + ".bias", oc);
+        };
+        // AdainResBlk1d: in -> out, with the depthwise upsampler if `up`
+        auto resblk = [&](const std::string & p, int in, int out, bool up) {
+            adain(p + ".norm1", in);
+            if (up) {
+                g.t(p + ".pool.weight", {in, 3}, 0.3f);
+                g.bias(p + ".pool.bias", in);
+            }
+            conv(p + ".conv1", 3, in, out);
+            adain(p + ".norm2", out);
+            conv(p + ".conv2", 3, out, out);
+            if (in != out) conv(p + ".conv1x1", 1, in, out, false);
+        };
+        // AdaINResBlock1 of the generator: three units of `c` channels
+        auto gen_res = [&](const std::string & p, int c) {
+            for (int j = 0; j < 3; j++) {
+                const std::string js = std::to_string(j);
+                adain(p + ".adain1." + js, c);
+                g.t(p + ".alpha1." + js, {c}, 0.1f, 1.0f);
+                conv(p + ".convs1." + js, 3, c, c);
+                adain(p + ".adain2." + js, c);
+                g.t(p + ".alpha2." + js, {c}, 0.1f, 1.0f);
+                conv(p + ".convs2." + js, 3, c, c);
+            }
+        };
+
+        // prosody predictor, read on the host
+        g.w("a.gen.bert_enc.weight", N_TEXT, H);
+        g.bias("a.gen.bert_enc.bias", H);
+        lstm("a.gen.pred.text_encoder.lstms.0", CAT);
+        g.t("a.gen.pred.text_encoder.lstms.1.fc.weight", {S, 2 * H}, 0.05f);
+        g.t("a.gen.pred.text_encoder.lstms.1.fc.bias", {2 * H}, 0.05f);
+        lstm("a.gen.pred.lstm", CAT);
+        g.w("a.gen.pred.duration_proj.linear_layer.weight", H, NB);
+        g.bias("a.gen.pred.duration_proj.linear_layer.bias", NB);
+        lstm("a.gen.pred.shared", CAT);
+        lstm("a.gen.text.lstm", H);
+
+        // text encoder CNN
+        g.t("a.gen.text.embedding.weight", {H, NV}, 0.5f);
+        g.t("a.gen.text.cnn.0.0.weight", {3, H, H}, 1.0f / std::sqrt(3.0f * H), 0.0f, H16);
+        g.bias("a.gen.text.cnn.0.0.bias", H);
+        g.norm("a.gen.text.cnn.0.1.gamma", H);
+        g.bias("a.gen.text.cnn.0.1.beta", H);
+
+        // F0 and energy curves, the middle block doubles the length
+        for (const char * curve : { "F0", "N" }) {
+            const std::string p = std::string("a.gen.pred.") + curve;
+            resblk(p + ".0", H, Cp, false);
+            resblk(p + ".1", Cp, Cp, true);
+            resblk(p + ".2", Cp, Cp, false);
+            conv(p + "_proj", 1, Cp, 1);
+        }
+
+        // decoder: encode, then the decode blocks, the last one upsampling
+        const std::string d = "a.gen.dec.";
+        conv(d + "F0_conv", 3, 1, 1);
+        conv(d + "N_conv", 3, 1, 1);
+        resblk(d + "encode", H + 2, Cd, false);
+        conv(d + "asr_res.0", 1, H, Ca);
+        resblk(d + "decode.0", Cd + Ca + 2, Cd, false);
+        resblk(d + "decode.1", Cd + Ca + 2, Cd, true);
+
+        // generator: strides 10 and 6, the source STFT brought to each rate
+        const std::string gp = d + "generator.";
+        g.t(gp + "ups.0.weight", {20, C1, Cd}, 0.1f);
+        g.bias(gp + "ups.0.bias", C1);
+        conv(gp + "noise_convs.0", 12, NF, C1);
+        gen_res(gp + "noise_res.0", C1);
+        for (int j = 0; j < 3; j++) gen_res(gp + "resblocks." + std::to_string(j), C1);
+        g.t(gp + "ups.1.weight", {12, C2, C1}, 0.1f);
+        g.bias(gp + "ups.1.bias", C2);
+        conv(gp + "noise_convs.1", 1, NF, C2);
+        gen_res(gp + "noise_res.1", C2);
+        for (int j = 3; j < 6; j++) gen_res(gp + "resblocks." + std::to_string(j), C2);
+        conv(gp + "conv_post", 7, C2, NF);
+        g.t(gp + "m_source.l_linear.weight", {9}, 0.3f);
+        g.t(gp + "m_source.l_linear.bias", {1}, 0.05f);
+
+        // voices: tables of style rows (decoder style, then predictor style)
+        g.t("voice.af_fixture", {2 * S, 4}, 0.3f);
+        g.t("voice.am_fixture", {2 * S, 2}, 0.3f);
+    }});
+    // --- TTS: tiny-voca (3574df84b) (models/tiny-voca.cpp): the duration
+    // predictor and the source-filter heads (graphs), the host tables, a
+    // small unknown-word model, and the prosody (2 layers) and acoustic (5)
+    // stacks stored under a.gen.prosody. / a.gen.acoustic. with the
+    // tiny-voca arch's names, as wide as the backbone. The head widths are
+    // the graph's: 80 + 16 + 2 harmonic and 32 + 4 noise coefficients. The
+    // token tables cover the backbone's 512-token vocabulary.
+    f.push_back({"tiny_voca", "qwen3-tinyvoca", "tts-tiny-voca", "tts:1", [](G & g) {
+        const int E = N_TEXT, F = 2 * N_TEXT, NH = 4, NP = 32, NV = 512, GW = 16, GH = 16;
+        g.b(KEY_HAS_GEN_AUDIO_ENC, true);
+        g.str(KEY_GEN_AUDIO_PROJ_TYPE, "tiny_voca");
+        hp(g, "gen.audio", E, F, NH, 2, N_TEXT, 1e-5f);
+        g.t("a.gen.dur.conv1.weight", {3, E, NP}, 1.0f / std::sqrt(3.0f * E));
+        g.bias("a.gen.dur.conv1.bias", NP);
+        g.norm("a.gen.dur.norm1.weight", NP);
+        g.bias("a.gen.dur.norm1.bias", NP);
+        g.t("a.gen.dur.conv2.weight", {3, NP, NP}, 1.0f / std::sqrt(3.0f * NP));
+        g.bias("a.gen.dur.conv2.bias", NP);
+        g.norm("a.gen.dur.norm2.weight", NP);
+        g.bias("a.gen.dur.norm2.bias", NP);
+        g.w("a.gen.dur.out.weight", NP, 2);
+        // log(1 + frames) near 1.5 (about 3 frames), the pause logit positive
+        g.t("a.gen.dur.out.bias", {2}, 0.1f, 1.5f);
+        g.w("a.gen.voc.harmonic.weight", E, 80 + 16 + 2);
+        g.bias("a.gen.voc.harmonic.bias", 80 + 16 + 2);
+        g.w("a.gen.voc.noise.weight", E, 32 + 4);
+        g.bias("a.gen.voc.noise.bias", 32 + 4);
+        // token classes: pause, consonant, vowel by token id
+        {
+            ggml_tensor * tc = g.t("a.gen.token_class", {NV}, 0.0f);
+            float * p = (float *) tc->data;
+            for (int i = 0; i < NV; i++) p[i] = (float) (i % 3);
+        }
+        g.t("a.gen.frame_pos.weight", {3, E}, 0.1f);
+        g.bias("a.gen.frame_pos.bias", E);
+        g.w("a.gen.prosody_head.weight", E, 3);
+        g.bias("a.gen.prosody_head.bias", 3);
+        g.t("a.gen.prosody_proj.weight", {3, E}, 0.1f);
+        g.bias("a.gen.prosody_proj.bias", E);
+        // unknown-word model: one bidirectional GRU layer
+        g.t("a.gen.g2p.embed.weight", {GW, 28}, 0.5f);
+        g.t("a.gen.g2p.slot", {GW, 2}, 0.5f);
+        for (const char * dir : { "", "_reverse" }) {
+            g.t(std::string("a.gen.g2p.gru.weight_ih_l0") + dir, {GW, 3 * GH}, 0.3f);
+            g.t(std::string("a.gen.g2p.gru.weight_hh_l0") + dir, {GH, 3 * GH}, 0.3f);
+            g.t(std::string("a.gen.g2p.gru.bias_ih_l0") + dir, {3 * GH}, 0.1f);
+            g.t(std::string("a.gen.g2p.gru.bias_hh_l0") + dir, {3 * GH}, 0.1f);
+        }
+        g.t("a.gen.g2p.out.weight", {2 * GH, 70}, 0.3f);
+        g.t("a.gen.g2p.out.bias", {70}, 0.1f);
+        // input tables of the pipeline: token rows, stress rows
+        g.t("a.gen.tok_embd.weight", {E, NV}, 0.5f);
+        g.t("a.gen.stress_embd.weight", {E, 3}, 0.1f);
+        // the frame stacks, libllama's tiny-voca layers under a prefix
+        auto stack = [&](const std::string & p, int n_layer) {
+            for (int il = 0; il < n_layer; il++) {
+                const std::string b = p + "blk." + std::to_string(il) + ".";
+                g.norm(b + "attn_norm.weight", E);
+                g.bias(b + "attn_norm.bias", E);
+                for (const char * qkv : { "attn_q", "attn_k", "attn_v", "attn_output" }) {
+                    g.w(b + qkv + ".weight", E, E);
+                    g.bias(b + qkv + ".bias", E);
+                }
+                g.norm(b + "ffn_norm.weight", E);
+                g.bias(b + "ffn_norm.bias", E);
+                g.t(b + "ssm_conv1d.weight", {7, E}, 0.2f);
+                g.bias(b + "ssm_conv1d.bias", E);
+                g.w(b + "ffn_up.weight", E, F);
+                g.bias(b + "ffn_up.bias", F);
+                g.w(b + "ffn_down.weight", F, E);
+                g.bias(b + "ffn_down.bias", E);
+            }
+            g.norm(p + "output_norm.weight", E);
+            g.bias(p + "output_norm.bias", E);
+        };
+        stack("a.gen.prosody.", 2);
+        stack("a.gen.acoustic.", 5);
+        // voices: the encoder row, then the frame row
+        g.t("voice.fixture", {2 * E}, 0.2f);
+    }});
     // the 2x merge, where the slice alignment is not the 4x one's
     f.push_back({"minicpm_ocr_1_0-2x", "qwen3", "vision", "img:64x64,96x48,40x100,200x160,333x211", [m = build_of("minicpm_ocr_1_0")](G & g) {
         m(g);
@@ -2869,6 +3533,355 @@ static std::vector<Fixture> fixtures() {
         nemotron_tr(g, b);
     }});
 
+    // --- v1.1.0: Inkling 2 (5c008e000): a CLS + learned-position ViT with
+    // 2D RoPE, 2x2 merge, gelu_erf MLP; the image is padded bottom-right to
+    // a multiple of patch * merge (50x30 is padded), never upscaled
+    f.push_back({"inkling2v", "qwen3", "vision", "img:64x64,96x48,50x30", [](G & g) {
+        const int E = 32, P = 8, H = 64;
+        vision(g, "inkling2v", 64, P, false);
+        hp(g, "vision", E, 64, 2, 2, N_TEXT);
+        g.u32(KEY_SPATIAL_MERGE_SIZE, 2);
+        patch_embd(g, P, E, 8 * 8);
+        g.t(TN_CLASS_EMBD, {E}, 0.05f);
+        g.t(TN_CLASS_POS_EMBD, {E}, 0.05f);
+        g.norm(fmt(TN_LN_PRE, "v", "weight"), E);
+        g.bias(fmt(TN_LN_PRE, "v", "bias"), E);
+        vit_layers(g, "v", 2, E, 64, 2);
+        g.w(fmt(TN_LLAVA_PROJ, 1, "weight"), 4 * E, H);
+        g.bias(fmt(TN_LLAVA_PROJ, 1, "bias"), H);
+        g.w(fmt(TN_LLAVA_PROJ, 2, "weight"), H, N_TEXT);
+        g.bias(fmt(TN_LLAVA_PROJ, 2, "bias"), N_TEXT);
+    }});
+    // --- Hy-V4-Flash (c94333133): HunyuanVL's host-resampled positions and
+    // conv merger, a newline per row and no projector after it, so the second
+    // conv is N_TEXT wide; it needs an M-RoPE text model
+    f.push_back({"hy_v4_flash", "qwen2vl-hyv4", "vision", "img:64x64,96x48", [](G & g) {
+        const int E = 32, P = 8, C1 = 64;
+        vision(g, "hy_v4_flash", 64, P);
+        hp(g, "vision", E, 64, 2, 2, N_TEXT);
+        g.u32(KEY_IMAGE_MIN_PIXELS, 32 * 32);
+        g.u32(KEY_IMAGE_MAX_PIXELS, 128 * 128);
+        patch_embd(g, P, E, 8 * 8);
+        vit_layers(g, "v", 2, E, 64, 2);
+        g.norm(fmt(TN_MM_PRE_NORM, "weight"), E);
+        g.t(fmt(TN_LLAVA_PROJ, 0, "weight"), {2, 2, E, C1}, 0.08f);
+        g.bias(fmt(TN_LLAVA_PROJ, 0, "bias"), C1);
+        g.t(fmt(TN_LLAVA_PROJ, 2, "weight"), {1, 1, C1, N_TEXT}, 0.1f);
+        g.bias(fmt(TN_LLAVA_PROJ, 2, "bias"), N_TEXT);
+        g.t(TN_IMAGE_NEWLINE, {N_TEXT}, 0.1f);
+    }});
+    // --- Higgs Audio v3 STT (fc504f91d): the whisper encoder over 4 s
+    // chunks, avgpool, a stride-2 depthwise conv and a relu MLP; it streams
+    f.push_back({"higgs_audio", "qwen3", "audio", "aud:16000,40000,64030;strm:0,1,3000,40000,100000", [whisper](G & g) {
+        const int E = 32, H = 64;
+        whisper(g, "higgs_audio", E);
+        g.t(fmt(TN_A_DOWNSAMPLE_CONV, "weight"), {3, 1, E}, 0.3f);
+        g.bias(fmt(TN_A_DOWNSAMPLE_CONV, "bias"), E);
+        g.w(fmt(TN_MM_AUDIO_MLP, 1, "weight"), E, H);
+        g.bias(fmt(TN_MM_AUDIO_MLP, 1, "bias"), H);
+        g.w(fmt(TN_MM_AUDIO_MLP, 2, "weight"), H, N_TEXT);
+        g.bias(fmt(TN_MM_AUDIO_MLP, 2, "bias"), N_TEXT);
+    }});
+    // --- VibeVoice-ASR (fc504f91d): two causal ConvNeXt pyramids over the
+    // raw 24 kHz waveform (a stem, one strided conv per later stage, a head
+    // conv), each through its own connector, summed. Strides 2 and 4, depths
+    // 1 and 2, kernel 3: one row per 8 samples, 72 context samples a chunk;
+    // 800000 samples cross the 30 s chunk. The depthwise kernels are F32
+    f.push_back({"vibevoice_asr", "qwen3", "audio", "aud:4000,30001,800000;strm:0,1,3000,40000", [](G & g) {
+        const std::vector<int32_t> patches = {2, 4}, depths = {1, 2};
+        const int K = 3, F = 48, H = 64;
+        const int C[2][2] = {{16, 24}, {12, 20}}; // stage widths of each encoder
+        const int L[2] = {8, 6};                  // latent widths
+        audio(g, "vibevoice_asr", 1);
+        hp(g, "audio", 32, F, 2, 3, N_TEXT);
+        g.u32(KEY_A_CONV_KERNEL_SIZE, K);
+        g.ai32(KEY_A_PATCH_SIZES, patches);
+        g.ai32(KEY_A_DEPTHS, depths);
+        for (int e = 0; e < 2; e++) {
+            int in = 1, il = 0;
+            for (int s = 0; s <= 2; s++) {
+                const int k   = (s == 0 || s == 2) ? K : 2 * patches[s];
+                const int out = s < 2 ? C[e][s] : L[e];
+                g.t(fmt(TN_A_CNX_CONV, e, s, "weight"), {k, in, out}, 1.0f / std::sqrt((float) (k * in)));
+                g.bias(fmt(TN_A_CNX_CONV, e, s, "bias"), out);
+                in = out;
+                if (s == 2) break;
+                for (int d = 0; d < depths[s]; d++, il++) {
+                    const int c = C[e][s];
+                    g.norm(fmt(TN_A_CNX_NORM, e, il, "weight"), c);
+                    g.t(fmt(TN_A_CNX_DW, e, il, "weight"), {K, c}, 0.3f);
+                    g.bias(fmt(TN_A_CNX_DW, e, il, "bias"), c);
+                    g.t(fmt(TN_A_CNX_LS1, e, il, "weight"), {c}, 0.1f, 0.5f);
+                    g.norm(fmt(TN_A_CNX_FFN_NORM, e, il, "weight"), c);
+                    g.w(fmt(TN_A_CNX_FFN_UP, e, il, "weight"), c, F);
+                    g.bias(fmt(TN_A_CNX_FFN_UP, e, il, "bias"), F);
+                    g.w(fmt(TN_A_CNX_FFN_DOWN, e, il, "weight"), F, c);
+                    g.bias(fmt(TN_A_CNX_FFN_DOWN, e, il, "bias"), c);
+                    g.t(fmt(TN_A_CNX_LS2, e, il, "weight"), {c}, 0.1f, 0.5f);
+                }
+            }
+        }
+        g.w(fmt(TN_MM_AUDIO_MLP, 0, "weight"), L[0], H);
+        g.bias(fmt(TN_MM_AUDIO_MLP, 0, "bias"), H);
+        g.norm(fmt(TN_MM_AUDIO_MLP_NORM, 0, "weight"), H);
+        g.w(fmt(TN_MM_AUDIO_MLP, 1, "weight"), H, N_TEXT);
+        g.bias(fmt(TN_MM_AUDIO_MLP, 1, "bias"), N_TEXT);
+        g.w(fmt(TN_MM_AUDIO_MLP, 2, "weight"), L[1], H);
+        g.bias(fmt(TN_MM_AUDIO_MLP, 2, "bias"), H);
+        g.norm(fmt(TN_MM_AUDIO_MLP_NORM, 2, "weight"), H);
+        g.w(fmt(TN_MM_AUDIO_MLP, 3, "weight"), H, N_TEXT);
+        g.bias(fmt(TN_MM_AUDIO_MLP, 3, "bias"), N_TEXT);
+    }});
+
+    // --- Moshi family / Hibiki (c622f623f): the audio side is the streaming
+    // mimi encoder (SEANet strides 4, 5, 6, 8, a transformer, downsample 2)
+    // and its split RVQ, then the backbone embedding of every input code;
+    // the gen side is the depformer (per-step weights on dim 2, 2 weight
+    // sets for 4 codebooks so the last is reused) and the mimi decoder (8
+    // layers, 8 heads, as the graph fixes). The gen codebooks keep the 2048
+    // entries the helper's initial code (2048) indexes past; the 2049-row
+    // feedback tables are F16 to keep the file small.
+    f.push_back({"moshi", "qwen3-moshi", "duplex-moshi", "strm:0,1,3000,40000;dplx:6", [](G & g) {
+        const ggml_type H16 = GGML_TYPE_F16;
+        g.b(KEY_HAS_AUDIO_ENC, true);
+        g.b(KEY_HAS_GEN_AUDIO_ENC, true);
+        g.str(KEY_AUDIO_PROJ_TYPE, "moshi");
+        g.str(KEY_GEN_AUDIO_PROJ_TYPE, "moshi_gen");
+        g.u32(KEY_A_NUM_MEL_BINS, 1);
+        const int NQ = 4, VE = 64, Dq = 16, VG = 2048;
+        // audio: SEANet encoder, one transformer layer, downsample 2, RVQ, code embeddings
+        const int D = 32, Ft = 64;
+        hp(g, "audio", D, Ft, 2, 1, N_TEXT, 1e-5f);
+        {
+            const int ch[5] = { 4, 8, 16, 32, 64 };
+            const int ratios[4] = { 4, 5, 6, 8 };
+            g.t(fmt(TN_A_SEANET_CONV_IN, "weight"), {7, 1, ch[0]}, 0.3f);
+            g.bias(fmt(TN_A_SEANET_CONV_IN, "bias"), ch[0]);
+            for (int i = 0; i < 4; i++) {
+                const int C = ch[i];
+                g.t(fmt(TN_A_SEANET_RES_CONV1, i, "weight"), {3, C, C / 2}, 0.2f);
+                g.bias(fmt(TN_A_SEANET_RES_CONV1, i, "bias"), C / 2);
+                g.t(fmt(TN_A_SEANET_RES_CONV2, i, "weight"), {1, C / 2, C}, 0.2f);
+                g.bias(fmt(TN_A_SEANET_RES_CONV2, i, "bias"), C);
+                g.t(fmt(TN_A_SEANET_SCALE_CONV, i, "weight"), {2 * ratios[i], C, ch[i + 1]}, 0.1f);
+                g.bias(fmt(TN_A_SEANET_SCALE_CONV, i, "bias"), ch[i + 1]);
+            }
+            g.t(fmt(TN_A_SEANET_CONV_OUT, "weight"), {3, ch[4], D}, 0.1f);
+            g.bias(fmt(TN_A_SEANET_CONV_OUT, "bias"), D);
+        }
+        VitOpts o;
+        o.attn_bias = false;
+        o.ffn_bias = false;
+        o.ls = true;
+        vit_layers(g, "a", 1, D, Ft, 2, o);
+        g.t(fmt(TN_A_DOWNSAMPLE_CONV, "weight"), {4, D, D}, 0.1f);
+        g.w(fmt(TN_A_CODEC_VQ_FIRST_IN, "weight"), D, Dq);
+        g.t(fmt(TN_A_CODEC_VQ_FIRST_CB, "weight"), {Dq, VE}, 0.5f);
+        g.w(fmt(TN_A_CODEC_VQ_REST_IN, "weight"), D, Dq);
+        g.t(fmt(TN_A_CODEC_VQ_REST_CB, "weight"), {Dq, VE, NQ - 1}, 0.5f);
+        g.t(fmt(TN_MM_A_CODE_EMBD, "weight"), {N_TEXT, VE + 1, NQ}, 0.05f);
+
+        // gen: depformer (prefix "gen.audio"), RVQ decode, mimi decoder
+        const int Dd = 32, Fd = 64, NW = 2, VT = 64;
+        hp(g, "gen.audio", Dd, Fd, 2, 1, N_TEXT, 1e-5f);
+        for (int il = 0; il < 1; il++) {
+            const char * p = "a.gen.code";
+            g.norm(fmt(TN_LN_1, p, il, "weight"), Dd);
+            g.norm(fmt(TN_LN_2, p, il, "weight"), Dd);
+            g.t(fmt(TN_ATTN_Q, p, il, "weight"), {Dd, Dd, NW}, 0.2f);
+            g.t(fmt(TN_ATTN_K, p, il, "weight"), {Dd, Dd, NW}, 0.2f);
+            g.t(fmt(TN_ATTN_V, p, il, "weight"), {Dd, Dd, NW}, 0.2f);
+            g.t(fmt(TN_ATTN_OUTPUT, p, il, "weight"), {Dd, Dd, NW}, 0.2f);
+            g.t(fmt(TN_FFN_GATE, p, il, "weight"), {Dd, Fd, NW}, 0.2f);
+            g.t(fmt(TN_FFN_UP, p, il, "weight"), {Dd, Fd, NW}, 0.2f);
+            g.t(fmt(TN_FFN_DOWN, p, il, "weight"), {Fd, Dd, NW}, 0.15f);
+        }
+        g.t(fmt(TN_A_GEN_CODE_PROJ_IN, "weight"), {N_TEXT, Dd, NW}, 0.06f);
+        g.t(fmt(TN_A_GEN_CODE_TOK_EMBD, "weight"), {Dd, VT}, 0.5f);
+        g.t(fmt(TN_A_GEN_CODE_EMBD, "weight"), {Dd, VG, NQ - 1}, 0.5f);
+        g.t(fmt(TN_A_GEN_CODE_HEAD, "weight"), {Dd, VG, NQ}, 0.3f);
+        g.t(fmt(TN_A_GEN_CODE_OUT_EMBD, "weight"), {N_TEXT, VG + 1, NQ}, 0.05f, 0.0f, H16);
+        const int Dm = 32, Fm = 64;
+        g.t(fmt(TN_A_GEN_WAV_QUANT_FIRST_OUT, "weight"), {Dq, Dm}, 0.25f);
+        g.t(fmt(TN_A_GEN_WAV_QUANT_FIRST_CB, "weight"), {Dq, VG}, 0.5f);
+        g.t(fmt(TN_A_GEN_WAV_QUANT_REST_OUT, "weight"), {Dq, Dm}, 0.25f);
+        g.t(fmt(TN_A_GEN_WAV_QUANT_REST_CB, "weight"), {Dq, VG, NQ - 1}, 0.5f);
+        g.t(fmt(TN_A_GEN_WAV_UPSAMPLE, "weight"), {4, 1, Dm}, 0.3f);
+        {
+            // decoder: strides 8, 6, 5, 4 (the encoder's, reversed)
+            const int ch[5] = { 32, 16, 16, 8, 8 };
+            const int strides[4] = { 8, 6, 5, 4 };
+            g.t(fmt(TN_A_GEN_WAV_SEANET_CONV_IN, "weight"), {7, Dm, ch[0]}, 0.1f);
+            g.bias(fmt(TN_A_GEN_WAV_SEANET_CONV_IN, "bias"), ch[0]);
+            for (int i = 0; i < 4; i++) {
+                const int IC = ch[i], OC = ch[i + 1];
+                g.t(fmt(TN_A_GEN_WAV_SEANET_SCALE_CONV, i, "weight"), {2 * strides[i], OC, IC}, 0.1f);
+                g.bias(fmt(TN_A_GEN_WAV_SEANET_SCALE_CONV, i, "bias"), OC);
+                g.t(fmt(TN_A_GEN_WAV_SEANET_RES_CONV1, i, "weight"), {3, OC, OC / 2}, 0.2f);
+                g.bias(fmt(TN_A_GEN_WAV_SEANET_RES_CONV1, i, "bias"), OC / 2);
+                g.t(fmt(TN_A_GEN_WAV_SEANET_RES_CONV2, i, "weight"), {1, OC / 2, OC}, 0.2f);
+                g.bias(fmt(TN_A_GEN_WAV_SEANET_RES_CONV2, i, "bias"), OC);
+            }
+            g.t(fmt(TN_A_GEN_WAV_SEANET_CONV_OUT, "weight"), {3, ch[4], 1}, 0.2f);
+            g.bias(fmt(TN_A_GEN_WAV_SEANET_CONV_OUT, "bias"), 1);
+        }
+        for (int il = 0; il < 8; il++) {
+            const char * p = "a.gen.wav.tfm";
+            g.norm(fmt(TN_LN_1, p, il, "weight"), Dm);
+            g.bias(fmt(TN_LN_1, p, il, "bias"), Dm);
+            g.w(fmt(TN_ATTN_Q, p, il, "weight"), Dm, Dm);
+            g.w(fmt(TN_ATTN_K, p, il, "weight"), Dm, Dm);
+            g.w(fmt(TN_ATTN_V, p, il, "weight"), Dm, Dm);
+            g.w(fmt(TN_ATTN_OUTPUT, p, il, "weight"), Dm, Dm);
+            g.t(fmt(TN_LS_1, p, il, "weight"), {Dm}, 0.05f, 0.1f);
+            g.norm(fmt(TN_LN_2, p, il, "weight"), Dm);
+            g.bias(fmt(TN_LN_2, p, il, "bias"), Dm);
+            g.w(fmt(TN_FFN_UP, p, il, "weight"), Dm, Fm);
+            g.w(fmt(TN_FFN_DOWN, p, il, "weight"), Fm, Dm);
+            g.t(fmt(TN_LS_2, p, il, "weight"), {Dm}, 0.05f, 0.1f);
+        }
+    }});
+    // --- VoxCPM2 (e4b620af1): the audio side is the causal AudioVAE
+    // encoder (strides 2, 5, 8, 8, so 2560 samples per 4-latent patch); the
+    // gen side is LocEnc and the LocDiT (one MiniCPM layer each, GQA with
+    // the 128-wide heads the graph fixes, LongRoPE factors), the FSQ, fusion
+    // and stop heads, the causal AudioVAE decoder (strides 8, 5, 4, 3, 4:
+    // the 1920 samples per latent the loader checks) and the residual LM,
+    // a granite text model stored under a.gen.res. (two 128-wide heads over
+    // the backbone width).
+    f.push_back({"voxcpm2", "qwen3-voxcpm2", "tts-voxcpm2", "tts:6", [](G & g) {
+        g.b(KEY_HAS_AUDIO_ENC, true);
+        g.b(KEY_HAS_GEN_AUDIO_ENC, true);
+        g.str(KEY_AUDIO_PROJ_TYPE, "voxcpm2_spkenc");
+        g.str(KEY_GEN_AUDIO_PROJ_TYPE, "voxcpm2_gen");
+        g.u32(KEY_A_NUM_MEL_BINS, 1);
+        const int NL = 64; // n_latent
+        // audio: AudioVAE encoder, no transformer layer
+        hp(g, "audio", 32, 64, 2, 0, N_TEXT, 1e-5f);
+        {
+            const int ch[5] = { 8, 8, 16, 16, 32 };
+            const int strides[4] = { 2, 5, 8, 8 };
+            const char * p = "a.vae.enc";
+            g.t(fmt("%s.conv_in.weight", p), {7, 1, ch[0]}, 0.3f);
+            g.bias(fmt("%s.conv_in.bias", p), ch[0]);
+            for (int b = 0; b < 4; b++) {
+                const int C = ch[b];
+                for (int r = 0; r < 3; r++) {
+                    const std::string q = fmt("%s.blk.%d.res.%d", p, b, r);
+                    g.t(q + ".snake1.alpha", {C}, 0.1f, 1.0f);
+                    g.t(q + ".snake1.beta", {C}, 0.1f, 1.0f);
+                    g.t(q + ".conv1.weight", {7, 1, C}, 0.3f);
+                    g.bias(q + ".conv1.bias", C);
+                    g.t(q + ".snake2.alpha", {C}, 0.1f, 1.0f);
+                    g.t(q + ".snake2.beta", {C}, 0.1f, 1.0f);
+                    g.t(q + ".conv2.weight", {1, C, C}, 0.2f);
+                    g.bias(q + ".conv2.bias", C);
+                }
+                g.t(fmt("%s.blk.%d.snake.alpha", p, b), {C}, 0.1f, 1.0f);
+                g.t(fmt("%s.blk.%d.snake.beta", p, b), {C}, 0.1f, 1.0f);
+                g.t(fmt("%s.blk.%d.down.weight", p, b), {2 * strides[b], C, ch[b + 1]}, 0.1f);
+                g.bias(fmt("%s.blk.%d.down.bias", p, b), ch[b + 1]);
+            }
+            g.t(fmt("%s.fc_mu.weight", p), {3, ch[4], NL}, 0.1f);
+            g.bias(fmt("%s.fc_mu.bias", p), NL);
+        }
+
+        // gen: LocDiT (generic a.gen.code layers) and LocEnc, 128-wide heads
+        const int E = 32, F = 64, NH = 2, NKV = 1, DH = 128;
+        hp(g, "gen.audio", E, F, NH, 1, N_TEXT, 1e-5f);
+        g.u32(fmt(KEY_N_HEAD_KV, "gen.audio"), NKV);
+        for (const char * p : { "a.gen.code", "a.gen.enc" }) {
+            g.norm(fmt(TN_LN_1, p, 0, "weight"), E);
+            g.w(fmt(TN_ATTN_Q, p, 0, "weight"), E, NH * DH);
+            g.w(fmt(TN_ATTN_K, p, 0, "weight"), E, NKV * DH);
+            g.w(fmt(TN_ATTN_V, p, 0, "weight"), E, NKV * DH);
+            g.w(fmt(TN_ATTN_OUTPUT, p, 0, "weight"), NH * DH, E);
+            g.norm(fmt(TN_LN_2, p, 0, "weight"), E);
+            g.w(fmt(TN_FFN_GATE, p, 0, "weight"), E, F);
+            g.w(fmt(TN_FFN_UP, p, 0, "weight"), E, F);
+            g.w(fmt(TN_FFN_DOWN, p, 0, "weight"), F, E);
+        }
+        g.norm(fmt(TN_LN_POST, "a.gen.code", "weight"), E);
+        g.t("a.gen.rope_factors", {DH / 2}, 0.1f, 1.0f);
+        g.t("a.gen.enc.special_token", {E}, 0.5f);
+        g.w("a.gen.enc.in_proj.weight", NL, E);
+        g.bias("a.gen.enc.in_proj.bias", E);
+        g.norm("a.gen.enc.post_ln.weight", E);
+        g.w("a.gen.enc_to_lm.weight", E, N_TEXT);
+        g.bias("a.gen.enc_to_lm.bias", N_TEXT);
+        g.w("a.gen.dit.in_proj.weight", NL, E);
+        g.bias("a.gen.dit.in_proj.bias", E);
+        g.w("a.gen.dit.cond_proj.weight", NL, E);
+        g.bias("a.gen.dit.cond_proj.bias", E);
+        g.w("a.gen.dit.out_proj.weight", E, NL);
+        g.bias("a.gen.dit.out_proj.bias", NL);
+        g.w("a.gen.dit.time_mlp.0.weight", E, E);
+        g.bias("a.gen.dit.time_mlp.0.bias", E);
+        g.w("a.gen.dit.time_mlp.1.weight", E, E);
+        g.bias("a.gen.dit.time_mlp.1.bias", E);
+        g.w("a.gen.lm_to_dit.weight", N_TEXT, E);
+        g.bias("a.gen.lm_to_dit.bias", E);
+        g.w("a.gen.res_to_dit.weight", N_TEXT, E);
+        g.bias("a.gen.res_to_dit.bias", E);
+        const int Q = 16, S = 32;
+        g.w("a.gen.fsq.in.weight", N_TEXT, Q);
+        g.bias("a.gen.fsq.in.bias", Q);
+        g.w("a.gen.fsq.out.weight", Q, N_TEXT);
+        g.bias("a.gen.fsq.out.bias", N_TEXT);
+        g.w("a.gen.fusion.weight", 2 * N_TEXT, N_TEXT);
+        g.bias("a.gen.fusion.bias", N_TEXT);
+        g.w("a.gen.stop_proj.weight", N_TEXT, S);
+        g.bias("a.gen.stop_proj.bias", S);
+        g.w("a.gen.stop_head.weight", S, 2);
+        {
+            const int ch[6] = { 32, 32, 16, 16, 8, 8 };
+            const int strides[5] = { 8, 5, 4, 3, 4 };
+            const char * p = "a.gen.vae";
+            g.t(fmt("%s.conv_in_dw.weight", p), {7, 1, NL}, 0.3f);
+            g.bias(fmt("%s.conv_in_dw.bias", p), NL);
+            g.t(fmt("%s.conv_in.weight", p), {1, NL, ch[0]}, 0.15f);
+            g.bias(fmt("%s.conv_in.bias", p), ch[0]);
+            for (int b = 0; b < 5; b++) {
+                const int IC = ch[b], OC = ch[b + 1];
+                g.t(fmt("%s.blk.%d.snake.alpha", p, b), {IC}, 0.1f, 1.0f);
+                g.t(fmt("%s.blk.%d.snake.beta", p, b), {IC}, 0.1f, 1.0f);
+                g.t(fmt("%s.blk.%d.up.weight", p, b), {2 * strides[b], OC, IC}, 0.1f);
+                g.bias(fmt("%s.blk.%d.up.bias", p, b), OC);
+                for (int r = 0; r < 3; r++) {
+                    const std::string q = fmt("%s.blk.%d.res.%d", p, b, r);
+                    g.t(q + ".snake1.alpha", {OC}, 0.1f, 1.0f);
+                    g.t(q + ".snake1.beta", {OC}, 0.1f, 1.0f);
+                    g.t(q + ".conv1.weight", {7, 1, OC}, 0.3f);
+                    g.bias(q + ".conv1.bias", OC);
+                    g.t(q + ".snake2.alpha", {OC}, 0.1f, 1.0f);
+                    g.t(q + ".snake2.beta", {OC}, 0.1f, 1.0f);
+                    g.t(q + ".conv2.weight", {1, OC, OC}, 0.2f);
+                    g.bias(q + ".conv2.bias", OC);
+                }
+                g.t(fmt("%s.blk.%d.sr_scale", p, b), {IC}, 0.1f, 1.0f);
+                g.t(fmt("%s.blk.%d.sr_bias", p, b), {IC}, 0.05f);
+            }
+            g.t(fmt("%s.post_snake.alpha", p), {ch[5]}, 0.1f, 1.0f);
+            g.t(fmt("%s.post_snake.beta", p), {ch[5]}, 0.1f, 1.0f);
+            g.t(fmt("%s.conv_out.weight", p), {7, ch[5], 1}, 0.2f);
+            g.bias(fmt("%s.conv_out.bias", p), 1);
+        }
+        // residual LM: a granite text model in libllama's names, under a.gen.res.
+        const int Fr = 128;
+        for (int il = 0; il < 2; il++) {
+            g.norm(fmt("a.gen.res.blk.%d.attn_norm.weight", il), N_TEXT);
+            g.w(fmt("a.gen.res.blk.%d.attn_q.weight", il), N_TEXT, 2 * DH);
+            g.w(fmt("a.gen.res.blk.%d.attn_k.weight", il), N_TEXT, DH);
+            g.w(fmt("a.gen.res.blk.%d.attn_v.weight", il), N_TEXT, DH);
+            g.w(fmt("a.gen.res.blk.%d.attn_output.weight", il), 2 * DH, N_TEXT);
+            g.norm(fmt("a.gen.res.blk.%d.ffn_norm.weight", il), N_TEXT);
+            g.w(fmt("a.gen.res.blk.%d.ffn_gate.weight", il), N_TEXT, Fr);
+            g.w(fmt("a.gen.res.blk.%d.ffn_up.weight", il), N_TEXT, Fr);
+            g.w(fmt("a.gen.res.blk.%d.ffn_down.weight", il), Fr, N_TEXT);
+        }
+        g.norm("a.gen.res.output_norm.weight", N_TEXT);
+    }});
+
     return f;
 }
 
@@ -2894,6 +3907,13 @@ static const std::vector<std::string> k_specials = {
     "<tts_text_eod>", "<|codec_language_english|>", "<|bos_before_voice|>", "<|audio_bos|>",
 };
 
+// hy_v4_flash's image markers (mtmd.cpp's init_vision), outside ASCII like
+// HunyuanVL's: its M-RoPE text model trades the TTS tokens for these
+static const std::vector<std::string> k_specials_hyv4 = {
+    "<\xef\xbd\x9chy_image\xe2\x96\x81start:opensource\xef\xbd\x9c>",
+    "<\xef\xbd\x9chy_image\xe2\x96\x81" "end:opensource\xef\xbd\x9c>",
+};
+
 // cohere2v's image tokens (mtmd.cpp's init_vision): its text model trades
 // the TTS tokens, which no vision projector looks up, for these
 static const std::vector<std::string> k_specials_c2v = {
@@ -2908,21 +3928,41 @@ static const std::vector<std::string> k_specials_lfm3 = {
 // drama-3's prompt tokens (mtmd-helper-gen.cpp's drama3 pipeline);
 // the <|semantic:N|> tokens fill the widened vocabulary after them
 static const std::vector<std::string> k_specials_drama3 = { "<|im_start|>", "<|im_end|>", "<|voice|>" };
+// zonos3's condition rows at their defaults (mtmd-helper-gen.cpp's zonos3 pipeline)
+static const std::vector<std::string> k_specials_zonos3 = { "<|loudness_unk|>", "<|fmax_unk|>", "<|speaking_rate_unk|>" };
 // soprano's prompt tokens (mtmd-helper-gen.cpp)
 static const std::vector<std::string> k_specials_soprano = { "[TEXT]", "[START]", "[STOP]" };
 // voxtral realtime's pad (mtmd.cpp's stream init)
 static const std::vector<std::string> k_specials_voxtral = { "[STREAMING_PAD]" };
+// moshi's first text token (mtmd.cpp's mtmd_audio_stream_moshi::init)
+static const std::vector<std::string> k_specials_moshi = { "<|text_start|>" };
+// voxcpm2's prompt tokens (mtmd-helper-gen.cpp's voxcpm2 pipeline)
+static const std::vector<std::string> k_specials_voxcpm2 = { "<|audio_start|>", "<|audio_prompt_start|>", "<|audio_prompt_end|>" };
+// tiny-voca's sentence tokens (mtmd-helper-gen.cpp's load_tables); "<unk>" and "." are already there
+static const std::vector<std::string> k_specials_tinyvoca = { "<bos>", "<eos>", "<sp>", "<pad>" };
 
 // chatterbox's fused vocabulary, text then the speech tokens
 // (mtmd-helper-gen.cpp's ensure_cache), filled past the specials
 static const std::vector<std::string> k_specials_cbx = {};
+
+// YuE2's and MiniMax Music 3's protocol tokens sit at fixed ids of their
+// Qwen vocabularies (mtmd-helper-gen.cpp's pipelines): written over the
+// widened vocabulary at those ids; the codes after them are unused tokens
+static const std::vector<std::pair<int, std::string>> k_at_yue2 = {
+    { 151643, "<|endoftext|>" }, { 151847, "<abc>" }, { 151848, "</abc>" },
+    { 151851, "<|music_start|>" }, { 151852, "<|music_end|>" },
+};
+static const std::vector<std::pair<int, std::string>> k_at_music3 = {
+    { 151644, "<|im_start|>" }, { 151654, "<|audio_cfg|>" }, { 151669, "<|audio_start|>" }, { 151670, "<|audio_end|>" },
+};
 
 // `n_vocab` widens the vocabulary past the arch fixture's (token_embd and
 // output gain rows, random in the range of the existing ones); `fill` names
 // the tokens that fill it, as `codec` fills with codec tokens
 static bool write_text_model(const std::string & in, const std::string & out, bool codec, int deepstack = 0, bool mrope = false,
                              const std::vector<std::string> * extra = nullptr, int delay = 0, const char * tmpl = nullptr,
-                             const char * tmpl_tts = nullptr, int n_vocab = 0, const char * fill = nullptr, bool cfg = false) {
+                             const char * tmpl_tts = nullptr, int n_vocab = 0, const char * fill = nullptr, bool cfg = false,
+                             const std::vector<std::pair<int, std::string>> * at = nullptr) {
     ggml_context * ctx = nullptr;
     gguf_init_params ip = { false, &ctx };
     gguf_context * src = gguf_init_from_file(in.c_str(), ip);
@@ -2964,6 +4004,12 @@ static bool write_text_model(const std::string & in, const std::string & out, bo
         while ((int) text.size() < N) add(fmt(fill, i++), 3);
     }
     while ((int) text.size() < N) add(fmt("<unused%d>", (int) text.size()), 5);
+    if (at) {
+        for (const auto & [id, s] : *at) {
+            text[id]  = s;
+            types[id] = 3;
+        }
+    }
     if ((int) text.size() > N) {
         fprintf(stderr, "%s: vocabulary of %d cannot hold %zu tokens\n", in.c_str(), N, text.size());
         return false;
@@ -3000,7 +4046,7 @@ static bool write_text_model(const std::string & in, const std::string & out, bo
     ggml_context * wide = nullptr;
     if (N > N0) {
         gguf_set_val_u32(dst, (std::string(arch) + ".vocab_size").c_str(), N);
-        ggml_init_params wp = { (size_t) 64 * 1024 * 1024, nullptr, false };
+        ggml_init_params wp = { (size_t) 64 * 1024 * 1024 + (size_t) N * 2 * 256 * sizeof(ggml_fp16_t) + 1024 * 1024, nullptr, false };
         wide = ggml_init(wp);
     }
     std::mt19937 wrng(4321);
@@ -3012,14 +4058,21 @@ static bool write_text_model(const std::string & in, const std::string & out, bo
                 fprintf(stderr, "%s: cannot widen %s of type %s\n", in.c_str(), tn.c_str(), ggml_type_name(t->type));
                 return false;
             }
-            ggml_tensor * x = ggml_new_tensor_2d(wide, GGML_TYPE_F32, t->ne[0], N);
+            // a vocabulary past 64k rows widens to F16, to keep the file small
+            const bool f16 = N > 65536 && t->ne[0] <= 256;
+            ggml_tensor * x = ggml_new_tensor_2d(wide, f16 ? GGML_TYPE_F16 : GGML_TYPE_F32, t->ne[0], N);
             ggml_set_name(x, tn.c_str());
             const float * s = (const float *) t->data;
-            float * d = (float *) x->data;
             float m = 0.0f;
             for (int64_t j = 0; j < ggml_nelements(t); j++) m = std::max(m, std::fabs(s[j]));
             std::uniform_real_distribution<float> ud(-m, m);
-            for (int64_t j = 0; j < ggml_nelements(x); j++) d[j] = j < ggml_nelements(t) ? s[j] : ud(wrng);
+            if (f16) {
+                ggml_fp16_t * d = (ggml_fp16_t *) x->data;
+                for (int64_t j = 0; j < ggml_nelements(x); j++) d[j] = ggml_fp32_to_fp16(j < ggml_nelements(t) ? s[j] : ud(wrng));
+            } else {
+                float * d = (float *) x->data;
+                for (int64_t j = 0; j < ggml_nelements(x); j++) d[j] = j < ggml_nelements(t) ? s[j] : ud(wrng);
+            }
             t = x;
         }
         gguf_add_tensor(dst, t);
@@ -3036,7 +4089,7 @@ static int cmd_gen(const std::string & arch_dir, const std::string & out_dir, co
     struct Text {
         const char * key; const char * fixture; bool codec; int deepstack; bool mrope = false;
         const std::vector<std::string> * extra = nullptr; int delay = 0; const char * tmpl = nullptr; const char * tmpl_tts = nullptr;
-        int n_vocab = 0; const char * fill = nullptr; bool cfg = false;
+        int n_vocab = 0; const char * fill = nullptr; bool cfg = false; const std::vector<std::pair<int, std::string>> * at = nullptr;
     };
     const char * lfm3_chat = "{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n{% endfor %}"
                              "{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}";
@@ -3056,6 +4109,8 @@ static int cmd_gen(const std::string & arch_dir, const std::string & out_dir, co
         { "gemma3", "gemma3-dense", false, 0 },
         // cohere2v's image tokens in the vocabulary
         { "qwen3-c2v", "qwen3-dense", false, 0, false, &k_specials_c2v },
+        // hy_v4_flash's image markers, on an M-RoPE text model
+        { "qwen2vl-hyv4", "qwen2vl-dense", false, 0, false, &k_specials_hyv4 },
         // LFM3-Audio's and Soprano's tokens, Voxtral Realtime's pad and delay
         { "qwen3-lfm3", "qwen3-dense", false, 0, false, &k_specials_lfm3, 0, lfm3_chat, lfm3_tts },
         { "qwen3-soprano", "qwen3-dense", false, 0, false, &k_specials_soprano },
@@ -3066,11 +4121,22 @@ static int cmd_gen(const std::string & arch_dir, const std::string & out_dir, co
         // drama-3's Qwen3.5-MoE backbone, its 4096 semantic tokens after
         // the specials (the helper samples <|semantic:0|> + 0..4095)
         { "qwen35moe-drama3", "qwen35moe-moe", false, 0, false, &k_specials_drama3, 0, nullptr, nullptr, 4224, "<|semantic:%d|>" },
+        // zonos3's condition tokens
+        { "qwen3-zonos3", "qwen3-dense", false, 0, false, &k_specials_zonos3 },
+        // YuE2's and MiniMax Music 3's Qwen vocabularies: the protocol tokens
+        // at their ids, the codes past them (music3 runs cfg, a paired sequence)
+        { "qwen3-yue2", "qwen3-dense", false, 0, false, &k_specials_cbx, 0, nullptr, nullptr, 151853 + 32768, nullptr, false, &k_at_yue2 },
+        { "qwen3-music3", "qwen3-dense", false, 0, false, &k_specials_cbx, 0, nullptr, nullptr, 151675 + 16384, nullptr, true, &k_at_music3 },
+        // moshi's text start token, voxcpm2's audio prompt tokens
+        { "qwen3-moshi", "qwen3-dense", false, 0, false, &k_specials_moshi },
+        { "qwen3-voxcpm2", "qwen3-dense", false, 0, false, &k_specials_voxcpm2 },
+        // tiny-voca's sentence tokens, 512 rows to match the mmproj's token tables
+        { "qwen3-tinyvoca", "qwen3-dense", false, 0, false, &k_specials_tinyvoca, 0, nullptr, nullptr, 512 },
     };
     for (const auto & t : texts) {
         const std::string out = out_dir + "/text-" + t.key + ".gguf";
         if (!write_text_model(arch_dir + "/" + t.fixture + ".gguf", out, t.codec, t.deepstack, t.mrope, t.extra, t.delay, t.tmpl, t.tmpl_tts,
-                              t.n_vocab, t.fill, t.cfg)) return 1;
+                              t.n_vocab, t.fill, t.cfg, t.at)) return 1;
     }
 
     FILE * man = fopen((out_dir + "/manifest.txt").c_str(), "w");
@@ -3231,11 +4297,17 @@ static std::string run_tts(mtmd_context * mctx, llama_model * model, const std::
     const bool may_end_silent = modality == "tts-lfm3a-eos";
     // chatterbox's multilingual cfg pairs seq 0 with n_seq_max / 2
     const bool cbx = modality.rfind("tts-chatterbox", 0) == 0;
+    // yue2 writes the codes of its prompt's score, music3 pairs its cfg sequence with n_seq_max / 2
+    const bool yue2 = modality == "tts-yue2";
+    const bool music3 = modality == "tts-music3";
+    // kokoro and tiny-voca read a phoneme string and use a predefined voice
+    const bool kokoro = modality == "tts-kokoro";
+    const bool tiny = modality == "tts-tiny-voca";
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx = 512;
     cp.n_batch = 512;
     cp.embeddings = true;
-    if (cbx) cp.n_seq_max = 2;
+    if (cbx || music3) cp.n_seq_max = 2;
     llama_context * lctx = llama_init_from_model(model, cp);
     if (!lctx) return "context failed";
     std::string err;
@@ -3250,9 +4322,15 @@ static std::string run_tts(mtmd_context * mctx, llama_model * model, const std::
     mtmd_bitmap * spk_bm = mtmd_bitmap_init_from_audio(spk.size(), spk.data());
     mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
     inp.seq_id = 0;
-    inp.prompt = lfm3a ? "hello<|audio_start|>" : "hello there, test.";
+    inp.prompt = lfm3a ? "hello<|audio_start|>"
+               : yue2 ? "<|endoftext|>make a song\n<abc>X:1</abc><|music_start|>"
+               : music3 ? "<|im_start|>make a song<|audio_start|>"
+               : tiny ? "h \xcb\x88" "e l o , w \xcb\x8c" "o r l d ."
+               : "hello there, test.";
     inp.prompt_len = strlen(inp.prompt);
-    inp.speaker_ref = soprano ? nullptr : spk_bm;
+    inp.speaker_ref = soprano || yue2 || music3 || kokoro || tiny ? nullptr : spk_bm;
+    // zonos3 and fish_s2 clone through a speaker encoder of the same mmproj, the fixtures have none
+    if ((modality == "tts-zonos3" || modality == "tts-fish-s2") && !mtmd_support_audio(mctx)) inp.speaker_ref = nullptr;
     mtmd_bitmap * voice_bm = cbx && !clip ? mtmd_gen_audio_get_voice(mctx, "alba") : nullptr;
     if (cbx && !clip) inp.speaker_ref = voice_bm;
     inp.lang = "";
@@ -3306,6 +4384,79 @@ static std::string run_tts(mtmd_context * mctx, llama_model * model, const std::
     mtmd_bitmap_free(spk_bm);
     if (voice_bm) mtmd_bitmap_free(voice_bm);
     mtmd_helper_gen_audio_free(gen);
+    llama_free(lctx);
+    return err;
+}
+
+// full duplex (moshi): each stream row plus the feedback of the previous
+// frame goes through the backbone, the text token is a fixed one, step_gen
+// gives the codes of the frame and their feedback; the PCM of the frames
+// past the acoustic delay must not be silent
+static std::string run_duplex(mtmd_context * mctx, llama_model * model, int n_frames) {
+    if (!mtmd_support_audio_stream(mctx)) return "no audio stream";
+    llama_context_params cp = llama_context_default_params();
+    cp.n_ctx = 512;
+    cp.n_batch = 512;
+    cp.embeddings = true;
+    llama_context * lctx = llama_init_from_model(model, cp);
+    if (!lctx) return "context failed";
+    std::string err;
+    mtmd_helper_gen_audio * gen = mtmd_helper_gen_audio_init(lctx, mctx);
+    mtmd_audio_stream * s = gen ? mtmd_audio_stream_init(mctx, mtmd_audio_stream_params_default()) : nullptr;
+    if (!gen) err = "gen init failed";
+    else if (!s) err = "stream init failed";
+    mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
+    inp.stream = true;
+    inp.out_type = MTMD_HELPER_GEN_AUDIO_OUTTYPE_PCM;
+    inp.seed = 42;
+    if (err.empty() && mtmd_helper_gen_audio_set_input(gen, &inp) != 0) err = "set_input failed";
+    const int n_embd = llama_model_n_embd_inp(model);
+    if (err.empty()) {
+        std::vector<float> pcm((size_t) n_frames * 1920 + 700);
+        for (size_t i = 0; i < pcm.size(); i++) pcm[i] = 0.4f * std::sin(0.05f * i);
+        mtmd_audio_stream_push(s, pcm.data(), pcm.size());
+        mtmd_audio_stream_flush(s, true);
+    }
+    std::vector<float> fb(n_embd, 0.0f), row(n_embd);
+    llama_token tok = LLAMA_TOKEN_NULL;
+    int64_t n_samples = 0;
+    for (llama_pos p = 0; err.empty(); p++) {
+        const int32_t r = mtmd_audio_stream_step(s, tok);
+        if (r == -1) break;
+        if (r != 1) { err = fmt("step returned %d", r); break; }
+        const float * e = mtmd_audio_stream_get_output_embd(s);
+        for (int i = 0; i < n_embd; i++) row[i] = e[i] + fb[i];
+        llama_batch_ext * b = llama_batch_ext_init(lctx);
+        const llama_embd emb = { row.data(), 1, (size_t) n_embd };
+        const int32_t idx = llama_batch_ext_add_embd(b, 0, emb);
+        llama_batch_ext_set_pos(b, idx, &p);
+        llama_batch_ext_set_output_embd(b, idx, true);
+        const int32_t rc = llama_process(lctx, LLAMA_PROCESS_TYPE_DECODE, b);
+        llama_batch_ext_free(b);
+        if (idx < 0 || rc != 0) { err = "backbone decode failed"; break; }
+        tok = 5;
+        const float * h_next = nullptr;
+        bool stop = false;
+        if (mtmd_helper_gen_audio_step_gen(gen, tok, llama_get_embeddings_ith(lctx, -1), &h_next, &stop) != 0 || !h_next) {
+            err = fmt("step_gen failed at %d", (int) p);
+            break;
+        }
+        std::string why;
+        if (!check_embd(h_next, n_embd, why)) { err = "feedback: " + why; break; }
+        fb.assign(h_next, h_next + n_embd);
+        int32_t sr = 0;
+        const char * data = nullptr;
+        size_t len = 0;
+        int64_t n = 0;
+        if (mtmd_helper_gen_audio_get_output(gen, &sr, &data, &len, &n) != 0) { err = "get_output failed"; break; }
+        int64_t nz = 0;
+        for (int64_t i = 0; i < n; i++) nz += ((const float *) data)[i] != 0.0f;
+        if (n > 0 && nz == 0) { err = "silent output"; break; }
+        n_samples += n;
+    }
+    if (err.empty() && n_samples == 0) err = "no audio";
+    if (s) mtmd_audio_stream_free(s);
+    if (gen) mtmd_helper_gen_audio_free(gen);
     llama_free(lctx);
     return err;
 }
@@ -3385,6 +4536,9 @@ static std::string check_one(const std::vector<std::string> & m, bool gpu) {
                 err = run_tts(mctx, model, modality, atoi(kv[1].c_str()), true);
                 if (!err.empty()) err = "clip: " + err;
             }
+        } else if (kv[0] == "dplx") {
+            err = run_duplex(mctx, model, atoi(kv[1].c_str()));
+            if (!err.empty()) err = "dplx: " + err;
         } else if (kv[0] == "strm") {
             for (const auto & ns : split(kv[1], ',')) {
                 err = run_stream(mctx, model, atoi(ns.c_str()), false);

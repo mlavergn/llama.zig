@@ -1,20 +1,28 @@
-//! The image decoder `mtmd-helper` reaches: `stbi_load_from_memory`, every
-//! format stb_image compiles by default.
+//! The image decoder `mtmd-helper` reaches: `stbi_load_from_memory` and
+//! `stbi_info_from_memory`, every format stb_image compiles by default.
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/vendor/stb/stb_image.h` (stb_image v2.30) at v1.0.0
-//! (`b1b770d90`), the memory-loading path only. Each declaration names the
-//! function it ports and the line it began at.
+//! Ports `llama.cpp/vendor/stb/stb_image.h` (stb_image v2.30) at v1.1.0
+//! (`171527522`), the memory-loading path only. Each declaration names the
+//! function it ports and the line it began at. Synced to stb_image v2.32
+//! (no PIC loader any more).
 //!
 //! # As `mtmd-helper.cpp` compiles it
 //!
 //! `mtmd-helper.cpp` defines `STB_IMAGE_IMPLEMENTATION` and nothing else, in
 //! a C++ translation unit, so:
 //!
-//! - **no SIMD on aarch64** (`STBI_NEON` is opt-in), and on x86 the SSE2
-//!   kernels are documented bit-identical to the scalar ones this file
-//!   ports (`stbi__idct_simd`, `stbi__YCbCr_to_RGB_simd`: stb_image.h:2528, 3657 @b1b770d90);
+//! - **SIMD**: since v2.32 `STBI_NEON` is on for every aarch64 target, and
+//!   x86 has SSE2. The NEON IDCT (`stbi__idct_simd`, stb_image.h:2772
+//!   @171527522) matches the scalar one only on in-range coefficients: a
+//!   corrupt file's wrap at 16 bits and saturate differently, so on aarch64
+//!   this file runs a port of it (`idctNeon`). Its other kernels,
+//!   `stbi__resample_row_hv_2_simd` and `stbi__YCbCr_to_RGB_simd`
+//!   (stb_image.h:3597, 3753 @171527522), take bytes and compute the
+//!   scalar values: their dropped fraction bits sit below the final shift,
+//!   and their saturation is the scalar clamp. x86 runs the scalar IDCT
+//!   (`stbi__idct_block`); the SSE2 one is not ported;
 //! - **`pow(float, float)` is C++'s float overload**, `powf`, in the HDR to
 //!   LDR conversion -- a C build would call the double `pow`;
 //! - `STBI_ASSERT` is `assert`, compiled out under `NDEBUG`.
@@ -50,13 +58,13 @@ pub const Result = union(enum) {
 const max_dimensions: u32 = 1 << 24;
 
 /// Set by a load whose C counterpart read memory it never wrote, so its
-/// pixels are unspecified: a BMP index past the palette `stbi__bmp_load`
-/// filled (its `pal` is an uninitialized local), or a short read in the flat
-/// HDR loop (its `rgbe` is). The port reads zeros there; the gate compares
-/// such a load's shape and outcome but not its pixels.
+/// pixels are unspecified; the gate then compares the load's shape and
+/// outcome but not its pixels. Since stb_image v2.32 (which zeroes the BMP
+/// palette and reads HDR pixels byte by byte) no path sets it; it stays for
+/// `testing/harness/mtmd_decode_diff.zig`.
 pub threadlocal var read_indeterminate: bool = false;
 
-/// Ports `stbi_load_from_memory` (stb_image.h:1429 @b1b770d90).
+/// Ports `stbi_load_from_memory` (stb_image.h:1482 @171527522).
 ///
 /// Parameters:
 /// - `gpa`: allocates the pixels and every intermediate buffer.
@@ -76,10 +84,192 @@ pub fn loadFromMemory(gpa: std.mem.Allocator, buffer: []const u8, req_comp: c_in
     return .{ .ok = .{ .pixels = data, .x = x, .y = y, .comp = comp } };
 }
 
+/// Ports the `STBI_type_*` enum, from `STBI_type_unsupported` (stb_image.h:414 @171527522).
+pub const InfoType = enum(c_int) { unsupported = 0, jpeg, png, gif, bmp, psd, pnm, hdr, tga };
+
+/// Ports `stbi_info_res` (stb_image.h:545 @171527522): what the headers
+/// say, without decoding.
+pub const InfoRes = struct {
+    type: InfoType = .unsupported, // if this is unsupported, the other fields are meaningless
+    x: c_int = 0,
+    y: c_int = 0,
+    comp: c_int = 0,
+    is_16_bit: bool = false,
+    is_hdr: bool = false,
+    is_iphone_png: bool = false,
+};
+
+/// The result of `stbi_info_from_memory`: the image's size and components.
+pub const Info = struct { x: c_int, y: c_int, comp: c_int };
+
+/// Ports `stbi_info_from_memory` (stb_image.h:7504 @171527522), through
+/// `stbi__info_main` (stb_image.h:7424 @171527522).
+///
+/// Parameters:
+/// - `gpa`: allocates the decoders' transient state.
+/// - `buffer`: the file's bytes; only `len` truncated to `int` is read.
+///
+/// Return: the size and components, or null where the C returns 0.
+pub fn infoFromMemory(gpa: std.mem.Allocator, buffer: []const u8) ?Info {
+    const len: usize = @intCast(@as(u32, @truncate(buffer.len)) & 0x7fffffff);
+    var s: Context = .{ .gpa = gpa, .buf = buffer[0..len] };
+    const res = info2Main(&s);
+    if (res.type == .unsupported) return null;
+    return .{ .x = res.x, .y = res.y, .comp = res.comp };
+}
+
+/// Ports `stbi__info2_main` (stb_image.h:7381 @171527522).
+fn info2Main(s: *Context) InfoRes {
+    var res: InfoRes = .{};
+    if (jpegInfo(s, &res)) return res;
+    if (pngInfo(s, &res)) return res;
+    if (gifInfo(s, &res)) return res;
+    if (bmpInfo(s, &res)) return res;
+    if (psdInfo(s, &res)) return res;
+    if (pnmInfo(s, &res)) return res;
+    if (hdrInfo(s, &res)) return res;
+    // test tga last because it's a crappy test!
+    if (tgaInfo(s, &res)) return res;
+
+    res.type = .unsupported;
+    _ = s.err("unknown image type");
+    return res;
+}
+
+/// Ports `stbi__jpeg_info_raw` and `stbi__jpeg_info` (stb_image.h:4123,
+/// 4135 @171527522).
+fn jpegInfo(s: *Context, res: *InfoRes) bool {
+    const j = jpegNew(s) orelse return s.err("outofmem") != 0;
+    defer s.gpa.destroy(j);
+    if (!j.decodeHeader(.header)) {
+        s.rewind();
+        return false;
+    }
+    res.x = @bitCast(s.img_x);
+    res.y = @bitCast(s.img_y);
+    res.comp = if (s.img_n >= 3) 3 else 1;
+    res.type = .jpeg;
+    return true;
+}
+
+/// Ports `stbi__png_info` (stb_image.h:5379 @171527522).
+fn pngInfo(s: *Context, res: *InfoRes) bool {
+    var p: Png = .{ .s = s };
+    if (!parsePngFile(&p, .header, 0)) {
+        s.rewind();
+        return false;
+    }
+    res.type = .png;
+    res.x = @bitCast(s.img_x);
+    res.y = @bitCast(s.img_y);
+    res.comp = s.img_n;
+    res.is_16_bit = p.depth == 16;
+    res.is_iphone_png = p.is_iphone;
+    return true;
+}
+
+/// Ports `stbi__bmp_info` (stb_image.h:7125 @171527522).
+fn bmpInfo(s: *Context, res: *InfoRes) bool {
+    var info: BmpData = .{ .all_a = 255 };
+    if (!bmpParseHeader(s, &info)) {
+        s.rewind();
+        return false;
+    }
+    res.type = .bmp;
+    res.x = @bitCast(s.img_x);
+    res.y = @bitCast(s.img_y);
+    if (info.bpp == 24 and info.ma == 0xff000000) {
+        res.comp = 3;
+    } else {
+        res.comp = if (info.ma != 0) 4 else 3;
+    }
+    return true;
+}
+
+/// Ports `stbi__psd_info` (stb_image.h:7148 @171527522).
+fn psdInfo(s: *Context, res: *InfoRes) bool {
+    if (s.get32be() != 0x38425053) {
+        s.rewind();
+        return false;
+    }
+    if (s.get16be() != 1) {
+        s.rewind();
+        return false;
+    }
+    s.skip(6);
+    const channel_count = s.get16be();
+    if (channel_count < 0 or channel_count > 16) {
+        s.rewind();
+        return false;
+    }
+    const y: c_int = @bitCast(s.get32be());
+    const x: c_int = @bitCast(s.get32be());
+    const depth = s.get16be();
+    if (depth != 8 and depth != 16) {
+        s.rewind();
+        return false;
+    }
+    if (s.get16be() != 3) {
+        s.rewind();
+        return false;
+    }
+    res.type = .psd;
+    res.x = x;
+    res.y = y;
+    res.comp = 4;
+    res.is_16_bit = depth == 16;
+    return true;
+}
+
+/// Ports `stbi__hdr_info` (stb_image.h:7079 @171527522).
+fn hdrInfo(s: *Context, res: *InfoRes) bool {
+    var buffer: [hdr_buflen]u8 = undefined;
+    var valid = false;
+
+    if (!hdrTestImpl(s)) {
+        s.rewind();
+        return false;
+    }
+
+    while (true) {
+        const token = hdrGettoken(s, &buffer);
+        if (token.len == 0) break;
+        if (std.mem.eql(u8, token, "FORMAT=32-bit_rle_rgbe")) valid = true;
+    }
+
+    if (!valid) {
+        s.rewind();
+        return false;
+    }
+    var token = hdrGettoken(s, &buffer);
+    if (!std.mem.startsWith(u8, token, "-Y ")) {
+        s.rewind();
+        return false;
+    }
+    token = token[3..];
+    var end: usize = 0;
+    const y = strtolInt(token, &end);
+    token = token[end..];
+    while (token.len > 0 and token[0] == ' ') token = token[1..];
+    if (!std.mem.startsWith(u8, token, "+X ")) {
+        s.rewind();
+        return false;
+    }
+    token = token[3..];
+    const x = strtolInt(token, &end);
+
+    res.type = .hdr;
+    res.x = x;
+    res.y = y;
+    res.comp = 3;
+    res.is_hdr = true;
+    return true;
+}
+
 // -----------------------------------------------------------------------------
 // the context
 
-/// Ports `stbi__context` (stb_image.h:820 @b1b770d90), for memory only.
+/// Ports `stbi__context` (stb_image.h:879 @171527522), for memory only.
 const Context = struct {
     gpa: std.mem.Allocator,
     img_x: u32 = 0,
@@ -93,7 +283,7 @@ const Context = struct {
     /// `stbi__g_failure_reason`.
     failure: ?[]const u8 = null,
 
-    /// Ports `stbi__err` (stb_image.h:978 @b1b770d90).
+    /// Ports `stbi__err` (stb_image.h:1037 @171527522).
     fn err(self: *Context, str: []const u8) c_int {
         self.failure = str;
         return 0;
@@ -105,12 +295,12 @@ const Context = struct {
         return null;
     }
 
-    /// Ports `stbi__rewind` (stb_image.h:886 @b1b770d90).
+    /// Ports `stbi__rewind` (stb_image.h:951 @171527522).
     fn rewind(self: *Context) void {
         self.pos = 0;
     }
 
-    /// Ports `stbi__get8` (stb_image.h:1614 @b1b770d90).
+    /// Ports `stbi__get8` (stb_image.h:1675 @171527522).
     fn get8(self: *Context) u8 {
         if (self.pos < self.buf.len) {
             const v = self.buf[self.pos];
@@ -120,12 +310,12 @@ const Context = struct {
         return 0;
     }
 
-    /// Ports `stbi__at_eof` (stb_image.h:1628 @b1b770d90).
+    /// Ports `stbi__at_eof` (stb_image.h:1689 @171527522).
     fn atEof(self: *const Context) bool {
         return self.pos >= self.buf.len;
     }
 
-    /// Ports `stbi__skip` (stb_image.h:1644 @b1b770d90).
+    /// Ports `stbi__skip` (stb_image.h:1705 @171527522).
     fn skip(self: *Context, n: c_int) void {
         if (n == 0) return; // already there!
         if (n < 0) {
@@ -135,8 +325,9 @@ const Context = struct {
         self.pos += @intCast(n);
     }
 
-    /// Ports `stbi__getn` (stb_image.h:1666 @b1b770d90).
+    /// Ports `stbi__getn` (stb_image.h:1727 @171527522).
     fn getn(self: *Context, out: []u8) bool {
+        if (out.len == 0) return true;
         if (self.pos <= self.buf.len and out.len <= self.buf.len - self.pos) {
             @memcpy(out, self.buf[self.pos..][0..out.len]);
             self.pos += out.len;
@@ -145,25 +336,25 @@ const Context = struct {
         return false;
     }
 
-    /// Ports `stbi__get16be` (stb_image.h:1694 @b1b770d90).
+    /// Ports `stbi__get16be` (stb_image.h:1756 @171527522).
     fn get16be(self: *Context) c_int {
         const z: c_int = self.get8();
         return (z << 8) + self.get8();
     }
 
-    /// Ports `stbi__get32be` (stb_image.h:1704 @b1b770d90).
+    /// Ports `stbi__get32be` (stb_image.h:1766 @171527522).
     fn get32be(self: *Context) u32 {
         const z: u32 = @intCast(self.get16be());
         return (z << 16) +% @as(u32, @intCast(self.get16be()));
     }
 
-    /// Ports `stbi__get16le` (stb_image.h:1714 @b1b770d90).
+    /// Ports `stbi__get16le` (stb_image.h:1776 @171527522).
     fn get16le(self: *Context) c_int {
         const z: c_int = self.get8();
         return z + (@as(c_int, self.get8()) << 8);
     }
 
-    /// Ports `stbi__get32le` (stb_image.h:1722 @b1b770d90).
+    /// Ports `stbi__get32le` (stb_image.h:1784 @171527522).
     fn get32le(self: *Context) u32 {
         var z: u32 = @intCast(self.get16le());
         z +%= @as(u32, @intCast(self.get16le())) << 16;
@@ -181,19 +372,19 @@ const Context = struct {
         if (p) |q| self.gpa.free(q);
     }
 
-    /// Ports `stbi__malloc_mad2` (stb_image.h:1048 @b1b770d90).
+    /// Ports `stbi__malloc_mad2` (stb_image.h:1105 @171527522).
     fn mallocMad2(self: *Context, a: c_int, b: c_int, add: c_int) ?[]u8 {
         if (!mad2sizesValid(a, b, add)) return null;
         return self.alloc(@intCast(a * b + add));
     }
 
-    /// Ports `stbi__malloc_mad3` (stb_image.h:1055 @b1b770d90).
+    /// Ports `stbi__malloc_mad3` (stb_image.h:1112 @171527522).
     fn mallocMad3(self: *Context, a: c_int, b: c_int, c: c_int, add: c_int) ?[]u8 {
         if (!mad3sizesValid(a, b, c, add)) return null;
         return self.alloc(@intCast(a * b * c + add));
     }
 
-    /// Ports `stbi__malloc_mad4` (stb_image.h:1062 @b1b770d90).
+    /// Ports `stbi__malloc_mad4` (stb_image.h:1119 @171527522).
     fn mallocMad4(self: *Context, a: c_int, b: c_int, c: c_int, d: c_int, add: c_int) ?[]u8 {
         if (!mad4sizesValid(a, b, c, d, add)) return null;
         return self.alloc(@intCast(a * b * c * d + add));
@@ -223,12 +414,6 @@ const Context = struct {
     fn psdLoad(self: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int) ?[]u8 {
         return psdLoadImpl(self, x, y, comp, req_comp);
     }
-    fn picTest(self: *Context) bool {
-        return picTestImpl(self);
-    }
-    fn picLoad(self: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int) ?[]u8 {
-        return picLoadImpl(self, x, y, comp, req_comp);
-    }
     fn jpegTest(self: *Context) bool {
         return jpegTestImpl(self);
     }
@@ -254,10 +439,12 @@ const Context = struct {
         return tgaLoadImpl(self, x, y, comp, req_comp);
     }
 
-    /// Ports `stbi__load_main` (stb_image.h:1137 @b1b770d90), with `bpc` 8.
+    /// Ports `stbi__load_main` (stb_image.h:1198 @171527522), with `bpc` 8.
     /// Return: the pixels and their bits per channel, 8 or 16.
     fn loadMain(self: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int, bits: *c_int) ?[]u8 {
         bits.* = 8; // default is 8 so most paths don't have to be changed
+
+        if (req_comp < 0 or req_comp > 4) return self.errpuc("bad req_comp");
 
         // test the formats with a very explicit header first (at least a FOURCC
         // or distinctive magic number first)
@@ -265,7 +452,6 @@ const Context = struct {
         if (self.bmpTest()) return self.bmpLoad(x, y, comp, req_comp);
         if (self.gifTest()) return self.gifLoad(x, y, comp, req_comp);
         if (self.psdTest()) return self.psdLoad(x, y, comp, req_comp);
-        if (self.picTest()) return self.picLoad(x, y, comp, req_comp);
 
         // then the formats that can end up attempting to load with just 1 or 2
         // bytes matching expectations; these are prone to false positives, so
@@ -284,7 +470,7 @@ const Context = struct {
         return self.errpuc("unknown image type");
     }
 
-    /// Ports `stbi__load_and_postprocess_8bit` (stb_image.h:1260 @b1b770d90).
+    /// Ports `stbi__load_and_postprocess_8bit` (stb_image.h:1316 @171527522).
     fn loadAndPostprocess8bit(self: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int) ?[]u8 {
         var bits: c_int = 8;
         const result = self.loadMain(x, y, comp, req_comp, &bits) orelse return null;
@@ -292,9 +478,14 @@ const Context = struct {
         return result;
     }
 
-    /// Ports `stbi__convert_16_to_8` (stb_image.h:1190 @b1b770d90): the top
-    /// byte of each native-order sample.
+    /// Ports `stbi__convert_16_to_8` (stb_image.h:1250 @171527522): the top
+    /// byte of each native-order sample. The C leaks `orig` when the size
+    /// check fails; this frees it.
     fn convert16to8(self: *Context, orig: []u8, w: c_int, h: c_int, channels: c_int) ?[]u8 {
+        if (!mad3sizesValid(w, h, channels, 0)) {
+            self.free(orig);
+            return self.errpuc("too large");
+        }
         const img_len: usize = @intCast(w * h * channels);
         const reduced = self.alloc(img_len) orelse {
             self.free(orig);
@@ -305,7 +496,8 @@ const Context = struct {
         return reduced;
     }
 
-    /// Ports `stbi__convert_format` (stb_image.h:1755 @b1b770d90).
+    /// Ports `stbi__convert_format` (stb_image.h:1817 @171527522). Its new
+    /// `!data` early return has no counterpart: the port never passes null.
     fn convertFormat(self: *Context, data: []u8, img_n: c_int, req_comp: c_int, x: u32, y: u32) ?[]u8 {
         if (req_comp == img_n) return data;
         const good = self.mallocMad3(req_comp, @bitCast(x), @bitCast(y), 0) orelse {
@@ -391,11 +583,11 @@ const Context = struct {
         return good;
     }
 
-    /// Ports `stbi__convert_format16` (stb_image.h:1812 @b1b770d90), over
+    /// Ports `stbi__convert_format16` (stb_image.h:1874 @171527522), over
     /// native-order 16-bit samples.
     fn convertFormat16(self: *Context, data: []u8, img_n: c_int, req_comp: c_int, x: u32, y: u32) ?[]u8 {
         if (req_comp == img_n) return data;
-        const good = self.alloc(@as(usize, @intCast(req_comp)) * x * y * 2) orelse {
+        const good = self.mallocMad4(req_comp, @bitCast(x), @bitCast(y), 2, 0) orelse {
             self.free(data);
             return self.errpuc("outofmem");
         };
@@ -471,7 +663,7 @@ const Context = struct {
         return good;
     }
 
-    /// Ports `stbi__hdr_to_ldr` (stb_image.h:1884 @b1b770d90). `pow` is the
+    /// Ports `stbi__hdr_to_ldr` (stb_image.h:1946 @171527522). `pow` is the
     /// C++ float overload, and `pow(...) * 255 + 0.5f` contracts into one
     /// fused multiply-add.
     fn hdrToLdr(self: *Context, data_in: ?[]f32, x: c_int, y: c_int, comp: c_int) ?[]u8 {
@@ -510,7 +702,7 @@ fn validCombo(combo: c_int) bool {
     };
 }
 
-/// `stbi__h2l_gamma_i` and `stbi__h2l_scale_i` (stb_image.h:1579 @b1b770d90).
+/// `stbi__h2l_gamma_i` and `stbi__h2l_scale_i` (stb_image.h:1640 @171527522).
 const h2l_gamma_i: f32 = 1.0 / 2.2;
 const h2l_scale_i: f32 = 1.0;
 
@@ -522,43 +714,54 @@ fn wr16(buf: []u8, i: usize, v: u16) void {
     std.mem.writeInt(u16, buf[i * 2 ..][0..2], v, .native);
 }
 
-/// Ports `stbi__addsizes_valid` (stb_image.h:1002 @b1b770d90).
+/// Ports `stbi__vertical_flip` (stb_image.h:1292 @171527522): swap the rows
+/// top to bottom.
+fn verticalFlip(image: []u8, w: usize, h: usize, bytes_per_pixel: usize) void {
+    const bytes_per_row = w * bytes_per_pixel;
+    for (0..h >> 1) |row| {
+        const row0 = image[row * bytes_per_row ..][0..bytes_per_row];
+        const row1 = image[(h - row - 1) * bytes_per_row ..][0..bytes_per_row];
+        for (row0, row1) |*a, *b| std.mem.swap(u8, a, b);
+    }
+}
+
+/// Ports `stbi__addsizes_valid` (stb_image.h:1061 @171527522).
 fn addsizesValid(a: c_int, b: c_int) bool {
     if (b < 0) return false;
     return a <= std.math.maxInt(c_int) - b;
 }
 
-/// Ports `stbi__mul2sizes_valid` (stb_image.h:1014 @b1b770d90).
+/// Ports `stbi__mul2sizes_valid` (stb_image.h:1073 @171527522).
 fn mul2sizesValid(a: c_int, b: c_int) bool {
     if (a < 0 or b < 0) return false;
     if (b == 0) return true; // mul-by-0 is always safe
     return a <= @divTrunc(std.math.maxInt(c_int), b);
 }
 
-/// Ports `stbi__mad2sizes_valid` (stb_image.h:1024 @b1b770d90).
+/// Ports `stbi__mad2sizes_valid` (stb_image.h:1083 @171527522).
 fn mad2sizesValid(a: c_int, b: c_int, add: c_int) bool {
     return mul2sizesValid(a, b) and addsizesValid(a * b, add);
 }
 
-/// Ports `stbi__mad3sizes_valid` (stb_image.h:1031 @b1b770d90).
+/// Ports `stbi__mad3sizes_valid` (stb_image.h:1090 @171527522).
 fn mad3sizesValid(a: c_int, b: c_int, c: c_int, add: c_int) bool {
     return mul2sizesValid(a, b) and mul2sizesValid(a * b, c) and addsizesValid(a * b * c, add);
 }
 
-/// Ports `stbi__mad4sizes_valid` (stb_image.h:1039 @b1b770d90).
+/// Ports `stbi__mad4sizes_valid` (stb_image.h:1097 @171527522).
 fn mad4sizesValid(a: c_int, b: c_int, c: c_int, d: c_int, add: c_int) bool {
     return mul2sizesValid(a, b) and mul2sizesValid(a * b, c) and
         mul2sizesValid(a * b * c, d) and addsizesValid(a * b * c * d, add);
 }
 
-/// Ports `stbi__addints_valid` (stb_image.h:1070 @b1b770d90).
+/// Ports `stbi__addints_valid` (stb_image.h:1128 @171527522).
 fn addintsValid(a: c_int, b: c_int) bool {
     if ((a >= 0) != (b >= 0)) return true; // a and b have different signs, so no overflow
     if (a < 0 and b < 0) return a >= std.math.minInt(c_int) - b;
     return a <= std.math.maxInt(c_int) - b;
 }
 
-/// Ports `stbi__mul2shorts_valid` (stb_image.h:1078 @b1b770d90).
+/// Ports `stbi__mul2shorts_valid` (stb_image.h:1138 @171527522).
 fn mul2shortsValid(a: c_int, b: c_int) bool {
     if (b == 0 or b == -1) return true; // multiplication by 0 is always 0; check for -1 so SHRT_MIN/b doesn't overflow
     if ((a >= 0) == (b >= 0)) return a <= @divTrunc(@as(c_int, std.math.maxInt(i16)), b);
@@ -566,12 +769,12 @@ fn mul2shortsValid(a: c_int, b: c_int) bool {
     return a >= @divTrunc(@as(c_int, std.math.minInt(i16)), b);
 }
 
-/// Ports `stbi__compute_y` (stb_image.h:1746 @b1b770d90).
+/// Ports `stbi__compute_y` (stb_image.h:1808 @171527522).
 fn computeY(r: c_int, g: c_int, b: c_int) u8 {
     return @truncate(@as(c_uint, @bitCast(((r * 77) + (g * 150) + (29 * b)) >> 8)));
 }
 
-/// Ports `stbi__compute_y_16` (stb_image.h:1803 @b1b770d90).
+/// Ports `stbi__compute_y_16` (stb_image.h:1865 @171527522).
 fn computeY16(r: c_int, g: c_int, b: c_int) u16 {
     return @truncate(@as(c_uint, @bitCast(((r * 77) + (g * 150) + (29 * b)) >> 8)));
 }
@@ -581,7 +784,7 @@ fn computeY16(r: c_int, g: c_int, b: c_int) u16 {
 
 const fast_bits = 9;
 
-/// Ports `stbi__huffman` (stb_image.h:1947 @b1b770d90).
+/// Ports `stbi__huffman` (stb_image.h:2009 @171527522).
 const Huffman = struct {
     fast: [1 << fast_bits]u8 = @splat(0),
     code: [256]u16 = @splat(0),
@@ -591,7 +794,7 @@ const Huffman = struct {
     delta: [17]c_int = @splat(0), // old 'firstsymbol' - old 'firstcode'
 };
 
-/// One of the components of `stbi__jpeg` (stb_image.h:2001 @b1b770d90).
+/// One of the components of `stbi__jpeg` (stb_image.h:2063 @171527522).
 const JpegComp = struct {
     id: c_int = 0,
     h: c_int = 0,
@@ -611,7 +814,7 @@ const JpegComp = struct {
     coeff_h: c_int = 0,
 };
 
-/// Ports `stbi__jpeg` (stb_image.h:2001 @b1b770d90).
+/// Ports `stbi__jpeg` (stb_image.h:2063 @171527522).
 const Jpeg = struct {
     s: *Context,
     huff_dc: [4]Huffman = @splat(.{}),
@@ -649,7 +852,7 @@ const Jpeg = struct {
     restart_interval: c_int = 0,
     todo: c_int = 0,
 
-    /// Ports `stbi__grow_buffer_unsafe` (stb_image.h:2075 @b1b770d90).
+    /// Ports `stbi__grow_buffer_unsafe` (stb_image.h:2137 @171527522).
     fn growBufferUnsafe(j: *Jpeg) void {
         while (true) {
             const b: u32 = if (j.nomore) 0 else j.s.get8();
@@ -668,7 +871,7 @@ const Jpeg = struct {
         }
     }
 
-    /// Ports `stbi__jpeg_huff_decode` (stb_image.h:2097 @b1b770d90).
+    /// Ports `stbi__jpeg_huff_decode` (stb_image.h:2159 @171527522).
     fn huffDecode(j: *Jpeg, h: *const Huffman) c_int {
         if (j.code_bits < 16) j.growBufferUnsafe();
 
@@ -709,7 +912,7 @@ const Jpeg = struct {
         return h.values[@intCast(c)];
     }
 
-    /// Ports `stbi__extend_receive` (stb_image.h:2153 @b1b770d90).
+    /// Ports `stbi__extend_receive` (stb_image.h:2215 @171527522).
     fn extendReceive(j: *Jpeg, n: c_int) c_int {
         if (j.code_bits < n) j.growBufferUnsafe();
         if (j.code_bits < n) return 0; // ran out of bits from stream, return 0s intead of continuing
@@ -722,7 +925,7 @@ const Jpeg = struct {
         return @as(c_int, @bitCast(k)) +% (jbias[@intCast(n)] & (sgn - 1));
     }
 
-    /// Ports `stbi__jpeg_get_bits` (stb_image.h:2169 @b1b770d90).
+    /// Ports `stbi__jpeg_get_bits` (stb_image.h:2231 @171527522).
     fn getBits(j: *Jpeg, n: c_int) c_int {
         if (j.code_bits < n) j.growBufferUnsafe();
         if (j.code_bits < n) return 0;
@@ -733,7 +936,7 @@ const Jpeg = struct {
         return @bitCast(k);
     }
 
-    /// Ports `stbi__jpeg_get_bit` (stb_image.h:2181 @b1b770d90).
+    /// Ports `stbi__jpeg_get_bit` (stb_image.h:2243 @171527522).
     fn getBit(j: *Jpeg) bool {
         if (j.code_bits < 1) j.growBufferUnsafe();
         if (j.code_bits < 1) return false;
@@ -743,7 +946,7 @@ const Jpeg = struct {
         return k & 0x80000000 != 0;
     }
 
-    /// Ports `stbi__jpeg_decode_block` (stb_image.h:2210 @b1b770d90).
+    /// Ports `stbi__jpeg_decode_block` (stb_image.h:2272 @171527522).
     fn decodeBlock(j: *Jpeg, data: *[64]i16, hdc: *const Huffman, hac: *const Huffman, fac: *const [1 << fast_bits]i16, b: usize, dequant: *const [64]u16) bool {
         if (j.code_bits < 16) j.growBufferUnsafe();
         const t = j.huffDecode(hdc);
@@ -796,7 +999,9 @@ const Jpeg = struct {
         return true;
     }
 
-    /// Ports `stbi__jpeg_decode_block_prog_dc` (stb_image.h:2265 @b1b770d90).
+    /// Ports `stbi__jpeg_decode_block_prog_dc` (stb_image.h:2327 @171527522).
+    /// The AC values are no longer zeroed here: the coefficients are zeroed
+    /// once, by `processFrameHeader`.
     fn decodeBlockProgDc(j: *Jpeg, data: []i16, hdc: *const Huffman, b: usize) bool {
         if (j.spec_end != 0) return j.s.err("can't merge dc and ac") != 0;
 
@@ -804,7 +1009,6 @@ const Jpeg = struct {
 
         if (j.succ_high == 0) {
             // first scan for DC coefficient, must be first
-            @memset(data[0..64], 0); // 0 all the ac values now
             const t = j.huffDecode(hdc);
             if (t < 0 or t > 15) return j.s.err("can't merge dc and ac") != 0;
             const diff: c_int = if (t != 0) j.extendReceive(t) else 0;
@@ -821,7 +1025,7 @@ const Jpeg = struct {
         return true;
     }
 
-    /// Ports `stbi__jpeg_decode_block_prog_ac` (stb_image.h:2295 @b1b770d90).
+    /// Ports `stbi__jpeg_decode_block_prog_ac` (stb_image.h:2356 @171527522).
     fn decodeBlockProgAc(j: *Jpeg, data: []i16, hac: *const Huffman, fac: *const [1 << fast_bits]i16) bool {
         if (j.spec_start == 0) return j.s.err("can't merge dc and ac") != 0;
 
@@ -933,7 +1137,7 @@ const Jpeg = struct {
         return true;
     }
 
-    /// Ports `stbi__get_marker` (stb_image.h:2919 @b1b770d90).
+    /// Ports `stbi__get_marker` (stb_image.h:2980 @171527522).
     fn getMarker(j: *Jpeg) u8 {
         if (j.marker != marker_none) {
             const x = j.marker;
@@ -946,7 +1150,7 @@ const Jpeg = struct {
         return x;
     }
 
-    /// Ports `stbi__jpeg_reset` (stb_image.h:2936 @b1b770d90).
+    /// Ports `stbi__jpeg_reset` (stb_image.h:2997 @171527522).
     fn reset(j: *Jpeg) void {
         j.code_bits = 0;
         j.code_buffer = 0;
@@ -971,7 +1175,7 @@ const Jpeg = struct {
         return true;
     }
 
-    /// Ports `stbi__parse_entropy_coded_data` (stb_image.h:2949 @b1b770d90).
+    /// Ports `stbi__parse_entropy_coded_data` (stb_image.h:3010 @171527522).
     fn parseEntropyCodedData(z: *Jpeg) bool {
         z.reset();
         if (!z.progressive) {
@@ -989,7 +1193,7 @@ const Jpeg = struct {
                         const ha: usize = @intCast(z.img_comp[n].ha);
                         if (!z.decodeBlock(&data, &z.huff_dc[@intCast(z.img_comp[n].hd)], &z.huff_ac[ha], &z.fast_ac[ha], n, &z.dequant[@intCast(z.img_comp[n].tq)])) return false;
                         const off: usize = @intCast(z.img_comp[n].w2 * j * 8 + i * 8);
-                        idctBlock(z.img_comp[n].data.?[off..].ptr, @intCast(z.img_comp[n].w2), &data);
+                        idctKernel(z.img_comp[n].data.?[off..].ptr, @intCast(z.img_comp[n].w2), &data);
                         // every data block is an MCU, so countdown the restart interval
                         if (!z.countdown()) return true;
                     }
@@ -1013,7 +1217,7 @@ const Jpeg = struct {
                                     const ha: usize = @intCast(z.img_comp[n].ha);
                                     if (!z.decodeBlock(&data, &z.huff_dc[@intCast(z.img_comp[n].hd)], &z.huff_ac[ha], &z.fast_ac[ha], n, &z.dequant[@intCast(z.img_comp[n].tq)])) return false;
                                     const off: usize = @intCast(z.img_comp[n].w2 * y2 + x2);
-                                    idctBlock(z.img_comp[n].data.?[off..].ptr, @intCast(z.img_comp[n].w2), &data);
+                                    idctKernel(z.img_comp[n].data.?[off..].ptr, @intCast(z.img_comp[n].w2), &data);
                                 }
                             }
                         }
@@ -1035,11 +1239,15 @@ const Jpeg = struct {
                     while (i < w) : (i += 1) {
                         const off: usize = @intCast(64 * (i + j * z.img_comp[n].coeff_w));
                         const data = z.img_comp[n].coeff.?[off..];
-                        if (z.spec_start == 0) {
-                            if (!z.decodeBlockProgDc(data, &z.huff_dc[@intCast(z.img_comp[n].hd)], n)) return false;
-                        } else {
-                            const ha: usize = @intCast(z.img_comp[n].ha);
-                            if (!z.decodeBlockProgAc(data, &z.huff_ac[ha], &z.fast_ac[ha])) return false;
+                        // if we're out of data, just skip decoding this MCU
+                        // progressive coeffs got initialized at setup so this is fine
+                        if (!z.nomore) {
+                            if (z.spec_start == 0) {
+                                if (!z.decodeBlockProgDc(data, &z.huff_dc[@intCast(z.img_comp[n].hd)], n)) return false;
+                            } else {
+                                const ha: usize = @intCast(z.img_comp[n].ha);
+                                if (!z.decodeBlockProgAc(data, &z.huff_ac[ha], &z.fast_ac[ha])) return false;
+                            }
                         }
                         // every data block is an MCU, so countdown the restart interval
                         if (!z.countdown()) return true;
@@ -1073,7 +1281,7 @@ const Jpeg = struct {
         }
     }
 
-    /// Ports `stbi__jpeg_finish` (stb_image.h:3080 @b1b770d90): dequantize
+    /// Ports `stbi__jpeg_finish` (stb_image.h:3145 @171527522): dequantize
     /// and IDCT a progressive image's coefficients.
     fn finish(z: *Jpeg) void {
         if (!z.progressive) return;
@@ -1087,17 +1295,17 @@ const Jpeg = struct {
                 while (i < w) : (i += 1) {
                     const off: usize = @intCast(64 * (i + j * z.img_comp[n].coeff_w));
                     const data: *[64]i16 = z.img_comp[n].coeff.?[off..][0..64];
-                    // `stbi__jpeg_dequantize` (stb_image.h:3073 @b1b770d90)
+                    // `stbi__jpeg_dequantize` (stb_image.h:3138 @171527522)
                     const dq = &z.dequant[@intCast(z.img_comp[n].tq)];
                     for (0..64) |q| data[q] = @truncate(@as(c_int, data[q]) *% dq[q]);
                     const doff: usize = @intCast(z.img_comp[n].w2 * j * 8 + i * 8);
-                    idctBlock(z.img_comp[n].data.?[doff..].ptr, @intCast(z.img_comp[n].w2), data);
+                    idctKernel(z.img_comp[n].data.?[doff..].ptr, @intCast(z.img_comp[n].w2), data);
                 }
             }
         }
     }
 
-    /// Ports `stbi__process_marker` (stb_image.h:3099 @b1b770d90).
+    /// Ports `stbi__process_marker` (stb_image.h:3164 @171527522).
     fn processMarker(z: *Jpeg, m: c_int) bool {
         const s = z.s;
         switch (m) {
@@ -1188,7 +1396,7 @@ const Jpeg = struct {
         return s.err("unknown marker") != 0;
     }
 
-    /// Ports `stbi__process_scan_header` (stb_image.h:3203 @b1b770d90).
+    /// Ports `stbi__process_scan_header` (stb_image.h:3268 @171527522).
     fn processScanHeader(z: *Jpeg) bool {
         const s = z.s;
         const ls = s.get16be();
@@ -1227,7 +1435,7 @@ const Jpeg = struct {
         return true;
     }
 
-    /// Ports `stbi__free_jpeg_components` (stb_image.h:3242 @b1b770d90).
+    /// Ports `stbi__free_jpeg_components` (stb_image.h:3307 @171527522).
     fn freeComponents(z: *Jpeg, ncomp: usize) void {
         for (z.img_comp[0..ncomp]) |*c| {
             if (c.data) |d| z.s.gpa.free(d);
@@ -1239,7 +1447,8 @@ const Jpeg = struct {
         }
     }
 
-    /// Ports `stbi__process_frame_header` (stb_image.h:3264 @b1b770d90).
+    /// Ports `stbi__process_frame_header` (stb_image.h:3329 @171527522). The
+    /// progressive coefficients are zeroed here, as the C now does.
     fn processFrameHeader(z: *Jpeg, scan: Scan) bool {
         const s = z.s;
         var h_max: c_int = 1;
@@ -1342,7 +1551,7 @@ const Jpeg = struct {
         return true;
     }
 
-    /// Ports `stbi__decode_jpeg_header` (stb_image.h:3365 @b1b770d90).
+    /// Ports `stbi__decode_jpeg_header` (stb_image.h:3432 @171527522).
     fn decodeHeader(z: *Jpeg, scan: Scan) bool {
         z.jfif = false;
         z.app14_color_transform = -1; // valid values are 0,1,2
@@ -1365,7 +1574,7 @@ const Jpeg = struct {
         return true;
     }
 
-    /// Ports `stbi__skip_jpeg_junk_at_end` (stb_image.h:3389 @b1b770d90).
+    /// Ports `stbi__skip_jpeg_junk_at_end` (stb_image.h:3456 @171527522).
     fn skipJunkAtEnd(j: *Jpeg) u8 {
         // some JPEGs have junk at end, skip over it but if we find what looks
         // like a valid marker, resume there
@@ -1384,7 +1593,7 @@ const Jpeg = struct {
         return marker_none;
     }
 
-    /// Ports `stbi__decode_jpeg_image` (stb_image.h:3412 @b1b770d90): decode
+    /// Ports `stbi__decode_jpeg_image` (stb_image.h:3479 @171527522): decode
     /// to YCbCr.
     fn decodeImage(j: *Jpeg) bool {
         for (&j.img_comp) |*c| {
@@ -1411,7 +1620,7 @@ const Jpeg = struct {
                 if (nl != j.s.img_y) return j.s.err("bad DNL height") != 0;
                 m = j.getMarker();
             } else {
-                if (!j.processMarker(m)) return true;
+                if (!j.processMarker(m)) return false;
                 m = j.getMarker();
             }
         }
@@ -1437,13 +1646,13 @@ fn shl32(x: u32, n: c_int) u32 {
     return if (n >= 32) 0 else x << @intCast(n);
 }
 
-/// `stbi__bmask` (stb_image.h:2094 @b1b770d90): (1 << n) - 1.
+/// `stbi__bmask` (stb_image.h:2156 @171527522): (1 << n) - 1.
 const bmask = [17]u32{ 0, 1, 3, 7, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383, 32767, 65535 };
 
-/// `stbi__jbias` (stb_image.h:2149 @b1b770d90): bias[n] = (-1<<n) + 1.
+/// `stbi__jbias` (stb_image.h:2211 @171527522): bias[n] = (-1<<n) + 1.
 const jbias = [16]c_int{ 0, -1, -3, -7, -15, -31, -63, -127, -255, -511, -1023, -2047, -4095, -8191, -16383, -32767 };
 
-/// `stbi__jpeg_dezigzag` (stb_image.h:2194 @b1b770d90), with the padding
+/// `stbi__jpeg_dezigzag` (stb_image.h:2256 @171527522), with the padding
 /// that lets corrupt input sample past the end.
 const jpeg_dezigzag = [64 + 15]u8{
     0,  1,  8,  16, 9,  2,  3,  10,
@@ -1459,7 +1668,7 @@ const jpeg_dezigzag = [64 + 15]u8{
     63, 63, 63, 63, 63, 63, 63,
 };
 
-/// Ports `stbi__build_huffman` (stb_image.h:2003 @b1b770d90).
+/// Ports `stbi__build_huffman` (stb_image.h:2065 @171527522).
 fn buildHuffman(s: *Context, h: *Huffman, count: *const [16]c_int) bool {
     var k: usize = 0;
     // build size list for each symbol (from JPEG spec)
@@ -1507,7 +1716,7 @@ fn buildHuffman(s: *Context, h: *Huffman, count: *const [16]c_int) bool {
     return true;
 }
 
-/// Ports `stbi__build_fast_ac` (stb_image.h:2050 @b1b770d90): a table that
+/// Ports `stbi__build_fast_ac` (stb_image.h:2112 @171527522): a table that
 /// decodes both magnitude and value of small ACs in one go.
 fn buildFastAc(fast_ac: *[1 << fast_bits]i16, h: *const Huffman) void {
     for (0..(1 << fast_bits)) |i| {
@@ -1532,23 +1741,23 @@ fn buildFastAc(fast_ac: *[1 << fast_bits]i16, h: *const Huffman) void {
     }
 }
 
-/// Ports `stbi__clamp` (stb_image.h:2416 @b1b770d90).
+/// Ports `stbi__clamp` (stb_image.h:2477 @171527522).
 fn clamp(x: c_int) u8 {
     if (x < 0) return 0;
     if (x > 255) return 255;
     return @intCast(x);
 }
 
-/// `stbi__f2f` (stb_image.h:2426 @b1b770d90): `x * 4096` in float, then
-/// `+ 0.5` in double.
+/// `stbi__f2f` (stb_image.h:2487 @171527522): `x * 4096 + 0.5f`, all in
+/// float.
 fn f2f(comptime x: f32) c_int {
-    return @intFromFloat(@as(f64, x * 4096) + 0.5);
+    return @intFromFloat(x * 4096 + 0.5);
 }
 
-/// The products of `STBI__IDCT_1D` (stb_image.h:2430 @b1b770d90).
+/// The products of `STBI__IDCT_1D` (stb_image.h:2491 @171527522).
 const Idct = struct { t0: c_int, t1: c_int, t2: c_int, t3: c_int, x0: c_int, x1: c_int, x2: c_int, x3: c_int };
 
-/// Ports `STBI__IDCT_1D` (stb_image.h:2430 @b1b770d90), derived from
+/// Ports `STBI__IDCT_1D` (stb_image.h:2491 @171527522), derived from
 /// jidctint's DCT_ISLOW. Wrapping, as corrupt coefficients overflow the C's
 /// `int`.
 fn idct1d(s0: c_int, s1: c_int, s2: c_int, s3: c_int, s4: c_int, s5: c_int, s6: c_int, s7: c_int) Idct {
@@ -1589,7 +1798,105 @@ fn idct1d(s0: c_int, s1: c_int, s2: c_int, s3: c_int, s4: c_int, s5: c_int, s6: 
     return .{ .t0 = t0, .t1 = t1, .t2 = t2, .t3 = t3, .x0 = x0, .x1 = x1, .x2 = x2, .x3 = x3 };
 }
 
-/// Ports `stbi__idct_block` (stb_image.h:2467 @b1b770d90).
+/// The IDCT the reference runs: `STBI_NEON` is on for every aarch64 target
+/// since stb_image v2.32, so `stbi__setup_jpeg` installs `stbi__idct_simd`
+/// there. It matches `idctBlock` on in-range coefficients but not on the
+/// corrupt ones a damaged file decodes to (its sums wrap at 16 bits, its
+/// narrowing truncates and its final pack saturates), so the port runs the
+/// kernel the reference runs. x86's SSE2 kernel is not ported: `idctBlock`.
+const idctKernel = if (@import("builtin").cpu.arch == .aarch64) idctNeon else idctBlock;
+
+/// The NEON constants of `stbi__idct_simd`, `vdup_n_s16(stbi__f2f(x))`.
+const neon_rot = struct {
+    const r0_0: i16 = @truncate(f2f(0.5411961));
+    const r0_1: i16 = @truncate(f2f(-1.847759065));
+    const r0_2: i16 = @truncate(f2f(0.765366865));
+    const r1_0: i16 = @truncate(f2f(1.175875602));
+    const r1_1: i16 = @truncate(f2f(-0.899976223));
+    const r1_2: i16 = @truncate(f2f(-2.562915447));
+    const r2_0: i16 = @truncate(f2f(-1.961570560));
+    const r2_1: i16 = @truncate(f2f(-0.390180644));
+    const r3_0: i16 = @truncate(f2f(0.298631336));
+    const r3_1: i16 = @truncate(f2f(2.053119869));
+    const r3_2: i16 = @truncate(f2f(3.072711026));
+    const r3_3: i16 = @truncate(f2f(1.501321110));
+};
+
+/// `vmull_s16`: the exact 32-bit product.
+fn nMul(a: i16, b: i16) i32 {
+    return @as(i32, a) * b;
+}
+
+/// `vmlal_s16`: accumulate the product, wrapping at 32 bits.
+fn nMac(acc: i32, a: i16, b: i16) i32 {
+    return acc +% nMul(a, b);
+}
+
+/// One lane of `stbi__idct_simd`'s `dct_pass`: eight inputs to eight
+/// 32-bit outputs, in output order `row0` .. `row7` (before the shift).
+fn neonPass(r: [8]i16) [8]i32 {
+    // even part
+    const sum26 = r[2] +% r[6];
+    const p1e = nMul(sum26, neon_rot.r0_0);
+    const t2e = nMac(p1e, r[6], neon_rot.r0_1);
+    const t3e = nMac(p1e, r[2], neon_rot.r0_2);
+    const sum04 = r[0] +% r[4];
+    const dif04 = r[0] -% r[4];
+    const t0e: i32 = @as(i32, sum04) << 12; // vshll_n_s16
+    const t1e: i32 = @as(i32, dif04) << 12;
+    const x0 = t0e +% t3e;
+    const x3 = t0e -% t3e;
+    const x1 = t1e +% t2e;
+    const x2 = t1e -% t2e;
+    // odd part
+    const sum15 = r[1] +% r[5];
+    const sum17 = r[1] +% r[7];
+    const sum35 = r[3] +% r[5];
+    const sum37 = r[3] +% r[7];
+    const sumodd = sum17 +% sum35;
+    const p5o = nMul(sumodd, neon_rot.r1_0);
+    const p1o = nMac(p5o, sum17, neon_rot.r1_1);
+    const p2o = nMac(p5o, sum35, neon_rot.r1_2);
+    const p3o = nMul(sum37, neon_rot.r2_0);
+    const p4o = nMul(sum15, neon_rot.r2_1);
+    const sump13o = p1o +% p3o;
+    const sump24o = p2o +% p4o;
+    const sump23o = p2o +% p3o;
+    const sump14o = p1o +% p4o;
+    const x4 = nMac(sump13o, r[7], neon_rot.r3_0);
+    const x5 = nMac(sump24o, r[5], neon_rot.r3_1);
+    const x6 = nMac(sump23o, r[3], neon_rot.r3_2);
+    const x7 = nMac(sump14o, r[1], neon_rot.r3_3);
+    return .{ x0 +% x7, x1 +% x6, x2 +% x5, x3 +% x4, x3 -% x4, x2 -% x5, x1 -% x6, x0 -% x7 };
+}
+
+/// Ports `stbi__idct_simd` (stb_image.h:2772 @171527522), the `STBI_NEON`
+/// arm, one lane at a time: the column pass narrows with `vrshrn_n_s32`
+/// by 10, the transpose turns columns into rows, the row pass narrows
+/// with `vshrn_n_s32` by 16 and packs with `vqrshrun_n_s16` by 1.
+fn idctNeon(out: [*]u8, out_stride: usize, data: *const [64]i16) void {
+    var tmp: [8][8]i16 = undefined; // [spatial row][column]
+    for (0..8) |c| {
+        var in: [8]i16 = undefined;
+        for (0..8) |k| in[k] = data[k * 8 + c];
+        // add DC bias
+        if (c == 0) in[0] +%= 1024;
+        const o = neonPass(in);
+        // vrshrn_n_s32(x, 10): rounding shift right, then the low 16 bits
+        for (0..8) |k| tmp[k][c] = @truncate((@as(i64, o[k]) + (1 << 9)) >> 10);
+    }
+    for (0..8) |r| {
+        const o = neonPass(tmp[r]);
+        for (0..8) |j| {
+            // vshrn_n_s32(x, 16), then vqrshrun_n_s16(x, 1)
+            const n: i16 = @truncate(o[j] >> 16);
+            const v = (@as(i32, n) + 1) >> 1;
+            out[r * out_stride + j] = if (v < 0) 0 else if (v > 255) 255 else @intCast(v);
+        }
+    }
+}
+
+/// Ports `stbi__idct_block` (stb_image.h:2528 @171527522).
 fn idctBlock(out: [*]u8, out_stride: usize, data: *const [64]i16) void {
     var val: [64]c_int = undefined;
 
@@ -1643,7 +1950,7 @@ fn idctBlock(out: [*]u8, out_stride: usize, data: *const [64]i16) void {
 
 const ResampleKind = enum { row1, v2, h2, hv2, generic };
 
-/// Ports `stbi__resample` (stb_image.h:3856 @b1b770d90); the lines are
+/// Ports `stbi__resample` (stb_image.h:3923 @171527522); the lines are
 /// offsets into the component's data.
 const Resample = struct {
     kind: ResampleKind,
@@ -1666,7 +1973,7 @@ fn div16(x: c_int) u8 {
 
 /// Ports `resample_row_1`, `stbi__resample_row_v_2`, `stbi__resample_row_h_2`,
 /// `stbi__resample_row_hv_2` and `stbi__resample_row_generic`
-/// (stb_image.h:3456, 3465, 3475, 3505, 3646 @b1b770d90).
+/// (stb_image.h:3523, 3532, 3542, 3572, 3713 @171527522).
 ///
 /// Return: the row, `in_near` itself for `row1`, else `out`.
 fn resampleRow(kind: ResampleKind, out: []u8, in_near: []const u8, in_far: []const u8, w: usize, hs: usize) []const u8 {
@@ -1727,14 +2034,14 @@ fn resampleRow(kind: ResampleKind, out: []u8, in_near: []const u8, in_far: []con
     }
 }
 
-/// `stbi__float2fixed` (stb_image.h:3659 @b1b770d90) of the four YCbCr
+/// `stbi__float2fixed` (stb_image.h:3726 @171527522) of the four YCbCr
 /// constants: `x * 4096.0f + 0.5f`, truncated, shifted left by 8.
 const fixed_1_40200: c_int = 5743 << 8;
 const fixed_0_71414: c_int = 2925 << 8;
 const fixed_0_34414: c_int = 1410 << 8;
 const fixed_1_77200: c_int = 7258 << 8;
 
-/// Ports `stbi__YCbCr_to_RGB_row` (stb_image.h:3660 @b1b770d90): the
+/// Ports `stbi__YCbCr_to_RGB_row` (stb_image.h:3727 @171527522): the
 /// reduced-precision conversion the SIMD kernels match.
 fn ycbcrToRgbRow(out: []u8, y: []const u8, pcb: []const u8, pcr: []const u8, count: usize, step: usize) void {
     var o: usize = 0;
@@ -1756,14 +2063,14 @@ fn ycbcrToRgbRow(out: []u8, y: []const u8, pcb: []const u8, pcr: []const u8, cou
     }
 }
 
-/// Ports `stbi__blinn_8x8` (stb_image.h:3859 @b1b770d90): a rounded
+/// Ports `stbi__blinn_8x8` (stb_image.h:3926 @171527522): a rounded
 /// 0..255 * 0..255 multiplication.
 fn blinn8x8(x: u8, y: u8) u8 {
     const t: c_uint = @as(c_uint, x) * y + 128;
     return @truncate((t + (t >> 8)) >> 8);
 }
 
-/// Ports `load_jpeg_image` (stb_image.h:3865 @b1b770d90).
+/// Ports `load_jpeg_image` (stb_image.h:3932 @171527522).
 fn loadJpegImage(z: *Jpeg, out_x: *c_int, out_y: *c_int, comp: *c_int, req_comp: c_int) ?[]u8 {
     const s = z.s;
     s.img_n = 0; // make cleanup safe
@@ -1933,7 +2240,7 @@ fn jpegNew(s: *Context) ?*Jpeg {
     return j;
 }
 
-/// Ports `stbi__jpeg_test` (stb_image.h:4042 @b1b770d90).
+/// Ports `stbi__jpeg_test` (stb_image.h:4109 @171527522).
 fn jpegTestImpl(s: *Context) bool {
     const j = jpegNew(s) orelse return s.err("outofmem") != 0;
     defer s.gpa.destroy(j);
@@ -1949,7 +2256,7 @@ const zfast_bits = 9;
 const zfast_mask = (1 << zfast_bits) - 1;
 const znsyms = 288; // number of symbols in literal/length alphabet
 
-/// Ports `stbi__zhuffman` (stb_image.h:4105 @b1b770d90).
+/// Ports `stbi__zhuffman` (stb_image.h:4175 @171527522).
 const Zhuffman = struct {
     fast: [1 << zfast_bits]u16 = @splat(0),
     firstcode: [16]u16 = @splat(0),
@@ -1959,8 +2266,8 @@ const Zhuffman = struct {
     value: [znsyms]u16 = @splat(0),
 };
 
-/// Ports `stbi__bitreverse16` and `stbi__bit_reverse` (stb_image.h:4107,
-/// 4116 @b1b770d90).
+/// Ports `stbi__bitreverse16` and `stbi__bit_reverse` (stb_image.h:4177,
+/// 4186 @171527522).
 fn bitReverse(v: c_int, bits: c_int) c_int {
     var n = v;
     n = ((n & 0xAAAA) >> 1) | ((n & 0x5555) << 1);
@@ -1970,7 +2277,7 @@ fn bitReverse(v: c_int, bits: c_int) c_int {
     return n >> @intCast(16 - bits);
 }
 
-/// Ports `stbi__zbuild_huffman` (stb_image.h:4124 @b1b770d90).
+/// Ports `stbi__zbuild_huffman` (stb_image.h:4194 @171527522).
 fn zbuildHuffman(s: *Context, z: *Zhuffman, sizelist: []const u8) bool {
     var k: c_int = 0;
     var next_code: [16]c_int = undefined;
@@ -2016,7 +2323,7 @@ fn zbuildHuffman(s: *Context, z: *Zhuffman, sizelist: []const u8) bool {
     return true;
 }
 
-/// Ports `stbi__zbuf` (stb_image.h:4190 @b1b770d90).
+/// Ports `stbi__zbuf` (stb_image.h:4260 @171527522).
 const Zbuf = struct {
     s: *Context,
     zbuffer: []const u8,
@@ -2033,12 +2340,12 @@ const Zbuf = struct {
     z_length: Zhuffman = .{},
     z_distance: Zhuffman = .{},
 
-    /// Ports `stbi__zeof` (stb_image.h:4192 @b1b770d90).
+    /// Ports `stbi__zeof` (stb_image.h:4262 @171527522).
     fn zeof(a: *const Zbuf) bool {
         return a.zpos >= a.zbuffer.len;
     }
 
-    /// Ports `stbi__zget8` (stb_image.h:4197 @b1b770d90).
+    /// Ports `stbi__zget8` (stb_image.h:4267 @171527522).
     fn zget8(a: *Zbuf) u8 {
         if (a.zeof()) return 0;
         const v = a.zbuffer[a.zpos];
@@ -2046,7 +2353,7 @@ const Zbuf = struct {
         return v;
     }
 
-    /// Ports `stbi__fill_bits` (stb_image.h:4202 @b1b770d90).
+    /// Ports `stbi__fill_bits` (stb_image.h:4272 @171527522).
     fn fillBits(a: *Zbuf) void {
         while (true) {
             if (a.num_bits < 32 and a.code_buffer >= (@as(u32, 1) << @intCast(a.num_bits))) {
@@ -2059,7 +2366,7 @@ const Zbuf = struct {
         }
     }
 
-    /// Ports `stbi__zreceive` (stb_image.h:4214 @b1b770d90).
+    /// Ports `stbi__zreceive` (stb_image.h:4284 @171527522).
     fn zreceive(a: *Zbuf, n: c_int) c_uint {
         if (a.num_bits < n) a.fillBits();
         const k = a.code_buffer & ((@as(u32, 1) << @intCast(n)) -% 1);
@@ -2068,7 +2375,7 @@ const Zbuf = struct {
         return k;
     }
 
-    /// Ports `stbi__zhuffman_decode_slowpath` (stb_image.h:4224 @b1b770d90).
+    /// Ports `stbi__zhuffman_decode_slowpath` (stb_image.h:4294 @171527522).
     fn decodeSlowpath(a: *Zbuf, z: *const Zhuffman) c_int {
         // not resolved by fast table, so compute it the slow way
         const k = bitReverse(@bitCast(a.code_buffer & 0xffff), 16);
@@ -2087,7 +2394,7 @@ const Zbuf = struct {
         return z.value[@intCast(b)];
     }
 
-    /// Ports `stbi__zhuffman_decode` (stb_image.h:4243 @b1b770d90).
+    /// Ports `stbi__zhuffman_decode` (stb_image.h:4313 @171527522).
     fn decode(a: *Zbuf, z: *const Zhuffman) c_int {
         if (a.num_bits < 16) {
             if (a.zeof()) {
@@ -2116,12 +2423,13 @@ const Zbuf = struct {
         return a.decodeSlowpath(z);
     }
 
-    /// Ports `stbi__zexpand` (stb_image.h:4273 @b1b770d90): make room for
+    /// Ports `stbi__zexpand` (stb_image.h:4343 @171527522): make room for
     /// `n` more bytes, doubling the limit as the C does.
     fn zexpand(a: *Zbuf, n: usize) bool {
         if (!a.z_expandable) return a.s.err("output buffer limit") != 0;
         const cur = a.zout.items.len;
         var limit = a.limit;
+        if (limit == 0) limit = 1;
         if (std.math.maxInt(c_uint) - cur < n) return a.s.err("outofmem") != 0;
         while (cur + n > limit) {
             if (limit > std.math.maxInt(c_uint) / 2) return a.s.err("outofmem") != 0;
@@ -2132,7 +2440,7 @@ const Zbuf = struct {
         return true;
     }
 
-    /// Ports `stbi__parse_huffman_block` (stb_image.h:4309 @b1b770d90).
+    /// Ports `stbi__parse_huffman_block` (stb_image.h:4380 @171527522).
     fn parseHuffmanBlock(a: *Zbuf) bool {
         while (true) {
             var z = a.decode(&a.z_length);
@@ -2172,7 +2480,7 @@ const Zbuf = struct {
         }
     }
 
-    /// Ports `stbi__compute_huffman_codes` (stb_image.h:4359 @b1b770d90).
+    /// Ports `stbi__compute_huffman_codes` (stb_image.h:4430 @171527522).
     fn computeHuffmanCodes(a: *Zbuf) bool {
         const length_dezigzag = [19]u8{ 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
         var z_codelength: Zhuffman = .{};
@@ -2222,7 +2530,7 @@ const Zbuf = struct {
         return true;
     }
 
-    /// Ports `stbi__parse_uncompressed_block` (stb_image.h:4409 @b1b770d90).
+    /// Ports `stbi__parse_uncompressed_block` (stb_image.h:4480 @171527522).
     fn parseUncompressedBlock(a: *Zbuf) bool {
         var header: [4]u8 = undefined;
         if (a.num_bits & 7 != 0) _ = a.zreceive(a.num_bits & 7); // discard
@@ -2252,7 +2560,7 @@ const Zbuf = struct {
         return true;
     }
 
-    /// Ports `stbi__parse_zlib_header` (stb_image.h:4438 @b1b770d90).
+    /// Ports `stbi__parse_zlib_header` (stb_image.h:4509 @171527522).
     fn parseZlibHeader(a: *Zbuf) bool {
         const cmf: c_int = a.zget8();
         const cm = cmf & 15;
@@ -2264,7 +2572,7 @@ const Zbuf = struct {
         return true;
     }
 
-    /// Ports `stbi__parse_zlib` (stb_image.h:4481 @b1b770d90).
+    /// Ports `stbi__parse_zlib` (stb_image.h:4552 @171527522).
     fn parseZlib(a: *Zbuf, parse_header: bool) bool {
         if (parse_header) {
             if (!a.parseZlibHeader()) return false;
@@ -2295,14 +2603,14 @@ const Zbuf = struct {
     }
 };
 
-/// `stbi__zlength_base`, `stbi__zlength_extra`, `stbi__zdist_base` and `stbi__zdist_extra` (stb_image.h:4295, 4300, 4303, 4306 @b1b770d90).
+/// `stbi__zlength_base`, `stbi__zlength_extra`, `stbi__zdist_base` and `stbi__zdist_extra` (stb_image.h:4366, 4371, 4374, 4377 @171527522).
 const zlength_base = [31]c_int{ 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258, 0, 0 };
 const zlength_extra = [31]c_int{ 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0, 0, 0 };
 const zdist_base = [32]c_int{ 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577, 0, 0 };
 const zdist_extra = [32]c_int{ 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 0, 0 };
 
-/// `stbi__zdefault_length` and `stbi__zdefault_distance` (stb_image.h:4452,
-/// 4464 @b1b770d90).
+/// `stbi__zdefault_length` and `stbi__zdefault_distance` (stb_image.h:4523,
+/// 4535 @171527522).
 const zdefault_length: [znsyms]u8 = blk: {
     var t: [znsyms]u8 = undefined;
     for (0..144) |i| t[i] = 8;
@@ -2313,8 +2621,8 @@ const zdefault_length: [znsyms]u8 = blk: {
 };
 const zdefault_distance: [32]u8 = @splat(5);
 
-/// Ports `stbi_zlib_decode_malloc_guesssize_headerflag` (stb_image.h:4541
-/// @b1b770d90). Return: the inflated bytes, owned by the caller.
+/// Ports `stbi_zlib_decode_malloc_guesssize_headerflag` (stb_image.h:4612
+/// @171527522). Return: the inflated bytes, owned by the caller.
 ///
 /// `initial_size` is the C's `int`: the PNG decoder passes its `uint32_t`
 /// guess, so a guess past `INT_MAX` arrives negative and `stbi__malloc`'s
@@ -2332,16 +2640,17 @@ fn zlibDecodeGuesssizeHeaderflag(s: *Context, buffer: []const u8, initial_size_c
 // -----------------------------------------------------------------------------
 // PNG
 
-/// The PNG decoder's state, `stbi__png` (stb_image.h:4635 @b1b770d90).
+/// The PNG decoder's state, `stbi__png` (stb_image.h:4707 @171527522).
 const Png = struct {
     s: *Context,
     idata: ?[]u8 = null,
     expanded: ?[]u8 = null,
     out: ?[]u8 = null,
     depth: c_int = 0,
+    is_iphone: bool = false,
 };
 
-/// The filter types from `STBI__F_none` (stb_image.h:4639 @b1b770d90).
+/// The filter types from `STBI__F_none` (stb_image.h:4711 @171527522).
 const f_none = 0;
 const f_sub = 1;
 const f_up = 2;
@@ -2349,10 +2658,10 @@ const f_avg = 3;
 const f_paeth = 4;
 const f_avg_first = 5; // synthetic filter used for first scanline to avoid needing a dummy row of 0s
 
-/// `first_row_filter` (stb_image.h:4648 @b1b770d90).
+/// `first_row_filter` (stb_image.h:4720 @171527522).
 const first_row_filter = [5]u8{ f_none, f_sub, f_none, f_avg_first, f_sub };
 
-/// Ports `stbi__paeth` (stb_image.h:4657 @b1b770d90).
+/// Ports `stbi__paeth` (stb_image.h:4729 @171527522).
 fn paeth(a: c_int, b: c_int, c: c_int) c_int {
     const thresh = c * 3 - (a + b);
     const lo = if (a < b) a else b;
@@ -2362,10 +2671,10 @@ fn paeth(a: c_int, b: c_int, c: c_int) c_int {
     return t1;
 }
 
-/// `stbi__depth_scale_table` (stb_image.h:4670 @b1b770d90).
+/// `stbi__depth_scale_table` (stb_image.h:4742 @171527522).
 const depth_scale_table = [9]u8{ 0, 0xff, 0x55, 0, 0x11, 0, 0, 0, 0x01 };
 
-/// Ports `stbi__create_png_alpha_expand8` (stb_image.h:4675 @b1b770d90): add
+/// Ports `stbi__create_png_alpha_expand8` (stb_image.h:4747 @171527522): add
 /// an all-255 alpha channel; `dest` may be `src`, so it runs backwards.
 fn createPngAlphaExpand8(dest: []u8, src: []const u8, x: usize, img_n: c_int) void {
     var i = x;
@@ -2386,7 +2695,7 @@ fn createPngAlphaExpand8(dest: []u8, src: []const u8, x: usize, img_n: c_int) vo
     }
 }
 
-/// Ports `stbi__create_png_image_raw` (stb_image.h:4696 @b1b770d90).
+/// Ports `stbi__create_png_image_raw` (stb_image.h:4768 @171527522).
 fn createPngImageRaw(a: *Png, raw_in: []const u8, out_n: c_int, x: u32, y: u32, depth: c_int, color: c_int) bool {
     const s = a.s;
     const bytes: u32 = if (depth == 16) 2 else 1;
@@ -2530,7 +2839,7 @@ fn createPngImageRaw(a: *Png, raw_in: []const u8, out_n: c_int, x: u32, y: u32, 
     return true;
 }
 
-/// Ports `stbi__create_png_image` (stb_image.h:4861 @b1b770d90), with the
+/// Ports `stbi__create_png_image` (stb_image.h:4933 @171527522), with the
 /// de-interlacing.
 fn createPngImage(a: *Png, image_data_in: []const u8, out_n: c_int, depth: c_int, color: c_int, interlaced: bool) bool {
     const s = a.s;
@@ -2571,7 +2880,7 @@ fn createPngImage(a: *Png, image_data_in: []const u8, out_n: c_int, depth: c_int
 }
 
 /// Ports `stbi__compute_transparency` and `stbi__compute_transparency16`
-/// (stb_image.h:4906, 4931 @b1b770d90).
+/// (stb_image.h:4978, 5003 @171527522).
 fn computeTransparency(z: *Png, tc: [3]u16, out_n: c_int, sixteen: bool) void {
     const s = z.s;
     const pixel_count: usize = @as(usize, s.img_x) * s.img_y;
@@ -2597,7 +2906,7 @@ fn computeTransparency(z: *Png, tc: [3]u16, out_n: c_int, sixteen: bool) void {
     }
 }
 
-/// Ports `stbi__expand_png_palette` (stb_image.h:4956 @b1b770d90).
+/// Ports `stbi__expand_png_palette` (stb_image.h:5028 @171527522).
 fn expandPngPalette(a: *Png, palette: *const [1024]u8, pal_img_n: c_int) bool {
     const s = a.s;
     const pixel_count: u32 = s.img_x *% s.img_y;
@@ -2617,10 +2926,12 @@ fn pngType(comptime t: *const [4]u8) u32 {
     return (@as(u32, t[0]) << 24) + (@as(u32, t[1]) << 16) + (@as(u32, t[2]) << 8) + t[3];
 }
 
-/// Ports `stbi__parse_png_file` (stb_image.h:5078 @b1b770d90), for loading.
-fn parsePngFile(z: *Png, req_comp: c_int) bool {
+/// Ports `stbi__parse_png_file` (stb_image.h:5150 @171527522). The palette
+/// starts zeroed: the C zeroes it at a paletted IHDR, the only kind that
+/// reads it.
+fn parsePngFile(z: *Png, scan: Scan, req_comp: c_int) bool {
     const s = z.s;
-    var palette: [1024]u8 = undefined;
+    var palette: [1024]u8 = @splat(0);
     var pal_img_n: c_int = 0;
     var has_trans = false;
     var tc: [3]u16 = .{ 0, 0, 0 };
@@ -2631,20 +2942,22 @@ fn parsePngFile(z: *Png, req_comp: c_int) bool {
     var first = true;
     var interlace: c_int = 0;
     var color: c_int = 0;
-    var is_iphone = false;
 
     z.expanded = null;
     z.idata = null;
     z.out = null;
+    z.is_iphone = false;
 
     if (!checkPngHeader(s)) return false;
+
+    if (scan == .type) return true;
 
     while (true) {
         const length = s.get32be();
         const ctype = s.get32be();
         switch (ctype) {
             pngType("CgBI") => {
-                is_iphone = true;
+                z.is_iphone = true;
                 s.skip(@bitCast(length));
             },
             pngType("IHDR") => {
@@ -2663,6 +2976,7 @@ fn parsePngFile(z: *Png, req_comp: c_int) bool {
                 if (color == 3) {
                     pal_img_n = 3;
                 } else if (color & 1 != 0) return s.err("bad ctype") != 0;
+                if (z.depth < 8 and color != 0 and color != 3) return s.err("bad ctype") != 0;
                 const comp = s.get8();
                 if (comp != 0) return s.err("bad comp method") != 0;
                 const filter = s.get8();
@@ -2696,6 +3010,10 @@ fn parsePngFile(z: *Png, req_comp: c_int) bool {
                 if (first) return s.err("first not IHDR") != 0;
                 if (z.idata != null) return s.err("tRNS after IDAT") != 0;
                 if (pal_img_n != 0) {
+                    if (scan == .header) {
+                        s.img_n = 4;
+                        return true;
+                    }
                     if (pal_len == 0) return s.err("tRNS before PLTE") != 0;
                     if (length > pal_len) return s.err("bad tRNS len") != 0;
                     pal_img_n = 4;
@@ -2704,6 +3022,11 @@ fn parsePngFile(z: *Png, req_comp: c_int) bool {
                     if (s.img_n & 1 == 0) return s.err("tRNS with alpha") != 0;
                     if (length != @as(u32, @intCast(s.img_n)) * 2) return s.err("bad tRNS len") != 0;
                     has_trans = true;
+                    // non-paletted with tRNS = constant alpha. if header-scanning, we can stop now.
+                    if (scan == .header) {
+                        s.img_n += 1;
+                        return true;
+                    }
                     var k: usize = 0;
                     if (z.depth == 16) {
                         while (k < s.img_n and k < 3) : (k += 1) tc16[k] = @truncate(@as(c_uint, @bitCast(s.get16be()))); // copy the values as-is
@@ -2715,11 +3038,19 @@ fn parsePngFile(z: *Png, req_comp: c_int) bool {
             pngType("IDAT") => {
                 if (first) return s.err("first not IHDR") != 0;
                 if (pal_img_n != 0 and pal_len == 0) return s.err("no PLTE") != 0;
+                if (scan == .header) {
+                    // header scan definitely stops at first IDAT
+                    if (pal_img_n != 0) s.img_n = pal_img_n;
+                    return true;
+                }
                 if (length > (1 << 30)) return s.err("IDAT size limit") != 0;
-                if (@as(i32, @bitCast(ioff +% length)) < @as(i32, @bitCast(ioff))) return false;
+                if (!addsizesValid(@bitCast(ioff), @bitCast(length))) return false;
                 if (ioff + length > idata_limit) {
                     if (idata_limit == 0) idata_limit = if (length > 4096) length else 4096;
-                    while (ioff + length > idata_limit) idata_limit *%= 2;
+                    while (ioff + length > idata_limit) {
+                        if (idata_limit > std.math.maxInt(c_int) / 2) return s.err("IDAT size limit") != 0;
+                        idata_limit *= 2;
+                    }
                     z.idata = if (z.idata) |old|
                         s.gpa.realloc(old, idata_limit) catch return s.err("outofmem") != 0
                     else
@@ -2732,11 +3063,12 @@ fn parsePngFile(z: *Png, req_comp: c_int) bool {
             },
             pngType("IEND") => {
                 if (first) return s.err("first not IHDR") != 0;
+                if (scan != .load) return true;
                 if (z.idata == null) return s.err("no IDAT") != 0;
                 // initial guess for decoded data size to avoid unnecessary reallocs
                 const bpl: u32 = (s.img_x * @as(u32, @intCast(z.depth)) + 7) / 8; // bytes per line, per component
                 const raw_len: u32 = bpl *% s.img_y *% @as(u32, @intCast(s.img_n)) +% s.img_y;
-                z.expanded = zlibDecodeGuesssizeHeaderflag(s, z.idata.?[0..ioff], @bitCast(raw_len), !is_iphone);
+                z.expanded = zlibDecodeGuesssizeHeaderflag(s, z.idata.?[0..ioff], @bitCast(raw_len), !z.is_iphone);
                 if (z.expanded == null) return false; // zlib should set error
                 s.gpa.free(z.idata.?);
                 z.idata = null;
@@ -2768,12 +3100,7 @@ fn parsePngFile(z: *Png, req_comp: c_int) bool {
                 // if critical, fail
                 if (first) return s.err("first not IHDR") != 0;
                 if ((ctype & (1 << 29)) == 0) {
-                    invalid_chunk[0] = @truncate(ctype >> 24);
-                    invalid_chunk[1] = @truncate(ctype >> 16);
-                    invalid_chunk[2] = @truncate(ctype >> 8);
-                    invalid_chunk[3] = @truncate(ctype >> 0);
-                    // a C string: a zero byte in the chunk type ends it
-                    return s.err(invalid_chunk[0 .. std.mem.indexOfScalar(u8, &invalid_chunk, 0) orelse invalid_chunk.len]) != 0;
+                    return s.err("PNG chunk not known") != 0;
                 }
                 s.skip(@bitCast(length));
             },
@@ -2783,11 +3110,7 @@ fn parsePngFile(z: *Png, req_comp: c_int) bool {
     }
 }
 
-/// `stbi__parse_png_file`'s static `invalid_chunk` (stb_image.h:5247
-/// @b1b770d90): the failure reason points into it, so it outlives the call.
-threadlocal var invalid_chunk: [24]u8 = "XXXX PNG chunk not known".*;
-
-/// Ports `stbi__check_png_header` (stb_image.h:4621 @b1b770d90).
+/// Ports `stbi__check_png_header` (stb_image.h:4692 @171527522).
 fn checkPngHeader(s: *Context) bool {
     const png_sig = [8]u8{ 137, 80, 78, 71, 13, 10, 26, 10 };
     for (png_sig) |b| {
@@ -2799,19 +3122,19 @@ fn checkPngHeader(s: *Context) bool {
 // -----------------------------------------------------------------------------
 // the format tests and loaders, as `Context` methods
 
-/// Ports `stbi__png_test` (stb_image.h:5302 @b1b770d90).
+/// Ports `stbi__png_test` (stb_image.h:5371 @171527522).
 fn pngTestImpl(s: *Context) bool {
     const r = checkPngHeader(s);
     s.rewind();
     return r;
 }
 
-/// Ports `stbi__do_png` and `stbi__png_load` (stb_image.h:5263, 5295 @b1b770d90).
+/// Ports `stbi__do_png` and `stbi__png_load` (stb_image.h:5332, 5364 @171527522).
 fn pngLoadImpl(s: *Context, x: *c_int, y: *c_int, n: *c_int, req_comp: c_int, bits: *c_int) ?[]u8 {
     var p: Png = .{ .s = s };
     var result: ?[]u8 = null;
     if (req_comp < 0 or req_comp > 4) return s.errpuc("bad req_comp");
-    if (parsePngFile(&p, req_comp)) {
+    if (parsePngFile(&p, .load, req_comp)) {
         if (p.depth <= 8) {
             bits.* = 8;
         } else if (p.depth == 16) {
@@ -2838,7 +3161,7 @@ fn pngLoadImpl(s: *Context, x: *c_int, y: *c_int, n: *c_int, req_comp: c_int, bi
     return result;
 }
 
-/// Ports `stbi__bmp_test_raw` and `stbi__bmp_test` (stb_image.h:5346, 5361 @b1b770d90).
+/// Ports `stbi__bmp_test_raw` and `stbi__bmp_test` (stb_image.h:5400, 5415 @171527522).
 fn bmpTestImpl(s: *Context) bool {
     const r = blk: {
         if (s.get8() != 'B') break :blk false;
@@ -2854,7 +3177,7 @@ fn bmpTestImpl(s: *Context) bool {
     return r;
 }
 
-/// Ports `stbi__high_bit` (stb_image.h:5370 @b1b770d90).
+/// Ports `stbi__high_bit` (stb_image.h:5424 @171527522).
 fn highBit(z_in: c_uint) c_int {
     var z = z_in;
     var n: c_int = 0;
@@ -2879,7 +3202,7 @@ fn highBit(z_in: c_uint) c_int {
     return n;
 }
 
-/// Ports `stbi__bitcount` (stb_image.h:5382 @b1b770d90).
+/// Ports `stbi__bitcount` (stb_image.h:5436 @171527522).
 fn bitcount(a_in: c_uint) c_int {
     var a = a_in;
     a = (a & 0x55555555) + ((a >> 1) & 0x55555555); // max 2
@@ -2890,7 +3213,7 @@ fn bitcount(a_in: c_uint) c_int {
     return @intCast(a & 0xff);
 }
 
-/// Ports `stbi__shiftsigned` (stb_image.h:5395 @b1b770d90): extract an
+/// Ports `stbi__shiftsigned` (stb_image.h:5449 @171527522): extract an
 /// N-bit value and extend it to the full 8-bit range.
 fn shiftsigned(v_in: c_uint, shift: c_int, bits: c_int) c_int {
     const mul_table = [9]c_uint{ 0, 0xff, 0x55, 0x49, 0x11, 0x21, 0x41, 0x81, 0x01 };
@@ -2906,7 +3229,7 @@ fn shiftsigned(v_in: c_uint, shift: c_int, bits: c_int) c_int {
     return @bitCast((v *% mul_table[b]) >> shift_table[b]);
 }
 
-/// Ports `stbi__bmp_data` (stb_image.h:5420 @b1b770d90).
+/// Ports `stbi__bmp_data` (stb_image.h:5474 @171527522).
 const BmpData = struct {
     bpp: c_int = 0,
     offset: c_int = 0,
@@ -2919,7 +3242,7 @@ const BmpData = struct {
     extra_read: c_int = 0,
 };
 
-/// Ports `stbi__bmp_set_mask_defaults` (stb_image.h:5422 @b1b770d90).
+/// Ports `stbi__bmp_set_mask_defaults` (stb_image.h:5476 @171527522).
 fn bmpSetMaskDefaults(info: *BmpData, compress: c_int) void {
     // BI_BITFIELDS specifies masks explicitly, don't override
     if (compress == 3) return;
@@ -2928,11 +3251,12 @@ fn bmpSetMaskDefaults(info: *BmpData, compress: c_int) void {
             info.mr = 31 << 10;
             info.mg = 31 << 5;
             info.mb = 31 << 0;
+            info.ma = 0;
         } else if (info.bpp == 32) {
             info.mr = 0xff << 16;
             info.mg = 0xff << 8;
             info.mb = 0xff << 0;
-            info.ma = 0xff << 24;
+            info.ma = 0; // BI_BITFIELDS BMPs can have alpha, but BI_RGB ones never do
             info.all_a = 0; // if all_a is 0 at end, then we loaded alpha channel but it was all 0
         } else {
             // otherwise, use defaults, which is all-0
@@ -2944,7 +3268,7 @@ fn bmpSetMaskDefaults(info: *BmpData, compress: c_int) void {
     }
 }
 
-/// Ports `stbi__bmp_parse_header` (stb_image.h:5448 @b1b770d90).
+/// Ports `stbi__bmp_parse_header` (stb_image.h:5503 @171527522).
 fn bmpParseHeader(s: *Context, info: *BmpData) bool {
     if (s.get8() != 'B' or s.get8() != 'M') return s.err("not BMP") != 0;
     _ = s.get32le(); // discard filesize
@@ -2981,13 +3305,7 @@ fn bmpParseHeader(s: *Context, info: *BmpData) bool {
         _ = s.get32le(); // discard vres
         _ = s.get32le(); // discard colorsused
         _ = s.get32le(); // discard max important
-        if (hsz == 40 or hsz == 56) {
-            if (hsz == 56) {
-                _ = s.get32le();
-                _ = s.get32le();
-                _ = s.get32le();
-                _ = s.get32le();
-            }
+        if (hsz == 40) { // BITMAPINFOHEADER
             if (info.bpp == 16 or info.bpp == 32) {
                 if (compress == 0) {
                     bmpSetMaskDefaults(info, compress);
@@ -3001,14 +3319,17 @@ fn bmpParseHeader(s: *Context, info: *BmpData) bool {
                 } else return s.err("bad BMP") != 0;
             }
         } else {
-            // V4/V5 header
+            // V3/V4/V5 header
+            if (hsz != 56 and hsz != 108 and hsz != 124) return s.err("bad BMP") != 0;
             info.mr = s.get32le();
             info.mg = s.get32le();
             info.mb = s.get32le();
             info.ma = s.get32le();
             if (compress != 3) bmpSetMaskDefaults(info, compress); // override mr/mg/mb unless in BI_BITFIELDS mode, as per docs
-            _ = s.get32le(); // discard color space
-            for (0..12) |_| _ = s.get32le(); // discard color space parameters
+            if (hsz >= 108) {
+                _ = s.get32le(); // discard color space
+                for (0..12) |_| _ = s.get32le(); // discard color space parameters
+            }
             if (hsz == 124) {
                 _ = s.get32le(); // discard rendering intent
                 _ = s.get32le(); // discard offset of profile data
@@ -3020,7 +3341,7 @@ fn bmpParseHeader(s: *Context, info: *BmpData) bool {
     return true;
 }
 
-/// Ports `stbi__bmp_load` (stb_image.h:5531 @b1b770d90).
+/// Ports `stbi__bmp_load` (stb_image.h:5582 @171527522).
 fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int) ?[]u8 {
     var pal: [256][4]u8 = @splat(@splat(0));
     var psize: c_int = 0;
@@ -3037,18 +3358,20 @@ fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
     const mr = info.mr;
     const mg = info.mg;
     const mb = info.mb;
-    const ma = info.ma;
+    var ma = info.ma;
     var all_a = info.all_a;
 
+    const bytes_read_so_far: c_int = info.hsz + info.extra_read;
+    if (info.offset < bytes_read_so_far) return s.errpuc("bad header");
+
     if (info.hsz == 12) {
-        if (info.bpp < 24) psize = @divTrunc(info.offset -% info.extra_read -% 24, 3);
+        if (info.bpp < 24) psize = @divTrunc(info.offset - bytes_read_so_far, 3);
     } else {
-        if (info.bpp < 16) psize = (info.offset -% info.extra_read -% info.hsz) >> 2;
+        if (info.bpp < 16) psize = (info.offset - bytes_read_so_far) >> 2;
     }
     if (psize == 0) {
         // accept some number of extra bytes after the header, but if the offset points either to before
         // the header ends or implies a large amount of extra data, reject the file as malformed
-        const bytes_read_so_far: c_int = @intCast(@min(s.pos, std.math.maxInt(c_int)));
         const header_limit = 1024; // max we actually read is below 256 bytes currently.
         const extra_data_limit = 256 * 4; // what ordinarily goes here is a palette; 256 entries*4 bytes is its max size.
         if (bytes_read_so_far <= 0 or bytes_read_so_far > header_limit) return s.errpuc("bad header");
@@ -3080,7 +3403,7 @@ fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
             s.gpa.free(out);
             return s.errpuc("invalid");
         }
-        for (0..@intCast(@max(psize, 0))) |i| { // a negative size passes the check above and reads none
+        for (0..@intCast(psize)) |i| {
             pal[i][2] = s.get8();
             pal[i][1] = s.get8();
             pal[i][0] = s.get8();
@@ -3099,7 +3422,6 @@ fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
                 var v: c_int = s.get8();
                 for (0..img_x) |i| {
                     const color: usize = @intCast((v >> @intCast(bit_offset)) & 0x1);
-                    if (color >= psize) read_indeterminate = true;
                     out[z] = pal[color][0];
                     out[z + 1] = pal[color][1];
                     out[z + 2] = pal[color][2];
@@ -3127,7 +3449,6 @@ fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
                         v2 = v & 15;
                         v >>= 4;
                     }
-                    if (v >= psize) read_indeterminate = true;
                     out[z] = pal[v][0];
                     out[z + 1] = pal[v][1];
                     out[z + 2] = pal[v][2];
@@ -3138,7 +3459,6 @@ fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
                     }
                     if (i + 1 == img_x) break;
                     v = if (info.bpp == 8) s.get8() else v2;
-                    if (v >= psize) read_indeterminate = true;
                     out[z] = pal[v][0];
                     out[z + 1] = pal[v][1];
                     out[z + 2] = pal[v][2];
@@ -3162,13 +3482,18 @@ fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
         var acount: c_int = 0;
         var z: usize = 0;
         var easy: c_int = 0;
-        s.skip(info.offset -% info.extra_read -% info.hsz);
+        var alpha_override: u8 = 0;
+        // psize is 0, already skipped to line data above
         const width: c_int = if (info.bpp == 24) 3 * @as(c_int, @bitCast(s.img_x)) else if (info.bpp == 16) 2 * @as(c_int, @bitCast(s.img_x)) else 0; // bpp = 32 and pad = 0
         const pad = (-%width) & 3;
         if (info.bpp == 24) {
             easy = 1;
         } else if (info.bpp == 32) {
-            if (mb == 0xff and mg == 0xff00 and mr == 0x00ff0000 and ma == 0xff000000) easy = 2;
+            if (info.hsz < 56) ma = 0; // before v3 header, no real alpha support, so treat alpha as not present
+            if (mb == 0xff and mg == 0xff00 and mr == 0x00ff0000 and (ma == 0xff000000 or ma == 0)) {
+                easy = 2;
+                alpha_override = if (ma != 0) 0 else 255;
+            }
         }
         if (easy == 0) {
             if (mr == 0 or mg == 0 or mb == 0) {
@@ -3196,7 +3521,7 @@ fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
                     out[z + 1] = s.get8();
                     out[z + 0] = s.get8();
                     z += 3;
-                    const a: u8 = if (easy == 2) s.get8() else 255;
+                    const a: u8 = if (easy == 2) (s.get8() | alpha_override) else 255;
                     all_a |= a;
                     if (target == 4) {
                         out[z] = a;
@@ -3229,13 +3554,7 @@ fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
         while (i >= 4) : (i -= 4) out[i - 1] = 255;
     }
 
-    if (flip_vertically) {
-        for (0..img_y >> 1) |j| {
-            const p1 = out[j * img_x * tu ..][0 .. img_x * tu];
-            const p2 = out[(img_y - 1 - j) * img_x * tu ..][0 .. img_x * tu];
-            for (p1, p2) |*a, *b| std.mem.swap(u8, a, b);
-        }
-    }
+    if (flip_vertically) verticalFlip(out, img_x, img_y, tu);
 
     var result = out;
     if (req_comp != 0 and req_comp != target) {
@@ -3248,51 +3567,82 @@ fn bmpLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
     return result;
 }
 
-/// Ports `stbi__tga_get_comp` (stb_image.h:5739 @b1b770d90).
+/// Ports `stbi__tga_get_comp` (stb_image.h:5793 @171527522).
 fn tgaGetComp(bits_per_pixel: c_int, is_grey: bool, is_rgb16: ?*bool) c_int {
     // only RGB or RGBA (incl. 16bit) or grey allowed
     if (is_rgb16) |p| p.* = false;
-    switch (bits_per_pixel) {
-        8 => return 1,
-        16, 15 => {
-            if (bits_per_pixel == 16 and is_grey) return 2;
-            if (is_rgb16) |p| p.* = true;
-            return 3;
-        },
-        24, 32 => return @divTrunc(bits_per_pixel, 8),
-        else => return 0,
+    if (is_grey and bits_per_pixel == 16) return 2;
+    if (bits_per_pixel == 15 or bits_per_pixel == 16) {
+        if (is_rgb16) |p| p.* = true;
+        return 3;
     }
+    return switch (bits_per_pixel) {
+        8 => 1,
+        24 => 3,
+        32 => 4,
+        else => 0,
+    };
 }
 
-/// Ports `stbi__tga_test` (stb_image.h:5820 @b1b770d90).
-fn tgaTestImpl(s: *Context) bool {
-    const res = blk: {
-        _ = s.get8(); // discard Offset
-        const tga_color_type = s.get8(); // color type
-        if (tga_color_type > 1) break :blk false; // only RGB or indexed allowed
-        var sz: c_int = s.get8(); // image type
-        if (tga_color_type == 1) { // colormapped (paletted) image
-            if (sz != 1 and sz != 9) break :blk false; // colortype 1 demands image type 1 or 9
-            s.skip(4); // skip index of first colormap entry and number of entries
-            sz = s.get8(); // check bits per palette color entry
-            if (sz != 8 and sz != 15 and sz != 16 and sz != 24 and sz != 32) break :blk false;
-            s.skip(4); // skip image x and y origin
-        } else { // "normal" image w/o colormap
-            if (sz != 2 and sz != 3 and sz != 10 and sz != 11) break :blk false; // only RGB or grey allowed, +/- RLE
-            s.skip(9); // skip colormap specification and image x/y origin
+/// Ports `stbi__tga_info_impl` (stb_image.h:5811 @171527522).
+fn tgaInfoImpl(s: *Context, x: ?*c_int, y: ?*c_int, comp: ?*c_int) bool {
+    _ = s.get8(); // discard Offset
+    const tga_colormap_type = s.get8(); // colormap type
+    if (tga_colormap_type > 1) return false; // only RGB/indexed allowed
+    const tga_image_type: c_int = s.get8(); // image type
+    var tga_colormap_bpp: c_int = 0;
+    if (tga_colormap_type == 1) { // colormapped (paletted) image
+        if (tga_image_type != 1 and tga_image_type != 9) return false;
+        s.skip(4); // skip index of first colormap entry and number of entries
+        const sz: c_int = s.get8(); // check bits per palette color entry
+        if (sz != 8 and sz != 15 and sz != 16 and sz != 24 and sz != 32) return false;
+        s.skip(4); // skip image x and y origin
+        tga_colormap_bpp = sz;
+    } else { // "normal" image w/o colormap - only RGB or grey allowed, +/- RLE
+        if (tga_image_type != 2 and tga_image_type != 3 and tga_image_type != 10 and tga_image_type != 11) {
+            return false; // only RGB or grey allowed, +/- RLE
         }
-        if (s.get16le() < 1) break :blk false; // test width
-        if (s.get16le() < 1) break :blk false; // test height
-        sz = s.get8(); // bits per pixel
-        if (tga_color_type == 1 and sz != 8 and sz != 16) break :blk false; // for colormapped images, bpp is size of an index
-        if (sz != 8 and sz != 15 and sz != 16 and sz != 24 and sz != 32) break :blk false;
-        break :blk true;
-    };
+        s.skip(9); // skip colormap specification and image x/y origin
+        tga_colormap_bpp = 0;
+    }
+    const tga_w = s.get16le();
+    const tga_h = s.get16le();
+    if (tga_w < 1 or tga_h < 1) return false;
+    const tga_bits_per_pixel: c_int = s.get8(); // bits per pixel
+    _ = s.get8(); // ignore alpha bits
+    var tga_comp: c_int = 0;
+    if (tga_colormap_bpp != 0) {
+        // only support 8- and 16-bit indexes for colormaps
+        if (tga_bits_per_pixel != 8 and tga_bits_per_pixel != 16) return false;
+        tga_comp = tgaGetComp(tga_colormap_bpp, false, null);
+    } else {
+        tga_comp = tgaGetComp(tga_bits_per_pixel, tga_image_type == 3 or tga_image_type == 11, null);
+    }
+    if (tga_comp == 0) return false;
+    if (x) |p| p.* = tga_w;
+    if (y) |p| p.* = tga_h;
+    if (comp) |p| p.* = tga_comp;
+    return true; // seems to have passed everything
+}
+
+/// Ports `stbi__tga_info` (stb_image.h:5852 @171527522).
+fn tgaInfo(s: *Context, res: *InfoRes) bool {
+    if (!tgaInfoImpl(s, &res.x, &res.y, &res.comp)) {
+        s.rewind();
+        return false;
+    }
+    res.type = .tga;
+    return true;
+}
+
+/// Ports `stbi__tga_test` (stb_image.h:5862 @171527522).
+fn tgaTestImpl(s: *Context) bool {
+    const res = tgaInfoImpl(s, null, null, null);
     s.rewind();
     return res;
 }
 
-/// Ports `stbi__tga_read_rgb16` (stb_image.h:5852 @b1b770d90).
+/// Ports `stbi__tga_read_rgb16` (stb_image.h:5870 @171527522).
 fn tgaReadRgb16(s: *Context, out: []u8) void {
     const px: u16 = @truncate(@as(c_uint, @bitCast(s.get16le())));
     const five_bit_mask: u16 = 31;
@@ -3305,7 +3655,7 @@ fn tgaReadRgb16(s: *Context, out: []u8) void {
     out[2] = @intCast(@divTrunc(b * 255, 31));
 }
 
-/// Ports `stbi__tga_load` (stb_image.h:5871 @b1b770d90).
+/// Ports `stbi__tga_load` (stb_image.h:5889 @171527522).
 fn tgaLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int) ?[]u8 {
     //   read in the TGA header stuff
     const tga_offset: c_int = s.get8();
@@ -3321,21 +3671,20 @@ fn tgaLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
     const tga_height = s.get16le();
     const tga_bits_per_pixel: c_int = s.get8();
     var tga_rgb16 = false;
-    var tga_inverted: c_int = s.get8();
+    const tga_desc: c_int = s.get8();
     var raw_data: [4]u8 = .{ 0, 0, 0, 0 };
     var rle_count: c_int = 0;
     var rle_repeating = false;
     var read_next_pixel = true;
 
-    if (tga_height > max_dimensions) return s.errpuc("too large");
-    if (tga_width > max_dimensions) return s.errpuc("too large");
+    if (tga_width > max_dimensions or tga_height > max_dimensions) return s.errpuc("too large");
+    if (tga_width == 0 or tga_height == 0) return s.errpuc("zero size");
 
     //   do a tiny bit of precessing
     if (tga_image_type >= 8) {
         tga_image_type -= 8;
         tga_is_rle = true;
     }
-    tga_inverted = 1 - ((tga_inverted >> 5) & 1);
 
     //   If I'm paletted, then I'll use the number of bits from the palette
     const tga_comp: c_int = if (tga_indexed != 0) tgaGetComp(tga_palette_bits, false, &tga_rgb16) else tgaGetComp(tga_bits_per_pixel, tga_image_type == 3, &tga_rgb16);
@@ -3359,8 +3708,10 @@ fn tgaLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
 
     if (tga_indexed == 0 and !tga_is_rle and !tga_rgb16) {
         for (0..hu) |i| {
-            const row = if (tga_inverted != 0) hu - i - 1 else i;
-            _ = s.getn(tga_data[row * wu * cu ..][0 .. wu * cu]);
+            if (!s.getn(tga_data[i * wu * cu ..][0 .. wu * cu])) {
+                s.gpa.free(tga_data);
+                return s.errpuc("premature EOF");
+            }
         }
     } else {
         var tga_palette: ?[]u8 = null;
@@ -3372,9 +3723,7 @@ fn tgaLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
                 return s.errpuc("bad palette");
             }
 
-            //   any data to skip? (offset usually = 0)
             s.skip(tga_palette_start);
-            //   load the palette
             tga_palette = s.mallocMad2(tga_palette_len, tga_comp, 0) orelse {
                 s.gpa.free(tga_data);
                 return s.errpuc("outofmem");
@@ -3431,16 +3780,20 @@ fn tgaLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
             //   in case we're in RLE mode, keep counting down
             rle_count -= 1;
         }
-        //   do I need to invert the image?
-        if (tga_inverted != 0) {
-            var j: usize = 0;
-            while (j * 2 < hu) : (j += 1) {
-                const index1 = j * wu * cu;
-                const index2 = (hu - 1 - j) * wu * cu;
-                for (0..wu * cu) |k| std.mem.swap(u8, &tga_data[index1 + k], &tga_data[index2 + k]);
+    }
+
+    // horizontal flip if required
+    if (tga_desc & 0x10 != 0) {
+        for (0..hu) |i| {
+            const row = tga_data[i * wu * cu ..];
+            for (0..wu / 2) |j| {
+                for (0..cu) |k| std.mem.swap(u8, &row[j * cu + k], &row[(wu - 1 - j) * cu + k]);
             }
         }
     }
+
+    // vertical flip if required
+    if (tga_desc & 0x20 == 0) verticalFlip(tga_data, wu, hu, cu);
 
     // swap RGB - if the source data was RGB16, it already is in the right order
     if (tga_comp >= 3 and !tga_rgb16) {
@@ -3453,14 +3806,14 @@ fn tgaLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
     return tga_data;
 }
 
-/// Ports `stbi__psd_test` (stb_image.h:6081 @b1b770d90).
+/// Ports `stbi__psd_test` (stb_image.h:6091 @171527522).
 fn psdTestImpl(s: *Context) bool {
     const r = s.get32be() == 0x38425053;
     s.rewind();
     return r;
 }
 
-/// Ports `stbi__psd_decode_rle` (stb_image.h:6088 @b1b770d90).
+/// Ports `stbi__psd_decode_rle` (stb_image.h:6098 @171527522).
 fn psdDecodeRle(s: *Context, out: []u8, start: usize, pixel_count: c_int) bool {
     var count: c_int = 0;
     var p = start;
@@ -3494,7 +3847,7 @@ fn psdDecodeRle(s: *Context, out: []u8, start: usize, pixel_count: c_int) bool {
     return true;
 }
 
-/// Ports `stbi__psd_load` (stb_image.h:6126 @b1b770d90), at `bpc` 8.
+/// Ports `stbi__psd_load` (stb_image.h:6136 @171527522), at `bpc` 8.
 fn psdLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int) ?[]u8 {
     // Check identifier
     if (s.get32be() != 0x38425053) return s.errpuc("not PSD"); // "8BPS"
@@ -3617,214 +3970,16 @@ fn toU8(f: f32) u8 {
     return @truncate(@as(c_uint, @bitCast(@as(c_int, @intFromFloat(f)))));
 }
 
-/// Ports `stbi__pic_is4` (stb_image.h:6336 @b1b770d90).
-fn picIs4(s: *Context, str: *const [4]u8) bool {
-    for (str) |ch| {
-        if (s.get8() != ch) return false;
-    }
-    return true;
-}
-
-/// Ports `stbi__pic_test_core` and `stbi__pic_test` (stb_image.h:6346, 6541 @b1b770d90).
-fn picTestImpl(s: *Context) bool {
-    const r = blk: {
-        if (!picIs4(s, "\x53\x80\xF6\x34")) break :blk false;
-        for (0..84) |_| _ = s.get8();
-        if (!picIs4(s, "PICT")) break :blk false;
-        break :blk true;
-    };
-    s.rewind();
-    return r;
-}
-
-/// Ports `stbi__pic_packet` (stb_image.h:6365 @b1b770d90).
-const PicPacket = struct { size: u8 = 0, type: u8 = 0, channel: u8 = 0 };
-
-/// Ports `stbi__readval` (stb_image.h:6367 @b1b770d90).
-fn readval(s: *Context, channel: u8, dest: []u8) bool {
-    var mask: u8 = 0x80;
-    for (0..4) |i| {
-        if (channel & mask != 0) {
-            if (s.atEof()) return s.err("bad file") != 0;
-            dest[i] = s.get8();
-        }
-        mask >>= 1;
-    }
-    return true;
-}
-
-/// Ports `stbi__copyval` (stb_image.h:6381 @b1b770d90).
-fn copyval(channel: u8, dest: []u8, src: []const u8) void {
-    var mask: u8 = 0x80;
-    for (0..4) |i| {
-        if (channel & mask != 0) dest[i] = src[i];
-        mask >>= 1;
-    }
-}
-
-/// Ports `stbi__pic_load_core` (stb_image.h:6390 @b1b770d90).
-fn picLoadCore(s: *Context, width: c_int, height: c_int, comp: *c_int, result: []u8) bool {
-    var act_comp: u8 = 0;
-    var num_packets: usize = 0;
-    var packets: [10]PicPacket = @splat(.{});
-
-    // this will (should...) cater for even some bizarre stuff like having data
-    // for the same channel in multiple packets.
-    while (true) {
-        if (num_packets == packets.len) return s.err("bad format") != 0;
-        const packet = &packets[num_packets];
-        num_packets += 1;
-
-        const chained = s.get8();
-        packet.size = s.get8();
-        packet.type = s.get8();
-        packet.channel = s.get8();
-
-        act_comp |= packet.channel;
-
-        if (s.atEof()) return s.err("bad file") != 0;
-        if (packet.size != 8) return s.err("bad format") != 0;
-        if (chained == 0) break;
-    }
-
-    comp.* = if (act_comp & 0x10 != 0) 4 else 3; // has alpha channel?
-
-    const wu: usize = @intCast(width);
-    for (0..@intCast(height)) |y| {
-        for (packets[0..num_packets]) |*packet| {
-            var dest: usize = y * wu * 4;
-
-            switch (packet.type) {
-                0 => { //uncompressed
-                    for (0..wu) |_| {
-                        if (!readval(s, packet.channel, result[dest..])) return false;
-                        dest += 4;
-                    }
-                },
-                1 => { //Pure RLE
-                    var left: c_int = width;
-                    while (left > 0) {
-                        var value: [4]u8 = undefined;
-                        var count = s.get8();
-                        if (s.atEof()) return s.err("bad file") != 0;
-
-                        if (count > left) count = @intCast(left);
-
-                        if (!readval(s, packet.channel, &value)) return false;
-
-                        for (0..count) |_| {
-                            copyval(packet.channel, result[dest..], &value);
-                            dest += 4;
-                        }
-                        left -= count;
-                    }
-                },
-                2 => { //Mixed RLE
-                    var left: c_int = width;
-                    while (left > 0) {
-                        var count: c_int = s.get8();
-                        if (s.atEof()) return s.err("bad file") != 0;
-
-                        if (count >= 128) { // Repeated
-                            var value: [4]u8 = undefined;
-
-                            if (count == 128) {
-                                count = s.get16be();
-                            } else {
-                                count -= 127;
-                            }
-                            if (count > left) return s.err("bad file") != 0;
-
-                            if (!readval(s, packet.channel, &value)) return false;
-
-                            for (0..@intCast(count)) |_| {
-                                copyval(packet.channel, result[dest..], &value);
-                                dest += 4;
-                            }
-                        } else { // Raw
-                            count += 1;
-                            if (count > left) return s.err("bad file") != 0;
-
-                            for (0..@intCast(count)) |_| {
-                                if (!readval(s, packet.channel, result[dest..])) return false;
-                                dest += 4;
-                            }
-                        }
-                        left -= count;
-                    }
-                },
-                else => return s.err("bad format") != 0,
-            }
-        }
-    }
-    return true;
-}
-
-/// Ports `stbi__pic_load` (stb_image.h:6500 @b1b770d90).
-fn picLoadImpl(s: *Context, px: *c_int, py: *c_int, comp: *c_int, req_comp_in: c_int) ?[]u8 {
-    for (0..92) |_| _ = s.get8();
-
-    const x = s.get16be();
-    const y = s.get16be();
-
-    if (y > max_dimensions) return s.errpuc("too large");
-    if (x > max_dimensions) return s.errpuc("too large");
-
-    if (s.atEof()) return s.errpuc("bad file");
-    if (!mad3sizesValid(x, y, 4, 0)) return s.errpuc("too large");
-
-    _ = s.get32be(); //skip `ratio'
-    _ = s.get16be(); //skip `fields'
-    _ = s.get16be(); //skip `pad'
-
-    // intermediate buffer is RGBA
-    var result: ?[]u8 = s.mallocMad3(x, y, 4, 0) orelse return s.errpuc("outofmem");
-    @memset(result.?, 0xff);
-
-    if (!picLoadCore(s, x, y, comp, result.?)) {
-        s.gpa.free(result.?);
-        result = null;
-    }
-    px.* = x;
-    py.* = y;
-    var req_comp = req_comp_in;
-    if (req_comp == 0) req_comp = comp.*;
-    if (result) |r| return s.convertFormat(r, 4, req_comp, @intCast(x), @intCast(y));
-    // The C passes the null buffer of a failed core load on to
-    // `stbi__convert_format`. With `req_comp` 4 that returns null; with a
-    // combination it has no case for it fails "unsupported" once there is a
-    // row; with one it has, it returns an empty image when there are no
-    // pixels and otherwise **reads through null** -- upstream crashes on a
-    // truncated PIC at the helper's `req_comp` 3. Here that case fails.
-    if (req_comp == 4) return null;
-    const good = s.mallocMad3(req_comp, x, y, 0) orelse return s.errpuc("outofmem");
-    if (y > 0 and !validCombo(4 * 8 + req_comp)) {
-        s.gpa.free(good);
-        return s.errpuc("unsupported");
-    }
-    if (x == 0 or y == 0) return good;
-    s.gpa.free(good);
-    return null;
-}
-
-/// Ports `stbi__gif_lzw` (stb_image.h:6558 @b1b770d90).
-const GifLzw = struct { prefix: i16 = 0, first: u8 = 0, suffix: u8 = 0 };
-
-/// Ports `stbi__gif` (stb_image.h:6578 @b1b770d90).
+/// Ports `stbi__gif` (stb_image.h:6359 @171527522).
 const Gif = struct {
     w: c_int = 0,
     h: c_int = 0,
     out: ?[]u8 = null, // output buffer (always 4 components)
-    background: ?[]u8 = null, // The current "background" as far as a gif is concerned
-    history: ?[]u8 = null,
     flags: c_int = 0,
     bgindex: c_int = 0,
     ratio: c_int = 0,
     transparent: c_int = 0,
     eflags: c_int = 0,
-    pal: [256][4]u8 = @splat(@splat(0)),
-    lpal: [256][4]u8 = @splat(@splat(0)),
-    codes: [8192]GifLzw = @splat(.{}),
     /// `color_table`: the local palette or the global one.
     use_lpal: bool = false,
     parse: c_int = 0,
@@ -3838,13 +3993,17 @@ const Gif = struct {
     cur_y: c_int = 0,
     line_size: c_int = 0,
     delay: c_int = 0,
+    suffix: [4096 + 1]u8 = @splat(0), // one extra slot as sentinel
+    prefix: [4096 + 1]u16 = @splat(0), // one extra slot as sentinel
+    pal: [256][3]u8 = @splat(@splat(0)),
+    lpal: [256][3]u8 = @splat(@splat(0)),
 
-    fn colorTable(g: *Gif) *[256][4]u8 {
+    fn colorTable(g: *Gif) *[256][3]u8 {
         return if (g.use_lpal) &g.lpal else &g.pal;
     }
 };
 
-/// Ports `stbi__gif_test_raw` and `stbi__gif_test` (stb_image.h:6580, 6590 @b1b770d90).
+/// Ports `stbi__gif_test_raw` and `stbi__gif_test` (stb_image.h:6361, 6371 @171527522).
 fn gifTestImpl(s: *Context) bool {
     const r = blk: {
         if (s.get8() != 'G' or s.get8() != 'I' or s.get8() != 'F' or s.get8() != '8') break :blk false;
@@ -3857,18 +4016,17 @@ fn gifTestImpl(s: *Context) bool {
     return r;
 }
 
-/// Ports `stbi__gif_parse_colortable` (stb_image.h:6597 @b1b770d90).
-fn gifParseColortable(s: *Context, pal: *[256][4]u8, num_entries: c_int, transp: c_int) void {
+/// Ports `stbi__gif_parse_colortable` (stb_image.h:6378 @171527522).
+fn gifParseColortable(s: *Context, pal: *[256][3]u8, num_entries: c_int) void {
     for (0..@intCast(num_entries)) |i| {
-        pal[i][2] = s.get8();
-        pal[i][1] = s.get8();
         pal[i][0] = s.get8();
-        pal[i][3] = if (transp == @as(c_int, @intCast(i))) 0 else 255;
+        pal[i][1] = s.get8();
+        pal[i][2] = s.get8();
     }
 }
 
-/// Ports `stbi__gif_header` (stb_image.h:6608 @b1b770d90), not for info.
-fn gifHeader(s: *Context, g: *Gif, comp: *c_int) bool {
+/// Ports `stbi__gif_header` (stb_image.h:6388 @171527522).
+fn gifHeader(s: *Context, g: *Gif, comp: ?*c_int, is_info: bool) bool {
     if (s.get8() != 'G' or s.get8() != 'I' or s.get8() != 'F' or s.get8() != '8') return s.err("not GIF") != 0;
 
     const version = s.get8();
@@ -3883,63 +4041,39 @@ fn gifHeader(s: *Context, g: *Gif, comp: *c_int) bool {
     g.ratio = s.get8();
     g.transparent = -1;
 
-    if (g.w > max_dimensions) return s.err("too large") != 0;
-    if (g.h > max_dimensions) return s.err("too large") != 0;
+    if (g.w > max_dimensions or g.h > max_dimensions) return s.err("too large") != 0;
+    if (g.w == 0 or g.h == 0) return s.err("zero pixels") != 0;
 
-    comp.* = 4; // can't actually tell whether it's 3 or 4 until we parse the comments
+    if (comp) |p| p.* = 4; // can't actually tell whether it's 3 or 4 until we parse the comments
 
-    if (g.flags & 0x80 != 0) gifParseColortable(s, &g.pal, @as(c_int, 2) << @intCast(g.flags & 7), -1);
+    if (is_info) return true;
+
+    if (g.flags & 0x80 != 0) {
+        gifParseColortable(s, &g.pal, @as(c_int, 2) << @intCast(g.flags & 7));
+    } else {
+        g.bgindex = -1; // no global color table -> bg color ignored
+    }
     return true;
 }
 
-/// Ports `stbi__out_gif_code` (stb_image.h:6654 @b1b770d90), with the
-/// prefix recursion as a loop over a stack of codes.
-fn outGifCode(g: *Gif, code_in: u16) void {
-    var stack: [8192]u16 = undefined;
-    var n: usize = 0;
-    var code = code_in;
-    // recurse to decode the prefixes, since the linked-list is backwards
-    while (true) {
-        stack[n] = code;
-        n += 1;
-        const prefix = g.codes[code].prefix;
-        if (prefix < 0) break;
-        code = @intCast(prefix);
+/// Ports `stbi__gif_info_raw` (stb_image.h:6423 @171527522).
+fn gifInfoRaw(s: *Context, x: ?*c_int, y: ?*c_int, comp: ?*c_int) bool {
+    const g = s.gpa.create(Gif) catch return s.err("outofmem") != 0;
+    defer s.gpa.destroy(g);
+    g.* = .{};
+    if (!gifHeader(s, g, comp, true)) {
+        s.rewind();
+        return false;
     }
-    const ct = g.colorTable();
-    while (n > 0) {
-        n -= 1;
-        const c_code = stack[n];
-        if (g.cur_y >= g.max_y) continue;
-
-        const idx: usize = @intCast(g.cur_x + g.cur_y);
-        const p = g.out.?[idx..];
-        g.history.?[idx / 4] = 1;
-
-        const c = &ct[g.codes[c_code].suffix];
-        if (c[3] > 128) { // don't render transparent pixels;
-            p[0] = c[2];
-            p[1] = c[1];
-            p[2] = c[0];
-            p[3] = c[3];
-        }
-        g.cur_x += 4;
-
-        if (g.cur_x >= g.max_x) {
-            g.cur_x = g.start_x;
-            g.cur_y += g.step;
-
-            while (g.cur_y >= g.max_y and g.parse > 0) {
-                g.step = (@as(c_int, 1) << @intCast(g.parse)) * g.line_size;
-                g.cur_y = g.start_y + (g.step >> 1);
-                g.parse -= 1;
-            }
-        }
-    }
+    if (x) |p| p.* = g.w;
+    if (y) |p| p.* = g.h;
+    return true;
 }
 
-/// Ports `stbi__process_gif_raster` (stb_image.h:6691 @b1b770d90).
+/// Ports `stbi__process_gif_raster` (stb_image.h:6438 @171527522). Return:
+/// false where the C returns null.
 fn processGifRaster(s: *Context, g: *Gif) bool {
+    var revbuf: [4096]u8 = undefined;
     const lzw_cs = s.get8();
     if (lzw_cs > 12) return false;
     const clear: c_int = @as(c_int, 1) << @intCast(lzw_cs);
@@ -3949,9 +4083,8 @@ fn processGifRaster(s: *Context, g: *Gif) bool {
     var bits: c_int = 0;
     var valid_bits: c_int = 0;
     for (0..@intCast(clear)) |init_code| {
-        g.codes[init_code].prefix = -1;
-        g.codes[init_code].first = @truncate(init_code);
-        g.codes[init_code].suffix = @truncate(init_code);
+        g.prefix[init_code] = 0;
+        g.suffix[init_code] = @truncate(init_code);
     }
 
     // support no starting clear code
@@ -3960,7 +4093,7 @@ fn processGifRaster(s: *Context, g: *Gif) bool {
 
     var len: c_int = 0;
     while (true) {
-        if (valid_bits < codesize) {
+        while (valid_bits < codesize) {
             if (len == 0) {
                 len = s.get8(); // start new block
                 if (len == 0) return true;
@@ -3968,66 +4101,104 @@ fn processGifRaster(s: *Context, g: *Gif) bool {
             len -= 1;
             bits |= @as(c_int, s.get8()) << @intCast(valid_bits);
             valid_bits += 8;
-        } else {
-            const code = bits & codemask;
-            bits >>= @intCast(codesize);
-            valid_bits -= codesize;
-            if (code == clear) { // clear code
-                codesize = lzw_cs + 1;
-                codemask = (@as(c_int, 1) << @intCast(codesize)) - 1;
-                avail = clear + 2;
-                oldcode = -1;
-                first = false;
-            } else if (code == clear + 1) { // end of stream code
+        }
+
+        const code = bits & codemask;
+        bits >>= @intCast(codesize);
+        valid_bits -= codesize;
+        if (code == clear) { // clear code
+            codesize = lzw_cs + 1;
+            codemask = (@as(c_int, 1) << @intCast(codesize)) - 1;
+            avail = clear + 2;
+            oldcode = -1;
+            first = false;
+        } else if (code == clear + 1) { // end of stream code
+            s.skip(len);
+            while (true) {
+                len = s.get8();
+                if (len <= 0) break;
                 s.skip(len);
-                while (true) {
-                    len = s.get8();
-                    if (len <= 0) break;
-                    s.skip(len);
-                }
-                return true;
-            } else if (code <= avail) {
-                if (first) return s.err("no clear code") != 0;
-
-                if (oldcode >= 0) {
-                    const p = &g.codes[@intCast(avail)];
-                    avail += 1;
-                    if (avail > 8192) return s.err("too many codes") != 0;
-
-                    p.prefix = @intCast(oldcode);
-                    p.first = g.codes[@intCast(oldcode)].first;
-                    p.suffix = if (code == avail) p.first else g.codes[@intCast(code)].first;
-                } else if (code == avail) return s.err("illegal code in raster") != 0;
-
-                outGifCode(g, @intCast(code));
-
-                if ((avail & codemask) == 0 and avail <= 0x0FFF) {
-                    codesize += 1;
-                    codemask = (@as(c_int, 1) << @intCast(codesize)) - 1;
-                }
-
-                oldcode = code;
-            } else {
-                return s.err("illegal code in raster") != 0;
             }
+            return true;
+        } else if (code <= avail) {
+            if (first) return s.err("no clear code") != 0;
+
+            var revind: usize = 4096;
+            var cur: c_int = code;
+            if (code == avail) { // self-reference case
+                if (oldcode < 0) return s.err("illegal code in raster") != 0;
+                // chase oldcode to find its first character
+                cur = oldcode;
+                while (cur >= clear) cur = g.prefix[@intCast(cur)];
+                // add the first character at the end of revbuf; consumes 1 slot
+                revind -= 1;
+                revbuf[revind] = @truncate(@as(c_uint, @bitCast(cur)));
+                cur = oldcode;
+            }
+            // walk linked list of prefixes to emit bytes in reverse order to revbuf
+            while (cur >= clear) : (cur = g.prefix[@intCast(cur)]) {
+                revind -= 1;
+                revbuf[revind] = g.suffix[@intCast(cur)];
+            }
+
+            // one final slot in revbuf: still guaranteed to be <=4096 bytes, so revind >= 0 at the end
+            revind -= 1;
+            revbuf[revind] = @truncate(@as(c_uint, @bitCast(cur)));
+            if (oldcode >= 0) {
+                g.prefix[@intCast(avail)] = @truncate(@as(c_uint, @bitCast(oldcode)));
+                g.suffix[@intCast(avail)] = @truncate(@as(c_uint, @bitCast(cur)));
+                if (avail < 4096) { // increment avail unless dict is already full
+                    avail += 1;
+                    if (avail > codemask and avail < 4096) {
+                        codesize += 1;
+                        codemask = (@as(c_int, 1) << @intCast(codesize)) - 1;
+                    }
+                }
+            }
+            oldcode = code;
+
+            // turn decoded bytes into pixels
+            const ct = g.colorTable();
+            while (revind < 4096 and g.cur_y < g.max_y) : (revind += 1) {
+                const col = revbuf[revind];
+                if (col != g.transparent) {
+                    const c = &ct[col];
+                    const p = g.out.?[@intCast(g.cur_x + g.cur_y)..];
+                    p[0] = c[0];
+                    p[1] = c[1];
+                    p[2] = c[2];
+                    p[3] = 255;
+                }
+                g.cur_x += 4;
+
+                if (g.cur_x >= g.max_x) {
+                    g.cur_x = g.start_x;
+                    g.cur_y += g.step;
+
+                    while (g.cur_y >= g.max_y and g.parse > 0) {
+                        g.step = (@as(c_int, 1) << @intCast(g.parse)) * g.line_size;
+                        g.cur_y = g.start_y + (g.step >> 1);
+                        g.parse -= 1;
+                    }
+                }
+            }
+        } else {
+            return s.err("illegal code in raster") != 0;
         }
     }
 }
 
-/// Ports `stbi__gif_load_next` (stb_image.h:6778 @b1b770d90), for the first
+/// Ports `stbi__gif_load_next` (stb_image.h:6565 @171527522), for the first
 /// frame. Return: `.frame`, `.end` for the stream's terminator, or `.fail`.
 fn gifLoadFirst(s: *Context, g: *Gif, comp: *c_int) enum { frame, end, fail } {
     // on first frame, any non-written pixels get the background colour (non-transparent)
-    if (!gifHeader(s, g, comp)) return .fail; // stbi__g_failure_reason set by stbi__gif_header
+    if (!gifHeader(s, g, comp, false)) return .fail; // stbi__g_failure_reason set by stbi__gif_header
     if (!mad3sizesValid(4, g.w, g.h, 0)) {
         _ = s.err("too large");
         return .fail;
     }
-    const pcount: usize = @intCast(g.w * g.h);
-    g.out = s.alloc(4 * pcount);
-    g.background = s.alloc(4 * pcount);
-    g.history = s.alloc(pcount);
-    if (g.out == null or g.background == null or g.history == null) {
+    g.out = s.alloc(@intCast(4 * g.w * g.h)); // clear to transparent
+    if (g.out == null) {
         _ = s.err("outofmem");
         return .fail;
     }
@@ -4070,7 +4241,7 @@ fn gifLoadFirst(s: *Context, g: *Gif, comp: *c_int) enum { frame, end, fail } {
                 }
 
                 if (g.lflags & 0x80 != 0) {
-                    gifParseColortable(s, &g.lpal, @as(c_int, 2) << @intCast(g.lflags & 7), if (g.eflags & 0x01 != 0) g.transparent else -1);
+                    gifParseColortable(s, &g.lpal, @as(c_int, 2) << @intCast(g.lflags & 7));
                     g.use_lpal = true;
                 } else if (g.flags & 0x80 != 0) {
                     g.use_lpal = false;
@@ -4079,20 +4250,15 @@ fn gifLoadFirst(s: *Context, g: *Gif, comp: *c_int) enum { frame, end, fail } {
                     return .fail;
                 }
 
-                if (!processGifRaster(s, g)) return .fail;
-
-                // if this was the first frame,
-                if (g.bgindex > 0) {
-                    // if first frame, any pixel not drawn to gets the background color
-                    for (0..pcount) |pi| {
-                        if (g.history.?[pi] == 0) {
-                            const bg: usize = @intCast(g.bgindex);
-                            g.pal[bg][3] = 255; // just in case it was made transparent, undo that
-                            @memcpy(g.out.?[pi * 4 ..][0..4], &g.pal[bg]);
-                        }
-                    }
+                // if we have a background color set and no transparent color, first frame should clear to background
+                // first frame needs to initialize the image
+                if (g.bgindex >= 0 and g.transparent < 0) {
+                    var bg: [4]u8 = .{ 0, 0, 0, 255 };
+                    for (0..3) |k| bg[k] = g.pal[@intCast(g.bgindex)][k];
+                    for (0..@intCast(g.h * g.line_size)) |k| g.out.?[k] = bg[k & 3];
                 }
-                return .frame;
+
+                return if (processGifRaster(s, g)) .frame else .fail;
             },
             0x21 => { // Comment Extension.
                 const ext = s.get8();
@@ -4102,16 +4268,8 @@ fn gifLoadFirst(s: *Context, g: *Gif, comp: *c_int) enum { frame, end, fail } {
                         g.eflags = s.get8();
                         g.delay = 10 * s.get16le(); // delay - 1/100th of a second, saving as 1/1000ths.
 
-                        // unset old transparent
-                        if (g.transparent >= 0) g.pal[@intCast(g.transparent)][3] = 255;
-                        if (g.eflags & 0x01 != 0) {
-                            g.transparent = s.get8();
-                            if (g.transparent >= 0) g.pal[@intCast(g.transparent)][3] = 0;
-                        } else {
-                            // don't need transparent
-                            s.skip(1);
-                            g.transparent = -1;
-                        }
+                        g.transparent = s.get8();
+                        if ((g.eflags & 0x01) == 0) g.transparent = -1;
                     } else {
                         s.skip(len);
                         continue;
@@ -4132,13 +4290,11 @@ fn gifLoadFirst(s: *Context, g: *Gif, comp: *c_int) enum { frame, end, fail } {
     }
 }
 
-/// Ports `stbi__gif_load` (stb_image.h:7048 @b1b770d90).
+/// Ports `stbi__gif_load` (stb_image.h:6822 @171527522).
 fn gifLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int) ?[]u8 {
     const g = s.gpa.create(Gif) catch return s.errpuc("outofmem");
     defer s.gpa.destroy(g);
     g.* = .{};
-    defer s.free(g.history);
-    defer s.free(g.background);
 
     var u: ?[]u8 = null;
     if (gifLoadFirst(s, g, comp) == .frame) {
@@ -4156,7 +4312,16 @@ fn gifLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int)
     return u;
 }
 
-/// Ports `stbi__hdr_test_core` and `stbi__hdr_test` (stb_image.h:7087, 7097 @b1b770d90).
+/// Ports `stbi__gif_info` (stb_image.h:6852 @171527522).
+fn gifInfo(s: *Context, res: *InfoRes) bool {
+    if (gifInfoRaw(s, &res.x, &res.y, &res.comp)) {
+        res.type = .gif;
+        return true;
+    }
+    return false;
+}
+
+/// Ports `stbi__hdr_test_core` and `stbi__hdr_test` (stb_image.h:6866, 6876 @171527522).
 fn hdrTestImpl(s: *Context) bool {
     const sigs = [_][]const u8{ "#?RADIANCE\n", "#?RGBE\n" };
     for (sigs) |sig| {
@@ -4175,7 +4340,7 @@ fn hdrTestImpl(s: *Context) bool {
 
 const hdr_buflen = 1024;
 
-/// Ports `stbi__hdr_gettoken` (stb_image.h:7109 @b1b770d90). Return: the
+/// Ports `stbi__hdr_gettoken` (stb_image.h:6888 @171527522). Return: the
 /// token, borrowed from `buffer`.
 fn hdrGettoken(z: *Context, buffer: *[hdr_buflen]u8) []const u8 {
     var len: usize = 0;
@@ -4197,41 +4362,94 @@ fn hdrGettoken(z: *Context, buffer: *[hdr_buflen]u8) []const u8 {
     return buffer[0 .. std.mem.indexOfScalar(u8, buffer[0..len], 0) orelse len];
 }
 
-/// Ports `stbi__hdr_convert` (stb_image.h:7131 @b1b770d90).
-fn hdrConvert(output: []f32, input: *const [4]u8, req_comp: c_int) void {
-    if (input[3] != 0) {
-        // Exponent
-        const f1 = stdlib.libm.ldexpf(1.0, @as(c_int, input[3]) - (128 + 8));
-        if (req_comp <= 2) {
-            output[0] = @as(f32, @floatFromInt(@as(c_int, input[0]) + input[1] + input[2])) * f1 / 3;
-        } else {
-            output[0] = @as(f32, @floatFromInt(input[0])) * f1;
-            output[1] = @as(f32, @floatFromInt(input[1])) * f1;
-            output[2] = @as(f32, @floatFromInt(input[2])) * f1;
-        }
-        if (req_comp == 2) output[1] = 1;
-        if (req_comp == 4) output[3] = 1;
-    } else {
-        switch (req_comp) {
-            4 => {
-                output[3] = 1;
-                output[0] = 0;
-                output[1] = 0;
-                output[2] = 0;
-            },
-            3 => {
-                output[0] = 0;
-                output[1] = 0;
-                output[2] = 0;
-            },
-            2 => {
-                output[1] = 1;
-                output[0] = 0;
-            },
-            1 => output[0] = 0,
-            else => {},
-        }
+/// Ports `stbi__hdr_makelut` (stb_image.h:6910 @171527522): the scale of
+/// each exponent, with the grayscale `/3` folded in.
+fn hdrMakelut(explut: *[256]f32, req_comp: c_int) void {
+    explut[0] = 0.0; // exponent 0 always gives 0.0f
+    for (1..256) |k| {
+        // `ldexp` of a power of two is exact, as is its narrowing (subnormal included)
+        explut[k] = @floatCast(std.math.ldexp(@as(f64, 1.0), @as(i32, @intCast(k)) - (128 + 8)));
+        // when req_comp <= 2, we convert to grayscale instead by averaging the three channels;
+        // fold the /3 into the scale factor
+        if (req_comp <= 2) explut[k] /= 3.0;
     }
+}
+
+/// Ports `stbi__hdr_convert` (stb_image.h:6923 @171527522).
+fn hdrConvert(output: []f32, input: *const [4]u8, req_comp: c_int, explut: *const [256]f32) void {
+    const scale = explut[input[3]];
+    if (req_comp <= 2) {
+        output[0] = (@as(f32, @floatFromInt(@as(c_int, input[0]) + input[1] + input[2])) + 1.5) * scale;
+        if (req_comp == 2) output[1] = 1;
+    } else {
+        output[0] = (@as(f32, @floatFromInt(input[0])) + 0.5) * scale;
+        output[1] = (@as(f32, @floatFromInt(input[1])) + 0.5) * scale;
+        output[2] = (@as(f32, @floatFromInt(input[2])) + 0.5) * scale;
+        if (req_comp == 4) output[3] = 1;
+    }
+}
+
+/// Ports `stbi__hdr_load_pixels` (stb_image.h:6937 @171527522).
+fn hdrLoadPixels(s: *Context, hdr_data: []f32, width: c_int, height: c_int, req_comp: c_int, isrle_in: bool, scanline: ?[]u8) bool {
+    var isrle = isrle_in;
+    var rgbe: [4]u8 = undefined;
+    var explut: [256]f32 = undefined;
+    const wu: usize = @intCast(width);
+    const rc: usize = @intCast(req_comp);
+
+    hdrMakelut(&explut, req_comp);
+
+    // image data is stored as some number of scanlines
+    for (0..@intCast(height)) |y| {
+        rgbe[0] = s.get8();
+        rgbe[1] = s.get8();
+        rgbe[2] = s.get8();
+        rgbe[3] = s.get8();
+        if (!isrle or rgbe[0] != 2 or rgbe[1] != 2 or (rgbe[2] & 0x80) != 0) {
+            // data is not RLE, this was the first pixel
+            isrle = false;
+            var x: usize = 0;
+            while (true) {
+                hdrConvert(hdr_data[(y * wu + x) * rc ..], &rgbe, req_comp, &explut);
+                x += 1;
+                if (x >= wu) break;
+                rgbe[0] = s.get8();
+                rgbe[1] = s.get8();
+                rgbe[2] = s.get8();
+                rgbe[3] = s.get8();
+            }
+            continue;
+        }
+        if (((@as(c_int, rgbe[2]) << 8) | rgbe[3]) != width) return s.err("invalid decoded scanline length") != 0;
+
+        const sl = scanline.?;
+        for (0..4) |k| {
+            var x: c_int = 0;
+            while (x < width) {
+                var count = s.get8();
+                if (count > 128) {
+                    // Run
+                    const value = s.get8();
+                    count -= 128;
+                    if (count == 0 or width - x < count) return s.err("corrupt") != 0;
+                    while (count > 0) : (count -= 1) {
+                        sl[@as(usize, @intCast(x)) * 4 + k] = value;
+                        x += 1;
+                    }
+                } else {
+                    // Dump
+                    if (count == 0 or width - x < count) return s.err("corrupt") != 0;
+                    while (count > 0) : (count -= 1) {
+                        sl[@as(usize, @intCast(x)) * 4 + k] = s.get8();
+                        x += 1;
+                    }
+                }
+            }
+        }
+        for (0..wu) |x| hdrConvert(hdr_data[(y * wu + x) * rc ..], sl[x * 4 ..][0..4], req_comp, &explut);
+    }
+
+    return true;
 }
 
 /// `strtol(token, &end, 10)` truncated to `int`, as the C uses it.
@@ -4262,10 +4480,15 @@ fn strtolInt(tok: []const u8, end: *usize) c_int {
     return @truncate(r);
 }
 
-/// Ports `stbi__hdr_load` (stb_image.h:7158 @b1b770d90).
+/// Ports `stbi__hdr_load` (stb_image.h:6999 @171527522).
 fn hdrLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp_in: c_int) ?[]f32 {
     var buffer: [hdr_buflen]u8 = undefined;
     var valid = false;
+
+    if (req_comp_in < 0 or req_comp_in > 4) {
+        s.failure = "bad req_comp";
+        return null;
+    }
 
     // Check identifier
     const header_token = hdrGettoken(s, &buffer);
@@ -4304,12 +4527,8 @@ fn hdrLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp_in: c_i
     token = token[3..];
     const width = strtolInt(token, &end);
 
-    if (height > max_dimensions) {
-        s.failure = "too large";
-        return null;
-    }
-    if (width > max_dimensions) {
-        s.failure = "too large";
+    if (width <= 0 or width > max_dimensions or height <= 0 or height > max_dimensions) {
+        s.failure = "invalid size";
         return null;
     }
 
@@ -4325,127 +4544,49 @@ fn hdrLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp_in: c_i
     }
 
     // Read data
-    const rc: usize = @intCast(req_comp);
-    const n: usize = @as(usize, @intCast(width)) * @as(usize, @intCast(height)) * rc;
+    const n: usize = @as(usize, @intCast(width)) * @as(usize, @intCast(height)) * @as(usize, @intCast(req_comp));
     const hdr_data = s.gpa.alloc(f32, n) catch {
         s.failure = "outofmem";
         return null;
     };
     @memset(hdr_data, 0);
-    const wu: usize = @intCast(width);
-    const hu: usize = @intCast(height);
 
-    // Load image data
-    // image data is stored as some number of sca
-    var flat_from: ?struct { j: usize, i: usize } = null;
-    if (width < 8 or width >= 32768) {
-        flat_from = .{ .j = 0, .i = 0 };
-    } else {
-        // Read RLE-encoded data
-        var scanline: ?[]u8 = null;
-        defer s.free(scanline);
-
-        var j: usize = 0;
-        rle: while (j < hu) : (j += 1) {
-            const c1 = s.get8();
-            const c2 = s.get8();
-            var len: c_int = s.get8();
-            if (c1 != 2 or c2 != 2 or (len & 0x80) != 0) {
-                // not run-length encoded, so we have to actually use THIS data as a decoded
-                // pixel (note this can't be a valid pixel--one of RGB must be >= 128)
-                const rgbe = [4]u8{ c1, c2, @intCast(len), s.get8() };
-                hdrConvert(hdr_data, &rgbe, req_comp);
-                flat_from = .{ .j = 0, .i = 1 };
-                break :rle; // yes, this makes no sense
-            }
-            len <<= 8;
-            len |= s.get8();
-            if (len != width) {
-                s.gpa.free(hdr_data);
-                s.failure = "invalid decoded scanline length";
-                return null;
-            }
-            if (scanline == null) {
-                scanline = s.mallocMad2(width, 4, 0) orelse {
-                    s.gpa.free(hdr_data);
-                    s.failure = "outofmem";
-                    return null;
-                };
-            }
-            const sl = scanline.?;
-
-            for (0..4) |k| {
-                var i: usize = 0;
-                while (true) {
-                    const nleft: c_int = width - @as(c_int, @intCast(i));
-                    if (nleft <= 0) break;
-                    var count = s.get8();
-                    if (count > 128) {
-                        // Run
-                        const value = s.get8();
-                        count -= 128;
-                        if (count == 0 or count > nleft) {
-                            s.gpa.free(hdr_data);
-                            s.failure = "corrupt";
-                            return null;
-                        }
-                        for (0..count) |_| {
-                            sl[i * 4 + k] = value;
-                            i += 1;
-                        }
-                    } else {
-                        // Dump
-                        if (count == 0 or count > nleft) {
-                            s.gpa.free(hdr_data);
-                            s.failure = "corrupt";
-                            return null;
-                        }
-                        for (0..count) |_| {
-                            sl[i * 4 + k] = s.get8();
-                            i += 1;
-                        }
-                    }
-                }
-            }
-            for (0..wu) |i| hdrConvert(hdr_data[(j * wu + i) * rc ..], sl[i * 4 ..][0..4], req_comp);
-        }
+    // for sizes where it's legal, assume RLE unless proven otherwise
+    const isrle = width >= 8 and width < 32768;
+    var scanline: ?[]u8 = null;
+    defer s.free(scanline);
+    if (isrle) {
+        scanline = s.mallocMad2(width, 4, 0) orelse {
+            s.gpa.free(hdr_data);
+            s.failure = "outofmem";
+            return null;
+        };
     }
-    if (flat_from) |start| {
-        // Read flat data
-        // A short read leaves `rgbe` holding what it held: the C's is an
-        // uninitialized local, which the reference harness meets on a
-        // zeroed stack (see `mtmd_decode_ref.cpp`), so the last pixel read
-        // repeats and the first is zero.
-        var rgbe: [4]u8 = .{ 0, 0, 0, 0 };
-        var col0 = start.i;
-        for (start.j..hu) |j| {
-            for (col0..wu) |i| {
-                if (!s.getn(&rgbe)) read_indeterminate = true;
-                hdrConvert(hdr_data[j * wu * rc + i * rc ..], &rgbe, req_comp);
-            }
-            col0 = 0;
-        }
+
+    if (!hdrLoadPixels(s, hdr_data, width, height, req_comp, isrle, scanline)) {
+        s.gpa.free(hdr_data);
+        return null;
     }
     return hdr_data;
 }
 
-/// Ports `stbi__pnm_test` (stb_image.h:7494 @b1b770d90).
+/// Ports `stbi__pnm_test` (stb_image.h:7194 @171527522).
 fn pnmTestImpl(s: *Context) bool {
     const p = s.get8();
     const t = s.get8();
-    if (p != 'P' or (t != '5' and t != '6')) {
+    if (p != 'P' or (t != '2' and t != '3' and t != '5' and t != '6')) {
         s.rewind();
         return false;
     }
     return true;
 }
 
-/// Ports `stbi__pnm_isspace` (stb_image.h:7543 @b1b770d90).
+/// Ports `stbi__pnm_isspace` (stb_image.h:7206 @171527522).
 fn pnmIsspace(c: u8) bool {
     return c == ' ' or c == '\t' or c == '\n' or c == 0x0b or c == 0x0c or c == '\r';
 }
 
-/// Ports `stbi__pnm_skip_whitespace` (stb_image.h:7548 @b1b770d90).
+/// Ports `stbi__pnm_skip_whitespace` (stb_image.h:7211 @171527522).
 fn pnmSkipWhitespace(s: *Context, c: *u8) void {
     while (true) {
         while (!s.atEof() and pnmIsspace(c.*)) c.* = s.get8();
@@ -4456,7 +4597,7 @@ fn pnmSkipWhitespace(s: *Context, c: *u8) void {
     }
 }
 
-/// Ports `stbi__pnm_getinteger` (stb_image.h:7567 @b1b770d90). `char` is
+/// Ports `stbi__pnm_getinteger` (stb_image.h:7225 @171527522). `char` is
 /// signed on Apple aarch64 and x86, unsigned on aarch64 Linux; the
 /// comparison `*c > '7'` only differs for bytes 0x80 and up, which are
 /// above '7' unsigned and below it signed.
@@ -4475,19 +4616,22 @@ fn pnmGetinteger(s: *Context, c: *u8) c_int {
 
 const char_signed = @typeInfo(c_char).int.signedness == .signed;
 
-/// Ports `stbi__pnm_info` (stb_image.h:7581 @b1b770d90).
-fn pnmInfo(s: *Context, x: *c_int, y: *c_int, comp: *c_int) c_int {
+/// Ports `stbi__pnm_info_internal` (stb_image.h:7239 @171527522). Return:
+/// the bits per value, 8 or 16, or 0 on failure.
+fn pnmInfoInternal(s: *Context, x: *c_int, y: *c_int, comp: *c_int, maxv: *c_int, isascii: *bool) c_int {
     s.rewind();
+    isascii.* = false;
 
     // Get identifier
     const p = s.get8();
     const t = s.get8();
-    if (p != 'P' or (t != '5' and t != '6')) {
+    if (p != 'P' or (t != '2' and t != '3' and t != '5' and t != '6')) {
         s.rewind();
         return 0;
     }
 
-    comp.* = if (t == '6') 3 else 1; // '5' is 1-component .pgm; '6' is 3-component .ppm
+    comp.* = if (t == '3' or t == '6') 3 else 1; // '2'/'5' is 1-component .pgm; '3'/'6' is 3-component .ppm
+    isascii.* = t == '2' or t == '3';
 
     var c = s.get8();
     pnmSkipWhitespace(s, &c);
@@ -4500,18 +4644,22 @@ fn pnmInfo(s: *Context, x: *c_int, y: *c_int, comp: *c_int) c_int {
     if (y.* == 0) return s.err("invalid width");
     pnmSkipWhitespace(s, &c);
 
-    const maxv = pnmGetinteger(s, &c); // read max value
-    if (maxv > 65535) return s.err("max value > 65535");
-    if (maxv > 255) return 16;
+    maxv.* = pnmGetinteger(s, &c); // read max value
+    if (maxv.* == 0) return s.err("invalid maxv");
+    if (maxv.* > 65535) return s.err("max value > 65535");
+    if (maxv.* > 255) return 16;
     return 8;
 }
 
-/// Ports `stbi__pnm_load` (stb_image.h:7506 @b1b770d90).
+/// Ports `stbi__pnm_load` (stb_image.h:7287 @171527522). 16-bit values
+/// leave it in native order: the file's big-endian samples are swapped.
 fn pnmLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int, bits: *c_int) ?[]u8 {
     var ix: c_int = 0;
     var iy: c_int = 0;
     var in_: c_int = 0;
-    bits.* = pnmInfo(s, &ix, &iy, &in_);
+    var maxv: c_int = 0;
+    var isascii = false;
+    bits.* = pnmInfoInternal(s, &ix, &iy, &in_, &maxv, &isascii);
     s.img_x = @bitCast(ix);
     s.img_y = @bitCast(iy);
     s.img_n = in_;
@@ -4524,27 +4672,76 @@ fn pnmLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int,
     y.* = @bitCast(s.img_y);
     comp.* = s.img_n;
 
-    const bpc = @divTrunc(bits.*, 8);
-    if (!mad4sizesValid(s.img_n, @bitCast(s.img_x), @bitCast(s.img_y), bpc, 0)) return s.errpuc("too large");
+    const bpv = @divTrunc(bits.*, 8); // bytes per value
 
-    const out = s.mallocMad4(s.img_n, @bitCast(s.img_x), @bitCast(s.img_y), bpc, 0) orelse return s.errpuc("outofmem");
-    if (!s.getn(out)) {
-        s.gpa.free(out);
-        return s.errpuc("bad PNM");
+    if (!mad4sizesValid(s.img_n, @bitCast(s.img_x), @bitCast(s.img_y), bpv, 0)) return s.errpuc("too large");
+
+    const out = s.mallocMad4(s.img_n, @bitCast(s.img_x), @bitCast(s.img_y), bpv, 0) orelse return s.errpuc("outofmem");
+    const nvals: usize = @as(usize, @intCast(s.img_n)) * s.img_x * s.img_y;
+    if (!isascii) {
+        if (!s.getn(out)) {
+            s.gpa.free(out);
+            return s.errpuc("bad PNM");
+        }
+    } else {
+        var c = s.get8();
+        for (0..nvals) |i| {
+            pnmSkipWhitespace(s, &c);
+            var val = pnmGetinteger(s, &c);
+            if (val < 0) {
+                s.gpa.free(out);
+                return null; // error already set
+            }
+            if (val > maxv) val = maxv - 1;
+            if (bpv == 1) {
+                out[i] = @truncate(@as(c_uint, @bitCast(val)));
+            } else {
+                out[i * 2 + 0] = @truncate(@as(c_uint, @bitCast(val >> 8))); // BE to match binary reader, fixed up below
+                out[i * 2 + 1] = @truncate(@as(c_uint, @bitCast(val)));
+            }
+        }
+    }
+
+    // expected_maxv conversion
+    const expected_maxv: c_int = if (bpv == 1) 255 else 65535;
+    if (bpv == 2) {
+        for (0..nvals) |i| {
+            var val: u32 = (@as(u32, out[i * 2 + 0]) << 8) + out[i * 2 + 1]; // BE
+            if (maxv != expected_maxv) {
+                if (val >= @as(u32, @bitCast(maxv))) val = @bitCast(maxv - 1);
+                val = (val *% @as(u32, @bitCast(expected_maxv))) / @as(u32, @bitCast(maxv));
+            }
+            wr16(out, i, @truncate(val));
+        }
+    } else if (maxv != expected_maxv) {
+        for (0..nvals) |i| {
+            var val: c_int = out[i];
+            if (val >= maxv) val = maxv - 1;
+            out[i] = @truncate(@as(c_uint, @bitCast(@divTrunc(val * expected_maxv, maxv))));
+        }
     }
 
     if (req_comp != 0 and req_comp != s.img_n) {
-        if (bits.* == 16) {
-            // the file's samples are big-endian and stb converts them as
-            // native, unswapped: the bytes pass through untouched
-            return s.convertFormat16(out, s.img_n, req_comp, s.img_x, s.img_y);
-        }
+        if (bpv == 2) return s.convertFormat16(out, s.img_n, req_comp, s.img_x, s.img_y);
         return s.convertFormat(out, s.img_n, req_comp, s.img_x, s.img_y);
     }
     return out;
 }
 
-/// Ports `stbi__jpeg_load` (stb_image.h:4028 @b1b770d90).
+/// Ports `stbi__pnm_info` (stb_image.h:7367 @171527522).
+fn pnmInfo(s: *Context, res: *InfoRes) bool {
+    var maxv: c_int = 0;
+    var isascii = false;
+    const bits = pnmInfoInternal(s, &res.x, &res.y, &res.comp, &maxv, &isascii);
+    if (bits != 0) {
+        res.type = .pnm;
+        res.is_16_bit = bits == 16;
+        return true;
+    }
+    return false;
+}
+
+/// Ports `stbi__jpeg_load` (stb_image.h:4095 @171527522).
 fn jpegLoadImpl(s: *Context, x: *c_int, y: *c_int, comp: *c_int, req_comp: c_int) ?[]u8 {
     const j = jpegNew(s) orelse return s.errpuc("outofmem");
     defer s.gpa.destroy(j);
@@ -4569,4 +4766,19 @@ test "a binary PPM decodes to its own bytes" {
     defer std.testing.allocator.free(r.ok.pixels);
     try std.testing.expectEqual(@as(c_int, 2), r.ok.x);
     try std.testing.expectEqualSlices(u8, "\x01\x02\x03\x04\x05\x06", r.ok.pixels);
+}
+
+test "stbi_info reads a PPM's header without decoding" {
+    const info = infoFromMemory(std.testing.allocator, "P6\n2 1\n255\n\x01\x02").?;
+    try std.testing.expectEqual(@as(c_int, 2), info.x);
+    try std.testing.expectEqual(@as(c_int, 1), info.y);
+    try std.testing.expectEqual(@as(c_int, 3), info.comp);
+    try std.testing.expect(infoFromMemory(std.testing.allocator, "hello, world") == null);
+}
+
+test "an ASCII PGM is rescaled to its max value" {
+    const r = loadFromMemory(std.testing.allocator, "P2\n3 1\n3\n0 1 3\n", 1);
+    defer std.testing.allocator.free(r.ok.pixels);
+    // 3 >= maxv clamps to maxv - 1, then * 255 / maxv
+    try std.testing.expectEqualSlices(u8, &.{ 0, 85, 170 }, r.ok.pixels);
 }

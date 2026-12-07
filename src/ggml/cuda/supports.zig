@@ -2,13 +2,13 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.0.0
-//! (`b1b770d90`): `ggml_backend_cuda_device_supports_op`, the CUDA arms
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.1.0
+//! (`171527522`): `ggml_backend_cuda_device_supports_op`, the CUDA arms
 //! (the `GGML_USE_MUSA` exclusions compile out; `GGML_CUDA_USE_CUB` is
 //! defined, so `ARGSORT` takes its CUB arm -- the shared-memory bound
 //! is the bitonic-only one -- and both it and `TOP_K`
 //! accept any row of at most `INT_MAX` elements).
-//! `GATED_DELTA_NET` has no `GGML_USE_MUSA` exclusion, and is `true` here.
+//! `GATED_DELTA_NET` has no `GGML_USE_MUSA` exclusion.
 //!
 //! `cuda-ops-diff` asks this and the reference the same question for every
 //! case it builds.
@@ -27,7 +27,7 @@ fn src(op: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *const ggml.impl.ggml_
 }
 
 /// `ggml_cuda_lightning_indexer_supported`; see `lightning_indexer.zig`.
-/// Ports `ggml_backend_cuda_device_supports_op` (ggml-cuda.cu:6195 @b1b770d90).
+/// Ports `ggml_backend_cuda_device_supports_op` (ggml-cuda.cu:6395 @171527522).
 /// The `F8_E4M3` type in `MUL_MAT`, `GET_ROWS`, `SET_ROWS` and
 /// `CPY`; `MUL_MAT`'s `src1` precision (`ggml_prec_get_src`) gates F32 and
 /// BF16 requests; `SSM_SCAN` takes `d_state == 64`; `ADD1` and
@@ -188,7 +188,7 @@ pub fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggm
             const s1 = src(op, 1).type;
             return (((t == ggml.impl.ggml_c.GGML_TYPE_F32 or t == ggml.impl.ggml_c.GGML_TYPE_F16 or t == ggml.impl.ggml_c.GGML_TYPE_BF16 or t == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 or
                 t == ggml.impl.ggml_c.GGML_TYPE_Q4_0 or t == ggml.impl.ggml_c.GGML_TYPE_Q4_1 or t == ggml.impl.ggml_c.GGML_TYPE_Q5_0 or
-                t == ggml.impl.ggml_c.GGML_TYPE_Q5_1 or t == ggml.impl.ggml_c.GGML_TYPE_Q8_0 or t == ggml.impl.ggml_c.GGML_TYPE_IQ4_NL) and s0 == ggml.impl.ggml_c.GGML_TYPE_F32) or
+                t == ggml.impl.ggml_c.GGML_TYPE_Q5_1 or t == ggml.impl.ggml_c.GGML_TYPE_Q8_0 or t == ggml.impl.ggml_c.GGML_TYPE_IQ4_NL) and (s0 == ggml.impl.ggml_c.GGML_TYPE_F32 or s0 == ggml.impl.ggml_c.GGML_TYPE_BF16)) or
                 (t == ggml.impl.ggml_c.GGML_TYPE_F16 and s0 == ggml.impl.ggml_c.GGML_TYPE_F16)) and
                 (s1 == ggml.impl.ggml_c.GGML_TYPE_I64 or s1 == ggml.impl.ggml_c.GGML_TYPE_I32);
         },
@@ -251,7 +251,9 @@ pub fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggm
                 op.type == t0 and ggml.types.ggml_is_contiguous(src(op, 0)) and ggml.types.ggml_is_contiguous(op);
         },
         ggml.impl.ggml_c.GGML_OP_SILU_BACK => return ggml.types.ggml_is_contiguous(src(op, 0)) and src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32,
-        ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_L2_NORM => return ggml.types.ggml_is_contiguous_rows(src(op, 0)),
+        ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_L2_NORM => return ggml.types.ggml_is_contiguous_rows(src(op, 0)),
+        ggml.impl.ggml_c.GGML_OP_RMS_NORM => return (src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_BF16) and op.type == src(op, 0).type and
+            ggml.types.ggml_is_contiguous_rows(src(op, 0)),
         ggml.impl.ggml_c.GGML_OP_RMS_NORM_BACK => return ggml.types.ggml_is_contiguous(src(op, 0)),
         ggml.impl.ggml_c.GGML_OP_NONE,
         ggml.impl.ggml_c.GGML_OP_RESHAPE,
@@ -267,7 +269,7 @@ pub fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggm
         => return true,
         ggml.impl.ggml_c.GGML_OP_SCALE => return (src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_BF16) and op.type == src(op, 0).type and
             ggml.types.ggml_is_contiguous_rows(src(op, 0)),
-        ggml.impl.ggml_c.GGML_OP_CLAMP => return ggml.types.ggml_is_contiguous_rows(src(op, 0)),
+        ggml.impl.ggml_c.GGML_OP_CLAMP => return ggml.types.ggml_is_contiguous_rows(src(op, 0)) and (src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16),
         ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_SUB, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_DIV => {
             if (src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_BF16 or src(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_BF16 or op.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
                 return src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_BF16 and op.type == ggml.impl.ggml_c.GGML_TYPE_BF16 and
@@ -297,7 +299,9 @@ pub fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggm
         ggml.impl.ggml_c.GGML_OP_CONT, ggml.impl.ggml_c.GGML_OP_SOFT_MAX => return true,
         ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK => return ggml.impl.getOpParamsF32(op, 1) == 0.0,
         ggml.impl.ggml_c.GGML_OP_ROLL => return src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32,
-        ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_ROPE_BACK => return src(op, 0).nb[0] == ggml.types.ggml_type_size(src(op, 0).type) and ggml.types.ggml_is_contiguous_2(src(op, 0)),
+        ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_ROPE_BACK => return (src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16 or src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_BF16) and
+            op.type == src(op, 0).type and
+            src(op, 0).nb[0] == ggml.types.ggml_type_size(src(op, 0).type) and ggml.types.ggml_is_contiguous_2(src(op, 0)),
         ggml.impl.ggml_c.GGML_OP_IM2COL, ggml.impl.ggml_c.GGML_OP_IM2COL_3D, ggml.impl.ggml_c.GGML_OP_CONV_2D => return ggml.types.ggml_is_contiguous(src(op, 0)) and ggml.types.ggml_is_contiguous(src(op, 1)),
         ggml.impl.ggml_c.GGML_OP_CONV_3D => return (src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16 or src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32) and
             src(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F32 and op.type == ggml.impl.ggml_c.GGML_TYPE_F32 and
@@ -316,12 +320,13 @@ pub fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggm
         ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D,
         ggml.impl.ggml_c.GGML_OP_ARANGE,
         ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING,
-        ggml.impl.ggml_c.GGML_OP_LEAKY_RELU,
+        => return true,
+        ggml.impl.ggml_c.GGML_OP_LEAKY_RELU => return src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16,
         ggml.impl.ggml_c.GGML_OP_RWKV_WKV6,
         ggml.impl.ggml_c.GGML_OP_GATED_LINEAR_ATTN,
         ggml.impl.ggml_c.GGML_OP_RWKV_WKV7,
         => return true,
-        ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET => return true,
+        ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET => return ggml.types.ggml_are_same_stride(src(op, 0), src(op, 1)),
         ggml.impl.ggml_c.GGML_OP_DSV4_HC_COMB => return src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 and src(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F32 and
             src(op, 2).type == ggml.impl.ggml_c.GGML_TYPE_F32 and op.type == ggml.impl.ggml_c.GGML_TYPE_F32,
         ggml.impl.ggml_c.GGML_OP_DSV4_HC_PRE => return src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 and src(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F32 and
@@ -336,11 +341,13 @@ pub fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggm
         ggml.impl.ggml_c.GGML_OP_FILL,
         ggml.impl.ggml_c.GGML_OP_CUMSUM,
         ggml.impl.ggml_c.GGML_OP_TRI,
-        ggml.impl.ggml_c.GGML_OP_DIAG,
-        ggml.impl.ggml_c.GGML_OP_SOLVE_TRI,
         => return true,
+        ggml.impl.ggml_c.GGML_OP_DIAG => return src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32 or src(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F16,
+        ggml.impl.ggml_c.GGML_OP_SOLVE_TRI => return true,
         ggml.impl.ggml_c.GGML_OP_LIGHTNING_INDEXER => return ggml.cuda.lightning_indexer.supported(dev_ctx.device, op),
         ggml.impl.ggml_c.GGML_OP_TOP_K_MASK => return op.type == ggml.impl.ggml_c.GGML_TYPE_F16 or op.type == ggml.impl.ggml_c.GGML_TYPE_F32,
+        // The `#else` (CUDA) arm: HIP and MUSA lack `%globaltimer`.
+        ggml.impl.ggml_c.GGML_OP_SLEEP => return true,
         else => return false,
     }
 }

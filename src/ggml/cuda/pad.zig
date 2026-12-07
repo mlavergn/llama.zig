@@ -4,14 +4,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/pad.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/pad.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/pad.cuh` at v1.1.0 (`171527522`). The
 //! kernel, `pad_f32`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_PAD_BLOCK_SIZE` (pad.cuh:3 @b1b770d90).
+/// Ports `CUDA_PAD_BLOCK_SIZE` (pad.cuh:3 @171527522).
 const block_size = 256;
 
-/// Ports `pad_f32_cuda` (pad.cu:67 @b1b770d90), which launches with
+/// Ports `pad_f32_cuda` (pad.cu:67 @171527522), which launches with
 /// `<<<>>>`. The grid's y and z are capped at 65535 and the
 /// kernel strides over larger `ne1` and `ne2 * ne3`.
 fn padF32Cuda(
@@ -46,7 +46,7 @@ fn padF32Cuda(
     });
 }
 
-/// Ports `ggml_cuda_op_pad` (pad.cu:79 @b1b770d90).
+/// Ports `ggml_cuda_op_pad` (pad.cu:79 @171527522).
 pub fn opPad(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_d: ?*const anyopaque = src0.data;

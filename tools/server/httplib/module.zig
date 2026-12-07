@@ -6,7 +6,7 @@
 //!
 //! **Not a port.** The files it re-exports port parts of
 //! `llama.cpp/vendor/cpp-httplib/httplib.cpp` and `httplib.h` (cpp-httplib
-//! 0.66.0, vendored at v1.0.0, `b1b770d90`); each names its own.
+//! 0.67.0, vendored at v1.1.0, `171527522`); each names its own.
 
 const std = @import("std");
 

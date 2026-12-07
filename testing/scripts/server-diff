@@ -207,6 +207,7 @@ LOG_MASKS = [
     r"library in \d+\.\d+ sec",              # and each library's, at debug verbosity
     r"0x[0-9a-f]+",                              # %p
     r"port \d+", r"127\.0\.0\.1:\d+",
+    r'"created":\d+',                           # a model's info in a logged SSE event (v1.1.0)
     r", \d+ MiB free\)",
     r"pid \d+",
     # A unified-memory GPU's free memory (the GB10's CUDA0) is read live
@@ -489,7 +490,7 @@ def interleaves(text, lines):
     """Whether `text` is some interleaving of the writes `lines` were made
     of: each common_log line as its three fprintf calls, the masked
     timestamp, the level and the message (log.cpp:128, 138, 155
-    @b1b770d90), and each other line as one write, both sequences kept in
+    @171527522), and each other line as one write, both sequences kept in
     order."""
     log, direct = [], []
     for l in lines:

@@ -2,17 +2,18 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/quantize/quantize.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names the C++ it replaces and the line it
+//! Ported from `llama.cpp/tools/quantize/quantize.cpp` at v1.1.0
+//! (`171527522`). Each declaration names the C++ it replaces and the line it
 //! began at. The quantizing itself is libllama's `llama_model_quantize`,
 //! ported and gated by `testing/scripts/quant-diff`; this is the command line
 //! around it.
 //!
 //! # Map order
 //!
-//! `imatrix_data` is an `std::unordered_map` in the C, and only its size and
-//! its contents by name reach libllama -- which looks entries up by name --
-//! so its order is not reproduced. What is printed walks
+//! `values_data`, `activations_data` and `statistics_data` are
+//! `std::unordered_map`s in the C, and only their sizes and contents by name
+//! reach libllama -- which looks entries up by name --
+//! so their order is not reproduced. What is printed walks
 //! `common_imatrix::entries`, a `std::map`, in name order.
 
 const std = @import("std");
@@ -21,20 +22,20 @@ const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const tools_common = @import("tools_common");
 
-/// Mirrors `tensor_type_option` (quantize/quantize.cpp:23 @b1b770d90).
+/// Mirrors `tensor_type_option` (quantize/quantize.cpp:23 @171527522).
 const TensorTypeOption = struct {
     name: [:0]u8,
     type: llama.impl.llama_c.ggml_type = llama.impl.llama_c.GGML_TYPE_COUNT,
 };
 
-/// Mirrors `quant_option` (quantize/quantize.cpp:28 @b1b770d90).
+/// Mirrors `quant_option` (quantize/quantize.cpp:28 @171527522).
 const QuantOption = struct {
     name: []const u8,
     ftype: llama.impl.llama_c.llama_ftype,
     desc: [*:0]const u8,
 };
 
-/// Ports `QUANT_OPTIONS` (quantize/quantize.cpp:34 @b1b770d90).
+/// Ports `QUANT_OPTIONS` (quantize/quantize.cpp:34 @171527522).
 const quant_options = [_]QuantOption{
     .{ .name = "Q1_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q1_0, .desc = " 1.125 bpw quantization" },
     .{ .name = "Q2_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_0, .desc = " 2.25 bpw quantization (group 64)" },
@@ -84,18 +85,18 @@ const type_line = "%-7.*s : %s\n";
 
 /// `LLM_KV_QUANTIZE_IMATRIX_FILE`, `LLM_KV_QUANTIZE_IMATRIX_DATASET`,
 /// `LLM_KV_QUANTIZE_IMATRIX_N_ENTRIES`, `LLM_KV_QUANTIZE_IMATRIX_N_CHUNKS`
-/// (quantize/quantize.cpp:77, 78, 79, 80 @b1b770d90).
+/// (quantize/quantize.cpp:77, 78, 79, 80 @171527522).
 const kv_imatrix_file = "quantize.imatrix.file";
 const kv_imatrix_dataset = "quantize.imatrix.dataset";
 const kv_imatrix_n_entries = "quantize.imatrix.entries_count";
 const kv_imatrix_n_chunks = "quantize.imatrix.chunks_count";
 
-/// Ports `striequals` (quantize/quantize.cpp:82 @b1b770d90).
+/// Ports `striequals` (quantize/quantize.cpp:82 @171527522).
 fn striequals(a: []const u8, b: []const u8) bool {
     return std.ascii.eqlIgnoreCase(a, b);
 }
 
-/// Ports `try_parse_ftype` (quantize/quantize.cpp:92 @b1b770d90): a name, case
+/// Ports `try_parse_ftype` (quantize/quantize.cpp:92 @171527522): a name, case
 /// folded, or the ftype's number, the first option with it.
 fn tryParseFtype(arena: std.mem.Allocator, ftype_str_in: [:0]const u8, ftype: *llama.impl.llama_c.llama_ftype, ftype_str_out: *[]const u8) !bool {
     const ftype_str = try arena.dupeSentinel(u8, ftype_str_in, 0);
@@ -121,11 +122,11 @@ fn tryParseFtype(arena: std.mem.Allocator, ftype_str_in: [:0]const u8, ftype: *l
     return false;
 }
 
-/// Ports `usage` (quantize/quantize.cpp:122 @b1b770d90).
+/// Ports `usage` (quantize/quantize.cpp:122 @171527522).
 fn usage(executable: [*:0]const u8) noreturn {
     tools_common.io.printf("usage: %s [--help] [--allow-requantize] [--leave-output-tensor] [--pure] [--imatrix] [--include-weights]\n", .{executable});
-    tools_common.io.printf("       [--exclude-weights] [--output-tensor-type] [--token-embedding-type] [--tensor-type] [--tensor-type-file]\n", .{});
-    tools_common.io.printf("       [--prune-layers] [--keep-split] [--override-kv] [--dry-run] [--max-buffer-size]\n", .{});
+    tools_common.io.printf("       [--exclude-weights] [--output-tensor-type] [--token-embedding-type] [--tensor-type] [--tensor-type-file] [--prune-layers]\n", .{});
+    tools_common.io.printf("       [--keep-split] [--override-kv] [--dry-run] [--max-buffer-size] [--target-bpw] [--target-size] [--target-exclude] [--state-file]\n", .{});
     tools_common.io.printf("       model-f32.gguf [model-quant.gguf] type [nthreads]\n\n", .{});
     tools_common.io.printf("  --allow-requantize\n", .{});
     tools_common.io.printf("                                      allow requantizing tensors that have already been quantized\n", .{});
@@ -148,7 +149,7 @@ fn usage(executable: [*:0]const u8) noreturn {
     tools_common.io.printf("                                      use this ggml_type for the token embeddings tensor\n", .{});
     tools_common.io.printf("  --tensor-type tensor_name=ggml_type\n", .{});
     tools_common.io.printf("                                      quantize this tensor to this ggml_type\n", .{});
-    tools_common.io.printf("                                      this is an advanced option to selectively quantize tensors. may be specified multiple times.\n", .{});
+    tools_common.io.printf("                                      this is an advanced option to selectively quantize tensors; may be specified multiple times.\n", .{});
     tools_common.io.printf("                                      example: --tensor-type attn_q=q8_0\n", .{});
     tools_common.io.printf("  --tensor-type-file tensor_types.txt\n", .{});
     tools_common.io.printf("                                      list of tensors to quantize to a specific ggml_type\n", .{});
@@ -160,7 +161,7 @@ fn usage(executable: [*:0]const u8) noreturn {
     tools_common.io.printf("  --keep-split\n", .{});
     tools_common.io.printf("                                      generate quantized model in the same shards as input\n", .{});
     tools_common.io.printf("  --override-kv KEY=TYPE:VALUE\n", .{});
-    tools_common.io.printf("                                      override model metadata by key in the quantized model. may be specified multiple times.\n", .{});
+    tools_common.io.printf("                                      override model metadata by key in the quantized model; may be specified multiple times.\n", .{});
     tools_common.io.printf("                                      WARNING: this is an advanced option, use with care.\n", .{});
     tools_common.io.printf("  --dry-run\n", .{});
     tools_common.io.printf("                                      calculate and show the final quantization size without performing quantization\n", .{});
@@ -168,7 +169,21 @@ fn usage(executable: [*:0]const u8) noreturn {
     tools_common.io.printf("  --max-buffer-size MiB\n", .{});
     tools_common.io.printf("                                      max amount of tensor rows kept in memory while quantizing one tensor (default: 8192)\n", .{});
     tools_common.io.printf("                                      lower it to quantize models with very large tensors on a machine with little RAM\n\n", .{});
-    tools_common.io.printf("note: --include-weights and --exclude-weights cannot be used together\n\n", .{});
+    tools_common.io.printf("  --target-bpw n\n", .{});
+    tools_common.io.printf("                                      target a bits per weight (bpw); must be a number between 0.0 and 16.0, 0 means the smallest possible model\n", .{});
+    tools_common.io.printf("                                      advanced option to automatically select quantization types to achieve a total bits per weight (bpw) target\n\n", .{});
+    tools_common.io.printf("  --target-size n\n", .{});
+    tools_common.io.printf("                                      target a file size; must be 0 or more, 0 means the smallest possible model\n", .{});
+    tools_common.io.printf("                                      advanced option to automatically select quantization types to achieve a total file size\n", .{});
+    tools_common.io.printf("                                      allowed units: b, k|kib, m|mib, g|gib, t|tib; defaults to b (bytes) if none is provided\n\n", .{});
+    tools_common.io.printf("  --state-file [filename]\n", .{});
+    tools_common.io.printf("                                      file name to use/save; if none is provided, the default name will be used\n\n", .{});
+    tools_common.io.printf("  --target-exclude type[,type...]\n", .{});
+    tools_common.io.printf("                                      comma-separated ggml_type (names or ordinals) that automatic quant type selection must ignore\n", .{});
+    tools_common.io.printf("                                      advanced option for --target-bpw/--target-size; may be specified multiple times\n\n", .{});
+    tools_common.io.printf("note: --include-weights and --exclude-weights cannot be used together\n", .{});
+    tools_common.io.printf("      --target-bpw and --target-size cannot be used together\n", .{});
+    tools_common.io.printf("      --exclude-weights excludes tensor NAMES, while --target-exclude excludes quant TYPES\n\n", .{});
     tools_common.io.printf("-----------------------------------------------------------------------------\n", .{});
     tools_common.io.printf(" allowed quantization types\n", .{});
     tools_common.io.printf("-----------------------------------------------------------------------------\n\n", .{});
@@ -183,11 +198,31 @@ fn usage(executable: [*:0]const u8) noreturn {
     stdlib.stdio.exit(1);
 }
 
-/// `imatrix_data`: name to the values handed to libllama.
+/// `values_data`, `activations_data`, `statistics_data`: name to the
+/// vectors handed to libllama.
 const ImatrixData = std.StringArrayHashMapUnmanaged([]f32);
 
-/// Ports `load_imatrix` (quantize/quantize.cpp:183 @b1b770d90).
-fn loadImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_datasets: *std.ArrayList([]const u8), imatrix_data: *ImatrixData) !c_int {
+/// The three maps `load_imatrix` fills and `prepare_imatrix` filters, and
+/// the statistics' column names.
+const ImatrixMaps = struct {
+    values: ImatrixData = .empty,
+    activations: ImatrixData = .empty,
+    statistics: ImatrixData = .empty,
+    stats_schema: std.ArrayList([]const u8) = .empty,
+};
+
+/// `map[name]`, made if it was not there: the key owned by `a`.
+fn slotFor(a: std.mem.Allocator, map: *ImatrixData, name: []const u8) !*[]f32 {
+    const gop = try map.getOrPut(a, name);
+    if (!gop.found_existing) {
+        gop.key_ptr.* = try a.dupe(u8, name);
+        gop.value_ptr.* = &.{};
+    }
+    return gop.value_ptr;
+}
+
+/// Ports `load_imatrix` (quantize/quantize.cpp:197 @171527522).
+fn loadImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_datasets: *std.ArrayList([]const u8), maps: *ImatrixMaps) !c_int {
     const func = "load_imatrix";
     var loaded = try tools_common.imatrix_loader.Imatrix.init(a);
     if (!try tools_common.imatrix_loader.load(imatrix_file, &loaded)) {
@@ -200,60 +235,67 @@ fn loadImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_dataset
         stdlib.stdio.exit(1);
     }
 
-    const trace = stdlib.env.get("LLAMA_TRACE") != null;
     const names = try loaded.sortedNames(a);
     for (names) |name| {
         const entry = loaded.entries.get(name).?;
-        const gop = try imatrix_data.getOrPut(a, name);
-        if (!gop.found_existing) gop.key_ptr.* = try a.dupe(u8, name);
-        const e = try a.alloc(f32, entry.sums.items.len);
-        gop.value_ptr.* = e;
+        const ncounts: i64 = @intCast(entry.counts.items.len);
+        if (ncounts == 0) {
+            tools_common.io.eprintf("%s: no counts for entry '%.*s', skipping\n", .{ func, @as(c_int, @intCast(name.len)), name.ptr });
+            continue;
+        }
+
+        const nsums: i64 = @intCast(entry.sums.items.len);
+        if (nsums == 0) continue;
+        const ne0: i64 = @divTrunc(nsums, ncounts);
+
+        const values = try a.alloc(f32, @intCast(nsums));
+        @memset(values, 0);
+        (try slotFor(a, &maps.values, name)).* = values;
 
         if (!loaded.is_legacy) {
-            // GGUF format: normalize by per-expert counts
-            const ncounts: i64 = @intCast(entry.counts.items.len);
-            const ne0: i64 = @divTrunc(@as(i64, @intCast(entry.sums.items.len)), ncounts);
-
             var j: i64 = 0;
             while (j < ncounts) : (j += 1) {
                 const count: f32 = @floatFromInt(entry.counts.items[@intCast(j)]);
                 var i: i64 = 0;
                 while (i < ne0) : (i += 1) {
                     const k: usize = @intCast(j * ne0 + i);
-                    e[k] = if (count > 0.0) entry.sums.items[k] / count else 1;
+                    values[k] = if (count > 0.0) entry.sums.items[k] / count else 1;
                 }
-            }
-
-            if (trace) {
-                var max_count: f32 = 0.0;
-                for (entry.counts.items) |cnt| {
-                    const count: f32 = @floatFromInt(cnt);
-                    if (count > max_count) max_count = count;
-                }
-                tools_common.io.printf("%s: loaded data (size = %6d, n_tokens = %6d, n_chunks = %6d) for '%.*s'\n", .{
-                    func,
-                    @as(c_int, @intCast(e.len)),
-                    @as(c_int, @intFromFloat(max_count)),
-                    @as(c_int, @intFromFloat(max_count / @as(f32, @floatFromInt(loaded.chunk_size)))),
-                    @as(c_int, @intCast(name.len)),
-                    name.ptr,
-                });
             }
         } else {
-            // Legacy format: sums contain (raw/count)*ncall, divide by ncall
-            const ncall: i64 = if (entry.counts.items.len == 0) 0 else entry.counts.items[0];
-            for (e, entry.sums.items) |*dst, s| dst.* = if (ncall > 0) s / @as(f32, @floatFromInt(ncall)) else s;
+            const ncall = entry.counts.items[0];
+            for (values, entry.sums.items) |*dst, v| dst.* = if (ncall > 0) v / @as(f32, @floatFromInt(ncall)) else v;
+        }
 
-            if (trace) {
-                tools_common.io.printf("%s: loaded data (size = %6d, ncall = %6d) for '%.*s'\n", .{
-                    func, @as(c_int, @intCast(e.len)), @as(c_int, @truncate(ncall)), @as(c_int, @intCast(name.len)), name.ptr,
-                });
+        if (entry.activations.items.len != 0) {
+            const activations = try a.alloc(f32, entry.activations.items.len);
+            @memset(activations, 0);
+            (try slotFor(a, &maps.activations, name)).* = activations;
+            if (!loaded.is_legacy) {
+                var j: i64 = 0;
+                while (j < ncounts) : (j += 1) {
+                    const count: f32 = @floatFromInt(entry.counts.items[@intCast(j)]);
+                    var i: i64 = 0;
+                    while (i < ne0) : (i += 1) {
+                        const k: usize = @intCast(j * ne0 + i);
+                        activations[k] = if (count > 0.0) entry.activations.items[k] / count else 0;
+                    }
+                }
+            } else {
+                const ncall = entry.counts.items[0];
+                for (activations, entry.activations.items) |*dst, v| dst.* = if (ncall > 0) v / @as(f32, @floatFromInt(ncall)) else v;
             }
+        }
+
+        if (entry.stats.items.len != 0) {
+            (try slotFor(a, &maps.statistics, name)).* = try a.dupe(f32, entry.stats.items);
         }
     }
 
     imatrix_datasets.* = loaded.datasets;
     loaded.datasets = .empty;
+    maps.stats_schema = loaded.stats_schema;
+    loaded.stats_schema = .empty;
 
     if (imatrix_datasets.items.len != 0) {
         const d0 = imatrix_datasets.items[0];
@@ -263,47 +305,63 @@ fn loadImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_dataset
     }
 
     tools_common.io.printf("%s: loaded %d importance matrix entries from %s computed on %d chunks\n", .{
-        func, @as(c_int, @intCast(imatrix_data.count())), imatrix_file.ptr, loaded.chunk_count,
+        func, @as(c_int, @intCast(maps.values.count())), imatrix_file.ptr, loaded.chunk_count,
     });
 
     return loaded.chunk_count;
 }
 
-/// Ports `prepare_imatrix` (quantize/quantize.cpp:263 @b1b770d90).
-fn prepareImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_dataset: *std.ArrayList([]const u8), included_weights: []const [:0]const u8, excluded_weights: []const [:0]const u8, imatrix_data: *ImatrixData) !c_int {
-    var m_last_call: c_int = -1;
-    if (imatrix_file.len != 0) m_last_call = try loadImatrix(a, imatrix_file, imatrix_dataset, imatrix_data);
-    if (imatrix_data.count() == 0) return m_last_call;
-    for (excluded_weights) |name| {
-        var i: usize = 0;
-        while (i < imatrix_data.count()) {
-            if (std.mem.indexOf(u8, imatrix_data.keys()[i], name) != null) {
-                imatrix_data.orderedRemoveAt(i);
-            } else {
-                i += 1;
-            }
+/// Erases every entry of `map` whose name contains `name`.
+fn eraseMatching(map: *ImatrixData, name: []const u8) void {
+    var i: usize = 0;
+    while (i < map.count()) {
+        if (std.mem.indexOf(u8, map.keys()[i], name) != null) {
+            map.orderedRemoveAt(i);
+        } else {
+            i += 1;
         }
+    }
+}
+
+/// `tmp.emplace(std::move(e))` for each entry of `map` whose name contains
+/// `name`: the first insertion wins.
+fn keepMatching(a: std.mem.Allocator, tmp: *ImatrixData, map: *const ImatrixData, name: []const u8) !void {
+    for (map.keys(), map.values()) |k, v| {
+        if (std.mem.indexOf(u8, k, name) != null) {
+            const gop = try tmp.getOrPut(a, k);
+            if (!gop.found_existing) gop.value_ptr.* = v;
+        }
+    }
+}
+
+/// Ports `prepare_imatrix` (quantize/quantize.cpp:308 @171527522).
+fn prepareImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_dataset: *std.ArrayList([]const u8), included_weights: []const [:0]const u8, excluded_weights: []const [:0]const u8, maps: *ImatrixMaps) !c_int {
+    var m_last_call: c_int = -1;
+    if (imatrix_file.len != 0) m_last_call = try loadImatrix(a, imatrix_file, imatrix_dataset, maps);
+    if (maps.values.count() == 0) return m_last_call;
+    for (excluded_weights) |name| {
+        eraseMatching(&maps.values, name);
+        eraseMatching(&maps.activations, name);
+        eraseMatching(&maps.statistics, name);
     }
     if (included_weights.len != 0) {
-        var tmp: ImatrixData = .empty;
+        var tmp_values: ImatrixData = .empty;
+        var tmp_activations: ImatrixData = .empty;
+        var tmp_statistics: ImatrixData = .empty;
         for (included_weights) |name| {
-            for (imatrix_data.keys(), imatrix_data.values()) |k, v| {
-                if (std.mem.indexOf(u8, k, name) != null) {
-                    // `tmp.emplace(std::move(e))`: the first insertion wins
-                    const gop = try tmp.getOrPut(a, k);
-                    if (!gop.found_existing) gop.value_ptr.* = v;
-                }
-            }
+            try keepMatching(a, &tmp_values, &maps.values, name);
+            try keepMatching(a, &tmp_activations, &maps.activations, name);
+            try keepMatching(a, &tmp_statistics, &maps.statistics, name);
         }
-        imatrix_data.* = tmp;
+        maps.values = tmp_values;
+        maps.activations = tmp_activations;
+        maps.statistics = tmp_statistics;
     }
-    if (imatrix_data.count() != 0) {
-        tools_common.io.printf("%s: have %d importance matrix entries\n", .{ "prepare_imatrix", @as(c_int, @intCast(imatrix_data.count())) });
-    }
+
     return m_last_call;
 }
 
-/// Ports `parse_ggml_type` (quantize/quantize.cpp:305 @b1b770d90).
+/// Ports `parse_ggml_type` (quantize/quantize.cpp:383 @171527522).
 fn parseGgmlType(arg: [*:0]const u8) llama.impl.llama_c.ggml_type {
     var i: c_int = 0;
     while (i < llama.impl.llama_c.GGML_TYPE_COUNT) : (i += 1) {
@@ -315,7 +373,7 @@ fn parseGgmlType(arg: [*:0]const u8) llama.impl.llama_c.ggml_type {
     return llama.impl.llama_c.GGML_TYPE_COUNT;
 }
 
-/// Ports `parse_tensor_type` (quantize/quantize.cpp:317 @b1b770d90).
+/// Ports `parse_tensor_type` (quantize/quantize.cpp:395 @171527522).
 fn parseTensorType(a: std.mem.Allocator, data: [:0]const u8, tensor_type: *std.ArrayList(TensorTypeOption)) !bool {
     const func = "parse_tensor_type";
     const sep_idx = std.mem.indexOfScalar(u8, data, '=') orelse {
@@ -346,7 +404,7 @@ fn parseTensorType(a: std.mem.Allocator, data: [:0]const u8, tensor_type: *std.A
     return true;
 }
 
-/// Ports `parse_tensor_type_file` (quantize/quantize.cpp:349 @b1b770d90): each
+/// Ports `parse_tensor_type_file` (quantize/quantize.cpp:427 @171527522): each
 /// white-space-separated word of the file, as `file >> arg` reads them.
 fn parseTensorTypeFile(a: std.mem.Allocator, std_io: std.Io, filename: [:0]const u8, tensor_type: *std.ArrayList(TensorTypeOption)) !bool {
     const text = stdlib.file.readText(std_io, a, filename) catch |e| {
@@ -364,7 +422,7 @@ fn parseTensorTypeFile(a: std.mem.Allocator, std_io: std.Io, filename: [:0]const
     return true;
 }
 
-/// Ports `parse_layer_prune` (quantize/quantize.cpp:366 @b1b770d90).
+/// Ports `parse_layer_prune` (quantize/quantize.cpp:444 @171527522).
 fn parseLayerPrune(a: std.mem.Allocator, data: [:0]const u8, prune_layers: *std.ArrayList(i32)) !bool {
     const func = "parse_layer_prune";
     var block_ids = try stdlib.strings.split(a, data, ',');
@@ -395,6 +453,163 @@ fn parseLayerPrune(a: std.mem.Allocator, data: [:0]const u8, prune_layers: *std.
     return true;
 }
 
+/// Ports `parse_target_bpw` (quantize/quantize.cpp:470 @171527522):
+/// `std::stof`, its two throws caught alike.
+fn parseTargetBpw(data: [:0]const u8, target_bpw: *f32) bool {
+    const func = "parse_target_bpw";
+    const p = stdlib.num.strtof(data);
+    if (p.end == 0 or p.range) {
+        tools_common.io.printf("\n%s: '%s' is not valid. Target bits per weight (bpw) must be a number between 0.0 and 16.0\n\n", .{ func, data.ptr });
+        return false;
+    }
+    target_bpw.* = p.value;
+    if (!std.math.isFinite(target_bpw.*) or target_bpw.* < 0.0 or target_bpw.* > 16.0) {
+        tools_common.io.printf("\n%s: target bits per weight (bpw) must be a number between 0.0 and 16.0\n\n", .{func});
+        return false;
+    }
+
+    return true;
+}
+
+/// Ports `parse_target_size` (quantize/quantize.cpp:491 @171527522): a
+/// number of bytes with an optional unit.
+fn parseTargetSize(a: std.mem.Allocator, data: [:0]const u8, target_size: *i64) !bool {
+    const func = "parse_target_size";
+    const p = stdlib.num.strtod(data);
+    const val = p.value;
+    if (p.end == 0 or !std.math.isFinite(val) or val < 0) {
+        tools_common.io.printf("\n%s: invalid target file size '%s'\n\n", .{ func, data.ptr });
+        return false;
+    }
+
+    const suffix = try a.dupeSentinel(u8, data[p.end..], 0);
+    for (suffix) |*ch| ch.* = std.ascii.toLower(ch.*);
+
+    var mul: i64 = 0;
+    if (suffix.len == 0 or std.mem.eql(u8, suffix, "b")) {
+        mul = 1;
+    } else if (std.mem.eql(u8, suffix, "k") or std.mem.eql(u8, suffix, "kib")) {
+        mul = 1024;
+    } else if (std.mem.eql(u8, suffix, "m") or std.mem.eql(u8, suffix, "mib")) {
+        mul = 1024 * 1024;
+    } else if (std.mem.eql(u8, suffix, "g") or std.mem.eql(u8, suffix, "gib")) {
+        mul = 1024 * 1024 * 1024;
+    } else if (std.mem.eql(u8, suffix, "t") or std.mem.eql(u8, suffix, "tib")) {
+        mul = 1024 * 1024 * 1024 * 1024;
+    } else {
+        tools_common.io.printf("\n%s: invalid unit '%s' in '%s'. Allowed: b, k or kib, m or mib, g or gib, t or tib\n\n", .{ func, suffix.ptr, data.ptr });
+        return false;
+    }
+
+    const mul_f: f64 = @floatFromInt(mul);
+    if (val * mul_f >= @as(f64, @floatFromInt(std.math.maxInt(i64)))) {
+        tools_common.io.printf("\n%s: invalid target file size '%s'\n\n", .{ func, data.ptr });
+        return false;
+    }
+
+    target_size.* = @intFromFloat(val * mul_f);
+    return true;
+}
+
+/// Ports `parse_target_exclude` (quantize/quantize.cpp:532 @171527522): type
+/// names, case folded, or their ordinals; each kept once.
+fn parseTargetExclude(a: std.mem.Allocator, data: [:0]const u8, target_exclude: *std.ArrayList(llama.impl.llama_c.ggml_type)) !bool {
+    const func = "parse_target_exclude";
+    var tokens = try stdlib.strings.split(a, data, ',');
+    defer tokens.deinit(a);
+    for (tokens.items) |token| {
+        var t: llama.impl.llama_c.ggml_type = llama.impl.llama_c.GGML_TYPE_COUNT;
+        var i: c_int = 0;
+        while (i < llama.impl.llama_c.GGML_TYPE_COUNT) : (i += 1) {
+            const name = llama.impl.llama_c.ggml_type_name(@intCast(i));
+            if (name != null and striequals(std.mem.span(name), token)) {
+                t = @intCast(i);
+                break;
+            }
+        }
+
+        if (t == llama.impl.llama_c.GGML_TYPE_COUNT) {
+            var numeric = token.len != 0;
+            for (token) |ch| {
+                if (!std.ascii.isDigit(ch)) numeric = false;
+            }
+            const ordinal: c_long = if (numeric) stdlib.num.strtol(token, 10).value else -1;
+            if (ordinal >= 0 and ordinal < llama.impl.llama_c.GGML_TYPE_COUNT) t = @intCast(ordinal);
+        }
+
+        if (t == llama.impl.llama_c.GGML_TYPE_COUNT) {
+            tools_common.io.printf("\n%s: invalid quant type '%.*s' for --target-exclude\n\n", .{ func, @as(c_int, @intCast(token.len)), token.ptr });
+            return false;
+        }
+
+        if (std.mem.indexOfScalar(llama.impl.llama_c.ggml_type, target_exclude.items, t) == null) {
+            try target_exclude.append(a, t);
+        }
+    }
+
+    return true;
+}
+
+/// Ports `get_ftype` (quantize/quantize.cpp:570 @171527522): the type of
+/// the first `quant_bpw` key not below `bpw` (`std::map::lower_bound`).
+fn getFtype(bpw: f32) [:0]const u8 {
+    const quant_bpw = [_]struct { f32, [:0]const u8 }{
+        .{ 1.5625, "IQ1_S" },
+        .{ 1.7500, "IQ1_M" },
+        .{ 2.0625, "IQ2_XXS" },
+        .{ 2.3125, "IQ2_XS" },
+        .{ 2.5625, "IQ2_S" },
+        .{ 2.6250, "Q2_K" },
+        .{ 3.0625, "IQ3_XXS" },
+        .{ 3.4375, "Q3_K" },
+        .{ 4.2500, "IQ4_XS" },
+        .{ 4.5000, "Q4_K" },
+        .{ 5.5000, "Q5_K" },
+        .{ 6.5625, "Q6_K" },
+        .{ 8.5000, "Q8_0" },
+        .{ 16.0000, "F16" },
+    };
+    for (quant_bpw) |e| {
+        if (!(e[0] < bpw)) return e[1];
+    }
+    // `end()->second`: unreachable, `parse_target_bpw` caps `bpw` at 16
+    return quant_bpw[quant_bpw.len - 1][1];
+}
+
+/// Ports `interrupt_signal` (quantize/quantize.cpp:591 @171527522): the first
+/// signal that asked to stop, 0 for none.
+var interrupt_signal = std.atomic.Value(c_int).init(0);
+
+/// Ports `signal_handler` (quantize/quantize.cpp:595 @171527522): try to
+/// save the state checkpoint if interrupted while scoring.
+fn signalHandler(signo: c_int) void {
+    _ = interrupt_signal.cmpxchgStrong(0, signo, .seq_cst, .seq_cst);
+}
+
+fn posixSignalHandler(signo: std.posix.SIG) callconv(.c) void {
+    signalHandler(@intCast(@backingInt(signo)));
+}
+
+/// The Windows arm of the handler, upstream's `console_ctrl_handler` lambda
+/// in `llama_quantize`: Ctrl+C as `SIGINT` (2).
+fn consoleCtrlHandler(ctrl_type: u32) callconv(.winapi) c_int {
+    const ctrl_c_event: u32 = 0;
+    if (ctrl_type == ctrl_c_event) {
+        signalHandler(2);
+        return 1;
+    }
+    return 0;
+}
+
+const win32 = struct {
+    extern "kernel32" fn SetConsoleCtrlHandler(handler: ?*const fn (u32) callconv(.winapi) c_int, add: c_int) callconv(.winapi) c_int;
+};
+
+/// Ports `is_interrupted` (quantize/quantize.cpp:601 @171527522).
+fn isInterrupted(_: ?*anyopaque) callconv(.c) bool {
+    return interrupt_signal.load(.seq_cst) != 0;
+}
+
 /// The C's `strncpy(dst, src, 127); dst[127] = 0` into a `char[128]`.
 fn copyStr128(dst: *[128]u8, src: []const u8) void {
     @memset(dst, 0);
@@ -418,9 +633,19 @@ fn pathFilename(p: []const u8) []const u8 {
     return p[i..];
 }
 
-/// Ports `llama_quantize` (quantize/quantize.cpp:395 @b1b770d90).
-fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u8 {
+/// `{name, data, size}` for each entry of `map`, then the `{nullptr,
+/// nullptr, 0}` terminator; the names are copied NUL-terminated into `a`.
+fn appendImatrixData(a: std.mem.Allocator, out: *std.ArrayList(llama.impl.llama_c.llama_model_imatrix_data), map: *const ImatrixData) !void {
+    for (map.keys(), map.values()) |k, v| {
+        try out.append(a, .{ .name = (try a.dupeSentinel(u8, k, 0)).ptr, .data = v.ptr, .size = v.len });
+    }
+    try out.append(a, .{ .name = null, .data = null, .size = 0 }); // array terminator
+}
+
+/// Ports `llama_quantize` (quantize/quantize.cpp:606 @171527522).
+fn quantize(a: std.mem.Allocator, std_io: std.Io, argv_in: []const [:0]const u8) !u8 {
     const func = "llama_quantize";
+    var argv = argv_in;
     const exe = argv[0].ptr;
     if (argv.len < 3) usage(exe);
 
@@ -433,6 +658,9 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u
     var kv_overrides: std.ArrayList(llama.impl.llama_c.llama_model_kv_override) = .empty;
     var tensor_type_opts: std.ArrayList(TensorTypeOption) = .empty;
     var prune_layers: std.ArrayList(i32) = .empty;
+    var target_exclude: std.ArrayList(llama.impl.llama_c.ggml_type) = .empty;
+    var target_bpw: f32 = -1.0;
+    var target_size: i64 = -1;
 
     while (arg_idx < argv.len and std.mem.startsWith(u8, argv[arg_idx], "--")) : (arg_idx += 1) {
         const arg = argv[arg_idx];
@@ -457,6 +685,25 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u
             if (last) usage(exe);
             arg_idx += 1;
             if (!try parseTensorTypeFile(a, std_io, argv[arg_idx], &tensor_type_opts)) usage(exe);
+        } else if (std.mem.eql(u8, arg, "--target-bpw")) {
+            if (last) usage(exe);
+            arg_idx += 1;
+            if (!parseTargetBpw(argv[arg_idx], &target_bpw)) usage(exe);
+        } else if (std.mem.eql(u8, arg, "--target-size")) {
+            if (last) usage(exe);
+            arg_idx += 1;
+            if (!try parseTargetSize(a, argv[arg_idx], &target_size)) usage(exe);
+        } else if (std.mem.eql(u8, arg, "--target-exclude")) {
+            if (last) usage(exe);
+            arg_idx += 1;
+            if (!try parseTargetExclude(a, argv[arg_idx], &target_exclude)) usage(exe);
+        } else if (std.mem.eql(u8, arg, "--state-file")) {
+            if (arg_idx + 1 < argv.len and (argv[arg_idx + 1].len == 0 or argv[arg_idx + 1][0] != '-')) {
+                arg_idx += 1;
+                params.state_file = argv[arg_idx].ptr;
+            } else {
+                params.state_file = "";
+            }
         } else if (std.mem.eql(u8, arg, "--prune-layers")) {
             if (last) usage(exe);
             arg_idx += 1;
@@ -504,19 +751,21 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u
         usage(exe);
     }
     if (included_weights.items.len != 0 and excluded_weights.items.len != 0) usage(exe);
+    if (target_bpw != -1.0 and target_size != -1) usage(exe);
 
     var imatrix_datasets: std.ArrayList([]const u8) = .empty;
-    var imatrix_data: ImatrixData = .empty;
-    const m_last_call = try prepareImatrix(a, imatrix_file, &imatrix_datasets, included_weights.items, excluded_weights.items, &imatrix_data);
+    var maps: ImatrixMaps = .{};
+    const m_last_call = try prepareImatrix(a, imatrix_file, &imatrix_datasets, included_weights.items, excluded_weights.items, &maps);
 
-    var i_data: std.ArrayList(llama.impl.llama_c.llama_model_imatrix_data) = .empty;
-    var t_override: std.ArrayList(llama.impl.llama_c.llama_model_tensor_override) = .empty;
-    if (imatrix_data.count() != 0) {
-        for (imatrix_data.keys(), imatrix_data.values()) |k, v| {
-            try i_data.append(a, .{ .name = (try a.dupeSentinel(u8, k, 0)).ptr, .data = v.ptr, .size = v.len });
-        }
-        try i_data.append(a, .{ .name = null, .data = null, .size = 0 }); // array terminator
-        params.imatrix = i_data.items.ptr;
+    var vdata: std.ArrayList(llama.impl.llama_c.llama_model_imatrix_data) = .empty;
+    var adata: std.ArrayList(llama.impl.llama_c.llama_model_imatrix_data) = .empty;
+    var sdata: std.ArrayList(llama.impl.llama_c.llama_model_imatrix_data) = .empty;
+    var sschema: std.ArrayList(?[*:0]const u8) = .empty;
+    var tto: std.ArrayList(llama.impl.llama_c.llama_model_tensor_override) = .empty;
+
+    if (maps.values.count() != 0) {
+        try appendImatrixData(a, &vdata, &maps.values);
+        params.imatrix = vdata.items.ptr;
         {
             var kvo = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
             @memcpy(kvo.key[0..kv_imatrix_file.len], kv_imatrix_file);
@@ -538,7 +787,7 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u
             var kvo = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
             @memcpy(kvo.key[0..kv_imatrix_n_entries.len], kv_imatrix_n_entries);
             kvo.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_INT;
-            kvo.unnamed_0.val_i64 = @intCast(imatrix_data.count());
+            kvo.unnamed_0.val_i64 = @intCast(maps.values.count());
             try kv_overrides.append(a, kvo);
         }
         if (m_last_call > 0) {
@@ -549,19 +798,36 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u
             try kv_overrides.append(a, kvo);
         }
     }
+    if (maps.activations.count() != 0) {
+        try appendImatrixData(a, &adata, &maps.activations);
+        params.activations = adata.items.ptr;
+    }
+    if (maps.statistics.count() != 0) {
+        try appendImatrixData(a, &sdata, &maps.statistics);
+        params.statistics = sdata.items.ptr;
+        for (maps.stats_schema.items) |name| try sschema.append(a, (try a.dupeSentinel(u8, name, 0)).ptr);
+        try sschema.append(a, null); // array terminator
+        params.stats_schema = @ptrCast(sschema.items.ptr);
+    }
     if (kv_overrides.items.len != 0) {
         try kv_overrides.append(a, std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override));
         params.kv_overrides = kv_overrides.items.ptr;
     }
     if (tensor_type_opts.items.len != 0) {
-        for (tensor_type_opts.items) |tt| try t_override.append(a, .{ .pattern = tt.name.ptr, .type = tt.type });
-        try t_override.append(a, .{ .pattern = null, .type = llama.impl.llama_c.GGML_TYPE_COUNT }); // array terminator
-        params.tt_overrides = t_override.items.ptr;
+        for (tensor_type_opts.items) |tt| try tto.append(a, .{ .pattern = tt.name.ptr, .type = tt.type });
+        try tto.append(a, .{ .pattern = null, .type = llama.impl.llama_c.GGML_TYPE_COUNT }); // array terminator
+        params.tt_overrides = tto.items.ptr;
+    }
+    if (target_exclude.items.len != 0) {
+        try target_exclude.append(a, llama.impl.llama_c.GGML_TYPE_COUNT); // array terminator
+        params.target_exclude = target_exclude.items.ptr;
     }
     if (prune_layers.items.len != 0) {
         try prune_layers.append(a, -1); // array terminator
         params.prune_layers = prune_layers.items.ptr;
     }
+    if (target_bpw != -1.0) params.target_bpw = target_bpw;
+    if (target_size != -1) params.target_size = target_size;
 
     llama.api.llama.llama_backend_init();
 
@@ -591,7 +857,18 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u
         }
         arg_idx += 1;
 
-        if (argv.len <= arg_idx) {
+        // If --target-bpw or --target-size are set, select a quantization type and ignore any user specified type
+        if (params.target_bpw != -1.0 or params.target_size != -1) {
+            const ftype: [:0]const u8 = if (params.target_bpw != -1.0) getFtype(params.target_bpw) else "F16";
+            var tmp_argv: std.ArrayList([:0]const u8) = .empty;
+            try tmp_argv.appendSlice(a, argv);
+            if (argv.len == arg_idx) {
+                try tmp_argv.append(a, ftype);
+            } else {
+                tmp_argv.items[arg_idx] = ftype;
+            }
+            argv = tmp_argv.items;
+        } else if (argv.len <= arg_idx) {
             tools_common.io.eprintf("%s: missing ftype\n", .{func});
             return 1;
         }
@@ -634,6 +911,22 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u
     if (params.nthread > 0) tools_common.io.eprintf(" using %d threads", .{params.nthread});
     tools_common.io.eprintf("\n", .{});
 
+    // handle SIGINT and SIGTERM
+    {
+        if (comptime builtin.os.tag != .windows) {
+            var sigint_action: std.posix.Sigaction = .{
+                .handler = .{ .handler = posixSignalHandler },
+                .mask = std.posix.sigemptyset(),
+                .flags = std.posix.SA.RESTART,
+            };
+            std.posix.sigaction(std.posix.SIG.INT, &sigint_action, null);
+            std.posix.sigaction(std.posix.SIG.TERM, &sigint_action, null);
+        } else {
+            _ = win32.SetConsoleCtrlHandler(consoleCtrlHandler, 1);
+        }
+        params.abort_callback = isInterrupted;
+    }
+
     const t_main_start_us = llama.api.llama.llama_time_us();
 
     var t_quantize_us: i64 = 0;
@@ -644,7 +937,16 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u
 
         if (llama.api.quant.llama_model_quantize(fname_inp.ptr, out_z.ptr, &params) != 0) {
             tools_common.io.eprintf("%s: failed to quantize model from '%s'\n", .{ func, fname_inp.ptr });
-            return 1;
+            const signo = interrupt_signal.load(.seq_cst);
+            if (comptime builtin.os.tag != .windows) {
+                // ensure that a calling shell or script stops too...
+                if (signo != 0) {
+                    _ = stdlib.libc.signal(signo, 0); // SIG_DFL
+                    std.posix.raise(@fromBackingInt(@intCast(signo))) catch {};
+                }
+            }
+            // ...as a shell reports a process that the signal killed
+            return if (signo != 0) @intCast(128 + signo) else 1;
         }
 
         t_quantize_us = llama.api.llama.llama_time_us() - t_start_us;
@@ -664,7 +966,7 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u
     return 0;
 }
 
-/// Ports `main` (tools/quantize/main.cpp:3 @b1b770d90).
+/// Ports `main` (tools/quantize/main.cpp:3 @171527522).
 pub fn main(init: std.process.Init) !u8 {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

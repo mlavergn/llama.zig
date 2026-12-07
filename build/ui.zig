@@ -1,7 +1,7 @@
 //! The web UI for both sides of the server build.
 //!
 //! Not a port of a file: the build-graph half of upstream's
-//! `tools/ui/CMakeLists.txt` and `testing/scripts/ui-assets.cmake`. `-Dui=<dist>`
+//! `ui/apps/chat/CMakeLists.txt` and `scripts/ui-assets.cmake`. `-Dui=<dist>`
 //! names a built SvelteKit bundle -- `make -C llama.cpp.zmake ui` writes one
 //! to `llama.cpp.zmake/.ui/dist` -- and both servers embed it:
 //!
@@ -81,8 +81,8 @@ pub fn add(b: *std.Build) !Ui {
     });
     const ref_run = b.addRunArtifact(embed);
     ref_run.addDirectoryArg(dist_path);
-    ref_run.addFileArg(b.path(llamacpp.root ++ "/tools/ui/ui.h.in"));
-    ref_run.addFileArg(b.path(llamacpp.root ++ "/tools/ui/ui.cpp.in"));
+    ref_run.addFileArg(b.path(llamacpp.root ++ "/ui/apps/chat/ui.h.in"));
+    ref_run.addFileArg(b.path(llamacpp.root ++ "/ui/apps/chat/ui.cpp.in"));
     ref_run.addArg(gzip_arg);
     const h = ref_run.addOutputFileArg("ui.h");
     const cpp = ref_run.addOutputFileArg("ui.cpp");

@@ -42,7 +42,7 @@
 //   - the cache report our CLI writes under `LLAMAZIG_CNV_TRACE` -- tokens
 //     kept and tokens decoded, per turn -- the one place prefix reuse shows;
 //   - `--fit`, as upstream's `common_init_result` runs it before loading:
-//     `common_fit_params` (common/fit.cpp:980 @b1b770d90) over the buffers
+//     `common_fit_params` (common/fit.cpp:980 @171527522) over the buffers
 //     `common_params` lends the model parameters, at `llama-cli`'s log
 //     verbosity, its error line flushed to stderr before the load; and the
 //     context size and GPU layers it left, which the trace reports once;
@@ -368,7 +368,7 @@ int main(int argc, char ** argv) {
     std::vector<common_chat_msg> history;
     std::vector<llama_token>     decoded;
     // upstream's CLI sends the request as `body.dump_safe()` (cli-context.cpp:365
-    // @b1b770d90): invalid UTF-8 in a message reaches the server as U+FFFD
+    // @171527522): invalid UTF-8 in a message reaches the server as U+FFFD
     auto dump_safe_text = [](const std::string & text) {
         return json::parse(json(text).dump_safe()).get<std::string>();
     };
@@ -423,7 +423,7 @@ int main(int argc, char ** argv) {
             history.push_back(m);
         }
 
-        // The request (server-common.cpp:1413 @b1b770d90).
+        // The request (server-common.cpp:1489 @171527522).
         common_chat_templates_inputs inputs;
         inputs.messages              = history;
         inputs.use_jinja             = true;

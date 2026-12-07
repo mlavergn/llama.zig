@@ -8,8 +8,8 @@
 //! Ports `server_subproc`, `server_subproc::waiter`,
 //! `server_subproc_stream` and `server_reserve_stdout` from
 //! `llama.cpp/tools/server/server-common.cpp` and
-//! `llama.cpp/tools/server/server-common.h` (llama.cpp v1.0.0,
-//! `b1b770d90`), their POSIX arms. Each declaration names what it ports
+//! `llama.cpp/tools/server/server-common.h` (llama.cpp v1.1.0,
+//! `171527522`), their POSIX arms. Each declaration names what it ports
 //! and the line it began at.
 //!
 //! # Generic over `common_subproc`
@@ -41,17 +41,17 @@ fn readNonBlocking(fd: std.posix.fd_t, buf: []u8) ?usize {
     };
 }
 
-/// Ports `server_subproc_stream` (server-common.h:695 @b1b770d90): a
+/// Ports `server_subproc_stream` (server-common.h:713 @171527522): a
 /// child server writes its state commands to stdout and its logs to stderr.
 pub const Stream = enum(u1) {
     stdout,
     stderr,
 };
 
-/// `SERVER_SUBPROC_STREAMS` (server-common.h:698 @b1b770d90).
+/// `SERVER_SUBPROC_STREAMS` (server-common.h:716 @171527522).
 pub const n_streams = 2;
 
-/// Ports `server_reserve_stdout` (server-common.cpp:2120 @b1b770d90), its
+/// Ports `server_reserve_stdout` (server-common.cpp:2206 @171527522), its
 /// POSIX arm: gives the current stdout to the caller as a stream of its
 /// own, and sends everything else written to stdout to stderr. The
 /// reserved stream is not inherited, so grandchildren get stdout and
@@ -65,12 +65,12 @@ pub fn reserveStdout() std.Io.File {
     const stdout_fd: std.posix.fd_t = 1;
     const stderr_fd: std.posix.fd_t = 2;
     const fd = std.posix.system.fcntl(stdout_fd, std.posix.F.DUPFD_CLOEXEC, @as(c_int, 0));
-    tools_common.ggml.ggmlAssert(std.posix.errno(fd) == .SUCCESS, "server-common.cpp", 2132, "fd >= 0");
+    tools_common.ggml.ggmlAssert(std.posix.errno(fd) == .SUCCESS, "server-common.cpp", 2218, "fd >= 0");
     _ = std.posix.system.dup2(stderr_fd, stdout_fd);
     return pipeFile(@intCast(fd));
 }
 
-/// Ports `server_subproc` (server-common.h:706 @b1b770d90) over a
+/// Ports `server_subproc` (server-common.h:724 @171527522) over a
 /// `common_subproc`-like `P` (see the file's doc comment).
 pub fn Subproc(comptime P: type) type {
     return struct {
@@ -82,22 +82,22 @@ pub fn Subproc(comptime P: type) type {
         out_handles: [n_streams]isize = .{ -1, -1 }, // fd on POSIX, HANDLE on Windows; taken lazily from sproc
         out_closed: [n_streams]bool = .{ false, false },
 
-        /// Ports `is_alive` (server-common.h:710 @b1b770d90).
+        /// Ports `is_alive` (server-common.h:728 @171527522).
         pub fn isAlive(self: *Self) bool {
             return self.sproc.alive();
         }
 
-        /// Ports `terminate` (server-common.h:711 @b1b770d90).
+        /// Ports `terminate` (server-common.h:729 @171527522).
         pub fn terminate(self: *Self) void {
             self.sproc.terminate();
         }
 
-        /// Ports `join` (server-common.h:712 @b1b770d90).
+        /// Ports `join` (server-common.h:730 @171527522).
         pub fn join(self: *Self) c_int {
             return self.sproc.join();
         }
 
-        /// Ports `server_subproc`'s `has_output` (server-common.cpp:2140 @b1b770d90): true when
+        /// Ports `server_subproc`'s `has_output` (server-common.cpp:2226 @171527522): true when
         /// both output pipes of the child are available; the first call
         /// makes each non-blocking.
         pub fn hasOutput(self: *Self) bool {
@@ -113,13 +113,13 @@ pub fn Subproc(comptime P: type) type {
             return true;
         }
 
-        /// Ports `server_subproc`'s `output_closed` (server-common.cpp:2167 @b1b770d90):
+        /// Ports `server_subproc`'s `output_closed` (server-common.cpp:2253 @171527522):
         /// true once both output pipes are closed.
         pub fn outputClosed(self: *const Self) bool {
             return self.out_closed[@backingInt(Stream.stdout)] and self.out_closed[@backingInt(Stream.stderr)];
         }
 
-        /// Ports `server_subproc`'s `read_output` (server-common.cpp:2171 @b1b770d90): a
+        /// Ports `server_subproc`'s `read_output` (server-common.cpp:2257 @171527522): a
         /// non-blocking read from one output pipe.
         ///
         /// Return: the bytes read, 0 when nothing is available, -1 when the
@@ -143,35 +143,35 @@ pub fn Subproc(comptime P: type) type {
     };
 }
 
-/// Ports `server_subproc`'s `waiter` (server-common.h:725 @b1b770d90): a
+/// Ports `server_subproc`'s `waiter` (server-common.h:743 @171527522): a
 /// self-pipe to wake a `poll` on the children's output.
 pub const Waiter = struct {
     wake_fd: [2]std.posix.fd_t = .{ -1, -1 }, // POSIX self-pipe
 
-    /// Ports the constructor of `server_subproc`'s `waiter` (server-common.cpp:2214 @b1b770d90).
+    /// Ports the constructor of `server_subproc`'s `waiter` (server-common.cpp:2300 @171527522).
     pub fn init() Waiter {
         // pipe(), not close-on-exec: the C's children inherit it too
         const fds = std.Io.Threaded.pipe2(.{}) catch [2]std.posix.fd_t{ -1, -1 };
-        tools_common.ggml.ggmlAssert(fds[0] >= 0, "server-common.cpp", 2217, "pipe(fds) == 0");
+        tools_common.ggml.ggmlAssert(fds[0] >= 0, "server-common.cpp", 2303, "pipe(fds) == 0");
         for (fds) |fd| {
             stdlib.subproc.setNonBlocking(fd);
         }
         return .{ .wake_fd = fds };
     }
 
-    /// Ports the destructor of `server_subproc`'s `waiter` (server-common.cpp:2226 @b1b770d90).
+    /// Ports the destructor of `server_subproc`'s `waiter` (server-common.cpp:2312 @171527522).
     pub fn deinit(self: *Waiter) void {
         _ = std.posix.system.close(self.wake_fd[0]);
         _ = std.posix.system.close(self.wake_fd[1]);
     }
 
-    /// Ports `server_subproc::waiter`'s `wake` (server-common.cpp:2233 @b1b770d90): thread-safe.
+    /// Ports `server_subproc::waiter`'s `wake` (server-common.cpp:2319 @171527522): thread-safe.
     pub fn wake(self: *Waiter) void {
         const ch = [1]u8{1};
         _ = std.posix.system.write(self.wake_fd[1], &ch, 1);
     }
 
-    /// Ports `server_subproc::waiter`'s `wait` (server-common.cpp:2240 @b1b770d90), its POSIX
+    /// Ports `server_subproc::waiter`'s `wait` (server-common.cpp:2326 @171527522), its POSIX
     /// arm: until a child has output on an open pipe (or a broken pipe),
     /// `wake()` is called, or `timeout_ms` passes (forever when negative).
     ///

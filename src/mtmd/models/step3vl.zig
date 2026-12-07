@@ -3,13 +3,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/step3vl.cpp` at v1.0.0 (`b1b770d90`).
+//! Ports `llama.cpp/tools/mtmd/models/step3vl.cpp` at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// The `add_spatial_bias` lambda (step3vl.cpp:25 @b1b770d90): adds a
+/// The `add_spatial_bias` lambda (step3vl.cpp:25 @171527522): adds a
 /// per-channel bias to a [w, h, c] tensor.
 fn addSpatialBias(g: *mtmd.graph.Graph, cur_in: mtmd.graph.T, bias: mtmd.graph.T) mtmd.graph.T {
     if (bias == null) return cur_in;
@@ -28,7 +28,7 @@ fn addSpatialBias(g: *mtmd.graph.Graph, cur_in: mtmd.graph.T, bias: mtmd.graph.T
     return cur;
 }
 
-/// Ports `build` (step3vl.cpp:3 @b1b770d90), a member of `mtmd_graph_step3vl`.
+/// Ports `build` (step3vl.cpp:3 @171527522), a member of `mtmd_graph_step3vl`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

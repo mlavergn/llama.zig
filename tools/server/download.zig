@@ -7,7 +7,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/download.cpp` and `llama.cpp/common/download.h`
-//! (v1.0.0, `b1b770d90`) whole, with what they and router mode need from
+//! (v1.1.0, `171527522`) whole, with what they and router mode need from
 //! the rest of `common/`: `common_models_handler_init`, `_is_preset_repo`
 //! and `_apply` and their helpers from `common/arg.cpp`; the client helpers
 //! of `common/http.h` (`common_http_parse_url`, `common_http_client`,
@@ -42,7 +42,7 @@ const tools_common = @import("tools_common");
 const json = @import("json");
 const llama = @import("llama");
 
-/// Ports `llama_build_info` (build-info.cpp.in:27 @b1b770d90): `b<number>-<commit>`.
+/// Ports `llama_build_info` (build-info.cpp.in:27 @171527522): `b<number>-<commit>`.
 pub fn buildInfo() []const u8 {
     return mod.result.build_info;
 }
@@ -50,7 +50,7 @@ pub fn buildInfo() []const u8 {
 // -----------------------------------------------------------------------------
 // common/common.cpp
 
-/// Ports `common_get_model_endpoint` (common/common.cpp:1555 @b1b770d90):
+/// Ports `common_get_model_endpoint` (common/common.cpp:1560 @171527522):
 /// `MODEL_ENDPOINT`, else `HF_ENDPOINT`, else the hub, ending in `/`.
 pub fn commonGetModelEndpoint(a: std.mem.Allocator) std.mem.Allocator.Error![]const u8 {
     var endpoint: []const u8 = getEnv("MODEL_ENDPOINT");
@@ -67,7 +67,7 @@ pub fn commonGetModelEndpoint(a: std.mem.Allocator) std.mem.Allocator.Error![]co
     return endpoint;
 }
 
-/// Ports `common_get_env` (common/common.cpp:949 @b1b770d90).
+/// Ports `common_get_env` (common/common.cpp:949 @171527522).
 fn getEnv(name: [:0]const u8) []const u8 {
     return stdlib.env.get(name) orelse "";
 }
@@ -78,7 +78,7 @@ fn getHomeDirectory() common_chat.exception.Error![]const u8 {
     return std.mem.span(home);
 }
 
-/// Ports `fs_get_cache_directory` (common/common.cpp:980 @b1b770d90), its
+/// Ports `fs_get_cache_directory` (common/common.cpp:980 @171527522), its
 /// macOS and Linux arms: `LLAMA_CACHE` as it is, else the platform's cache
 /// directory with `llama.cpp` appended -- a path, with no trailing
 /// separator added.
@@ -98,12 +98,12 @@ pub fn fsGetCacheDirectory(a: std.mem.Allocator) common_chat.exception.Error![]c
     return stdlib.path.join(a, cache_directory, "llama.cpp");
 }
 
-/// Ports `fs_get_cache_file` (common/common.cpp:1017 @b1b770d90): `filename`
+/// Ports `fs_get_cache_file` (common/common.cpp:1017 @171527522): `filename`
 /// in the cache directory, which is created.
 pub fn fsGetCacheFile(a: std.mem.Allocator, filename: []const u8) common_chat.exception.Error![]const u8 {
     tools_common.ggml.ggmlAssert(std.mem.indexOfScalar(u8, filename, '/') == null, "common/common.cpp", 1018, "filename.find(DIRECTORY_SEPARATOR) == std::string::npos");
     const cache_directory = try fsGetCacheDirectory(a);
-    // `common_create_directories` (common/common.h:944 @b1b770d90): on Linux through
+    // `common_create_directories` (common/common.h:954 @171527522): on Linux through
     // `path / ""`, which makes no difference here
     if (stdlib.fs.createDirectories(cache_directory) != 0) {
         return common_chat.exception.throw(error.RuntimeError, "failed to create cache directory: {s}", .{cache_directory});
@@ -111,7 +111,7 @@ pub fn fsGetCacheFile(a: std.mem.Allocator, filename: []const u8) common_chat.ex
     return stdlib.path.join(a, cache_directory, filename);
 }
 
-/// Ports `fs_write_atomic` (common/common.cpp:917 @b1b770d90): through a
+/// Ports `fs_write_atomic` (common/common.cpp:917 @171527522): through a
 /// temporary file renamed into place, the parent directories created first
 /// (their failure ignored). A random suffix gives every writer its own
 /// temporary file, across processes and containers.
@@ -142,7 +142,7 @@ pub fn fsWriteAtomic(a: std.mem.Allocator, path: []const u8, data: []const u8) c
 // -----------------------------------------------------------------------------
 // common/http.h
 
-/// Ports `common_http_url` (http.h:17 @b1b770d90).
+/// Ports `common_http_url` (http.h:17 @171527522).
 pub const HttpUrl = struct {
     scheme: []const u8 = "",
     user: []const u8 = "",
@@ -152,14 +152,14 @@ pub const HttpUrl = struct {
     path: []const u8 = "",
 };
 
-/// Ports `common_http_format_host` (http.h:27 @b1b770d90): an IPv6 literal
+/// Ports `common_http_format_host` (http.h:27 @171527522): an IPv6 literal
 /// bracketed for a URL's authority.
 pub fn commonHttpFormatHost(a: std.mem.Allocator, host: []const u8) std.mem.Allocator.Error![]const u8 {
     if (std.mem.indexOfScalar(u8, host, ':') != null) return std.mem.concat(a, u8, &.{ "[", host, "]" });
     return host;
 }
 
-/// Ports `common_http_parse_url` (http.h:31 @b1b770d90).
+/// Ports `common_http_parse_url` (http.h:31 @171527522).
 pub fn commonHttpParseUrl(a: std.mem.Allocator, url: []const u8) common_chat.exception.Error!HttpUrl {
     var parts: HttpUrl = .{};
     const scheme_end = std.mem.indexOf(u8, url, "://") orelse {
@@ -222,7 +222,7 @@ pub fn commonHttpParseUrl(a: std.mem.Allocator, url: []const u8) common_chat.exc
     return parts;
 }
 
-/// Ports `common_http_resolve_location` (http.h:103 @b1b770d90): a redirect
+/// Ports `common_http_resolve_location` (http.h:103 @171527522): a redirect
 /// `Location` resolved against the URL it came from.
 ///
 /// Return: owned by `a` (or `location` itself when it has a scheme).
@@ -246,7 +246,7 @@ pub fn commonHttpResolveLocation(a: std.mem.Allocator, base_url: []const u8, loc
     return std.mem.concat(a, u8, &.{ origin, path[0..dir_end], location });
 }
 
-/// Ports `common_http_is_loopback` (http.h:125 @b1b770d90): a loopback
+/// Ports `common_http_is_loopback` (http.h:125 @171527522): a loopback
 /// destination; a remote proxy can never reach the client machine's own
 /// loopback, so these hosts are always contacted directly, before `NO_PROXY`
 /// is consulted (similar to Go's net/http).
@@ -303,7 +303,7 @@ fn asciiLower(a: std.mem.Allocator, s: []const u8) std.mem.Allocator.Error![]u8 
     return out;
 }
 
-/// Ports `common_http_proxy_bypass` (http.h:181 @b1b770d90): a host against a
+/// Ports `common_http_proxy_bypass` (http.h:181 @171527522): a host against a
 /// `NO_PROXY` list: comma separated entries, `*` bypasses the proxy for every
 /// host, an entry matches the host itself or any of its subdomains, a
 /// leading dot is optional, ports are ignored.
@@ -351,7 +351,7 @@ fn getenvS(upper: [:0]const u8, lower: [:0]const u8) []const u8 {
     return stdlib.env.get(upper) orelse stdlib.env.get(lower) orelse "";
 }
 
-/// Ports `common_http_client` (http.h:234 @b1b770d90): a client for the
+/// Ports `common_http_client` (http.h:234 @171527522): a client for the
 /// URL's host, following redirects, with its credentials, through the proxy
 /// `HTTP_PROXY` names. `https` is refused: the reference builds without SSL.
 pub fn commonHttpClient(a: std.mem.Allocator, url: []const u8) common_chat.exception.Error!HttpClient {
@@ -398,13 +398,13 @@ pub fn commonHttpClient(a: std.mem.Allocator, url: []const u8) common_chat.excep
     return cli;
 }
 
-/// Ports `common_http_show_masked_url` (http.h:290 @b1b770d90): the URL
+/// Ports `common_http_show_masked_url` (http.h:290 @171527522): the URL
 /// without its credentials.
 pub fn commonHttpShowMaskedUrl(a: std.mem.Allocator, parts: *const HttpUrl) std.mem.Allocator.Error![]const u8 {
     return std.mem.concat(a, u8, &.{ parts.scheme, "://", if (parts.user.len == 0) "" else "****:****@", try commonHttpFormatHost(a, parts.host), parts.path });
 }
 
-/// Ports `common_http_get_free_port` (http.h:294 @b1b770d90), its POSIX
+/// Ports `common_http_get_free_port` (http.h:294 @171527522), its POSIX
 /// arm: a port the kernel picks for a socket bound to any address.
 ///
 /// Return: the port, or -1.
@@ -433,7 +433,7 @@ pub fn commonHttpGetFreePort() c_int {
 // -----------------------------------------------------------------------------
 // download.h
 
-/// Ports `common_download_progress` (download.h:14 @b1b770d90).
+/// Ports `common_download_progress` (download.h:14 @171527522).
 pub const Progress = struct {
     url: []const u8 = "",
     downloaded: usize = 0,
@@ -441,7 +441,7 @@ pub const Progress = struct {
     cached: bool = false,
 };
 
-/// Ports `common_download_callback` (download.h:21 @b1b770d90): its four
+/// Ports `common_download_callback` (download.h:21 @171527522): its four
 /// virtual members.
 pub const Callback = struct {
     ctx: *anyopaque,
@@ -456,10 +456,10 @@ pub const Callback = struct {
 };
 
 /// Ports `common_header` and `common_header_list` (download.h:11, 12
-/// @b1b770d90).
+/// @171527522).
 pub const HeaderList = []const struct { []const u8, []const u8 };
 
-/// Ports `common_remote_params` (download.h:30 @b1b770d90).
+/// Ports `common_remote_params` (download.h:30 @171527522).
 pub const RemoteParams = struct {
     headers: HeaderList = &.{},
     timeout: c_long = 0, // in seconds, 0 means no timeout
@@ -468,26 +468,26 @@ pub const RemoteParams = struct {
     resolve_host: ?ResolveHost = null,
 };
 
-/// Ports `resolve_host` (download.h:35 @b1b770d90), a member of
+/// Ports `resolve_host` (download.h:35 @171527522), a member of
 /// common_remote_params: a `std::function<std::string(const std::string & host)>`.
 pub const ResolveHost = struct {
     ctx: ?*const anyopaque = null,
     call: *const fn (ctx: ?*const anyopaque, a: std.mem.Allocator, host: []const u8) common_chat.exception.Error![]const u8,
 };
 
-/// Ports `common_cached_model_info` (download.h:47 @b1b770d90).
+/// Ports `common_cached_model_info` (download.h:47 @171527522).
 pub const CachedModelInfo = struct {
     repo: []const u8,
     tag: []const u8,
 
-    /// Ports `to_string` (download.h:50 @b1b770d90), a member of
+    /// Ports `to_string` (download.h:50 @171527522), a member of
     /// `common_cached_model_info`.
     pub fn toString(self: CachedModelInfo, a: std.mem.Allocator) std.mem.Allocator.Error![]const u8 {
         return std.mem.concat(a, u8, &.{ self.repo, ":", self.tag });
     }
 };
 
-/// Ports `common_download_opts` (download.h:56 @b1b770d90).
+/// Ports `common_download_opts` (download.h:56 @171527522).
 pub const Opts = struct {
     bearer_token: []const u8 = "",
     headers: HeaderList = &.{},
@@ -511,7 +511,7 @@ pub const OnDone = struct {
     }
 };
 
-/// Ports `common_download_task` (download.h:68 @b1b770d90).
+/// Ports `common_download_task` (download.h:68 @171527522).
 pub const Task = struct {
     opts: Opts = .{},
     url: []const u8 = "",
@@ -522,7 +522,7 @@ pub const Task = struct {
     alt_path: []const u8 = "", // HF snapshot path, also treated as cached (the blob may be moved there)
 
     /// Ports the constructor taking an `hf_file` (download.h:78
-    /// @b1b770d90).
+    /// @171527522).
     pub fn fromHf(a: std.mem.Allocator, f: *const mod.hf_cache.HfFile, opts: Opts, on_done: OnDone) common_chat.exception.Error!Task {
         return .{
             .opts = opts,
@@ -536,7 +536,7 @@ pub const Task = struct {
     }
 };
 
-/// Ports `common_download_hf_plan` (download.h:127 @b1b770d90).
+/// Ports `common_download_hf_plan` (download.h:127 @171527522).
 pub const HfPlan = struct {
     primary: mod.hf_cache.HfFile = .{},
     model_files: []mod.hf_cache.HfFile = &.{},
@@ -548,7 +548,7 @@ pub const HfPlan = struct {
     preset: mod.hf_cache.HfFile = .{}, // if set, only this file is downloaded
 };
 
-/// Ports `common_download_sidecar` (download.h:141 @b1b770d90): a sidecar
+/// Ports `common_download_sidecar` (download.h:141 @171527522): a sidecar
 /// kind a download can pull next to its model: mmproj, and the draft heads of
 /// `--spec-type draft-<name>`. `opt` and `file` name the fields of `Opts` and
 /// `HfPlan`, the C's pointers to members.
@@ -560,7 +560,7 @@ pub const Sidecar = struct {
     file: []const u8, // the plan file it resolves to
 };
 
-/// Ports `common_download_partial` (download.h:161 @b1b770d90): a file a
+/// Ports `common_download_partial` (download.h:161 @171527522): a file a
 /// plan still has to download, at the path its partial takes while it is
 /// incomplete; `kind` is the sidecar it belongs to, empty for the model
 /// files.
@@ -572,18 +572,18 @@ pub const Partial = struct {
 // -----------------------------------------------------------------------------
 // download.cpp
 
-/// Ports `PARTIAL_SUFFIX` (download.cpp:44 @b1b770d90): the suffix of the
+/// Ports `PARTIAL_SUFFIX` (download.cpp:44 @171527522): the suffix of the
 /// file a download writes until it completes.
 const partial_suffix = ".downloadInProgress";
 
-/// Ports `write_etag` (download.cpp:46 @b1b770d90).
+/// Ports `write_etag` (download.cpp:46 @171527522).
 fn writeEtag(a: std.mem.Allocator, path: []const u8, etag: []const u8) common_chat.exception.Error!void {
     const etag_path = try std.mem.concat(a, u8, &.{ path, ".etag" });
     try fsWriteAtomic(a, etag_path, etag);
     tools_common.log.dbg("%s: file etag saved: %s\n", .{ @as([*:0]const u8, "write_etag"), try mod.common.zs(a, etag_path) });
 }
 
-/// Ports `read_etag` (download.cpp:52 @b1b770d90): the first line of
+/// Ports `read_etag` (download.cpp:52 @171527522): the first line of
 /// `<path>.etag`, or nothing.
 fn readEtag(a: std.mem.Allocator, path: []const u8) std.mem.Allocator.Error![]const u8 {
     const etag_path = try std.mem.concat(a, u8, &.{ path, ".etag" });
@@ -597,12 +597,12 @@ fn readEtag(a: std.mem.Allocator, path: []const u8) std.mem.Allocator.Error![]co
     return etag;
 }
 
-/// Ports `is_http_status_ok` (download.cpp:67 @b1b770d90).
+/// Ports `is_http_status_ok` (download.cpp:67 @171527522).
 fn isHttpStatusOk(status: c_int) bool {
     return status >= 200 and status < 400;
 }
 
-/// Ports `common_download_split_repo_tag` (download.cpp:71 @b1b770d90):
+/// Ports `common_download_split_repo_tag` (download.cpp:71 @171527522):
 /// `user/model:tag` into the repository and the tag, which may be empty.
 pub fn splitRepoTag(a: std.mem.Allocator, hf_repo_with_tag: []const u8) common_chat.exception.Error!struct { []const u8, []const u8 } {
     const parts = try stdlib.strings.split(a, hf_repo_with_tag, ':');
@@ -615,7 +615,7 @@ pub fn splitRepoTag(a: std.mem.Allocator, hf_repo_with_tag: []const u8) common_c
     return .{ hf_repo, tag };
 }
 
-/// Ports `url_get_filename` (download.cpp:82 @b1b770d90): the file name from a
+/// Ports `url_get_filename` (download.cpp:82 @171527522): the file name from a
 /// URL, without the query string.
 fn urlGetFilename(url: []const u8) []const u8 {
     var f = url;
@@ -628,8 +628,9 @@ fn urlGetFilename(url: []const u8) []const u8 {
     return f;
 }
 
-/// Ports `ProgressBar` (download.cpp:93 @b1b770d90): one line per file
-/// being downloaded, redrawn in place, when stdout is a terminal.
+/// Ports `ProgressBar` (download.cpp:93 @171527522): one line per file
+/// being downloaded, redrawn in place, when stdout is a terminal. The
+/// caller's callback, if any, still receives every event.
 const ProgressBar = struct {
     var mutex: stdlib.sync.Mutex = .{};
     var lines: std.AutoHashMapUnmanaged(*const ProgressBar, c_int) = .empty;
@@ -637,6 +638,8 @@ const ProgressBar = struct {
 
     filename: std.ArrayList(u8) = .empty,
     len: usize = 0,
+    /// `next`: the caller's callback, if any.
+    next: ?*const Callback = null,
 
     fn cleanup(line: *const ProgressBar) void {
         _ = lines.remove(line);
@@ -650,7 +653,7 @@ const ProgressBar = struct {
     }
 
     fn callback(self: *ProgressBar) Callback {
-        return .{ .ctx = self, .on_start = onStart, .on_update = onUpdate, .on_done = onDone };
+        return .{ .ctx = self, .on_start = onStart, .on_update = onUpdate, .on_done = onDone, .is_cancelled = isCancelled };
     }
 
     fn deinit(self: *ProgressBar) void {
@@ -659,6 +662,7 @@ const ProgressBar = struct {
 
     fn onStart(ctx: *anyopaque, p: *const Progress) void {
         const self: *ProgressBar = @ptrCast(@alignCast(ctx));
+        if (self.next) |n| n.on_start(n.ctx, p);
         const a = std.heap.c_allocator;
         const f = urlGetFilename(p.url);
 
@@ -680,15 +684,23 @@ const ProgressBar = struct {
         }
     }
 
-    fn onDone(ctx: *anyopaque, _: *const Progress, _: bool) void {
+    fn onDone(ctx: *anyopaque, p: *const Progress, ok: bool) void {
         const self: *ProgressBar = @ptrCast(@alignCast(ctx));
+        if (self.next) |n| n.on_done(n.ctx, p, ok);
         mutex.lock();
         defer mutex.unlock();
         cleanup(self);
     }
 
+    fn isCancelled(ctx: *anyopaque) bool {
+        const self: *ProgressBar = @ptrCast(@alignCast(ctx));
+        const n = self.next orelse return false;
+        return n.is_cancelled(n.ctx);
+    }
+
     fn onUpdate(ctx: *anyopaque, p: *const Progress) void {
         const self: *ProgressBar = @ptrCast(@alignCast(ctx));
+        if (self.next) |n| n.on_update(n.ctx, p);
         if (p.total == 0 or !isOutputATty()) {
             return;
         }
@@ -804,7 +816,7 @@ fn stoull(s: []const u8) !usize {
     };
 }
 
-/// Ports `common_pull_file` (download.cpp:175 @b1b770d90): a GET appended
+/// Ports `common_pull_file` (download.cpp:191 @171527522): a GET appended
 /// to `path_tmp`, from `p.downloaded` with a `Range` when the server takes
 /// ranges.
 ///
@@ -888,8 +900,8 @@ const OnlineState = struct {
     }
 };
 
-/// Ports `common_download_file_single_online` (download.cpp:264
-/// @b1b770d90): one file, under a lock another process downloading it also
+/// Ports `common_download_file_single_online` (download.cpp:280
+/// @171527522): one file, under a lock another process downloading it also
 /// takes, revalidated against its `.etag` by a HEAD, then up to three
 /// attempts, each resuming what the last one left.
 ///
@@ -1093,7 +1105,7 @@ const ContentState = struct {
     }
 };
 
-/// Ports `common_remote_get_content` (download.cpp:464 @b1b770d90): a GET's
+/// Ports `common_remote_get_content` (download.cpp:480 @171527522): a GET's
 /// status and body, cut off past `max_size`. With `resolve_host`, each hop
 /// connects to the address it returns and redirects are followed here, at
 /// most five, so that every hop is checked.
@@ -1144,20 +1156,19 @@ pub fn remoteGetContent(a: std.mem.Allocator, url_in: []const u8, params: *const
     }
 }
 
-/// Ports `common_download_file_single` (download.cpp:515 @b1b770d90): one
-/// file, or the cached copy when offline.
+/// Ports `common_download_file_single` (download.cpp:531 @171527522): one
+/// file, or the cached copy when offline; online, the terminal's progress
+/// bar wraps the caller's callback.
 ///
 /// Return: an HTTP status, 304 for a cached file, or -1.
 pub fn downloadFileSingle(a: std.mem.Allocator, url: []const u8, path: []const u8, opts: *const Opts, skip_etag: bool, lock_path: []const u8, alt_path: []const u8) common_chat.exception.Error!c_int {
     const func = "common_download_file_single";
     if (!opts.offline) {
-        var tty_cb_state: ProgressBar = .{};
+        var tty_cb_state: ProgressBar = .{ .next = opts.callback };
         defer tty_cb_state.deinit();
         const tty_cb = tty_cb_state.callback();
         var online_opts = opts.*;
-        if (online_opts.callback == null) {
-            online_opts.callback = &tty_cb;
-        }
+        online_opts.callback = &tty_cb;
         return downloadFileSingleOnline(a, url, path, &online_opts, skip_etag, lock_path, alt_path);
     }
 
@@ -1180,7 +1191,7 @@ pub fn downloadFileSingle(a: std.mem.Allocator, url: []const u8, path: []const u
     return 304; // Not Modified - fake cached response
 }
 
-/// Ports `gguf_split_info` (download.cpp:549 @b1b770d90).
+/// Ports `gguf_split_info` (download.cpp:563 @171527522).
 const SplitInfo = struct {
     prefix: []const u8 = "", // tag included
     tag: []const u8 = "",
@@ -1188,7 +1199,7 @@ const SplitInfo = struct {
     count: c_int = 0,
 };
 
-/// Ports `get_gguf_split_info` (download.cpp:556 @b1b770d90): a `.gguf`
+/// Ports `get_gguf_split_info` (download.cpp:570 @171527522): a `.gguf`
 /// path's stem, split index and count, and its quant tag in upper case.
 fn getGgufSplitInfo(a: std.mem.Allocator, path: []const u8) common_chat.exception.Error!SplitInfo {
     var re_split = llama.regex.Regex.compileWith("^(.+)-([0-9]{5})-of-([0-9]{5})$", .{ .icase = true }) catch |err| switch (err) {
@@ -1230,7 +1241,7 @@ fn stoiThrow(a: std.mem.Allocator, s: []const u8) common_chat.exception.Error!c_
     return tools_common.arg.stoi(z) catch return common_chat.exception.throw(error.InvalidArgument, "{s}", .{tools_common.arg.what()});
 }
 
-/// Ports `extract_quant_bits` (download.cpp:587 @b1b770d90): Q4_0 -> 4,
+/// Ports `extract_quant_bits` (download.cpp:601 @171527522): Q4_0 -> 4,
 /// F16 -> 16, NVFP4 -> 4, Q8_K_M -> 8, etc.
 fn extractQuantBits(a: std.mem.Allocator, filename: []const u8) common_chat.exception.Error!c_int {
     const split = try getGgufSplitInfo(a, filename);
@@ -1240,7 +1251,7 @@ fn extractQuantBits(a: std.mem.Allocator, filename: []const u8) common_chat.exce
     return stoiThrow(a, split.tag[pos..]);
 }
 
-/// Ports `get_split_files` (download.cpp:598 @b1b770d90): every shard of the
+/// Ports `get_split_files` (download.cpp:612 @171527522): every shard of the
 /// split `file` belongs to.
 fn getSplitFiles(a: std.mem.Allocator, files: []const mod.hf_cache.HfFile, file: *const mod.hf_cache.HfFile) common_chat.exception.Error![]mod.hf_cache.HfFile {
     const split = try getGgufSplitInfo(a, file.path);
@@ -1261,7 +1272,7 @@ fn getSplitFiles(a: std.mem.Allocator, files: []const mod.hf_cache.HfFile, file:
     return result.items;
 }
 
-/// Ports `find_best_sibling` (download.cpp:619 @b1b770d90): the best sibling
+/// Ports `find_best_sibling` (download.cpp:633 @171527522): the best sibling
 /// GGUF whose filename contains `keyword` (e.g. "mmproj" / "mtp"),
 /// preferring deeper shared directory prefix with the model, then exact
 /// `tag` match, then closest quantization to the tag when given, or to the
@@ -1325,8 +1336,8 @@ fn findBestSibling(a: std.mem.Allocator, files: []const mod.hf_cache.HfFile, mod
     return best;
 }
 
-/// Ports `sidecars` (download.cpp:682 @b1b770d90), with
-/// `common_download_sidecars` (download.cpp:690 @b1b770d90): every sidecar
+/// Ports `sidecars` (download.cpp:696 @171527522), with
+/// `common_download_sidecars` (download.cpp:704 @171527522): every sidecar
 /// kind, the single list the resolution, the listing and the removal follow.
 pub const sidecars = [_]Sidecar{
     .{ .name = "mmproj", .keyword = "mmproj", .draft = false, .opt = "download_mmproj", .file = "mmproj" },
@@ -1336,7 +1347,7 @@ pub const sidecars = [_]Sidecar{
     .{ .name = "dspark", .keyword = "dspark-", .draft = true, .opt = "download_dspark", .file = "dspark" },
 };
 
-/// Ports `common_download_opts_add_sidecar` (download.cpp:694 @b1b770d90):
+/// Ports `common_download_opts_add_sidecar` (download.cpp:708 @171527522):
 /// selects the sidecar `kind` in `opts`.
 ///
 /// Return: false for an unknown kind.
@@ -1355,7 +1366,7 @@ fn optsAddAllSidecars(opts: *Opts) void {
     inline for (sidecars) |sc| @field(opts, sc.opt) = true;
 }
 
-/// Ports `common_download_plan_sidecars` (download.cpp:704 @b1b770d90): the
+/// Ports `common_download_plan_sidecars` (download.cpp:718 @171527522): the
 /// sidecar kinds `plan` resolves a file for.
 pub fn planSidecars(a: std.mem.Allocator, plan: *const HfPlan) std.mem.Allocator.Error![]const []const u8 {
     var out: std.ArrayList([]const u8) = .empty;
@@ -1365,7 +1376,7 @@ pub fn planSidecars(a: std.mem.Allocator, plan: *const HfPlan) std.mem.Allocator
     return out.items;
 }
 
-/// Ports `common_download_plan_partials` (download.cpp:714 @b1b770d90): the
+/// Ports `common_download_plan_partials` (download.cpp:728 @171527522): the
 /// partials the download of `plan` writes, for the files not in the cache
 /// yet: a file in the cache resolves to its snapshot entry, a file still to
 /// download to its blob.
@@ -1383,7 +1394,7 @@ pub fn planPartials(a: std.mem.Allocator, plan: *const HfPlan) std.mem.Allocator
     return out.items;
 }
 
-/// Ports `name_is_sidecar` (download.cpp:734 @b1b770d90): true when `name`
+/// Ports `name_is_sidecar` (download.cpp:748 @171527522): true when `name`
 /// carries the keyword of a sidecar kind.
 fn nameIsSidecar(name: []const u8) bool {
     inline for (sidecars) |sc| {
@@ -1392,7 +1403,7 @@ fn nameIsSidecar(name: []const u8) bool {
     return false;
 }
 
-/// Ports `gguf_filename_is_model` (download.cpp:743 @b1b770d90): a `.gguf`
+/// Ports `gguf_filename_is_model` (download.cpp:757 @171527522): a `.gguf`
 /// that is not a projector, imatrix or draft sidecar.
 fn ggufFilenameIsModel(filepath: []const u8) bool {
     if (!std.mem.endsWith(u8, filepath, ".gguf")) {
@@ -1417,7 +1428,7 @@ fn icaseSearch(pattern: []const u8, text: []const u8) common_chat.exception.Erro
     return re.search(text, &m);
 }
 
-/// Ports `find_best_model` (download.cpp:756 @b1b770d90): the first model
+/// Ports `find_best_model` (download.cpp:770 @171527522): the first model
 /// file whose name carries the tag (by default Q4_K_M, then Q8_0) as a
 /// whole token, so that ":F16" does not match a BF16 file; the first shard
 /// of a split; with no tag, any model file.
@@ -1462,7 +1473,7 @@ fn findBestModel(a: std.mem.Allocator, files: []const mod.hf_cache.HfFile, tag: 
     return .{};
 }
 
-/// Ports `list_available_gguf_files` (download.cpp:797 @b1b770d90).
+/// Ports `list_available_gguf_files` (download.cpp:811 @171527522).
 fn listAvailableGgufFiles(a: std.mem.Allocator, files: []const mod.hf_cache.HfFile) std.mem.Allocator.Error!void {
     tools_common.log.inf("Available GGUF files:\n", .{});
     for (files) |f| {
@@ -1472,7 +1483,7 @@ fn listAvailableGgufFiles(a: std.mem.Allocator, files: []const mod.hf_cache.HfFi
     }
 }
 
-/// Ports `common_download_get_hf_plan` (download.cpp:806 @b1b770d90): which
+/// Ports `common_download_get_hf_plan` (download.cpp:820 @171527522): which
 /// files of a repository to fetch -- its `preset.ini` alone, or the model
 /// (every shard) and the sidecars asked for.
 pub fn getHfPlan(a: std.mem.Allocator, model: *const tools_common.params.Model, opts: *const Opts) common_chat.exception.Error!HfPlan {
@@ -1575,7 +1586,7 @@ const TaskThread = struct {
     }
 };
 
-/// Ports `common_download_run_tasks` (download.cpp:885 @b1b770d90): every
+/// Ports `common_download_run_tasks` (download.cpp:899 @171527522): every
 /// task at once, then each result in order; the first failure throws.
 pub fn runTasks(a: std.mem.Allocator, tasks: []const Task) common_chat.exception.Error!void {
     const jobs = try a.alloc(TaskThread, tasks.len);
@@ -1610,7 +1621,7 @@ pub fn runTasks(a: std.mem.Allocator, tasks: []const Task) common_chat.exception
     if (failed) |e| return e;
 }
 
-/// Ports `common_download_get_all_parts` (download.cpp:905 @b1b770d90):
+/// Ports `common_download_get_all_parts` (download.cpp:919 @171527522):
 /// every shard's URL of a split GGUF, or the URL alone.
 pub fn getAllParts(a: std.mem.Allocator, url: []const u8) common_chat.exception.Error![]const []const u8 {
     const split = try getGgufSplitInfo(a, url);
@@ -1634,7 +1645,7 @@ pub fn getAllParts(a: std.mem.Allocator, url: []const u8) common_chat.exception.
 // Docker registry functions
 //
 
-/// Ports `common_docker_get_token` (download.cpp:924 @b1b770d90).
+/// Ports `common_docker_get_token` (download.cpp:938 @171527522).
 fn dockerGetToken(a: std.mem.Allocator, repo: []const u8) common_chat.exception.Error![]const u8 {
     const url = try std.mem.concat(a, u8, &.{ "https://auth.docker.io/token?service=registry.docker.io&scope=repository:", repo, ":pull" });
 
@@ -1654,7 +1665,7 @@ fn dockerGetToken(a: std.mem.Allocator, repo: []const u8) common_chat.exception.
     return (try response.index(a, "token")).get([]const u8);
 }
 
-/// Ports `common_docker_resolve_model` (download.cpp:944 @b1b770d90): a
+/// Ports `common_docker_resolve_model` (download.cpp:958 @171527522): a
 /// Docker model's GGUF layer downloaded to the cache.
 ///
 /// Return: the local path.
@@ -1744,7 +1755,7 @@ fn dockerResolveImpl(a: std.mem.Allocator, repo: []const u8, tag: []const u8) co
     return local_path;
 }
 
-/// The `validate_oci_digest` (download.cpp:965 @b1b770d90) lambda of
+/// The `validate_oci_digest` (download.cpp:979 @171527522) lambda of
 /// `common_docker_resolve_model`: `sha256:` and 64 hex digits, lower-cased.
 fn validateOciDigest(a: std.mem.Allocator, digest: []const u8) common_chat.exception.Error![]const u8 {
     var re = llama.regex.Regex.compile("^sha256:([a-fA-F0-9]{64})$") catch |err| switch (err) {
@@ -1762,13 +1773,13 @@ fn validateOciDigest(a: std.mem.Allocator, digest: []const u8) common_chat.excep
     return normalized;
 }
 
-/// Ports `is_listed_model` (download.cpp:1044 @b1b770d90): a cached file that
+/// Ports `is_listed_model` (download.cpp:1058 @171527522): a cached file that
 /// lists a model under its tag: the first split of a model, not a sidecar.
 fn isListedModel(split: *const SplitInfo) bool {
     return split.index == 1 and split.tag.len != 0 and !nameIsSidecar(split.prefix);
 }
 
-/// Ports `common_list_cached_models` (download.cpp:1048 @b1b770d90): each
+/// Ports `common_list_cached_models` (download.cpp:1062 @171527522): each
 /// cached repository and tag with a first shard that is a model.
 pub fn listCachedModels(a: std.mem.Allocator) common_chat.exception.Error![]CachedModelInfo {
     var seen: std.StringHashMapUnmanaged(void) = .empty;
@@ -1791,7 +1802,7 @@ pub fn listCachedModels(a: std.mem.Allocator) common_chat.exception.Error![]Cach
     return result.items;
 }
 
-/// Ports `common_download_resolve_path` (download.cpp:1067 @b1b770d90): the
+/// Ports `common_download_resolve_path` (download.cpp:1081 @171527522): the
 /// cached file a repository resolves to, without the network.
 pub fn resolvePath(a: std.mem.Allocator, hf_repo_with_tag: []const u8, hf_file: []const u8) common_chat.exception.Error![]const u8 {
     const repo, const tag = try splitRepoTag(a, hf_repo_with_tag);
@@ -1813,7 +1824,7 @@ pub fn resolvePath(a: std.mem.Allocator, hf_repo_with_tag: []const u8, hf_file: 
     return (try findBestModel(a, files, tag)).local_path;
 }
 
-/// Ports `files_in_use` (download.cpp:1089 @b1b770d90): the files `-hf`
+/// Ports `files_in_use` (download.cpp:1103 @171527522): the files `-hf`
 /// loads from the cache, the model with every sidecar, for each cached tag of
 /// `repo_id` other than `tag`.
 fn filesInUse(a: std.mem.Allocator, repo_id: []const u8, tag: []const u8) common_chat.exception.Error!std.StringHashMapUnmanaged(void) {
@@ -1848,7 +1859,7 @@ fn filesInUse(a: std.mem.Allocator, repo_id: []const u8, tag: []const u8) common
     return used;
 }
 
-/// Ports `common_download_remove` (download.cpp:1125 @b1b770d90): a cached
+/// Ports `common_download_remove` (download.cpp:1139 @171527522): a cached
 /// repository, or only its files of one tag and the blobs nothing else
 /// links to, except the files another cached tag of the repository still
 /// loads.
@@ -1887,7 +1898,7 @@ pub fn remove(a: std.mem.Allocator, hf_repo_with_tag: []const u8) common_chat.ex
     return removeSnapshotEntries(a, repo_id, to_remove.items);
 }
 
-/// Ports `remove_snapshot_entries` (download.cpp:1163 @b1b770d90): snapshot
+/// Ports `remove_snapshot_entries` (download.cpp:1177 @171527522): snapshot
 /// entries of `repo_id`, then the blobs no remaining entry references.
 fn removeSnapshotEntries(a: std.mem.Allocator, repo_id: []const u8, to_remove: []const []const u8) common_chat.exception.Error!bool {
     const func = "remove_snapshot_entries";
@@ -1938,7 +1949,7 @@ fn removeSnapshotEntries(a: std.mem.Allocator, repo_id: []const u8, to_remove: [
     return true;
 }
 
-/// Ports `common_download_remove_sidecars` (download.cpp:1218 @b1b770d90):
+/// Ports `common_download_remove_sidecars` (download.cpp:1232 @171527522):
 /// the cached sidecar files `opts` selects for `user/model:tag`, as the
 /// cached plan resolves them, leaving the model files in place; a sidecar
 /// file another tag shares goes for every tag that resolves it.
@@ -1971,27 +1982,27 @@ pub fn removeSidecars(a: std.mem.Allocator, hf_repo_with_tag: []const u8, opts: 
 // -----------------------------------------------------------------------------
 // common_models_handler (arg.cpp)
 
-/// Ports `mmproj_examples` (arg.cpp:37 @b1b770d90): the programs that
+/// Ports `mmproj_examples` (arg.cpp:37 @171527522): the programs that
 /// download a model's projector.
 const mmproj_examples = [_]tools_common.params.Example{ .mtmd, .server, .cli, .tts };
 
-/// Ports `common_models_handler` (arg.h:140 @b1b770d90).
+/// Ports `common_models_handler` (arg.h:140 @171527522).
 pub const ModelsHandler = struct {
     plan: HfPlan = .{},
     plan_spec: HfPlan = .{},
     opts: Opts = .{},
 };
 
-/// Ports `get_default_local_path` (arg.cpp:329 @b1b770d90): a URL's last
-/// path element, in the cache.
-fn getDefaultLocalPath(a: std.mem.Allocator, url: []const u8) common_chat.exception.Error![]const u8 {
+/// Ports `common_get_default_local_path` (arg.cpp:329 @171527522): a
+/// URL's last path element, in the cache.
+pub fn getDefaultLocalPath(a: std.mem.Allocator, url: []const u8) common_chat.exception.Error![]const u8 {
     var f = (try stdlib.strings.split(a, url, '#')).items[0];
     f = (try stdlib.strings.split(a, f, '?')).items[0];
     const sp = (try stdlib.strings.split(a, f, '/')).items;
     return fsGetCacheFile(a, sp[sp.len - 1]);
 }
 
-/// Ports `spec_types_is_default` (arg.cpp:335 @b1b770d90).
+/// Ports `spec_types_is_default` (arg.cpp:335 @171527522).
 fn specTypesIsDefault(params: *const tools_common.params.Params) bool {
     const t = params.speculative.types.items;
     return t.len == 1 and t[0] == .none;
@@ -2002,7 +2013,7 @@ fn hasSpecType(params: *const tools_common.params.Params, t: tools_common.params
     return false;
 }
 
-/// Ports `common_models_handler_init` (arg.cpp:339 @b1b770d90): the
+/// Ports `common_models_handler_init` (arg.cpp:339 @171527522): the
 /// download options and, for a repository, its plan -- which reaches the
 /// hub, but downloads nothing.
 pub fn modelsHandlerInit(a: std.mem.Allocator, params: *const tools_common.params.Params, curr_ex: tools_common.params.Example) common_chat.exception.Error!ModelsHandler {
@@ -2012,6 +2023,8 @@ pub fn modelsHandlerInit(a: std.mem.Allocator, params: *const tools_common.param
 
     const spec_type_draft_mtp = hasSpecType(params, .draft_mtp);
     const spec_type_draft_dflash = hasSpecType(params, .draft_dflash);
+    const spec_type_draft_dflash2 = hasSpecType(params, .draft_dflash2);
+    const spec_type_draft_lilicorr = hasSpecType(params, .draft_lilicorr);
     const spec_type_draft_eagle3 = hasSpecType(params, .draft_eagle3);
     const spec_type_draft_dspark = hasSpecType(params, .draft_dspark);
 
@@ -2031,7 +2044,7 @@ pub fn modelsHandlerInit(a: std.mem.Allocator, params: *const tools_common.param
     opts.offline = params.offline;
     opts.download_mtp = spec_type_draft_mtp;
     opts.download_eagle3 = spec_type_draft_eagle3;
-    opts.download_dflash = spec_type_draft_dflash;
+    opts.download_dflash = spec_type_draft_dflash or spec_type_draft_dflash2 or spec_type_draft_lilicorr;
     opts.download_dspark = spec_type_draft_dspark;
     opts.download_mmproj = use_mmproj and !params.no_mmproj and
         params.mmproj.path.len == 0 and params.mmproj.url.len == 0;
@@ -2055,12 +2068,12 @@ pub fn modelsHandlerInit(a: std.mem.Allocator, params: *const tools_common.param
     return .{ .plan = plan, .plan_spec = plan_spec, .opts = opts };
 }
 
-/// Ports `common_models_handler_is_preset_repo` (arg.cpp:400 @b1b770d90).
+/// Ports `common_models_handler_is_preset_repo` (arg.cpp:408 @171527522).
 pub fn modelsHandlerIsPresetRepo(handler: *const ModelsHandler) bool {
     return handler.plan.preset.url.len != 0;
 }
 
-/// Ports `download_opts_for_url` (arg.cpp:404 @b1b770d90): `opts` without
+/// Ports `download_opts_for_url` (arg.cpp:412 @171527522): `opts` without
 /// its bearer token unless `url` is on the model endpoint's scheme, host
 /// and port and the token is a Hugging Face one (`hf_`).
 fn downloadOptsForUrl(a: std.mem.Allocator, opts: *const Opts, url: []const u8) Opts {
@@ -2081,7 +2094,7 @@ fn downloadOptsForUrl(a: std.mem.Allocator, opts: *const Opts, url: []const u8) 
     return result;
 }
 
-/// Ports `build_url_tasks` (arg.cpp:422 @b1b770d90): one task per shard of
+/// Ports `build_url_tasks` (arg.cpp:430 @171527522): one task per shard of
 /// a URL, under `-m`'s directory when given, else the cache.
 fn buildUrlTasks(a: std.mem.Allocator, model: *const tools_common.params.Model, opts_in: Opts) common_chat.exception.Error![]Task {
     const opts = downloadOptsForUrl(a, &opts_in, model.url);
@@ -2139,7 +2152,7 @@ const Done = struct {
         return true;
     }
 
-    /// The `finalize` lambda (arg.cpp:472 @b1b770d90).
+    /// The `finalize` lambda (arg.cpp:480 @171527522).
     fn finalize(self: *Done) common_chat.exception.Error![]const u8 {
         return mod.hf_cache.finalizeFile(self.a, self.file.?, .{ .ctx = self, .func = keepWaiting });
     }
@@ -2187,7 +2200,7 @@ fn makeOnDone(a: std.mem.Allocator, d: Done) std.mem.Allocator.Error!OnDone {
     return .{ .ctx = p, .func = Done.call };
 }
 
-/// Ports `common_models_handler_apply` (arg.cpp:461 @b1b770d90): every file
+/// Ports `common_models_handler_apply` (arg.cpp:469 @171527522): every file
 /// the handler planned and the URLs `params` names, downloaded at once
 /// unless offline, then the paths set in `params`.
 ///
@@ -2351,7 +2364,7 @@ fn mapAny(e: anyerror) common_chat.exception.Error {
     };
 }
 
-/// The `add_tasks` (arg.cpp:526 @b1b770d90) lambda of
+/// The `add_tasks` (arg.cpp:534 @171527522) lambda of
 /// `common_models_handler_apply`: every shard, the primary one setting
 /// `model`'s path.
 fn addTasks(a: std.mem.Allocator, tasks: *std.ArrayList(Task), opts: Opts, params: *tools_common.params.Params, model_files: []mod.hf_cache.HfFile, primary: *const mod.hf_cache.HfFile, model: *tools_common.params.Model, callback: ?*const Callback) common_chat.exception.Error!void {

@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.0.0, `b1b770d90`), lines
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), lines
 //! 40-618: the ten formats whose blocks stand alone rather than being grouped
 //! into 256-element super-blocks. Each function names the C function it
 //! replaces and the line it began at.
@@ -37,7 +37,7 @@ const ggml = @import("../module.zig");
 // -----------------------------------------------------------------------------
 // q1_0 -- one sign bit per weight
 
-/// Ports `quantize_row_q1_0_ref` (ggml-quants.c:37 @b1b770d90).
+/// Ports `quantize_row_q1_0_ref` (ggml-quants.c:37 @171527522).
 ///
 /// The scale is the block's *mean* absolute value, not its maximum: with a
 /// single bit per weight there is no magnitude information to preserve, so the
@@ -65,7 +65,7 @@ pub fn quantize_row_q1_0_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q1_0, k
     }
 }
 
-/// Ports `dequantize_row_q1_0` (ggml-quants.c:422 @b1b770d90).
+/// Ports `dequantize_row_q1_0` (ggml-quants.c:422 @171527522).
 pub fn dequantize_row_q1_0(x: [*c]const ggml.quants.blocks.Q1_0, y: [*c]f32, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK1_0;
     std.debug.assert(@rem(k, qk) == 0);
@@ -85,7 +85,7 @@ pub fn dequantize_row_q1_0(x: [*c]const ggml.quants.blocks.Q1_0, y: [*c]f32, k: 
 // -----------------------------------------------------------------------------
 // q2_0 -- two bits per weight, asymmetric codebook
 
-/// Ports `quantize_row_q2_0_ref` (ggml-quants.c:71 @b1b770d90).
+/// Ports `quantize_row_q2_0_ref` (ggml-quants.c:71 @171527522).
 ///
 /// The two-bit code is deliberately lopsided: `00 = -1`, `01 = 0`, `10 = +1`,
 /// `11 = +2`. Three of the four values are the usual signed set, and the
@@ -118,7 +118,7 @@ pub fn quantize_row_q2_0_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q2_0, k
     }
 }
 
-/// Ports `dequantize_row_q2_0` (ggml-quants.c:442 @b1b770d90).
+/// Ports `dequantize_row_q2_0` (ggml-quants.c:442 @171527522).
 pub fn dequantize_row_q2_0(x: [*c]const ggml.quants.blocks.Q2_0, y: [*c]f32, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK2_0;
     std.debug.assert(@rem(k, qk) == 0);
@@ -137,7 +137,7 @@ pub fn dequantize_row_q2_0(x: [*c]const ggml.quants.blocks.Q2_0, y: [*c]f32, k: 
 // -----------------------------------------------------------------------------
 // q4_0 / q4_1 -- four bits per weight
 
-/// Ports `quantize_row_q4_0_ref` (ggml-quants.c:110 @b1b770d90).
+/// Ports `quantize_row_q4_0_ref` (ggml-quants.c:110 @171527522).
 ///
 /// `d = max / -8`, where `max` is the value with the largest magnitude, sign
 /// included. Dividing by *negative* eight is not a typo: it puts the extreme
@@ -178,7 +178,7 @@ pub fn quantize_row_q4_0_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q4_0, k
     }
 }
 
-/// Ports `dequantize_row_q4_0` (ggml-quants.c:462 @b1b770d90).
+/// Ports `dequantize_row_q4_0` (ggml-quants.c:462 @171527522).
 pub fn dequantize_row_q4_0(x: [*c]const ggml.quants.blocks.Q4_0, y: [*c]f32, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK4_0;
     std.debug.assert(@rem(k, qk) == 0);
@@ -196,7 +196,7 @@ pub fn dequantize_row_q4_0(x: [*c]const ggml.quants.blocks.Q4_0, y: [*c]f32, k: 
     }
 }
 
-/// Ports `quantize_row_q4_1_ref` (ggml-quants.c:147 @b1b770d90).
+/// Ports `quantize_row_q4_1_ref` (ggml-quants.c:147 @171527522).
 pub fn quantize_row_q4_1_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q4_1, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK4_1;
     std.debug.assert(@rem(k, qk) == 0);
@@ -231,7 +231,7 @@ pub fn quantize_row_q4_1_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q4_1, k
     }
 }
 
-/// Ports `dequantize_row_q4_1` (ggml-quants.c:482 @b1b770d90).
+/// Ports `dequantize_row_q4_1` (ggml-quants.c:482 @171527522).
 pub fn dequantize_row_q4_1(x: [*c]const ggml.quants.blocks.Q4_1, y: [*c]f32, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK4_1;
     std.debug.assert(@rem(k, qk) == 0);
@@ -258,7 +258,7 @@ pub fn dequantize_row_q4_1(x: [*c]const ggml.quants.blocks.Q4_1, y: [*c]f32, k: 
 // of all `qk` weights is gathered into a single 32-bit `qh`, bit `j` for the
 // first half and bit `j + qk/2` for the second.
 
-/// Ports `quantize_row_q5_0_ref` (ggml-quants.c:184 @b1b770d90).
+/// Ports `quantize_row_q5_0_ref` (ggml-quants.c:184 @171527522).
 pub fn quantize_row_q5_0_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q5_0, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK5_0;
     std.debug.assert(@rem(k, qk) == 0);
@@ -301,7 +301,7 @@ pub fn quantize_row_q5_0_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q5_0, k
     }
 }
 
-/// Ports `dequantize_row_q5_0` (ggml-quants.c:503 @b1b770d90).
+/// Ports `dequantize_row_q5_0` (ggml-quants.c:503 @171527522).
 pub fn dequantize_row_q5_0(x: [*c]const ggml.quants.blocks.Q5_0, y: [*c]f32, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK5_0;
     std.debug.assert(@rem(k, qk) == 0);
@@ -328,7 +328,7 @@ pub fn dequantize_row_q5_0(x: [*c]const ggml.quants.blocks.Q5_0, y: [*c]f32, k: 
     }
 }
 
-/// Ports `quantize_row_q5_1_ref` (ggml-quants.c:228 @b1b770d90).
+/// Ports `quantize_row_q5_1_ref` (ggml-quants.c:228 @171527522).
 pub fn quantize_row_q5_1_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q5_1, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK5_1;
     std.debug.assert(@rem(k, qk) == 0);
@@ -371,7 +371,7 @@ pub fn quantize_row_q5_1_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q5_1, k
     }
 }
 
-/// Ports `dequantize_row_q5_1` (ggml-quants.c:529 @b1b770d90).
+/// Ports `dequantize_row_q5_1` (ggml-quants.c:529 @171527522).
 pub fn dequantize_row_q5_1(x: [*c]const ggml.quants.blocks.Q5_1, y: [*c]f32, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK5_1;
     std.debug.assert(@rem(k, qk) == 0);
@@ -400,7 +400,7 @@ pub fn dequantize_row_q5_1(x: [*c]const ggml.quants.blocks.Q5_1, y: [*c]f32, k: 
 // -----------------------------------------------------------------------------
 // q8_0 / q8_1 -- eight bits per weight
 
-/// Ports `quantize_row_q8_0_ref` (ggml-quants.c:273 @b1b770d90).
+/// Ports `quantize_row_q8_0_ref` (ggml-quants.c:273 @171527522).
 pub fn quantize_row_q8_0_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q8_0, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK8_0;
     std.debug.assert(@rem(k, qk) == 0);
@@ -422,7 +422,7 @@ pub fn quantize_row_q8_0_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q8_0, k
     }
 }
 
-/// Ports `dequantize_row_q8_0` (ggml-quants.c:556 @b1b770d90).
+/// Ports `dequantize_row_q8_0` (ggml-quants.c:556 @171527522).
 pub fn dequantize_row_q8_0(x: [*c]const ggml.quants.blocks.Q8_0, y: [*c]f32, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK8_0;
     std.debug.assert(@rem(k, qk) == 0);
@@ -436,7 +436,7 @@ pub fn dequantize_row_q8_0(x: [*c]const ggml.quants.blocks.Q8_0, y: [*c]f32, k: 
     }
 }
 
-/// Ports `quantize_row_q8_1_ref` (ggml-quants.c:299 @b1b770d90).
+/// Ports `quantize_row_q8_1_ref` (ggml-quants.c:299 @171527522).
 ///
 /// Same quantization as `q8_0` plus `s`, the sum of the quantized values times
 /// the scale. That sum lets a dot product against an asymmetric format recover
@@ -485,7 +485,7 @@ pub fn quantize_row_q8_1_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.Q8_1, k
 // of E2M1 values doubled. Only an exponent is stored per block, so the scale
 // costs one byte rather than an f16.
 
-/// Ports `best_index_mxfp4` (ggml-quants.c:334 @b1b770d90).
+/// Ports `best_index_mxfp4` (ggml-quants.c:334 @171527522).
 ///
 /// Linear search over all sixteen codebook entries. The table is not monotonic
 /// in a way that would let a comparison shortcut work, so the C searches, and
@@ -503,7 +503,7 @@ fn bestIndexMxfp4(x: f32, e: f32) u8 {
     return best_index;
 }
 
-/// Ports `quantize_row_mxfp4_ref` (ggml-quants.c:347 @b1b770d90).
+/// Ports `quantize_row_mxfp4_ref` (ggml-quants.c:347 @171527522).
 pub fn quantize_row_mxfp4_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.MXFP4, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK_MXFP4;
     std.debug.assert(@rem(k, qk) == 0);
@@ -537,7 +537,7 @@ pub fn quantize_row_mxfp4_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.MXFP4,
     }
 }
 
-/// Ports `dequantize_row_mxfp4` (ggml-quants.c:572 @b1b770d90).
+/// Ports `dequantize_row_mxfp4` (ggml-quants.c:572 @171527522).
 pub fn dequantize_row_mxfp4(x: [*c]const ggml.quants.blocks.MXFP4, y: [*c]f32, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK_MXFP4;
     std.debug.assert(@rem(k, qk) == 0);
@@ -556,7 +556,7 @@ pub fn dequantize_row_mxfp4(x: [*c]const ggml.quants.blocks.MXFP4, y: [*c]f32, k
     }
 }
 
-/// Ports `quantize_row_nvfp4_ref` (ggml-quants.c:381 @b1b770d90).
+/// Ports `quantize_row_nvfp4_ref` (ggml-quants.c:381 @171527522).
 ///
 /// Same codebook as `mxfp4`, but the 64-element block is split into four
 /// 16-element sub-blocks each with its own UE4M3 scale, so a block with one
@@ -593,7 +593,7 @@ pub fn quantize_row_nvfp4_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.NVFP4,
     }
 }
 
-/// Ports `dequantize_row_nvfp4` (ggml-quants.c:592 @b1b770d90).
+/// Ports `dequantize_row_nvfp4` (ggml-quants.c:592 @171527522).
 pub fn dequantize_row_nvfp4(x: [*c]const ggml.quants.blocks.NVFP4, y: [*c]f32, k: i64) callconv(.c) void {
     const qk = ggml.impl.ggml_c.QK_NVFP4;
     const qk_sub = ggml.impl.ggml_c.QK_NVFP4_SUB;
@@ -618,7 +618,7 @@ pub fn dequantize_row_nvfp4(x: [*c]const ggml.quants.blocks.NVFP4, y: [*c]f32, k
     }
 }
 
-/// Ports `quantize_row_f8_e4m3_ref` (ggml-quants.c:416 @b1b770d90).
+/// Ports `quantize_row_f8_e4m3_ref` (ggml-quants.c:416 @171527522).
 ///
 /// Not a block format: one byte per element, each `fp32ToF8E4m3`.
 pub fn quantize_row_f8_e4m3_ref(x: [*c]const f32, y: [*c]ggml.impl.ggml_c.ggml_fp8_e4m3_t, k: i64) callconv(.c) void {
@@ -629,7 +629,7 @@ pub fn quantize_row_f8_e4m3_ref(x: [*c]const f32, y: [*c]ggml.impl.ggml_c.ggml_f
     }
 }
 
-/// Ports `dequantize_row_f8_e4m3` (ggml-quants.c:617 @b1b770d90).
+/// Ports `dequantize_row_f8_e4m3` (ggml-quants.c:617 @171527522).
 pub fn dequantize_row_f8_e4m3(x: [*c]const ggml.impl.ggml_c.ggml_fp8_e4m3_t, y: [*c]f32, k: i64) callconv(.c) void {
     var i: i64 = 0;
     while (i < k) : (i += 1) {

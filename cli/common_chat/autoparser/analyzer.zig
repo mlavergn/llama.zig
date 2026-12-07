@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/chat-diff-analyzer.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`): the probe constants and messages, the workarounds,
+//! Ports `llama.cpp/common/chat-diff-analyzer.cpp` (llama.cpp v1.1.0,
+//! `171527522`): the probe constants and messages, the workarounds,
 //! `autoparser`'s `analyze_template` and its helpers, and the three analyzers'
 //! constructors and methods. Each declaration names what it ports and the
 //! line it began at.
@@ -35,7 +35,7 @@ const peg = @import("peg");
 // Probes
 
 /// Ports `FUN_FIRST` and the other probe strings (chat-diff-analyzer.cpp:24
-/// @b1b770d90).
+/// @171527522).
 const FUN_FIRST = "FFF_FIRST_FUN_F";
 const FUN_SECOND = "SSS_SECOND_FUN_S";
 const ARG_FIRST = "AA_ARG_FST_AA";
@@ -48,25 +48,25 @@ const CALL_ID_001 = "call00001";
 const CALL_ID_002 = "call00002";
 const CALL_ID_999 = "call99999";
 
-/// Ports `params_schema` (chat-diff-analyzer.cpp:208 @b1b770d90).
+/// Ports `params_schema` (chat-diff-analyzer.cpp:208 @171527522).
 const params_schema = "{\"type\":\"object\",\"properties\":{\"" ++ ARG_FIRST ++ "\":{\"type\":\"string\",\"description\":\"First argument\"}," ++
     "\"" ++ ARG_SECOND ++ "\":{\"type\":\"string\",\"description\":\"Second argument\"}},\"required\":[]}";
 
-/// Ports `tools` (chat-diff-analyzer.cpp:216 @b1b770d90).
+/// Ports `tools` (chat-diff-analyzer.cpp:216 @171527522).
 const probe_tools = "[{\"type\":\"function\",\"function\":{\"name\":\"" ++ FUN_FIRST ++ "\",\"description\":\"Test function foo\",\"parameters\":" ++ params_schema ++ "}}," ++
     "{\"type\":\"function\",\"function\":{\"name\":\"" ++ FUN_SECOND ++ "\",\"description\":\"Test function bar\",\"parameters\":" ++ params_schema ++ "}}]";
 
-/// Ports `user_msg` (chat-diff-analyzer.cpp:225 @b1b770d90).
+/// Ports `user_msg` (chat-diff-analyzer.cpp:225 @171527522).
 const user_msg = "{\"role\":\"user\",\"content\":\"" ++ USER_MSG ++ "\"}";
 
-/// Ports `build_tool_call` (chat-diff-analyzer.cpp:230 @b1b770d90): `args`
+/// Ports `build_tool_call` (chat-diff-analyzer.cpp:230 @171527522): `args`
 /// is JSON text.
 fn buildToolCall(comptime name: []const u8, comptime args: []const u8, comptime id: []const u8) []const u8 {
     return "{\"id\":\"" ++ id ++ "\",\"type\":\"function\",\"function\":{\"name\":\"" ++ name ++ "\",\"arguments\":" ++ args ++ "}}";
 }
 
 /// Ports `first_tool_call_zero_args` and the other probe calls
-/// (chat-diff-analyzer.cpp:238 @b1b770d90).
+/// (chat-diff-analyzer.cpp:238 @171527522).
 const first_tool_call_zero_args = buildToolCall(FUN_FIRST, "{}", CALL_ID_001);
 const first_tool_call_one_arg = buildToolCall(FUN_FIRST, "{\"" ++ ARG_FIRST ++ "\":\"XXXX\"}", CALL_ID_001);
 const first_tool_call_one_arg_other_val = buildToolCall(FUN_FIRST, "{\"" ++ ARG_FIRST ++ "\":\"YYYY\"}", CALL_ID_001);
@@ -162,7 +162,7 @@ fn srcHas(tmpl: *const common_chat.template.Template, needle: []const u8) bool {
     return common_chat.util.contains(tmpl.src, needle);
 }
 
-/// Ports `workarounds` (chat-diff-analyzer.cpp:36 @b1b770d90): the
+/// Ports `workarounds` (chat-diff-analyzer.cpp:36 @171527522): the
 /// templates the analysis reads wrong, patched by name.
 fn applyWorkarounds(tmpl: *const common_chat.template.Template, analysis: *common_chat.autoparser.types.Autoparser, a: std.mem.Allocator) common_chat.exception.Error!void {
     // Old reasoning Qwen templates - they don't really display reasoning content, but we still want to
@@ -318,7 +318,7 @@ fn applyWorkarounds(tmpl: *const common_chat.template.Template, analysis: *commo
 // autoparser
 
 /// Ports `autoparser`'s `analyze_template` (chat-diff-analyzer.cpp:257
-/// @b1b770d90): every phase of the analysis, then the workarounds.
+/// @171527522): every phase of the analysis, then the workarounds.
 pub fn analyzeTemplate(self: *common_chat.autoparser.types.Autoparser, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     self.jinja_caps = tmpl.originalCaps();
     self.reasoning = try analyzeReasoning(a, tmpl, self.jinja_caps.supports_tool_calls);
@@ -382,7 +382,7 @@ fn logAnalysis(self: *const common_chat.autoparser.types.Autoparser, a: std.mem.
 }
 
 /// Ports `autoparser`'s `collect_preserved_tokens` (chat-diff-analyzer.cpp:313
-/// @b1b770d90): every marker found, trimmed, once.
+/// @171527522): every marker found, trimmed, once.
 fn collectPreservedTokens(self: *common_chat.autoparser.types.Autoparser, a: std.mem.Allocator) common_chat.exception.Error!void {
     const t = &self.tools;
     const all = [_][]const u8{
@@ -408,7 +408,7 @@ fn collectPreservedTokens(self: *common_chat.autoparser.types.Autoparser, a: std
 }
 
 /// Ports `autoparser`'s `detect_assistant_start_marker` (chat-diff-analyzer.cpp:347
-/// @b1b770d90): what a template writes before an assistant message's text.
+/// @171527522): what a template writes before an assistant message's text.
 fn detectAssistantStartMarker(self: *const common_chat.autoparser.types.Autoparser, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error![]const u8 {
     const params = try probe(a, "[" ++ user_msg ++ "]", false);
     const b = try withMessages(a, params, "[" ++ user_msg ++ "," ++ assistant_content ++ "]");
@@ -433,7 +433,7 @@ fn detectAssistantStartMarker(self: *const common_chat.autoparser.types.Autopars
 }
 
 /// Ports `autoparser`'s `detect_user_start_marker` (chat-diff-analyzer.cpp:389
-/// @b1b770d90): what a template writes before a user message's text, an
+/// @171527522): what a template writes before a user message's text, an
 /// end marker of the turn before skipped.
 fn detectUserStartMarker(a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error![]const u8 {
     const user_msg_two = "{\"role\":\"user\",\"content\":\"" ++ USER_MSG_TWO ++ "\"}";
@@ -486,7 +486,7 @@ fn detectUserStartMarker(a: std.mem.Allocator, tmpl: *const common_chat.template
 // analyze_reasoning
 
 /// Ports `analyze_reasoning`'s constructor (chat-diff-analyzer.cpp:461
-/// @b1b770d90).
+/// @171527522).
 fn analyzeReasoning(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, supports_tools: bool) common_chat.exception.Error!common_chat.autoparser.types.AnalyzeReasoning {
     common_chat.log.dbg("\x1b[1m\x1b[38;5;126m=== Starting differential analysis ===\n\x1b[0m", .{});
     common_chat.log.dbg("\x1b[1m\x1b[38;5;214mPhase 1: Reasoning analysis\n\x1b[0m", .{});
@@ -528,7 +528,7 @@ const ReasoningParsers = struct {
 };
 
 /// Ports `analyze_reasoning`'s `compare_reasoning_presence` (chat-diff-analyzer.cpp:473
-/// @b1b770d90): the markers around reasoning content in an assistant turn.
+/// @171527522): the markers around reasoning content in an assistant turn.
 fn compareReasoningPresence(r: *common_chat.autoparser.types.AnalyzeReasoning, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const assistant_with_reasoning = "{\"role\":\"assistant\",\"content\":\"" ++ ASSISTANT_MSG ++ "\",\"reasoning_content\":\"" ++ THINKING_CONTENT ++ "\"}";
     const params = try probe(a, "[" ++ user_msg ++ "," ++ assistant_content ++ "]", false);
@@ -559,7 +559,7 @@ fn compareReasoningPresence(r: *common_chat.autoparser.types.AnalyzeReasoning, a
 }
 
 /// Ports `analyze_reasoning`'s `compare_thinking_enabled` (chat-diff-analyzer.cpp:532
-/// @b1b770d90): what `enable_thinking` changes in the generation prompt.
+/// @171527522): what `enable_thinking` changes in the generation prompt.
 fn compareThinkingEnabled(r: *common_chat.autoparser.types.AnalyzeReasoning, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     var params = try probe(a, "[" ++ user_msg ++ "]", false);
     params.add_generation_prompt = true;
@@ -633,7 +633,7 @@ fn compareThinkingEnabled(r: *common_chat.autoparser.types.AnalyzeReasoning, a: 
 }
 
 /// Ports `analyze_reasoning`'s `compare_reasoning_scope` (chat-diff-analyzer.cpp:616
-/// @b1b770d90): reasoning that a template shows only beside tool calls.
+/// @171527522): reasoning that a template shows only beside tool calls.
 fn compareReasoningScope(r: *common_chat.autoparser.types.AnalyzeReasoning, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const assistant_reasoning_content = "{\"role\":\"assistant\",\"content\":\"" ++ ASSISTANT_MSG ++ "\",\"reasoning_content\":\"" ++ THINKING_CONTENT ++ "\"}";
     const assistant_reasoning_tools = "{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"" ++ THINKING_CONTENT ++ "\",\"tool_calls\":[" ++
@@ -698,7 +698,7 @@ const ContentParsers = struct {
 };
 
 /// Ports `analyze_content`'s constructor (chat-diff-analyzer.cpp:677
-/// @b1b770d90): the markers around an assistant message's text.
+/// @171527522): the markers around an assistant message's text.
 fn analyzeContent(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, reasoning: *const common_chat.autoparser.types.AnalyzeReasoning) common_chat.exception.Error!common_chat.autoparser.types.AnalyzeContent {
     common_chat.log.dbg("\x1b[1m\x1b[38;5;214mPhase 2: Content analysis\n\x1b[0m", .{});
     var c: common_chat.autoparser.types.AnalyzeContent = .{};
@@ -760,7 +760,7 @@ fn analyzeContent(a: std.mem.Allocator, tmpl: *const common_chat.template.Templa
 // analyze_tools
 
 /// Ports `analyze_tools`'s constructor (chat-diff-analyzer.cpp:768
-/// @b1b770d90): the tool-call format, then, outside JSON, the function,
+/// @171527522): the tool-call format, then, outside JSON, the function,
 /// argument and call-id markers.
 fn analyzeTools(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, caps: *const common_chat.caps.Caps, reasoning: *const common_chat.autoparser.types.AnalyzeReasoning) common_chat.exception.Error!common_chat.autoparser.types.AnalyzeTools {
     common_chat.log.dbg("\x1b[1m\x1b[38;5;214mPhase 3: Tool call analysis\n\x1b[0m", .{});
@@ -787,7 +787,7 @@ fn analyzeTools(a: std.mem.Allocator, tmpl: *const common_chat.template.Template
 }
 
 /// Ports `analyze_tools`'s `analyze_tool_calls` (chat-diff-analyzer.cpp:793
-/// @b1b770d90): the text one tool call adds to an assistant turn.
+/// @171527522): the text one tool call adds to an assistant turn.
 fn analyzeToolCalls(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template, reasoning: *const common_chat.autoparser.types.AnalyzeReasoning, supports_parallel_tool_calls: bool) common_chat.exception.Error!void {
     const params = try probe(a, "[" ++ user_msg ++ "," ++ assistant_content ++ "]", true);
     const b = try withMessages(a, params, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call) ++ "]");
@@ -812,7 +812,7 @@ const ToolParsers = struct {
 };
 
 /// Ports `analyze_tools`'s `analyze_tool_call_format` (chat-diff-analyzer.cpp:830
-/// @b1b770d90): JSON, tagged with JSON arguments, or tagged throughout,
+/// @171527522): JSON, tagged with JSON arguments, or tagged throughout,
 /// decided by whether the names appear quoted after `{` or `:`.
 fn analyzeToolCallFormat(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template, haystack: []const u8, fun_name_needle: []const u8, arg_name_needle: []const u8, reasoning: *const common_chat.autoparser.types.AnalyzeReasoning, supports_parallel_tool_calls: bool) common_chat.exception.Error!void {
     if (fun_name_needle.len == 0 or arg_name_needle.len == 0 or haystack.len == 0) return;
@@ -858,7 +858,7 @@ fn analyzeToolCallFormat(t: *common_chat.autoparser.types.AnalyzeTools, a: std.m
 }
 
 /// Ports `analyze_tools`'s `analyze_json_native_parallel_calls` (chat-diff-analyzer.cpp:888
-/// @b1b770d90): a section marker repeated per call is a per-call marker.
+/// @171527522): a section marker repeated per call is a per-call marker.
 fn analyzeJsonNativeParallelCalls(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const params = try probe(a, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call) ++ "]", true);
     const b = try withMessages(a, params, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call ++ "," ++ second_tool_call) ++ "]");
@@ -884,7 +884,7 @@ fn substrInt(s: []const u8, pos: i64, n: i64) common_chat.exception.Error![]cons
 }
 
 /// Ports `analyze_tools`'s `analyze_tool_call_format_json_native` (chat-diff-analyzer.cpp:924
-/// @b1b770d90): the call's JSON parsed, its fields named by what they hold,
+/// @171527522): the call's JSON parsed, its fields named by what they hold,
 /// and the markers around it.
 fn analyzeToolCallFormatJsonNative(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, clean_haystack: []const u8, fun_name_needle: []const u8, arg_name_needle: []const u8) common_chat.exception.Error!void {
     // we might not have the typical OpenAI tool calling structure
@@ -991,7 +991,7 @@ fn analyzeToolCallFormatJsonNative(t: *common_chat.autoparser.types.AnalyzeTools
 }
 
 /// Ports `analyze_tools`'s `analyze_tool_call_format_non_json` (chat-diff-analyzer.cpp:1003
-/// @b1b770d90): the section and per-call markers around a tagged call.
+/// @171527522): the section and per-call markers around a tagged call.
 fn analyzeToolCallFormatNonJson(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, clean_haystack: []const u8, fun_name_needle: []const u8) common_chat.exception.Error!void {
     const P = struct {
         // first, let's find out if the function is inside a tag or standalone
@@ -1054,7 +1054,7 @@ fn analyzeToolCallFormatNonJson(t: *common_chat.autoparser.types.AnalyzeTools, a
 }
 
 /// Ports `analyze_tools`'s `check_per_call_markers` (chat-diff-analyzer.cpp:1047
-/// @b1b770d90): whether a second call repeats the section markers.
+/// @171527522): whether a second call repeats the section markers.
 fn checkPerCallMarkers(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const params = try probe(a, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call) ++ "]", true);
     const b = try withMessages(a, params, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call ++ "," ++ second_tool_call) ++ "]");
@@ -1134,7 +1134,7 @@ const FunctionParsers = struct {
 };
 
 /// Ports `analyze_tools`'s `extract_function_markers` (chat-diff-analyzer.cpp:1103
-/// @b1b770d90): the markers around a function's name, before its arguments
+/// @171527522): the markers around a function's name, before its arguments
 /// and after them.
 fn extractFunctionMarkers(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const params = try probe(a, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call) ++ "]", true);
@@ -1218,7 +1218,7 @@ fn extractFunctionMarkers(t: *common_chat.autoparser.types.AnalyzeTools, a: std.
     }
 }
 
-/// Ports `analyze_tools`'s `analyze_arguments` (chat-diff-analyzer.cpp:1246 @b1b770d90).
+/// Ports `analyze_tools`'s `analyze_arguments` (chat-diff-analyzer.cpp:1246 @171527522).
 fn analyzeArguments(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     try extractArgumentNameMarkers(t, a, tmpl);
     try extractArgumentValueMarkers(t, a, tmpl);
@@ -1250,7 +1250,7 @@ const ArgumentParsers = struct {
 };
 
 /// Ports `analyze_tools`'s `extract_argument_name_markers` (chat-diff-analyzer.cpp:1251
-/// @b1b770d90): the markers around an argument's name.
+/// @171527522): the markers around an argument's name.
 fn extractArgumentNameMarkers(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const params = try probe(a, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call_one_arg) ++ "]", true);
     const b = try withMessages(a, params, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call_other_arg) ++ "]");
@@ -1291,7 +1291,7 @@ fn extractArgumentNameMarkers(t: *common_chat.autoparser.types.AnalyzeTools, a: 
 }
 
 /// Ports `analyze_tools`'s `extract_argument_value_markers` (chat-diff-analyzer.cpp:1325
-/// @b1b770d90): the markers around an argument's value.
+/// @171527522): the markers around an argument's value.
 fn extractArgumentValueMarkers(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const params = try probe(a, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call_one_arg) ++ "]", true);
     const b = try withMessages(a, params, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call_one_arg_other_val) ++ "]");
@@ -1334,7 +1334,7 @@ fn extractArgumentValueMarkers(t: *common_chat.autoparser.types.AnalyzeTools, a:
 }
 
 /// Ports `analyze_tools`'s `extract_argument_separator` (chat-diff-analyzer.cpp:1390
-/// @b1b770d90): what a second argument is preceded by.
+/// @171527522): what a second argument is preceded by.
 fn extractArgumentSeparator(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const params = try probe(a, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call_one_arg) ++ "]", true);
     const b = try withMessages(a, params, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call) ++ "]");
@@ -1351,7 +1351,7 @@ fn extractArgumentSeparator(t: *common_chat.autoparser.types.AnalyzeTools, a: st
 }
 
 /// Ports `analyze_tools`'s `extract_args_markers` (chat-diff-analyzer.cpp:1425
-/// @b1b770d90): markers around a JSON call's arguments.
+/// @171527522): markers around a JSON call's arguments.
 fn extractArgsMarkers(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const params = try probe(a, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call_zero_args) ++ "]", true);
     const b = try withMessages(a, params, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call_one_arg) ++ "]");
@@ -1426,7 +1426,7 @@ fn findFirstMarker(a: std.mem.Allocator, str: []const u8) common_chat.exception.
 }
 
 /// Ports `analyze_tools`'s `extract_call_id_markers` (chat-diff-analyzer.cpp:1486
-/// @b1b770d90): where a call's id sits, and the markers around it.
+/// @171527522): where a call's id sits, and the markers around it.
 fn extractCallIdMarkers(t: *common_chat.autoparser.types.AnalyzeTools, a: std.mem.Allocator, tmpl: *const common_chat.template.Template) common_chat.exception.Error!void {
     const params = try probe(a, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call) ++ "]", true);
     const b = try withMessages(a, params, "[" ++ user_msg ++ "," ++ comptime assistantCalls(first_tool_call_alt_id) ++ "]");

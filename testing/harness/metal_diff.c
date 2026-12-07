@@ -274,8 +274,9 @@ static void fusion_probe_graph(const char * name, struct ggml_cgraph * gf) {
             struct ggml_cgraph * vb = ggml_graph_dup(gctx, gf, false);
             static struct dep_log la, lb;
             la.n = 0; lb.n = 0;
-            struct ggml_backend_graph_optimize_params pa = { dep_record, &la };
-            struct ggml_backend_graph_optimize_params pb = { dep_record, &lb };
+            /* add_scratch (v1.1.0) left NULL: no backend calls it at this pin. */
+            struct ggml_backend_graph_optimize_params pa = { .add_alloc_dep = dep_record, .add_scratch = NULL, .user_data = &la };
+            struct ggml_backend_graph_optimize_params pb = { .add_alloc_dep = dep_record, .add_scratch = NULL, .user_data = &lb };
             backend_a->iface.graph_optimize(backend_a, va, &pa);
             backend_b->iface.graph_optimize(backend_b, vb, &pb);
             snprintf(lbl, sizeof lbl, "backend graph_optimize deps n(%s)", name);

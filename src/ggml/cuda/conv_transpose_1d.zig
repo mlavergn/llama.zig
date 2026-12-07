@@ -3,14 +3,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/conv-transpose-1d.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/conv-transpose-1d.cuh` at v1.0.0
-//! (`b1b770d90`). The kernel, `conv_transpose_1d_kernel`, stays CUDA.
+//! `llama.cpp/ggml/src/ggml-cuda/conv-transpose-1d.cuh` at v1.1.0
+//! (`171527522`). The kernel, `conv_transpose_1d_kernel`, stays CUDA.
 //!
 //! Only the stride is read from `op_params`; padding and dilation are the
 //! C's hard-coded 0 and 1.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_CONV_TRANPOSE_1D_BLOCK_SIZE` (conv-transpose-1d.cuh:3 @b1b770d90).
+/// Ports `CUDA_CONV_TRANPOSE_1D_BLOCK_SIZE` (conv-transpose-1d.cuh:3 @171527522).
 const block_size = 256;
 
 /// An `int64_t` into an `int` parameter.
@@ -18,7 +18,7 @@ fn int(x: i64) c_int {
     return @truncate(x);
 }
 
-/// Ports `conv_transpose_1d_f32_f32_cuda` (conv-transpose-1d.cu:42 @b1b770d90).
+/// Ports `conv_transpose_1d_f32_f32_cuda` (conv-transpose-1d.cu:42 @171527522).
 fn convTranspose1dF32F32Cuda(
     s0: c_int,
     p0: c_int,
@@ -56,7 +56,7 @@ fn convTranspose1dF32F32Cuda(
     });
 }
 
-/// Ports `ggml_cuda_op_conv_transpose_1d` (conv-transpose-1d.cu:59 @b1b770d90).
+/// Ports `ggml_cuda_op_conv_transpose_1d` (conv-transpose-1d.cu:59 @171527522).
 pub fn opConvTranspose1d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_d: ?*const anyopaque = src0.data;

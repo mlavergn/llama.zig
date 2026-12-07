@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/qwen3moe.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/qwen3moe.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_qwen3moe`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_qwen3moe`'s `load_arch_hparams` (models/qwen3moe.cpp:3 @b1b770d90).
+/// Ports `llama_model_qwen3moe`'s `load_arch_hparams` (models/qwen3moe.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -27,7 +27,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_qwen3moe`'s `load_arch_tensors` (models/qwen3moe.cpp:14 @b1b770d90).
+/// Ports `llama_model_qwen3moe`'s `load_arch_tensors` (models/qwen3moe.cpp:14 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -76,13 +76,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_qwen3moe`'s `build_arch_graph` (models/qwen3moe.cpp:58 @b1b770d90).
+/// Ports `llama_model_qwen3moe`'s `build_arch_graph` (models/qwen3moe.cpp:58 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_qwen3moe`'s `graph`
-/// (models/qwen3moe.cpp:62 @b1b770d90).
+/// (models/qwen3moe.cpp:62 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -157,9 +157,6 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             .norm_w = true,
             .w_scale = hp.expert_weights_scale,
             .gating_op = .softmax,
-            .up_exps_s = layer.ffn_up_exps_s,
-            .gate_exps_s = layer.ffn_gate_exps_s,
-            .down_exps_s = layer.ffn_down_exps_s,
         }, il);
         b.cb(moe_out, "ffn_moe_out", il);
         cur = moe_out;

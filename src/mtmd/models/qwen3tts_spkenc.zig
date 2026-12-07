@@ -5,20 +5,20 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/qwen3tts-spkenc.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names what it ports and the line it
+//! Ports `llama.cpp/tools/mtmd/models/qwen3tts-spkenc.cpp` at v1.1.0
+//! (`171527522`). Each declaration names what it ports and the line it
 //! began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// `SPK_RES2NET_SCALE` (qwen3tts-spkenc.cpp:3 @b1b770d90): enc_res2net_scale.
+/// `SPK_RES2NET_SCALE` (qwen3tts-spkenc.cpp:3 @171527522): enc_res2net_scale.
 const spk_res2net_scale: c_int = 8;
-/// `SPK_DILATIONS` (qwen3tts-spkenc.cpp:4 @b1b770d90): enc_dilations[1..3].
+/// `SPK_DILATIONS` (qwen3tts-spkenc.cpp:4 @171527522): enc_dilations[1..3].
 const spk_dilations = [3]c_int{ 2, 3, 4 };
 
-/// Ports `conv1d_same` (qwen3tts-spkenc.cpp:8 @b1b770d90), a member of
+/// Ports `conv1d_same` (qwen3tts-spkenc.cpp:8 @171527522), a member of
 /// `mtmd_graph_qwen3tts_spkenc`: kernel K, "same" padding (reflect),
 /// dilation d; x `[C, T]` to `[out_c, T]`.
 fn conv1dSame(g: *const mtmd.graph.Graph, x: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, dilation: c_int) mtmd.graph.T {
@@ -51,7 +51,7 @@ fn conv1dSame(g: *const mtmd.graph.Graph, x: mtmd.graph.T, w: mtmd.graph.T, b: m
     return y;
 }
 
-/// Ports `res2net` (qwen3tts-spkenc.cpp:39 @b1b770d90), a member of
+/// Ports `res2net` (qwen3tts-spkenc.cpp:39 @171527522), a member of
 /// `mtmd_graph_qwen3tts_spkenc`: split the channel axis into `scale` chunks
 /// and chain dilated conv1d branches; x `[C, T]` to `[C, T]`.
 fn res2net(g: *const mtmd.graph.Graph, x: mtmd.graph.T, layer: *const mtmd.model.Layer, dilation: c_int, scale: c_int) mtmd.graph.T {
@@ -88,7 +88,7 @@ fn res2net(g: *const mtmd.graph.Graph, x: mtmd.graph.T, layer: *const mtmd.model
     return acc;
 }
 
-/// Ports `se_block` (qwen3tts-spkenc.cpp:73 @b1b770d90), a member of
+/// Ports `se_block` (qwen3tts-spkenc.cpp:73 @171527522), a member of
 /// `mtmd_graph_qwen3tts_spkenc`: squeeze-and-excitation gate; x `[C, T]` to
 /// `[C, T]`.
 fn seBlock(g: *const mtmd.graph.Graph, x: mtmd.graph.T, layer: *const mtmd.model.Layer) mtmd.graph.T {
@@ -106,7 +106,7 @@ fn seBlock(g: *const mtmd.graph.Graph, x: mtmd.graph.T, layer: *const mtmd.model
     return llama.impl.llama_c.ggml_mul(ctx0, x, h); // broadcast gate over T
 }
 
-/// Ports `se_res2net_block` (qwen3tts-spkenc.cpp:88 @b1b770d90), a member
+/// Ports `se_res2net_block` (qwen3tts-spkenc.cpp:88 @171527522), a member
 /// of `mtmd_graph_qwen3tts_spkenc`: tdnn1, res2net, tdnn2, se, plus the
 /// residual; x `[C, T]` to `[C, T]`.
 fn seRes2netBlock(g: *const mtmd.graph.Graph, x: mtmd.graph.T, layer: *const mtmd.model.Layer, dilation: c_int, scale: c_int) mtmd.graph.T {
@@ -121,7 +121,7 @@ fn seRes2netBlock(g: *const mtmd.graph.Graph, x: mtmd.graph.T, layer: *const mtm
     return llama.impl.llama_c.ggml_add(ctx0, h, residual);
 }
 
-/// Ports `attentive_stats_pool` (qwen3tts-spkenc.cpp:100 @b1b770d90), a
+/// Ports `attentive_stats_pool` (qwen3tts-spkenc.cpp:100 @171527522), a
 /// member of `mtmd_graph_qwen3tts_spkenc`: x `[C, T]` to `[2*C, 1]`.
 fn attentiveStatsPool(g: *const mtmd.graph.Graph, x: mtmd.graph.T) mtmd.graph.T {
     const ctx0 = g.ctx0;
@@ -179,7 +179,7 @@ fn attentiveStatsPool(g: *const mtmd.graph.Graph, x: mtmd.graph.T) mtmd.graph.T 
     return llama.impl.llama_c.ggml_concat(ctx0, w_mean, w_std, 0); // [2C, 1]
 }
 
-/// Ports `build` (qwen3tts-spkenc.cpp:154 @b1b770d90), a member of
+/// Ports `build` (qwen3tts-spkenc.cpp:154 @171527522), a member of
 /// `mtmd_graph_qwen3tts_spkenc`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;

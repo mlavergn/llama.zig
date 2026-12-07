@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/gemma4.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`): `depth_guard`, `gemma4_value_rules`,
+//! Ports `llama.cpp/common/parsers/gemma4.cpp` (llama.cpp v1.1.0,
+//! `171527522`): `depth_guard`, `gemma4_value_rules`,
 //! `gemma4_schema_parser` and `common_chat_params_init_gemma4`. The parser
 //! is built in the order clang evaluates the C++ expressions, left to right,
 //! since a parser's id is its position.
@@ -53,14 +53,15 @@ fn quotedKeyName(b: *peg.Builder, quote: []const u8, cls: []const u8) peg.Error!
     return b.plus(try b.plus(open, name), try b.literal(quote));
 }
 
-/// Ports `gemma4_value_rules` (parsers/gemma4.cpp:25 @b1b770d90): the
-/// rules of Gemma 4's value syntax. The tags are what `gemma4_to_json` in
-/// the mapper reads, the rules may wrap them freely.
+/// Ports `gemma4_value_rules` (parsers/gemma4.cpp:25 @171527522): the
+/// rules of Gemma 4's value syntax, its string delimiter a token. The tags
+/// are what `gemma4_to_json` in the mapper reads, the rules may wrap them
+/// freely.
 fn valueRules(b: *peg.Builder) peg.Error!void {
+    const string_delim = try b.token("<|\"|>");
     {
-        const open = try b.literal("<|\"|>");
-        const content = try b.tag(common_chat.chat_peg.Mapper.GEMMA4_STRING_CONTENT, try b.until("<|\"|>"));
-        const body = try b.plus(try b.plus(open, content), try b.literal("<|\"|>"));
+        const content = try b.tag(common_chat.chat_peg.Mapper.GEMMA4_STRING_CONTENT, try b.untilParser(string_delim));
+        const body = try b.plus(try b.plus(string_delim, content), string_delim);
         _ = try b.rule("gemma4-string", try b.tag(common_chat.chat_peg.Mapper.GEMMA4_STRING, body), false);
     }
 
@@ -72,9 +73,8 @@ fn valueRules(b: *peg.Builder) peg.Error!void {
 
     // Keys are bare in the template, but Gemma 4 occasionally wraps them in quotes
     {
-        const delim = try b.literal("<|\"|>");
-        const delim_name = try b.tag(common_chat.chat_peg.Mapper.GEMMA4_DICT_KEY_NAME, try b.until("<|\"|>"));
-        const alt0 = try b.plus(try b.plus(delim, delim_name), try b.literal("<|\"|>"));
+        const delim_name = try b.tag(common_chat.chat_peg.Mapper.GEMMA4_DICT_KEY_NAME, try b.untilParser(string_delim));
+        const alt0 = try b.plus(try b.plus(string_delim, delim_name), string_delim);
         const alt1 = try quotedKeyName(b, "\"", "[^\"]");
         const alt2 = try quotedKeyName(b, "'", "[^']");
         const alt3 = try b.tag(common_chat.chat_peg.Mapper.GEMMA4_DICT_KEY_NAME, try b.chars("[^:}]", 1, -1));
@@ -95,7 +95,7 @@ fn valueRules(b: *peg.Builder) peg.Error!void {
 // -----------------------------------------------------------------------------
 // The schema parser
 
-/// Ports `gemma4_schema_parser` (parsers/gemma4.cpp:75 @b1b770d90): Gemma 4
+/// Ports `gemma4_schema_parser` (parsers/gemma4.cpp:77 @171527522): Gemma 4
 /// uses different delimiters and cannot leverage the
 /// json-schema-to-grammar implementation. This implements a subset to
 /// enforce properties.
@@ -111,8 +111,8 @@ const SchemaParser = struct {
         return self.visit(node, self.root);
     }
 
-    /// Ports `visit` (parsers/gemma4.cpp:88 @b1b770d90), the overload taking
-    /// a name; its `depth_guard` (parsers/gemma4.cpp:14 @b1b770d90) throws
+    /// Ports `visit` (parsers/gemma4.cpp:90 @171527522), the overload taking
+    /// a name; its `depth_guard` (parsers/gemma4.cpp:14 @171527522) throws
     /// past `COMMON_RECURSIVE_LIMIT`.
     fn visit(self: *SchemaParser, node: *const json.schema.Node, name: []const u8) peg.Error!peg.ParserId {
         self.depth += 1;
@@ -131,7 +131,7 @@ const SchemaParser = struct {
         };
     }
 
-    /// Ports `shaped` (parsers/gemma4.cpp:102 @b1b770d90): whether a schema
+    /// Ports `shaped` (parsers/gemma4.cpp:104 @171527522): whether a schema
     /// contributes a shape of its own, as opposed to accepting any value.
     fn shaped(node: *const json.schema.Node) bool {
         return switch (node.*) {
@@ -157,7 +157,14 @@ const SchemaParser = struct {
         return self.b.plus(try self.b.plus(open, name), try self.b.literal(quote));
     }
 
-    /// Ports `key` (parsers/gemma4.cpp:128 @b1b770d90): the template writes
+    /// `token + name() + token`.
+    fn tokenQuoted(self: *SchemaParser, delim: []const u8, k: []const u8) peg.Error!peg.ParserId {
+        const open = try self.b.token(delim);
+        const name = try self.keyName(k);
+        return self.b.plus(try self.b.plus(open, name), try self.b.token(delim));
+    }
+
+    /// Ports `key` (parsers/gemma4.cpp:130 @171527522): the template writes
     /// keys bare. Models keep that for identifiers and quote anything else,
     /// with single or double quotes or the string delimiter, so those are
     /// accepted as well.
@@ -177,7 +184,7 @@ const SchemaParser = struct {
             try b.orAssign(&alts, try self.keyName(k));
         }
         // Gemma 4 may emit keys in its string delimiters or quotes
-        try b.orAssign(&alts, try self.quoted("<|\"|>", k));
+        try b.orAssign(&alts, try self.tokenQuoted("<|\"|>", k));
         if (std.mem.indexOfScalar(u8, k, '\'') == null) {
             try b.orAssign(&alts, try self.quoted("'", k));
         }
@@ -197,7 +204,7 @@ const SchemaParser = struct {
         }
     };
 
-    /// Ports `visit_ref` (parsers/gemma4.cpp:157 @b1b770d90): a target
+    /// Ports `visit_ref` (parsers/gemma4.cpp:159 @171527522): a target
     /// reached from several places gets one rule, named by the order it was
     /// first seen.
     fn visitRef(self: *SchemaParser, r: *const json.schema.Ref) peg.Error!peg.ParserId {
@@ -209,7 +216,7 @@ const SchemaParser = struct {
         return self.b.ruleFn(rule, &ctx, RefRule.build, false);
     }
 
-    /// Ports `visit_any_of` (parsers/gemma4.cpp:172 @b1b770d90): shaped
+    /// Ports `visit_any_of` (parsers/gemma4.cpp:174 @171527522): shaped
     /// alternatives are tried first, then anything else collapses into one
     /// generic value.
     fn visitAnyOf(self: *SchemaParser, node: *const json.schema.Node, children: []const *json.schema.Node, name: []const u8) peg.Error!peg.ParserId {
@@ -229,13 +236,13 @@ const SchemaParser = struct {
         return b.rule(name, alts, false);
     }
 
-    /// Ports `visit_all_of` (parsers/gemma4.cpp:194 @b1b770d90).
+    /// Ports `visit_all_of` (parsers/gemma4.cpp:196 @171527522).
     fn visitAllOf(self: *SchemaParser, children: []const *json.schema.Node, name: []const u8) peg.Error!peg.ParserId {
         if (children.len == 1) return self.visit(children[0], name);
         return self.b.ref("gemma4-value");
     }
 
-    /// Ports `visit_array` (parsers/gemma4.cpp:201 @b1b770d90).
+    /// Ports `visit_array` (parsers/gemma4.cpp:203 @171527522).
     fn visitArray(self: *SchemaParser, arr: *const json.schema.Array, name: []const u8) peg.Error!peg.ParserId {
         const b = self.b;
         const ws = try b.space();
@@ -250,7 +257,7 @@ const SchemaParser = struct {
         return b.rule(name, try b.tag(common_chat.chat_peg.Mapper.GEMMA4_ARRAY, try b.plus(head, try b.orr(empty, full))), false);
     }
 
-    /// Ports `visit_tuple` (parsers/gemma4.cpp:209 @b1b770d90).
+    /// Ports `visit_tuple` (parsers/gemma4.cpp:211 @171527522).
     fn visitTuple(self: *SchemaParser, items: []const *json.schema.Node, name: []const u8) peg.Error!peg.ParserId {
         const b = self.b;
         const ws = try b.space();
@@ -286,7 +293,7 @@ const SchemaParser = struct {
         return std.mem.order(u8, lx, ly) == .lt;
     }
 
-    /// Ports `visit_object` (parsers/gemma4.cpp:221 @b1b770d90).
+    /// Ports `visit_object` (parsers/gemma4.cpp:223 @171527522).
     fn visitObject(self: *SchemaParser, obj: *const json.schema.Object, name: []const u8) peg.Error!peg.ParserId {
         const b = self.b;
         const ws = try b.space();
@@ -365,19 +372,25 @@ const Build = struct {
     fn parser(self: *Build, p: *common_chat.chat_peg.ChatBuilder) peg.Error!peg.ParserId {
         self.cb = p;
         const b = &p.b;
-        const start = try b.rule("start", try b.optional(try b.literal("<|turn>model\n")), false);
+        const start = try b.rule("start", try b.optional(try b.plus(try b.token("<|turn>"), try b.literal("model\n"))), false);
+        const channel_start = try b.token("<|channel>");
+        const channel_end = try b.token("<channel|>");
+        const think_start = try b.plus(channel_start, try b.literal("thought"));
+        const tool_call_start = try b.token("<|tool_call>");
+        // the model may start a tool call before closing the thought channel
+        const think_end = try b.orr(channel_end, try b.peek(tool_call_start));
 
         if (self.extract_reasoning) {
-            const x = try b.plus(try b.plus(try b.literal("<|channel>thought"), try b.space()), try p.reasoning(try b.until("<channel|>")));
-            _ = try b.rule("thought", try b.plus(x, try b.literal("<channel|>")), false);
+            const x = try b.plus(try b.plus(think_start, try b.space()), try p.reasoning(try b.untilParser(try b.orr(channel_end, tool_call_start))));
+            _ = try b.rule("thought", try b.plus(x, think_end), false);
         } else {
-            const x = try b.plus(try b.plus(try b.literal("<|channel>thought"), try b.space()), try b.until("<channel|>"));
-            _ = try b.rule("thought", try p.content(try b.plus(x, try b.literal("<channel|>"))), false);
+            const x = try b.plus(try b.plus(think_start, try b.space()), try b.untilParser(try b.orr(channel_end, tool_call_start)));
+            _ = try b.rule("thought", try p.content(try b.plus(x, think_end)), false);
         }
 
-        const consume_empty_channels = try b.gbnf(try b.zeroOrMore(try b.plus(try b.literal("<|channel>"), try b.negate(try b.literal("thought")))), "");
-        const peeked = try b.plus(try b.plus(try b.peek(try b.literal("<|channel>")), consume_empty_channels), try b.ref("thought"));
-        const thought = try b.orr(peeked, try b.negate(try b.literal("<|channel>")));
+        const consume_empty_channels = try b.gbnf(try b.zeroOrMore(try b.plus(channel_start, try b.negate(try b.literal("thought")))), "");
+        const peeked = try b.plus(try b.plus(try b.peek(channel_start), consume_empty_channels), try b.ref("thought"));
+        const thought = try b.orr(peeked, try b.negate(channel_start));
 
         if (self.has_response_format) {
             const head = try b.shl(try b.literal("```json"), try p.content(try b.schemaJson(try b.json(), "response-format-schema", &self.inputs.json_schema, false)));
@@ -385,31 +398,33 @@ const Build = struct {
             return b.plus(try b.plus(start, try b.optional(thought)), response_format);
         }
 
-        if (self.has_tools and self.inputs.tool_choice != .none) {
+        if (self.has_tools and self.inputs.tool_choice.mode != .none) {
             try valueRules(b);
 
             self.tool_choice = try b.choiceEmpty();
 
             common_chat.parsers.foreachFunction(&self.inputs.tools, self, tool) catch |e| return common_chat.util.toPeg(e);
 
-            const min: c_int = if (self.inputs.tool_choice == .required) 1 else 0;
-            const max: c_int = if (self.inputs.parallel_tool_calls) -1 else 1;
-            const tool_call = try b.triggerRule("tool-call", try b.repeat(try b.plusLit(try b.litPlus("<|tool_call>call:", self.tool_choice), "<tool_call|>"), min, max));
+            const tool_call_rest = try b.plus(try b.plus(try b.literal("call:"), self.tool_choice), try b.token("<tool_call|>"));
+            const tool_call = try b.rule("tool-call", try b.plus(tool_call_start, tool_call_rest), false);
+            const more = if (self.inputs.parallel_tool_calls) try b.zeroOrMore(tool_call) else try b.eps();
 
-            if (self.inputs.tool_choice == .required) {
-                return b.plus(try b.plus(start, thought), tool_call);
+            const tool_calls = try b.triggerRuleStartRest("tool-calls", tool_call_start, try b.plus(tool_call_rest, more));
+
+            if (self.inputs.tool_choice.mode == .required) {
+                return b.plus(try b.plus(start, thought), tool_calls);
             }
 
-            const scan_to_toolcall = try b.rule("scan-to-toolcall", try b.until("<|tool_call>"), false);
-            const content = try b.rule("content", try p.content(try b.untilOneOf(&.{ "<|channel>", "<channel|>", "<|tool_call>" })), false);
+            const scan_to_toolcall = try b.rule("scan-to-toolcall", try b.untilParser(tool_call_start), false);
+            const content = try b.rule("content", try p.content(try b.untilParser(try b.orr(try b.orr(channel_start, channel_end), tool_call_start))), false);
             const message = try b.rule("message", try b.plus(thought, content), false);
-            return b.plus(try b.plus(try b.plus(start, try b.zeroOrMore(message)), scan_to_toolcall), tool_call);
+            return b.plus(try b.plus(try b.plus(start, try b.zeroOrMore(message)), scan_to_toolcall), try b.optional(tool_calls));
         }
 
         // Gemma 4 may emit an extra <|channel>thought\n<channel|> at the end of the content. It may
         // also emit a single trailing <channel|> token. Consume all complete reasoning blocks and
         // then stop at the first unmatched <channel|> token.
-        const content = try b.rule("content", try p.content(try b.untilOneOf(&.{ "<|channel>", "<channel|>" })), false);
+        const content = try b.rule("content", try p.content(try b.untilParser(try b.orr(channel_start, channel_end))), false);
         const message = try b.rule("message", try b.plus(thought, content), false);
         return b.plus(start, try b.oneOrMore(message));
     }
@@ -465,7 +480,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_gemma4` (parsers/gemma4.cpp:283 @b1b770d90).
+/// Ports `common_chat_params_init_gemma4` (parsers/gemma4.cpp:285 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -488,7 +503,8 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     data.format = .peg_gemma4;
     data.supports_thinking = true;
     data.thinking_start_tag = "<|channel>thought";
-    try data.thinking_end_tags.append(a, "<channel|>");
+    // a tool call may start before the thought channel is closed; <channel|> stays first, the budget sampler forces it
+    try data.thinking_end_tags.appendSlice(a, &.{ "<channel|>", "<|tool_call>" });
 
     try data.preserved_tokens.appendSlice(a, &.{ "<|channel>", "<channel|>", "<|tool_call>", "<tool_call|>", "<|turn>" });
 
@@ -506,7 +522,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
 
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = !inputs.json_schema.isNull() and inputs.json_schema.isObject();
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
     const extract_reasoning = inputs.reasoning_format != .none;
 
     var build: Build = .{
@@ -516,13 +532,12 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
         .has_response_format = has_response_format,
         .extract_reasoning = extract_reasoning,
     };
-    data.parser = common_chat.chat_peg.buildChatPegParser(a, &build, Build.parser) catch |e| return common_chat.util.fromPeg(e);
+    data.parser = common_chat.chat_peg.buildChatPegParserTokens(a, inputs.specials, &build, Build.parser) catch |e| return common_chat.util.fromPeg(e);
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice == .required));
-        data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
-        try data.addWordTrigger(a, "<|tool_call>");
+        data.grammar_lazy = false;
+        data.grammar = try common_chat.parsers.grammar(a, arena, !(has_response_format or (has_tools and inputs.tool_choice.mode == .required)));
     }
 
     return data;

@@ -4,21 +4,21 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/paddleocr.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_paddleocr`'s `build_arch_graph` and its
+//! Ported from `llama.cpp/src/models/paddleocr.cpp` at v1.1.0
+//! (`171527522`): `llama_model_paddleocr`'s `build_arch_graph` and its
 //! `graph`. Its loading is `llama_model_ernie4_5`'s, in `ernie4_5.zig`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_paddleocr`'s `build_arch_graph` (src/models/paddleocr.cpp:3 @b1b770d90).
+/// Ports `llama_model_paddleocr`'s `build_arch_graph` (src/models/paddleocr.cpp:3 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_paddleocr`'s `graph`
-/// (src/models/paddleocr.cpp:7 @b1b770d90).
+/// (src/models/paddleocr.cpp:7 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

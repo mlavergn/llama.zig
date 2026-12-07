@@ -4,14 +4,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/mmvf.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/mmvf.cuh` at v1.0.0 (`b1b770d90`), the host
+//! `llama.cpp/ggml/src/ggml-cuda/mmvf.cuh` at v1.1.0 (`171527522`), the host
 //! half. The kernel, `mul_mat_vec_f`, stays CUDA.
 //!
 //! `ggml_cuda_op_mul_mat_vec_f`, the row-split entry point, is not ported:
 //! nothing in this version of upstream calls it.
 
 const ggml = @import("../module.zig");
-/// Ports `MMVF_MAX_BATCH_SIZE` (mmvf.cuh:3 @b1b770d90).
+/// Ports `MMVF_MAX_BATCH_SIZE` (mmvf.cuh:3 @171527522).
 pub const max_batch_size = 8;
 
 fn i32Of(x: i64) c_int {
@@ -51,7 +51,7 @@ fn mmvfKernel(comptime T: type, comptime A: type, comptime ncols_dst: comptime_i
     return ggml.cuda.kernels.get("mmvf", ggml.cuda.kernels.tmpl("mul_mat_vec_f", &.{ ggml.cuda.kernels.typeName(T), ggml.cuda.kernels.typeName(A), ggml.cuda.kernels.int(ncols_dst), ggml.cuda.kernels.int(block_size), ggml.cuda.kernels.boolean(has_fusion), ggml.cuda.kernels.boolean(is_multi_token_id) }));
 }
 
-/// Ports `mul_mat_vec_f_switch_fusion` (mmvf.cu:443 @b1b770d90). The FP8 weight scales count as a fusion too.
+/// Ports `mul_mat_vec_f_switch_fusion` (mmvf.cu:443 @171527522). The FP8 weight scales count as a fusion too.
 fn switchFusion(comptime T: type, comptime A: type, comptime ncols_dst: comptime_int, comptime block_size: comptime_int, comptime is_multi_token_id: bool, a: *const Args, block_dims: ggml.cuda.kernels.Dim3, block_nums: ggml.cuda.kernels.Dim3, nbytes_shared: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const p: ggml.cuda.kernels.LaunchParams = .{ .grid = block_nums, .block = block_dims, .shmem = @intCast(nbytes_shared), .stream = stream };
 
@@ -76,7 +76,7 @@ fn switchFusion(comptime T: type, comptime A: type, comptime ncols_dst: comptime
     ggml.cuda.kernels.launchPdl(comptime mmvfKernel(T, A, ncols_dst, block_size, false, is_multi_token_id), p, args);
 }
 
-/// Ports `launch_mul_mat_vec_f_cuda` (mmvf.cu:475 @b1b770d90).
+/// Ports `launch_mul_mat_vec_f_cuda` (mmvf.cu:475 @171527522).
 fn launchMulMatVecF(
     comptime T: type,
     comptime A: type,
@@ -170,7 +170,7 @@ fn launchMulMatVecF(
     }
 }
 
-/// Ports `mul_mat_vec_f_cuda_switch_ncols_dst` (mmvf.cu:569 @b1b770d90).
+/// Ports `mul_mat_vec_f_cuda_switch_ncols_dst` (mmvf.cu:569 @171527522).
 fn switchNcolsDst(comptime T: type, comptime A: type, x: ?*const anyopaque, y: ?*const f32, ids: ?*const i32, fusion: ggml.cuda.common.MmFusionArgsDevice, dst: ?*f32, ncols: i64, nrows: i64, ncols_dst: i64, stride_row: i64, stride_col_y: i64, stride_col_dst: i64, nchannels_x: i64, nchannels_y: i64, nchannels_dst: i64, stride_channel_x: i64, stride_channel_y: i64, stride_channel_dst: i64, nsamples_x: i64, nsamples_dst: i64, stride_sample_x: i64, stride_sample_y: i64, stride_sample_dst: i64, ids_stride: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const has_ids = ids != null;
 
@@ -192,7 +192,7 @@ fn switchNcolsDst(comptime T: type, comptime A: type, x: ?*const anyopaque, y: ?
     }
 }
 
-/// Ports `mul_mat_vec_f_cuda` (mmvf.cu:665 @b1b770d90). Note its
+/// Ports `mul_mat_vec_f_cuda` (mmvf.cu:665 @171527522). Note its
 /// `stride_col_dst` parameter is `int`, unlike its neighbours.
 fn mulMatVecFCuda(comptime T: type, x: ?*const anyopaque, y: ?*const f32, ids: ?*const i32, fusion: ggml.cuda.common.MmFusionArgsDevice, dst: ?*f32, ncols: i64, nrows: i64, ncols_dst: i64, stride_row: i64, stride_col_y: i64, stride_col_dst: c_int, nchannels_x: i64, nchannels_y: i64, nchannels_dst: i64, stride_channel_x: i64, stride_channel_y: i64, stride_channel_dst: i64, nsamples_x: i64, nsamples_dst: i64, stride_sample_x: i64, stride_sample_y: i64, stride_sample_dst: i64, ids_stride: i64, prec: ggml.impl.ggml_c.enum_ggml_prec, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (T == ggml.cuda.kernels.half) {
@@ -204,7 +204,7 @@ fn mulMatVecFCuda(comptime T: type, x: ?*const anyopaque, y: ?*const f32, ids: ?
     switchNcolsDst(T, f32, x, y, ids, fusion, dst, ncols, nrows, ncols_dst, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride, stream);
 }
 
-/// Ports `ggml_cuda_mul_mat_vec_f` (mmvf.cu:689 @b1b770d90).
+/// Ports `ggml_cuda_mul_mat_vec_f` (mmvf.cu:689 @171527522).
 pub fn mulMatVecF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, ids: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, fusion: ?*const ggml.cuda.common.MmFusionArgsHost) void {
     ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        src1->type == GGML_TYPE_F32");
     ggml.impl.assert(ids == null or ids.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!ids ||  ids->type == GGML_TYPE_I32");
@@ -318,7 +318,7 @@ pub fn mulMatVecF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
     }
 }
 
-/// Ports `ggml_cuda_should_use_mmvf` (mmvf.cu:869 @b1b770d90), NVIDIA arms;
+/// Ports `ggml_cuda_should_use_mmvf` (mmvf.cu:869 @171527522), NVIDIA arms;
 /// every other vendor's arm ends in `ne11 <= MMVF_MAX_BATCH_SIZE`. It takes
 /// the warp size to ask `mmf.zig` whether MMF can take a small F16 or BF16
 /// matrix: MMF needs whole row tiles, and where it cannot, MMVF still beats

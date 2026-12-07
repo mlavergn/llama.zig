@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/tools/perplexity/perplexity.cpp` and
-//! `tools/perplexity/main.cpp` at v1.0.0 (`b1b770d90`). Each declaration
+//! `tools/perplexity/main.cpp` at v1.1.0 (`171527522`). Each declaration
 //! names the C++ it replaces and the line it began at.
 //!
 //! # Threads
@@ -38,7 +38,7 @@ fn cint(v: anytype) c_int {
     return @intCast(v);
 }
 
-/// Ports `softmax` (perplexity.cpp:40 @b1b770d90).
+/// Ports `softmax` (perplexity.cpp:40 @171527522).
 fn softmax(a: std.mem.Allocator, logits: []const f32) ![]f32 {
     const probs = try a.alloc(f32, logits.len);
     var max_logit = logits[0];
@@ -55,7 +55,7 @@ fn softmax(a: std.mem.Allocator, logits: []const f32) ![]f32 {
     return probs;
 }
 
-/// Ports `results_log_softmax` and the first `log_softmax` (perplexity.cpp:34, 60 @b1b770d90).
+/// Ports `results_log_softmax` and the first `log_softmax` (perplexity.cpp:34, 60 @171527522).
 const LogSoftmax = struct { log_softmax: f64, logit: f32, prob: f32 };
 
 fn logSoftmax(n_vocab: usize, logits: [*]const f32, tok: usize) LogSoftmax {
@@ -70,14 +70,14 @@ fn logSoftmax(n_vocab: usize, logits: [*]const f32, tok: usize) LogSoftmax {
     };
 }
 
-/// Ports `nearest_int` (perplexity.cpp:72 @b1b770d90).
+/// Ports `nearest_int` (perplexity.cpp:72 @171527522).
 fn nearestInt(fval: f32) c_int {
     const val = fval + 12582912.0;
     const i: c_int = @bitCast(val);
     return (i & 0x007fffff) - 0x00400000;
 }
 
-/// Ports the second `log_softmax` (perplexity.cpp:79 @b1b770d90): the
+/// Ports the second `log_softmax` (perplexity.cpp:79 @171527522): the
 /// log-probabilities quantized to 16 bits behind a scale and a minimum.
 fn logSoftmaxQ(n_vocab: usize, logits: [*]const f32, log_prob_in: [*]u16, tok: usize) f64 {
     var max_logit = logits[0];
@@ -108,7 +108,7 @@ fn logSoftmaxQ(n_vocab: usize, logits: [*]const f32, log_prob_in: [*]u16, tok: u
 }
 
 /// What the threads of the first two overloads of `process_logits` and
-/// `process_logits` share (perplexity.cpp:109, 144 @b1b770d90).
+/// `process_logits` share (perplexity.cpp:109, 144 @171527522).
 const NllWork = struct {
     n_vocab: usize,
     logits: [*]const f32,
@@ -160,7 +160,7 @@ const NllWork = struct {
     }
 };
 
-/// Ports `kl_divergence_result` (perplexity.cpp:175 @b1b770d90).
+/// Ports `kl_divergence_result` (perplexity.cpp:175 @171527522).
 const KldResult = struct {
     sum_nll: f64 = 0.0,
     sum_nll2: f64 = 0.0,
@@ -177,7 +177,7 @@ const KldResult = struct {
     count: usize = 0,
 };
 
-/// Ports the third `log_softmax` (perplexity.cpp:191 @b1b770d90).
+/// Ports the third `log_softmax` (perplexity.cpp:191 @171527522).
 fn logSoftmaxKld(n_vocab: usize, logits: [*]const f32, base_log_prob_in: [*]const u16, tok: usize, kld: *KldResult) struct { f64, f32 } {
     var max_logit = logits[0];
     var imax: usize = 0;
@@ -237,7 +237,7 @@ fn logSoftmaxKld(n_vocab: usize, logits: [*]const f32, base_log_prob_in: [*]cons
     return .{ sum, p_diff };
 }
 
-/// What the third `process_logits`' threads share (perplexity.cpp:254 @b1b770d90).
+/// What the third `process_logits`' threads share (perplexity.cpp:254 @171527522).
 const KldWork = struct {
     n_vocab: usize,
     logits: [*]const f32,
@@ -299,7 +299,7 @@ fn printEta(func: [*:0]const u8, t_start: i64, scale: f32) void {
     tools_common.log.out("%.2f minutes\n", .{@as(f64, @floatFromInt(total_seconds)) / 60.0});
 }
 
-/// Ports `perplexity_v2` (perplexity.cpp:296 @b1b770d90): the strided form.
+/// Ports `perplexity_v2` (perplexity.cpp:296 @171527522): the strided form.
 fn perplexityV2(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
     const func = "perplexity_v2";
     const model = llama.api.context.llama_get_model(ctx);
@@ -427,7 +427,7 @@ fn perplexityV2(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, p
     tools_common.log.out("\n", .{});
 }
 
-/// Ports `perplexity` (perplexity.cpp:442 @b1b770d90).
+/// Ports `perplexity` (perplexity.cpp:442 @171527522).
 fn perplexity(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params, n_ctx: i32) !void {
     if (params.ppl_stride > 0) return perplexityV2(a, ctx, params);
 
@@ -622,7 +622,7 @@ fn perplexity(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.ll
     }
 }
 
-/// Ports `decode_helper` (perplexity.cpp:656 @b1b770d90).
+/// Ports `decode_helper` (perplexity.cpp:656 @171527522).
 fn decodeHelper(ctx: ?*llama.impl.llama_c.llama_context, batch: *tools_common.common.Batch, batch_logits: []f32, n_batch: c_int, n_vocab: usize) bool {
     var prev_outputs: usize = 0;
     var i: c_int = 0;
@@ -647,12 +647,12 @@ fn decodeHelper(ctx: ?*llama.impl.llama_c.llama_context, batch: *tools_common.co
     return true;
 }
 
-/// `K_TOKEN_CHUNK` (perplexity.cpp:680 @b1b770d90).
+/// `K_TOKEN_CHUNK` (perplexity.cpp:680 @171527522).
 const k_token_chunk = 4;
 
 const EvalPair = struct { i_logits: usize, token: llama.impl.llama_c.llama_token };
 
-/// What `compute_logprobs`' threads share (perplexity.cpp:682 @b1b770d90).
+/// What `compute_logprobs`' threads share (perplexity.cpp:682 @171527522).
 const LogprobWork = struct {
     batch_logits: [*]const f32,
     n_vocab: usize,
@@ -679,7 +679,7 @@ const LogprobWork = struct {
     }
 };
 
-/// Ports `compute_logprobs` (perplexity.cpp:682 @b1b770d90).
+/// Ports `compute_logprobs` (perplexity.cpp:682 @171527522).
 fn computeLogprobs(a: std.mem.Allocator, batch_logits: []const f32, n_vocab: usize, n_workers: usize, eval_pairs: []const EvalPair, eval_results: *std.ArrayList(f32)) !void {
     if (eval_results.items.len != eval_pairs.len) try eval_results.resize(a, eval_pairs.len);
     if (eval_pairs.len == 0) return;
@@ -720,7 +720,7 @@ fn stoiOrTerminate(a: std.mem.Allocator, s: []const u8) !c_int {
     };
 }
 
-/// Mirrors `hellaswag_score`'s `hs_data_t` (perplexity.cpp:778 @b1b770d90).
+/// Mirrors `hellaswag_score`'s `hs_data_t` (perplexity.cpp:778 @171527522).
 const HsData = struct {
     context: []const u8 = "",
     gold_ending_idx: usize = 0,
@@ -740,7 +740,7 @@ fn at(seq: []const llama.impl.llama_c.llama_token, k: usize) llama.impl.llama_c.
     return if (k < seq.len) seq[k] else -1;
 }
 
-/// Ports `hellaswag_score` (perplexity.cpp:726 @b1b770d90).
+/// Ports `hellaswag_score` (perplexity.cpp:726 @171527522).
 fn hellaswagScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
     const func = "hellaswag_score";
     const model = llama.api.context.llama_get_model(ctx);
@@ -960,7 +960,7 @@ fn hellaswagScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context,
     tools_common.log.out("\n", .{});
 }
 
-/// Mirrors `winogrande_entry` (perplexity.cpp:998 @b1b770d90).
+/// Mirrors `winogrande_entry` (perplexity.cpp:998 @171527522).
 const WinograndeEntry = struct {
     first: []const u8 = "",
     second: []const u8 = "",
@@ -993,7 +993,7 @@ fn streamInt(s: []const u8) ?c_int {
     return std.fmt.parseInt(c_int, s[st..i], 10) catch null;
 }
 
-/// Ports `load_winogrande_from_csv` (perplexity.cpp:1012 @b1b770d90).
+/// Ports `load_winogrande_from_csv` (perplexity.cpp:1012 @171527522).
 fn loadWinograndeFromCsv(a: std.mem.Allocator, prompt: []const u8) !std.ArrayList(WinograndeEntry) {
     const func = "load_winogrande_from_csv";
     var result: std.ArrayList(WinograndeEntry) = .empty;
@@ -1053,7 +1053,7 @@ fn loadWinograndeFromCsv(a: std.mem.Allocator, prompt: []const u8) !std.ArrayLis
     return result;
 }
 
-/// Ports `winogrande_score` (perplexity.cpp:1082 @b1b770d90).
+/// Ports `winogrande_score` (perplexity.cpp:1082 @171527522).
 fn winograndeScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
     const func = "winogrande_score";
     const model = llama.api.context.llama_get_model(ctx);
@@ -1284,7 +1284,7 @@ const ByteStream = struct {
     }
 };
 
-/// Ports `deserialize_string` (perplexity.cpp:1284 @b1b770d90).
+/// Ports `deserialize_string` (perplexity.cpp:1284 @171527522).
 fn deserializeString(a: std.mem.Allocator, in: *ByteStream) !?[]const u8 {
     const size = in.readInt(u32);
     if (in.failed) return null;
@@ -1295,7 +1295,7 @@ fn deserializeString(a: std.mem.Allocator, in: *ByteStream) !?[]const u8 {
     return str;
 }
 
-/// Mirrors `multiple_choice_answers` (perplexity.cpp:1293 @b1b770d90).
+/// Mirrors `multiple_choice_answers` (perplexity.cpp:1293 @171527522).
 const McAnswers = struct {
     answers: [][]const u8 = &.{},
     labels: []c_int = &.{},
@@ -1315,7 +1315,7 @@ const McAnswers = struct {
     }
 };
 
-/// Mirrors `multiple_choice_task` (perplexity.cpp:1310 @b1b770d90).
+/// Mirrors `multiple_choice_task` (perplexity.cpp:1310 @171527522).
 const McTask = struct {
     question: []const u8 = "", // the question (or context that needs to be continued)
     mc1: McAnswers = .{}, // possible answers (continuations) with a single correct answer
@@ -1334,7 +1334,7 @@ const McTask = struct {
     }
 };
 
-/// Ports `multiple_choice_prepare_one_task` (perplexity.cpp:1327 @b1b770d90).
+/// Ports `multiple_choice_prepare_one_task` (perplexity.cpp:1327 @171527522).
 fn mcPrepareOneTask(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, task: *McTask, log_error: bool) !bool {
     const func = "multiple_choice_prepare_one_task";
     if (task.question.len == 0 or task.mc1.answers.len == 0) {
@@ -1399,7 +1399,7 @@ const PrepareWork = struct {
     }
 };
 
-/// Ports `multiple_choice_score` (perplexity.cpp:1386 @b1b770d90).
+/// Ports `multiple_choice_score` (perplexity.cpp:1386 @171527522).
 fn multipleChoiceScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
     const func = "multiple_choice_score";
     const model = llama.api.context.llama_get_model(ctx);
@@ -1658,7 +1658,7 @@ fn multipleChoiceScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_con
     tools_common.log.inf("\n", .{});
 }
 
-/// `kl_divergence`'s `mean_and_uncertainty` (perplexity.cpp:1750 @b1b770d90).
+/// `kl_divergence`'s `mean_and_uncertainty` (perplexity.cpp:1750 @171527522).
 fn meanAndUncertainty(sum: f64, sum2: f64, count: usize) struct { f64, f64 } {
     if (count < 1) return .{ 0.0, 0.0 };
     const n: f64 = @floatFromInt(count);
@@ -1668,7 +1668,7 @@ fn meanAndUncertainty(sum: f64, sum2: f64, count: usize) struct { f64, f64 } {
     return .{ f, df };
 }
 
-/// `kl_divergence`'s `covariance` (perplexity.cpp:1759 @b1b770d90).
+/// `kl_divergence`'s `covariance` (perplexity.cpp:1759 @171527522).
 fn covariance(suma: f64, sumb: f64, sumab: f64, count: usize) f64 {
     if (count < 10) return 0.0;
     const n: f64 = @floatFromInt(count);
@@ -1677,7 +1677,7 @@ fn covariance(suma: f64, sumb: f64, sumab: f64, count: usize) f64 {
     return v;
 }
 
-/// `kl_divergence`'s `percentile` (perplexity.cpp:1930 @b1b770d90).
+/// `kl_divergence`'s `percentile` (perplexity.cpp:1930 @171527522).
 fn percentile(values: []const f32, fraction: f32) f32 {
     if (fraction <= 0) return values[0];
     if (fraction >= 1) return values[values.len - 1];
@@ -1696,7 +1696,7 @@ fn sqrtUnc(x: f64, y: f64, cov: f64) f64 {
     return @sqrt(@as(f64, @mulAdd(f64, -2.0, cov, @mulAdd(f64, x, x, y * y))));
 }
 
-/// Ports `kl_divergence` (perplexity.cpp:1675 @b1b770d90).
+/// Ports `kl_divergence` (perplexity.cpp:1675 @171527522).
 fn klDivergence(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
     const func = "kl_divergence";
     const model = llama.api.context.llama_get_model(ctx);
@@ -2012,7 +2012,7 @@ fn klDivergence(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.
     tools_common.log.out("Same top p: %6.3lf ± %5.3lf %%\n", .{ 100.0 * same_top_p, 100.0 * @sqrt(@as(f64, same_top_p * (1.0 - same_top_p) / @as(f64, @floatFromInt(kld.count - 1)))) });
 }
 
-/// Ports `common_params_get_system_info` (common/common.cpp:442 @b1b770d90).
+/// Ports `common_params_get_system_info` (common/common.cpp:442 @171527522).
 fn systemInfo(a: std.mem.Allocator, params: *const tools_common.params.Params) ![:0]u8 {
     var os: std.ArrayList(u8) = .empty;
     try os.print(a, "system_info: n_threads = {d}", .{params.cpuparams.n_threads});
@@ -2021,7 +2021,7 @@ fn systemInfo(a: std.mem.Allocator, params: *const tools_common.params.Params) !
     return a.dupeSentinel(u8, os.items, 0);
 }
 
-/// Ports `llama_perplexity` (perplexity.cpp:1988 @b1b770d90).
+/// Ports `llama_perplexity` (perplexity.cpp:1988 @171527522).
 fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8) !u8 {
     const func = "llama_perplexity";
     var params = try tools_common.params.Params.init(a);
@@ -2106,7 +2106,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     return 0;
 }
 
-/// Ports `main` (tools/perplexity/main.cpp:3 @b1b770d90).
+/// Ports `main` (tools/perplexity/main.cpp:3 @171527522).
 pub fn main(init: std.process.Init) !u8 {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

@@ -3,14 +3,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/opt-step-sgd.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/opt-step-sgd.cuh` at v1.0.0
-//! (`b1b770d90`). The kernel, `opt_step_sgd_f32`, stays CUDA.
+//! `llama.cpp/ggml/src/ggml-cuda/opt-step-sgd.cuh` at v1.1.0
+//! (`171527522`). The kernel, `opt_step_sgd_f32`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_OPT_STEP_SGD_BLOCK_SIZE` (opt-step-sgd.cuh:3 @b1b770d90).
+/// Ports `CUDA_OPT_STEP_SGD_BLOCK_SIZE` (opt-step-sgd.cuh:3 @171527522).
 const block_size = 256;
 
-/// Ports `opt_step_sgd_f32_cuda` (opt-step-sgd.cu:18 @b1b770d90).
+/// Ports `opt_step_sgd_f32_cuda` (opt-step-sgd.cu:18 @171527522).
 fn optStepSgdF32Cuda(x: ?*anyopaque, g: ?*const anyopaque, pars: ?*const anyopaque, k: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = block_size };
     const block_nums: ggml.cuda.kernels.Dim3 = .{ .x = @truncate(@as(u64, @bitCast(@divTrunc(k + block_size - 1, block_size)))) };
@@ -22,7 +22,7 @@ fn optStepSgdF32Cuda(x: ?*anyopaque, g: ?*const anyopaque, pars: ?*const anyopaq
     }, .{ x, g, pars, k });
 }
 
-/// Ports `ggml_cuda_opt_step_sgd` (opt-step-sgd.cu:26 @b1b770d90).
+/// Ports `ggml_cuda_opt_step_sgd` (opt-step-sgd.cu:26 @171527522).
 pub fn opOptStepSgd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

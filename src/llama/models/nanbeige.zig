@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/nanbeige.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/nanbeige.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_nanbeige`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`. The class's own members are
 //! `Model.nanbeige`.
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_nanbeige`'s `load_arch_hparams` (models/nanbeige.cpp:3 @b1b770d90).
+/// Ports `llama_model_nanbeige`'s `load_arch_hparams` (models/nanbeige.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -57,7 +57,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_nanbeige`'s `load_arch_tensors` (models/nanbeige.cpp:37 @b1b770d90).
+/// Ports `llama_model_nanbeige`'s `load_arch_tensors` (models/nanbeige.cpp:37 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nb = &self.nanbeige;
@@ -105,8 +105,8 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_nanbeige`'s `build_arch_graph` (models/nanbeige.cpp:76
-/// @b1b770d90) and the constructor of its `graph` (models/nanbeige.cpp:80
-/// @b1b770d90).
+/// @171527522) and the constructor of its `graph` (models/nanbeige.cpp:80
+/// @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -192,6 +192,14 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     cur = b.buildLoraMm(model.output.?, cur, model.output_s);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_nanbeige`'s `graph_nodes_per_tensor` (src/models/models.h:484
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
 }
 
 // -----------------------------------------------------------------------------

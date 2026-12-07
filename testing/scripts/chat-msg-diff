@@ -201,8 +201,25 @@ def records():
     for _ in range(N):
         p = rng.choice([0.0, 0.3])
         yield "T", [tool(p) for _ in range(rng.randint(0, 3))] if rng.random() > 0.1 else junk()
-    for v in ["auto", "none", "required", "", "AUTO", "any", 3, None]:
-        yield "C", v
+    # tool_choice against the request's tools: a mode, one function, or
+    # allowed_tools; the names must match exactly one tool
+    def fn(name):
+        return {"type": "function", "function": {"name": name}}
+    choices = ["auto", "none", "required", "", "AUTO", "any", 3, None, {}, [], {"type": "function"},
+               {"type": "function", "function": {}}, {"type": "function", "function": {"name": 3}}]
+    for name in ["get_weather", "search", "", "日本", "missing"]:
+        choices.append(fn(name))
+    for mode in ["auto", "required", "none", 1, None]:
+        for names in [[], ["get_weather"], ["get_weather", "search"], ["missing"], ["search", "search"]]:
+            choices.append({"type": "allowed_tools", "allowed_tools": {"mode": mode, "tools": [fn(n) for n in names]}})
+    choices += [{"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": {}}},
+                {"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": [{"type": "x", "function": {"name": "search"}}]}},
+                {"type": "allowed_tools", "allowed_tools": {"mode": "auto"}},
+                {"type": "allowed_tools"}]
+    toolsets = [[], [fn("get_weather"), fn("search")], [fn("search"), fn("search")], [fn("get_weather")]]
+    for c in choices:
+        for ts in toolsets:
+            yield "C", {"choice": c, "tools": ts}
     for v in [True, False, "reasoning_content", "content", "", None, 1, "auto", [], {}]:
         yield "K", v
     # "D", common_chat_msg_delimiters_parse and to_json: no longer in upstream

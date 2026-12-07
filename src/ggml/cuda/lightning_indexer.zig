@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/lightning-indexer.cu` at v1.0.0
-//! (`b1b770d90`), the host half. The kernels,
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/lightning-indexer.cu` at v1.1.0
+//! (`171527522`), the host half. The kernels,
 //! `lightning_indexer_kernel_mma` (on
 //! `mma.cuh` with four warps a block), `lightning_indexer_kernel_vec` and
 //! (for four heads) `lightning_indexer_kernel_tile`, stay CUDA. The
@@ -63,11 +63,11 @@ fn shapeCase(comptime n_head: i64, use_mma: bool, k_type: ggml.impl.ggml_c.enum_
     }
 }
 
-/// Ports `LIGHTNING_INDEXER_TILE_TOKENS` (lightning-indexer.cu:8 @b1b770d90):
+/// Ports `LIGHTNING_INDEXER_TILE_TOKENS` (lightning-indexer.cu:8 @171527522):
 /// tokens scored per block by the tile kernel.
 const tile_tokens = 8;
 
-/// Ports `ggml_cuda_lightning_indexer` (lightning-indexer.cu:504 @b1b770d90).
+/// Ports `ggml_cuda_lightning_indexer` (lightning-indexer.cu:504 @171527522).
 /// It asks `turing_mma_available` alone on NVIDIA (the AMD MFMA and WMMA
 /// arms join it on HIP).
 pub fn opLightningIndexer(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -125,6 +125,8 @@ pub fn opLightningIndexer(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c
         shapeCase(64, use_mma, k.type, n_kv, n_batch, n_stream, warp_size, stream, args);
     } else if (n_embd == 128 and n_head == 32) {
         shapeCase(32, use_mma, k.type, n_kv, n_batch, n_stream, warp_size, stream, args);
+    } else if (n_embd == 128 and n_head == 16) {
+        shapeCase(16, use_mma, k.type, n_kv, n_batch, n_stream, warp_size, stream, args);
     } else if (n_embd == 128 and n_head == 4 and n_batch >= tile_tokens) {
         // too few heads for a wmma tile, the tile kernel shares the keys across the tokens
         const warps_per_block = 8;
@@ -146,7 +148,7 @@ pub fn opLightningIndexer(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_cuda_lightning_indexer_supported` (lightning-indexer.cu:668 @b1b770d90).
+/// Ports `ggml_cuda_lightning_indexer_supported` (lightning-indexer.cu:704 @171527522).
 pub fn supported(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
     _ = device;
     const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -154,7 +156,7 @@ pub fn supported(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
 
     if (q.ne[0] != 128) return false;
 
-    if (q.ne[1] != 64 and q.ne[1] != 32 and q.ne[1] != 4) return false;
+    if (q.ne[1] != 64 and q.ne[1] != 32 and q.ne[1] != 16 and q.ne[1] != 4) return false;
 
     // alignment checks
     for ([_]*const ggml.impl.ggml_c.ggml_tensor{ q, k }) |t| {

@@ -7,7 +7,7 @@
 //! tables (those are `names.zig`, generated), the small types of
 //! `llama.cpp/tools/mtmd/mtmd-model.h` and `llama.cpp/tools/mtmd/mtmd-subcontext.h`
 //! that every file shares, and `mtmd_format` and `g_logger_state` of
-//! `llama.cpp/tools/mtmd/mtmd.cpp`, at v1.0.0 (`b1b770d90`). Until v0.9.0
+//! `llama.cpp/tools/mtmd/mtmd.cpp`, at v1.1.0 (`171527522`). Until v0.9.0
 //! these were `clip-impl.h` and `clip.h`, which upstream folded into
 //! `mtmd-*` (7d7f02875). Each declaration names what it ports and the line it
 //! began at.
@@ -46,7 +46,7 @@ pub fn abortUncaught(comptime kind: [*:0]const u8, what_: [*:0]const u8) noretur
     std.process.abort();
 }
 
-/// Ports `mtmd_image_size` (mtmd-impl.h:678 @b1b770d90).
+/// Ports `mtmd_image_size` (mtmd-impl.h:754 @171527522).
 pub const ImageSize = extern struct {
     width: c_int = 0,
     height: c_int = 0,
@@ -57,19 +57,19 @@ pub const ImageSize = extern struct {
 
     /// `mtmd_image_size::area`, with its overflow guard.
     pub fn area(self: ImageSize) c_int {
-        ggmlAssert(self.width >= 0 and self.width <= 46000, "mtmd-impl.h", 689, "width  >= 0 && width  <= 46000");
-        ggmlAssert(self.height >= 0 and self.height <= 46000, "mtmd-impl.h", 690, "height >= 0 && height <= 46000");
+        ggmlAssert(self.width >= 0 and self.width <= 46000, "mtmd-impl.h", 765, "width  >= 0 && width  <= 46000");
+        ggmlAssert(self.height >= 0 and self.height <= 46000, "mtmd-impl.h", 766, "height >= 0 && height <= 46000");
         return self.width * self.height;
     }
 };
 
-/// Ports `mtmd_modality` (mtmd-model.h:15 @b1b770d90).
+/// Ports `mtmd_modality` (mtmd-model.h:15 @171527522).
 pub const Modality = enum(c_int) { vision, audio, gen_audio };
 
-/// Ports `mtmd_flash_attn_type` (mtmd-subcontext.h:21 @b1b770d90).
+/// Ports `mtmd_flash_attn_type` (mtmd-subcontext.h:21 @171527522).
 pub const FlashAttnType = enum(c_int) { auto = -1, disabled = 0, enabled = 1 };
 
-/// Ports `mtmd_subctx_gen_process` (mtmd-subcontext.h:65 @b1b770d90).
+/// Ports `mtmd_subctx_gen_process` (mtmd-subcontext.h:65 @171527522).
 pub const GenProcessType = enum(c_int) {
     unknown,
     gen_code, // h_state to codes
@@ -77,9 +77,14 @@ pub const GenProcessType = enum(c_int) {
     tts, // full utterance of codes to raw PCM audio
     tts_vocode, // internal: mel + source stft to istft input
     tokenize, // raw PCM audio to semantic speech tokens
+    latent_in, // internal: flow latent rows to backbone embd rows (tiny-voca: token states to durations)
+    latent_out, // internal: backbone hidden rows to flow velocity rows (tiny-voca: to source-filter params)
+    res_inp, // internal: backbone row to residual LM input row (voxcpm2)
+    flow_cond, // internal: frame rows to flow condition rows
+    flow_step, // internal: one velocity pass of the flow transformer
 };
 
-/// Ports `mtmd_gen_ref` (mtmd-model.h:22 @b1b770d90): the gen-side voice
+/// Ports `mtmd_gen_ref` (mtmd-model.h:22 @171527522): the gen-side voice
 /// reference (chatterbox): speech tokens, mel-rate features and the speaker
 /// vector.
 pub const GenRef = struct {
@@ -113,7 +118,7 @@ pub const GenRef = struct {
     }
 };
 
-/// Ports `mtmd_gen_voice` (mtmd-model.h:29 @b1b770d90): a predefined voice:
+/// Ports `mtmd_gen_voice` (mtmd-model.h:29 @171527522): a predefined voice:
 /// backbone rows, plus the gen-side reference when the gen stack needs one.
 pub const GenVoice = struct {
     rows: std.ArrayList(f32) = .empty,
@@ -125,7 +130,7 @@ pub const GenVoice = struct {
     }
 };
 
-/// Ports `gen_voices` (mtmd-model.h:1175 @b1b770d90), a member of
+/// Ports `gen_voices` (mtmd-model.h:1465 @171527522), a member of
 /// `mtmd_model`, a `std::map<std::string, mtmd_gen_voice>`: kept sorted by name, as `std::less<std::string>`
 /// orders it (bytes compared unsigned, a prefix first), so walking it is the
 /// map's iteration order. Names keep a NUL past their end for `c_str()`.
@@ -163,7 +168,7 @@ pub const GenVoiceMap = struct {
     }
 };
 
-/// Ports `mtmd_image_u8` (mtmd-impl.h:696 @b1b770d90): RGB, eight bits a
+/// Ports `mtmd_image_u8` (mtmd-impl.h:772 @171527522): RGB, eight bits a
 /// channel. An empty buffer marks a placeholder, which reads as black and
 /// ignores writes.
 pub const ImageU8 = struct {
@@ -231,7 +236,7 @@ pub const ImageU8 = struct {
     }
 };
 
-/// Ports `anyres_info` (mtmd-impl.h:816 @b1b770d90), a member of `mtmd_image_f32`.
+/// Ports `anyres_info` (mtmd-impl.h:894 @171527522), a member of `mtmd_image_f32`.
 pub const AnyresInfo = struct {
     grid_x: c_int = 0, // tiles per row, 0 means the image is not tiled
     grid_y: c_int = 0,
@@ -243,7 +248,7 @@ pub const AnyresInfo = struct {
     }
 };
 
-/// Ports `mtmd_suffix_type` (mtmd-impl.h:764 @b1b770d90): separators appended
+/// Ports `mtmd_suffix_type` (mtmd-impl.h:840 @171527522): separators appended
 /// after the image tokens of one entry, as rows of `v.tok_embd_sep`.
 pub const SuffixType = enum(i32) {
     none = 0,
@@ -256,7 +261,7 @@ pub const SuffixType = enum(i32) {
     count,
 };
 
-/// Ports `mtmd_suffix_rows` (mtmd-impl.h:777 @b1b770d90): the rows of
+/// Ports `mtmd_suffix_rows` (mtmd-impl.h:853 @171527522): the rows of
 /// `v.tok_embd_sep` for each suffix type. MiniCPM-V 4.7 rows (set by the
 /// converter): 0 = </image>, 1 = <slice>, 2 = </slice>, 3 = \n.
 pub fn suffixRows(t: SuffixType) []const c_int {
@@ -267,11 +272,11 @@ pub fn suffixRows(t: SuffixType) []const c_int {
         .minicpmv_slice => &.{ 2, 1 },
         .minicpmv_row_end => &.{ 2, 3, 1 },
         .minicpmv_last => &.{2},
-        .count => abort("mtmd-impl.h", 791, "invalid suffix type"),
+        .count => abort("mtmd-impl.h", 867, "invalid suffix type"),
     };
 }
 
-/// Ports `mtmd_image_f32` (mtmd-impl.h:801 @b1b770d90). Images are RGB
+/// Ports `mtmd_image_f32` (mtmd-impl.h:877 @171527522). Images are RGB
 /// interleaved; audio uses one channel, `nx` frames by `ny` mel bins.
 pub const ImageF32 = struct {
     /// marks the global view in e.g. DeepSeek-OCR models
@@ -281,6 +286,8 @@ pub const ImageF32 = struct {
     /// deepseek4v: number of leading IMAGE_PAD embeddings, aligns IMAGE_START to the LLM compressor ratio
     /// depends on the chunk position, set at tokenize time (see mtmd_tokenizer::add_media)
     lead_pad: i32 = 0,
+    /// audio (vibevoice): leading samples that only feed the causal convs, they produce no embedding
+    audio_n_ctx: i32 = 0,
     /// separators appended after the image tokens
     suffix_type: SuffixType = .none,
     /// tile grid of the image group this entry belongs to
@@ -333,7 +340,7 @@ pub const ImageF32 = struct {
         try self.buf.appendSlice(std.heap.c_allocator, new_buf);
     }
 
-    /// Ports `from_u8` (mtmd-impl.h:853 @b1b770d90), a member of `mtmd_image_f32`.
+    /// Ports `from_u8` (mtmd-impl.h:931 @171527522), a member of `mtmd_image_f32`.
     pub fn fromU8(self: *ImageF32, img: *const ImageU8) !void {
         const size = img.getSize();
         self.nx_ = size.width;
@@ -354,7 +361,7 @@ pub const ImageF32 = struct {
         return @as(usize, @intCast(self.nx_)) * @as(usize, @intCast(self.ny_));
     }
 
-    /// Ports `normalize` (mtmd-impl.h:872 @b1b770d90), a member of `mtmd_image_f32`.
+    /// Ports `normalize` (mtmd-impl.h:950 @171527522), a member of `mtmd_image_f32`.
     pub fn normalize(self: *ImageF32, mean: *const [3]f32, std_: *const [3]f32) void {
         if (self.isPlaceholder()) return; // no-op
         const b = self.buf.items;
@@ -374,7 +381,7 @@ pub const ImageF32 = struct {
     }
 };
 
-/// Ports `mtmd_anyres_unpad` (mtmd-impl.h:911 @b1b770d90): the token area
+/// Ports `mtmd_anyres_unpad` (mtmd-impl.h:989 @171527522): the token area
 /// kept after removing the padding the anyres resize added.
 pub fn anyresUnpad(cur_w: c_int, cur_h: c_int, orig_w: c_int, orig_h: c_int) struct { off_x: c_int, off_y: c_int, out_w: c_int, out_h: c_int } {
     var r: @TypeOf(anyresUnpad(0, 0, 1, 1)) = .{ .off_x = 0, .off_y = 0, .out_w = cur_w, .out_h = cur_h };
@@ -392,7 +399,7 @@ pub fn anyresUnpad(cur_w: c_int, cur_h: c_int, orig_w: c_int, orig_h: c_int) str
     return r;
 }
 
-/// Ports `dsv4_block_layout` (mtmd-impl.h:934 @b1b770d90): deepseek4v's
+/// Ports `dsv4_block_layout` (mtmd-impl.h:1012 @171527522): deepseek4v's
 /// layout of the LLM token block built from the aligner grid.
 pub const Dsv4BlockLayout = struct {
     rows: c_int, // grid rows, padded to an even count
@@ -401,13 +408,13 @@ pub const Dsv4BlockLayout = struct {
     n_out: c_int, // total block size, including lead pads and the start/end sentinels
 };
 
-/// Ports `dsv41_n_block_tokens` (mtmd-impl.h:929 @b1b770d90): deepseek41v's
+/// Ports `dsv41_n_block_tokens` (mtmd-impl.h:1007 @171527522): deepseek41v's
 /// [START] ([IMAGE]*n_llm_w [NEWLINE])*n_llm_h [END].
 pub fn dsv41NBlockTokens(n_llm_w: c_int, n_llm_h: c_int) c_int {
     return n_llm_h * (n_llm_w + 1) + 2;
 }
 
-/// Ports `dsv4_get_block_layout` (mtmd-impl.h:940 @b1b770d90).
+/// Ports `dsv4_get_block_layout` (mtmd-impl.h:1018 @171527522).
 pub fn dsv4GetBlockLayout(n_llm_w: c_int, n_llm_h: c_int, lead_pad: c_int) Dsv4BlockLayout {
     var bl: Dsv4BlockLayout = undefined;
     bl.rows = n_llm_h + @rem(n_llm_h, 2);
@@ -417,7 +424,7 @@ pub fn dsv4GetBlockLayout(n_llm_w: c_int, n_llm_h: c_int, lead_pad: c_int) Dsv4B
     return bl;
 }
 
-/// Ports `mtmd_image_f32_batch` (mtmd-impl.h:1005 @b1b770d90).
+/// Ports `mtmd_image_f32_batch` (mtmd-impl.h:1083 @171527522).
 pub const ImageF32Batch = struct {
     entries: std.ArrayList(ImageF32) = .empty,
     is_audio: bool = false,
@@ -439,7 +446,7 @@ pub const ImageF32Batch = struct {
 // -----------------------------------------------------------------------------
 // logging
 
-/// Ports `mtmd_log_callback_default` (mtmd-impl.h:953 @b1b770d90).
+/// Ports `mtmd_log_callback_default` (mtmd-impl.h:1031 @171527522).
 pub fn logCallbackDefault(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, user_data: ?*anyopaque) callconv(.c) void {
     _ = level;
     _ = user_data;
@@ -448,8 +455,8 @@ pub fn logCallbackDefault(level: llama.impl.llama_c.enum_ggml_log_level, text: [
     _ = stdlib.libc.fflush(stderr_);
 }
 
-/// Ports `mtmd_logger_state` (mtmd-impl.h:960 @b1b770d90) and
-/// `g_logger_state` (mtmd.cpp:3863 @b1b770d90).
+/// Ports `mtmd_logger_state` (mtmd-impl.h:1038 @171527522) and
+/// `g_logger_state` (mtmd.cpp:5223 @171527522).
 pub const LoggerState = struct {
     log_callback: llama.impl.llama_c.ggml_log_callback = logCallbackDefault,
     log_callback_user_data: ?*anyopaque = null,
@@ -457,7 +464,7 @@ pub const LoggerState = struct {
 
 pub var g_logger_state: LoggerState = .{};
 
-/// Ports `mtmd_log_internal_v` (mtmd-impl.h:967 @b1b770d90): format into
+/// Ports `mtmd_log_internal_v` (mtmd-impl.h:1045 @171527522): format into
 /// 128 bytes, or a heap buffer when that is too short.
 pub fn logInternal(level: llama.impl.llama_c.enum_ggml_log_level, comptime fmt: [*:0]const u8, args: anytype) void {
     var buffer: [128]u8 = undefined;
@@ -475,27 +482,27 @@ pub fn logInternal(level: llama.impl.llama_c.enum_ggml_log_level, comptime fmt: 
     }
 }
 
-/// `LOG_DBG` and `LOG_TRC` (mtmd-impl.h:995, 994 @b1b770d90).
+/// `LOG_DBG` and `LOG_TRC` (mtmd-impl.h:1073, 1072 @171527522).
 pub fn logDbg(comptime fmt: [*:0]const u8, args: anytype) void {
     logInternal(llama.impl.llama_c.GGML_LOG_LEVEL_DEBUG, fmt, args);
 }
 
-/// `LOG_INF` (mtmd-impl.h:996 @b1b770d90).
+/// `LOG_INF` (mtmd-impl.h:1074 @171527522).
 pub fn logInf(comptime fmt: [*:0]const u8, args: anytype) void {
     logInternal(llama.impl.llama_c.GGML_LOG_LEVEL_INFO, fmt, args);
 }
 
-/// `LOG_WRN` (mtmd-impl.h:997 @b1b770d90).
+/// `LOG_WRN` (mtmd-impl.h:1075 @171527522).
 pub fn logWrn(comptime fmt: [*:0]const u8, args: anytype) void {
     logInternal(llama.impl.llama_c.GGML_LOG_LEVEL_WARN, fmt, args);
 }
 
-/// `LOG_ERR` (mtmd-impl.h:998 @b1b770d90).
+/// `LOG_ERR` (mtmd-impl.h:1076 @171527522).
 pub fn logErr(comptime fmt: [*:0]const u8, args: anytype) void {
     logInternal(llama.impl.llama_c.GGML_LOG_LEVEL_ERROR, fmt, args);
 }
 
-/// `LOG_CNT` (mtmd-impl.h:999 @b1b770d90).
+/// `LOG_CNT` (mtmd-impl.h:1077 @171527522).
 pub fn logCnt(comptime fmt: [*:0]const u8, args: anytype) void {
     logInternal(llama.impl.llama_c.GGML_LOG_LEVEL_CONT, fmt, args);
 }
@@ -503,24 +510,24 @@ pub fn logCnt(comptime fmt: [*:0]const u8, args: anytype) void {
 // -----------------------------------------------------------------------------
 // string utilities
 
-/// Ports `mtmd_format` (mtmd.cpp:35 @b1b770d90), with the C's
+/// Ports `mtmd_format` (mtmd.cpp:36 @171527522), with the C's
 /// `snprintf`: the string is `size` bytes, without the NUL `string_format`
 /// kept until v0.9.0 (7c2653acc). The caller owns the string.
 pub fn stringFormat(a: std.mem.Allocator, comptime fmt: [*:0]const u8, args: anytype) ![:0]u8 {
     const size = @call(.auto, stdlib.libc.snprintf, .{ @as(?[*]u8, null), 0, fmt } ++ args);
-    ggmlAssert(size >= 0, "mtmd.cpp", 41, "size >= 0 && size < INT_MAX");
+    ggmlAssert(size >= 0, "mtmd.cpp", 42, "size >= 0 && size < INT_MAX");
     const buf = try a.allocSentinel(u8, @intCast(size), 0);
     _ = @call(.auto, stdlib.libc.snprintf, .{ buf.ptr, @as(usize, @intCast(size)) + 1, fmt } ++ args);
     return buf;
 }
 
-/// Ports `string_replace_all` (mtmd-impl.h:1052 @b1b770d90).
+/// Ports `string_replace_all` (mtmd-impl.h:1130 @171527522).
 pub fn stringReplaceAll(a: std.mem.Allocator, s: []const u8, search: []const u8, replace: []const u8) ![]u8 {
     // the same function as `common.cpp`'s, which upstream defines twice
     return stdlib.strings.replaceAll(a, s, search, replace);
 }
 
-/// Ports `string_split_str` (mtmd-impl.h:1070 @b1b770d90).
+/// Ports `string_split_str` (mtmd-impl.h:1148 @171527522).
 pub fn stringSplitStr(a: std.mem.Allocator, s: []const u8, delimiter: []const u8) !std.ArrayList([]const u8) {
     var tokens: std.ArrayList([]const u8) = .empty;
     var rest = s;
@@ -535,7 +542,7 @@ pub fn stringSplitStr(a: std.mem.Allocator, s: []const u8, delimiter: []const u8
 // -----------------------------------------------------------------------------
 // gguf utilities
 
-/// Ports `gguf_data_to_str` (mtmd-impl.h:1100 @b1b770d90): `std::to_string`
+/// Ports `gguf_data_to_str` (mtmd-impl.h:1178 @171527522): `std::to_string`
 /// per type, `%f` for the floats.
 pub fn ggufDataToStr(a: std.mem.Allocator, t: llama.impl.llama_c.enum_gguf_type, data: ?*const anyopaque, i: usize) ![:0]u8 {
     return switch (t) {
@@ -554,7 +561,7 @@ pub fn ggufDataToStr(a: std.mem.Allocator, t: llama.impl.llama_c.enum_gguf_type,
     };
 }
 
-/// Ports `gguf_kv_to_str` (mtmd-impl.h:1117 @b1b770d90).
+/// Ports `gguf_kv_to_str` (mtmd-impl.h:1195 @171527522).
 pub fn ggufKvToStr(a: std.mem.Allocator, ctx_gguf: ?*const llama.impl.llama_c.gguf_context, i: i64) ![:0]u8 {
     const t = llama.impl.llama_c.gguf_get_kv_type(ctx_gguf, i);
     switch (t) {

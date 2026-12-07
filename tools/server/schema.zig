@@ -7,7 +7,7 @@
 //! `llama.cpp/tools/server/server-schema.h` (namespace `server_schema`),
 //! and `common_sampler_types_from_names` and
 //! `common_sampler_types_from_chars` from `llama.cpp/common/sampling.cpp`
-//! (llama.cpp v1.0.0, `b1b770d90`). Each declaration names what it ports and
+//! (llama.cpp v1.1.0, `171527522`). Each declaration names what it ports and
 //! the line it began at.
 //!
 //! # The field classes
@@ -40,7 +40,7 @@ const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
 
-/// Ports `field_eval_context` (server-schema.h:18 @b1b770d90), with what the
+/// Ports `field_eval_context` (server-schema.h:18 @171527522), with what the
 /// handlers' lambdas capture.
 pub const EvalContext = struct {
     /// the task's arena: everything a handler sets is allocated here
@@ -51,10 +51,10 @@ pub const EvalContext = struct {
     logit_bias_eog: ?[]const llama.impl.llama_c.llama_logit_bias = null,
 };
 
-/// Ports `field_handler` (server-schema.h:25 @b1b770d90).
+/// Ports `field_handler` (server-schema.h:25 @171527522).
 pub const Handler = *const fn (ctx: *EvalContext, data: *const json.Value) common_chat.exception.Error!void;
 
-/// Ports `field_num` (server-schema.h:48 @b1b770d90): a number, clamped to
+/// Ports `field_num` (server-schema.h:48 @171527522): a number, clamped to
 /// `[min, max]`, or refused outside it when the limits are hard.
 pub fn Num(comptime T: type) type {
     return struct {
@@ -77,7 +77,7 @@ pub const Kind = union(enum) {
     nested: []const Field,
 };
 
-/// Ports `field` (server-schema.h:27 @b1b770d90): a request member, its
+/// Ports `field` (server-schema.h:27 @171527522): a request member, its
 /// aliases in the order they are tried, and how it is read.
 pub const Field = struct {
     name: []const []const u8,
@@ -102,7 +102,7 @@ fn toString(buf: *[512]u8, x: anytype) []const u8 {
 // -----------------------------------------------------------------------------
 // eval() implementations
 
-/// Ports `handle_with_catch` (server-schema.cpp:594 @b1b770d90): any
+/// Ports `handle_with_catch` (server-schema.cpp:607 @171527522): any
 /// exception a field throws becomes `std::invalid_argument("Field '<name>':
 /// <what>")`.
 fn handleWithCatch(name: []const u8, r: common_chat.exception.Error!void) common_chat.exception.Error!void {
@@ -119,7 +119,7 @@ fn handleWithCatch(name: []const u8, r: common_chat.exception.Error!void) common
     };
 }
 
-/// Ports `has_value` (server-schema.cpp:603 @b1b770d90): a null value is
+/// Ports `has_value` (server-schema.cpp:616 @171527522): a null value is
 /// absent, so a client can send null for the server's default.
 fn hasValue(data: *const json.Value, n: []const u8) bool {
     return data.contains(n) and !(data.at(n) catch |err| switch (err) {
@@ -133,7 +133,7 @@ fn clamp(comptime T: type, min: T, max: T, v: T) T {
     return if (min < lo) lo else min;
 }
 
-/// Ports `field_num`'s `eval` (server-schema.cpp:608 @b1b770d90), the template's.
+/// Ports `field_num`'s `eval` (server-schema.cpp:621 @171527522), the template's.
 fn evalNum(comptime T: type, f: *const Field, num: Num(T), ctx: *EvalContext, data: *const json.Value) common_chat.exception.Error!void {
     for (f.name) |n| {
         if (hasValue(data, n)) {
@@ -165,8 +165,8 @@ fn evalNum(comptime T: type, f: *const Field, num: Num(T), ctx: *EvalContext, da
     }
 }
 
-/// Ports `field_str`'s `eval` (server-schema.cpp:629 @b1b770d90) and
-/// `field_json`'s `eval` (server-schema.cpp:656 @b1b770d90), which are the same.
+/// Ports `field_str`'s `eval` (server-schema.cpp:642 @171527522) and
+/// `field_json`'s `eval` (server-schema.cpp:669 @171527522), which are the same.
 fn evalHandled(f: *const Field, ctx: *EvalContext, data: *const json.Value, comptime line: c_int) common_chat.exception.Error!void {
     tools_common.ggml.ggmlAssert(f.custom_handler != null, "server-schema.cpp", line, "custom_handler");
     for (f.name) |n| {
@@ -177,7 +177,7 @@ fn evalHandled(f: *const Field, ctx: *EvalContext, data: *const json.Value, comp
     }
 }
 
-/// Ports `field_bool`'s `eval` (server-schema.cpp:641 @b1b770d90).
+/// Ports `field_bool`'s `eval` (server-schema.cpp:654 @171527522).
 fn evalBool(f: *const Field, val: *bool, ctx: *EvalContext, data: *const json.Value) common_chat.exception.Error!void {
     for (f.name) |n| {
         if (hasValue(data, n)) {
@@ -196,7 +196,7 @@ fn evalBool(f: *const Field, val: *bool, ctx: *EvalContext, data: *const json.Va
     }
 }
 
-/// Ports `field_nested`'s `eval` (server-schema.cpp:668 @b1b770d90): the
+/// Ports `field_nested`'s `eval` (server-schema.cpp:681 @171527522): the
 /// subfields, evaluated on the member's object.
 fn evalNested(f: *const Field, subfields: []const Field, ctx: *EvalContext, data: *const json.Value) common_chat.exception.Error!void {
     for (f.name) |n| {
@@ -221,8 +221,8 @@ pub fn eval(f: *const Field, ctx: *EvalContext, data: *const json.Value) common_
         .num_i64 => |n| try evalNum(i64, f, n, ctx, data),
         .num_u32 => |n| try evalNum(u32, f, n, ctx, data),
         .num_f32 => |n| try evalNum(f32, f, n, ctx, data),
-        .str => try evalHandled(f, ctx, data, 630),
-        .json => try evalHandled(f, ctx, data, 657),
+        .str => try evalHandled(f, ctx, data, 643),
+        .json => try evalHandled(f, ctx, data, 670),
         .boolean => |v| try evalBool(f, v, ctx, data),
         .nested => |subs| try evalNested(f, subs, ctx, data),
     }
@@ -355,8 +355,8 @@ fn hEcho(_: *EvalContext, data: *const json.Value) common_chat.exception.Error!v
 
 fn hPreservedTokens(ctx: *EvalContext, data: *const json.Value) common_chat.exception.Error!void {
     const tokens = try (try data.at("preserved_tokens")).getSlice(ctx.a, []const u8);
-    // `common_sampling_add_preserved_tokens` (sampling.cpp:1055 @b1b770d90)
-    tools_common.ggml.ggmlAssert(ctx.vocab != null, "sampling.cpp", 1056, "vocab != nullptr");
+    // `common_sampling_add_preserved_tokens` (sampling.cpp:1063 @171527522)
+    tools_common.ggml.ggmlAssert(ctx.vocab != null, "sampling.cpp", 1064, "vocab != nullptr");
     try common_chat.session.addPreservedTokens(ctx.a, &ctx.params.sampling.preserved_tokens, ctx.vocab.?, tokens);
 }
 
@@ -370,13 +370,13 @@ fn hGrammarTriggers(ctx: *EvalContext, data: *const json.Value) common_chat.exce
     try addGrammarTriggers(ctx, triggers.items);
 }
 
-/// Ports `common_sampling_add_grammar_triggers` (sampling.cpp:1065
-/// @b1b770d90) over `tools_common`'s sampling parameters, whose trigger
+/// Ports `common_sampling_add_grammar_triggers` (sampling.cpp:1073
+/// @171527522) over `tools_common`'s sampling parameters, whose trigger
 /// type, unlike `common_chat`'s, holds any integer a request sends:
 /// `cli/common_chat/session.zig`'s `addGrammarTriggers` is the same
 /// function over that module's types.
 fn addGrammarTriggers(ctx: *EvalContext, triggers: []const tools_common.params.GrammarTrigger) common_chat.exception.Error!void {
-    tools_common.ggml.ggmlAssert(ctx.vocab != null, "sampling.cpp", 1066, "vocab != nullptr");
+    tools_common.ggml.ggmlAssert(ctx.vocab != null, "sampling.cpp", 1074, "vocab != nullptr");
     const s = &ctx.params.sampling;
     for (triggers) |trigger| {
         if (trigger.type == .word) {
@@ -517,9 +517,9 @@ fn hStop(ctx: *EvalContext, data: *const json.Value) common_chat.exception.Error
     const stop = try data.at("stop");
     if (stop.isArray()) {
         for (stop.array.items) |*word| {
-            if (!word.empty()) try antiprompt.append(ctx.a, try ctx.a.dupe(u8, try word.get([]const u8)));
+            if (!word.empty() and !isEmptyString(word)) try antiprompt.append(ctx.a, try ctx.a.dupe(u8, try word.get([]const u8)));
         }
-    } else if (stop.isString()) {
+    } else if (stop.isString() and !isEmptyString(stop)) {
         try antiprompt.append(ctx.a, try ctx.a.dupe(u8, try stop.get([]const u8)));
     }
     ctx.params.antiprompt = antiprompt.items;
@@ -527,6 +527,11 @@ fn hStop(ctx: *EvalContext, data: *const json.Value) common_chat.exception.Error
     if (ctx.params.antiprompt.len == 0) {
         ctx.params.antiprompt = try dupeStrings(ctx.a, ctx.params_base.antiprompt.items);
     }
+}
+
+/// `j != ""`'s negation: a JSON value equal to the empty string.
+fn isEmptyString(j: *const json.Value) bool {
+    return j.isString() and j.string.len == 0;
 }
 
 fn hSamplers(ctx: *EvalContext, data: *const json.Value) common_chat.exception.Error!void {
@@ -545,7 +550,7 @@ fn dupeStrings(a: std.mem.Allocator, xs: []const []const u8) common_chat.excepti
     return out;
 }
 
-/// Ports `common_sampler_types_from_names` (sampling.cpp:963 @b1b770d90): each
+/// Ports `common_sampler_types_from_names` (sampling.cpp:971 @171527522): each
 /// name, lower-cased, by its canonical spelling or an alias; an unknown
 /// one is warned about and skipped.
 pub fn samplerTypesFromNames(a: std.mem.Allocator, names: []const []const u8) common_chat.exception.Error!std.ArrayList(tools_common.params.SamplerType) {
@@ -586,7 +591,7 @@ pub fn samplerTypesFromNames(a: std.mem.Allocator, names: []const []const u8) co
     return samplers;
 }
 
-/// Ports `common_sampler_types_from_chars` (sampling.cpp:1025 @b1b770d90).
+/// Ports `common_sampler_types_from_chars` (sampling.cpp:1033 @171527522).
 pub fn samplerTypesFromChars(a: std.mem.Allocator, chars: []const u8) common_chat.exception.Error!std.ArrayList(tools_common.params.SamplerType) {
     const all = [_]tools_common.params.SamplerType{ .dry, .top_k, .typical_p, .top_p, .top_n_sigma, .min_p, .temperature, .xtc, .infill, .penalties, .adaptive_p };
     var samplers: std.ArrayList(tools_common.params.SamplerType) = .empty;
@@ -607,7 +612,7 @@ pub fn samplerTypesFromChars(a: std.mem.Allocator, chars: []const u8) common_cha
 // -----------------------------------------------------------------------------
 // the table
 
-/// Ports `make_llama_cmpl_schema` (server-schema.cpp:13 @b1b770d90): the
+/// Ports `make_llama_cmpl_schema` (server-schema.cpp:13 @171527522): the
 /// llama.cpp-specific completion schema, every field pointing into
 /// `params`.
 ///
@@ -706,7 +711,7 @@ pub fn makeLlamaCmplSchema(a: std.mem.Allocator, params_base: *const tools_commo
     return a.dupe(Field, &fields);
 }
 
-/// Ports `eval_llama_cmpl_schema` (server-schema.cpp:486 @b1b770d90): a
+/// Ports `eval_llama_cmpl_schema` (server-schema.cpp:486 @171527522): a
 /// request's parameters -- the command line's defaults, every field the
 /// request carries applied over them in the table's order, then the
 /// derived ones.
@@ -770,7 +775,7 @@ pub fn evalLlamaCmplSchema(
 // -----------------------------------------------------------------------------
 // TTS schema
 
-/// Ports `make_tts_schema` (server-schema.cpp:537 @b1b770d90): the `/tts`
+/// Ports `make_tts_schema` (server-schema.cpp:537 @171527522): the `/tts`
 /// request's fields, pointing into `t`.
 ///
 /// Return: owned by `a`.
@@ -781,6 +786,10 @@ pub fn makeTtsSchema(a: std.mem.Allocator, t: *mod.task.Task) common_chat.except
         .{ .name = &.{"top_p"}, .desc = "Top-p for the backbone sampler and the acoustic code predictor, 0.0 to use the defaults", .kind = .{ .num_f32 = .{ .val = &t.tts_inp.data.top_p, .min = 0.0, .max = 1.0 } } },
         .{ .name = &.{"temperature"}, .desc = "Temperature for the backbone sampler and the audio frames, for models that support it, 0.0 = greedy", .kind = .{ .num_f32 = .{ .val = &t.tts_inp.data.temp, .min = 0.0, .max = std.math.inf(f32) } } },
         .{ .name = &.{"seed"}, .desc = "RNG seed for the backbone sampler and the codec/vocoder (-1 = random)", .kind = .{ .num_u32 = .{ .val = &t.tts_inp.data.seed } } },
+        .{ .name = &.{"speed"}, .desc = "Speaking speed relative to a typical pace, for models that support it (1.0 = model default)", .kind = .{ .num_f32 = .{ .val = &t.tts_inp.data.speed } } },
+        .{ .name = &.{"loudness"}, .desc = "Target loudness in LUFS, for models that support it (0.0 = model default)", .kind = .{ .num_f32 = .{ .val = &t.tts_inp.data.loudness } } },
+        .{ .name = &.{"cfg_scale"}, .desc = "Classifier-free guidance scale of the audio codes, for models that support it (0.0 = model default, 1.0 = no guidance)", .kind = .{ .num_f32 = .{ .val = &t.tts_inp.data.cfg_scale } } },
+        .{ .name = &.{"flow_steps"}, .desc = "Steps of the flow-matching ODE solver, for models that support it (0 = model default); fewer is faster, less accurate", .kind = .{ .num_i32 = .{ .val = &t.tts_inp.data.flow_steps, .min = 0, .max = 1024, .is_hard_limit = true } } },
         .{ .name = &.{ "n_predict", "max_tokens" }, .desc = "Max number of audio frames to generate", .kind = .{ .num_i32 = .{ .val = &t.params.n_predict, .min = -1, .max = i32max, .is_hard_limit = true } } },
         .{ .name = &.{"repeat_penalty"}, .desc = "Repetition penalty applied to the backbone sampler over the whole generation", .kind = .{ .num_f32 = .{ .val = &t.params.sampling.penalty_repeat } } },
         .{ .name = &.{"stream"}, .desc = "Stream the audio as it becomes available instead of waiting for the full generation", .kind = .{ .boolean = &t.params.stream } },
@@ -788,7 +797,7 @@ pub fn makeTtsSchema(a: std.mem.Allocator, t: *mod.task.Task) common_chat.except
     return a.dupe(Field, &fields);
 }
 
-/// Ports `eval_tts_schema` (server-schema.cpp:572 @b1b770d90): evaluates the
+/// Ports `eval_tts_schema` (server-schema.cpp:585 @171527522): evaluates the
 /// /tts request params into `t.params` and `t.tts_inp.data`.
 ///
 /// Parameters:

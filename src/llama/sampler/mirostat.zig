@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.0.0, `b1b770d90`).
+//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.1.0, `171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Fused multiply-adds
@@ -27,7 +27,7 @@ const stdlib = @import("stdlib");
 // -----------------------------------------------------------------------------
 // mirostat
 
-/// Ports `llama_sampler_mirostat` (llama-sampler.cpp:2447 @b1b770d90).
+/// Ports `llama_sampler_mirostat` (llama-sampler.cpp:2447 @171527522).
 pub const Mirostat = struct {
     n_vocab: i32,
 
@@ -44,13 +44,13 @@ pub const Mirostat = struct {
     rng: stdlib.libcxx.Mt19937,
 };
 
-/// Ports `llama_sampler_mirostat_name` (llama-sampler.cpp:2463 @b1b770d90).
+/// Ports `llama_sampler_mirostat_name` (llama-sampler.cpp:2463 @171527522).
 fn mirostatName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "mirostat";
 }
 
-/// Ports `llama_sampler_mirostat_apply` (llama-sampler.cpp:2467 @b1b770d90).
+/// Ports `llama_sampler_mirostat_apply` (llama-sampler.cpp:2467 @171527522).
 ///
 /// Estimates the Zipf exponent from the top `m` probabilities, derives the
 /// top-k that should give surprise `mu`, draws, and moves `mu` toward `tau`.
@@ -90,7 +90,7 @@ fn mirostatApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]l
     ctx.mu = @mulAdd(f32, -ctx.eta, e, ctx.mu);
 }
 
-/// Ports `llama_sampler_mirostat_clone` (llama-sampler.cpp:2503 @b1b770d90).
+/// Ports `llama_sampler_mirostat_clone` (llama-sampler.cpp:2503 @171527522).
 fn mirostatClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(Mirostat, smpl);
     const result = llama_sampler_init_mirostat(ctx.n_vocab, ctx.seed, ctx.tau, ctx.eta, ctx.m);
@@ -102,7 +102,7 @@ fn mirostatClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callco
     return result;
 }
 
-/// Ports `llama_sampler_mirostat_reset` (llama-sampler.cpp:2518 @b1b770d90).
+/// Ports `llama_sampler_mirostat_reset` (llama-sampler.cpp:2518 @171527522).
 fn mirostatReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Mirostat, smpl);
     ctx.mu = 2.0 * ctx.tau;
@@ -110,12 +110,12 @@ fn mirostatReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c)
     ctx.rng.seed(ctx.seed_cur);
 }
 
-/// Ports `llama_sampler_mirostat_free` (llama-sampler.cpp:2525 @b1b770d90).
+/// Ports `llama_sampler_mirostat_free` (llama-sampler.cpp:2525 @171527522).
 fn mirostatFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(Mirostat, llama.sampler.core.ctxOf(Mirostat, smpl));
 }
 
-/// Ports `llama_sampler_mirostat_i` (llama-sampler.cpp:2529 @b1b770d90).
+/// Ports `llama_sampler_mirostat_i` (llama-sampler.cpp:2529 @171527522).
 pub var mirostat_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = mirostatName,
     .accept = null,
@@ -125,7 +125,7 @@ pub var mirostat_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .free = mirostatFree,
 };
 
-/// Ports `llama_sampler_init_mirostat` (llama-sampler.cpp:2544 @b1b770d90).
+/// Ports `llama_sampler_init_mirostat` (llama-sampler.cpp:2544 @171527522).
 ///
 /// Parameters:
 /// - `n_vocab`: the vocabulary size.
@@ -153,7 +153,7 @@ pub fn llama_sampler_init_mirostat(n_vocab: i32, seed: u32, tau: f32, eta: f32, 
 // -----------------------------------------------------------------------------
 // mirostat v2
 
-/// Ports `llama_sampler_mirostat_v2` (llama-sampler.cpp:2564 @b1b770d90).
+/// Ports `llama_sampler_mirostat_v2` (llama-sampler.cpp:2564 @171527522).
 pub const MirostatV2 = struct {
     seed: u32,
     seed_cur: u32,
@@ -166,13 +166,13 @@ pub const MirostatV2 = struct {
     rng: stdlib.libcxx.Mt19937,
 };
 
-/// Ports `llama_sampler_mirostat_v2_name` (llama-sampler.cpp:2576 @b1b770d90).
+/// Ports `llama_sampler_mirostat_v2_name` (llama-sampler.cpp:2576 @171527522).
 fn mirostatV2Name(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "mirostat-v2";
 }
 
-/// Ports `llama_sampler_mirostat_v2_apply` (llama-sampler.cpp:2580 @b1b770d90).
+/// Ports `llama_sampler_mirostat_v2_apply` (llama-sampler.cpp:2580 @171527522).
 ///
 /// Cuts at the first candidate whose surprise exceeds `mu`, keeping at least
 /// one, draws, and moves `mu` toward `tau`.
@@ -203,7 +203,7 @@ fn mirostatV2Apply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c
     ctx.mu = @mulAdd(f32, -ctx.eta, e, ctx.mu);
 }
 
-/// Ports `llama_sampler_mirostat_v2_reset` (llama-sampler.cpp:2608 @b1b770d90).
+/// Ports `llama_sampler_mirostat_v2_reset` (llama-sampler.cpp:2608 @171527522).
 fn mirostatV2Reset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(MirostatV2, smpl);
     ctx.mu = 2.0 * ctx.tau;
@@ -211,7 +211,7 @@ fn mirostatV2Reset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.
     ctx.rng.seed(ctx.seed_cur);
 }
 
-/// Ports `llama_sampler_mirostat_v2_clone` (llama-sampler.cpp:2615 @b1b770d90).
+/// Ports `llama_sampler_mirostat_v2_clone` (llama-sampler.cpp:2615 @171527522).
 fn mirostatV2Clone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(MirostatV2, smpl);
 
@@ -224,12 +224,12 @@ fn mirostatV2Clone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) call
     return result;
 }
 
-/// Ports `llama_sampler_mirostat_v2_free` (llama-sampler.cpp:2631 @b1b770d90).
+/// Ports `llama_sampler_mirostat_v2_free` (llama-sampler.cpp:2631 @171527522).
 fn mirostatV2Free(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(MirostatV2, llama.sampler.core.ctxOf(MirostatV2, smpl));
 }
 
-/// Ports `llama_sampler_mirostat_v2_i` (llama-sampler.cpp:2635 @b1b770d90).
+/// Ports `llama_sampler_mirostat_v2_i` (llama-sampler.cpp:2635 @171527522).
 pub var mirostat_v2_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = mirostatV2Name,
     .accept = null,
@@ -239,7 +239,7 @@ pub var mirostat_v2_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .free = mirostatV2Free,
 };
 
-/// Ports `llama_sampler_init_mirostat_v2` (llama-sampler.cpp:2650 @b1b770d90).
+/// Ports `llama_sampler_init_mirostat_v2` (llama-sampler.cpp:2650 @171527522).
 ///
 /// Parameters:
 /// - `seed`: the seed; `LLAMA_DEFAULT_SEED` picks a random one.
@@ -262,7 +262,7 @@ pub fn llama_sampler_init_mirostat_v2(seed: u32, tau: f32, eta: f32) callconv(.c
 // -----------------------------------------------------------------------------
 // adaptive-p
 
-/// Ports `llama_sampler_adaptive_p` (llama-sampler.cpp:3723 @b1b770d90).
+/// Ports `llama_sampler_adaptive_p` (llama-sampler.cpp:3723 @171527522).
 const AdaptiveP = struct {
     target: f32,
     decay: f32,
@@ -277,19 +277,19 @@ const AdaptiveP = struct {
 };
 
 // Ports `DISTRIBUTION_WIDTH`, `PEAK_LOGIT_VALUE`, `SHARPNESS`, `INV_WIDTH`
-// (llama-sampler.cpp:3737, 3738, 3739, 3740 @b1b770d90).
+// (llama-sampler.cpp:3737, 3738, 3739, 3740 @171527522).
 const DISTRIBUTION_WIDTH: f32 = 0.3;
 const PEAK_LOGIT_VALUE: f32 = 5.0;
 const SHARPNESS: f32 = 10.0;
 const INV_WIDTH: f32 = 1.0 / DISTRIBUTION_WIDTH;
 
-/// Ports `llama_sampler_adaptive_p_name` (llama-sampler.cpp:3742 @b1b770d90).
+/// Ports `llama_sampler_adaptive_p_name` (llama-sampler.cpp:3742 @171527522).
 fn adaptivePName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "adaptive-p";
 }
 
-/// Ports `llama_sampler_adaptive_p_apply` (llama-sampler.cpp:3746 @b1b770d90).
+/// Ports `llama_sampler_adaptive_p_apply` (llama-sampler.cpp:3746 @171527522).
 ///
 /// Re-weights candidates toward a target probability that adapts to the
 /// running average of what was picked, then draws.
@@ -328,7 +328,7 @@ fn adaptivePApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]
     ctx.pending_token_idx = idx;
 }
 
-/// Ports `llama_sampler_adaptive_p_accept` (llama-sampler.cpp:3797 @b1b770d90).
+/// Ports `llama_sampler_adaptive_p_accept` (llama-sampler.cpp:3797 @171527522).
 ///
 /// Folds the selected token's original probability into the average, when
 /// the accepted token is the one this sampler picked.
@@ -344,7 +344,7 @@ fn adaptivePAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: lla
     ctx.pending_token_idx = -1;
 }
 
-/// Ports `llama_sampler_adaptive_p_reset` (llama-sampler.cpp:3810 @b1b770d90).
+/// Ports `llama_sampler_adaptive_p_reset` (llama-sampler.cpp:3810 @171527522).
 fn adaptivePReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(AdaptiveP, smpl);
     ctx.weighted_sum = ctx.target / (1.0 - ctx.decay);
@@ -355,7 +355,7 @@ fn adaptivePReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c
     ctx.rng.seed(ctx.seed_cur);
 }
 
-/// Ports `llama_sampler_adaptive_p_clone` (llama-sampler.cpp:3823 @b1b770d90).
+/// Ports `llama_sampler_adaptive_p_clone` (llama-sampler.cpp:3823 @171527522).
 ///
 /// Copies the average and the pending token but not the engine: the clone
 /// starts from a freshly seeded one, as the C++'s does.
@@ -372,14 +372,14 @@ fn adaptivePClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callc
     return result;
 }
 
-/// Ports `llama_sampler_adaptive_p_free` (llama-sampler.cpp:3837 @b1b770d90).
+/// Ports `llama_sampler_adaptive_p_free` (llama-sampler.cpp:3837 @171527522).
 fn adaptivePFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(AdaptiveP, smpl);
     ctx.original_probs.deinit(std.heap.c_allocator);
     llama.sampler.core.destroy(AdaptiveP, ctx);
 }
 
-/// Ports `llama_sampler_adaptive_p_i` (llama-sampler.cpp:3841 @b1b770d90).
+/// Ports `llama_sampler_adaptive_p_i` (llama-sampler.cpp:3841 @171527522).
 var adaptive_p_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = adaptivePName,
     .accept = adaptivePAccept,
@@ -389,7 +389,7 @@ var adaptive_p_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .free = adaptivePFree,
 };
 
-/// Ports `llama_sampler_init_adaptive_p` (llama-sampler.cpp:3856 @b1b770d90).
+/// Ports `llama_sampler_init_adaptive_p` (llama-sampler.cpp:3856 @171527522).
 ///
 /// Parameters:
 /// - `target`: the target probability; negative makes it a plain draw.

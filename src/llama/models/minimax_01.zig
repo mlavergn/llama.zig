@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/minimax-01.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_minimax_01`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/minimax-01.cpp` at v1.1.0
+//! (`171527522`): `llama_model_minimax_01`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, its `graph`, and the
 //! `llm_graph_input_la` input that file defines for the decays.
 
@@ -14,7 +14,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_minimax_01`'s `load_arch_hparams` (models/minimax-01.cpp:4 @b1b770d90).
+/// Ports `llama_model_minimax_01`'s `load_arch_hparams` (models/minimax-01.cpp:4 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -40,7 +40,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_minimax_01`'s `load_arch_tensors` (models/minimax-01.cpp:26 @b1b770d90).
+/// Ports `llama_model_minimax_01`'s `load_arch_tensors` (models/minimax-01.cpp:26 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -81,12 +81,12 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_minimax_01`'s `build_arch_graph` (models/minimax-01.cpp:63 @b1b770d90).
+/// Ports `llama_model_minimax_01`'s `build_arch_graph` (models/minimax-01.cpp:63 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports `llm_graph_input_la` (models/minimax-01.cpp:67 @b1b770d90): the
+/// Ports `llm_graph_input_la` (models/minimax-01.cpp:67 @171527522): the
 /// lightning attention's per-head slopes and its decays relative to each
 /// sequence's first position -- for every batch, one token
 /// per sequence included, which takes no path of its own.
@@ -105,7 +105,7 @@ pub const InpLa = struct {
     inp_diag_decay: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llm_graph_input_la`'s `set_input` (models/minimax-01.cpp:71
-    /// @b1b770d90). It assumes an equal ubatch split.
+    /// @171527522). It assumes an equal ubatch split.
     pub fn setInput(self: *InpLa, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const n_head: i64 = self.hparams.nHead(0);
@@ -224,7 +224,7 @@ pub const InpLa = struct {
     }
 
     /// Ports `llm_graph_input_la`'s `can_reuse` (models/minimax-01.cpp:174
-    /// @b1b770d90): the decays' token counts are checked.
+    /// @171527522): the decays' token counts are checked.
     pub fn canReuse(self: *InpLa, params: *const llama.graph.Params) bool {
         var res = true;
 
@@ -238,7 +238,7 @@ pub const InpLa = struct {
 };
 
 /// Ports the constructor of `llama_model_minimax_01`'s `graph`
-/// (models/minimax-01.cpp:192 @b1b770d90).
+/// (models/minimax-01.cpp:192 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -519,6 +519,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_minimax_01`'s `graph_nodes_per_tensor` (src/models/models.h:2833
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
 }
 
 // -----------------------------------------------------------------------------

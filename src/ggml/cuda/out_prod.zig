@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/out-prod.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/out-prod.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/out-prod.cuh` at v1.1.0 (`171527522`). The
 //! kernel, `k_compute_out_prod_ptrs`, stays CUDA.
 //!
 //! Like `ssm-scan.cu`'s SSD path, this calls cuBLAS through
@@ -30,7 +30,7 @@ fn u(x: i64) u64 {
     return @bitCast(x);
 }
 
-/// Ports `ggml_cuda_out_prod` (out-prod.cu:27 @b1b770d90).
+/// Ports `ggml_cuda_out_prod` (out-prod.cu:27 @171527522).
 pub fn outProd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

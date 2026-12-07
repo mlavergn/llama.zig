@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Accelerate is live here
@@ -26,9 +26,9 @@ const Length = c_ulong;
 extern fn vDSP_vadd(a: [*]const f32, ia: Stride, b: [*]const f32, ib: Stride, dst: [*]f32, id: Stride, n: Length) void;
 
 /// Ports `ggml_compute_forward_add_non_quantized`
-/// (ggml-cpu/binary-ops.cpp:140 @b1b770d90), which `cpu/binary_ops.zig`
+/// (ggml-cpu/binary-ops.cpp:140 @171527522), which `cpu/binary_ops.zig`
 /// already provides, by its C name.
-/// Ports `ggml_compute_forward_add_q_f32` (ops.cpp:588 @b1b770d90).
+/// Ports `ggml_compute_forward_add_q_f32` (ops.cpp:588 @171527522).
 fn addQF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -105,7 +105,7 @@ fn addQF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
     }
 }
 
-/// Ports `ggml_compute_forward_add` (ops.cpp:663 @b1b770d90).
+/// Ports `ggml_compute_forward_add` (ops.cpp:663 @171527522).
 pub fn ggml_compute_forward_add(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -142,7 +142,7 @@ pub fn ggml_compute_forward_add(params: *const ggml.cpu.defs.ComputeParams, dst:
     }
 }
 
-/// Ports `ggml_compute_forward_add_id_f32` (ops.cpp:714 @b1b770d90).
+/// Ports `ggml_compute_forward_add_id_f32` (ops.cpp:714 @171527522).
 fn addIdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -202,7 +202,7 @@ fn addIdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
     }
 }
 
-/// Ports `ggml_compute_forward_add_id` (ops.cpp:770 @b1b770d90).
+/// Ports `ggml_compute_forward_add_id` (ops.cpp:770 @171527522).
 pub fn ggml_compute_forward_add_id(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -212,7 +212,7 @@ pub fn ggml_compute_forward_add_id(params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_add1_f32` (ops.cpp:790 @b1b770d90).
+/// Ports `ggml_compute_forward_add1_f32` (ops.cpp:790 @171527522).
 ///
 /// The `GGML_USE_ACCELERATE` arm: `vDSP_vadd` with a **zero stride** on the
 /// scalar operand, which is how it broadcasts `*src1->data` across the row.
@@ -262,7 +262,7 @@ fn add1F32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
 /// `ggml_compute_forward_add1_f16_f16`,
 /// `ggml_compute_forward_add1_bf16_f32` and
 /// `ggml_compute_forward_add1_bf16_bf16`
-/// (ops.cpp:840, 888, 1001, 1049 @b1b770d90).
+/// (ops.cpp:840, 888, 1001, 1049 @171527522).
 ///
 /// The four differ only in the element type and in whether the scalar arrives
 /// as an `f32` or as that same narrow type, so they are one function over two
@@ -315,7 +315,7 @@ fn add1Narrow(comptime T: type, comptime scalar_is_f32: bool, params: *const ggm
     }
 }
 
-/// Ports `ggml_compute_forward_add1_q_f32` (ops.cpp:936 @b1b770d90).
+/// Ports `ggml_compute_forward_add1_q_f32` (ops.cpp:936 @171527522).
 fn add1QF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -368,7 +368,7 @@ fn add1QF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
 
         const src0_row = s0 + (@as(usize, @intCast(j1)) * l.nb01 + @as(usize, @intCast(j2)) * l.nb02 + @as(usize, @intCast(j3)) * l.nb03);
         // The C writes `i3*nb0` in this one expression where every sibling
-        // writes `i3*nb3` -- see `dst_row` (ops.cpp:988 @b1b770d90).
+        // writes `i3*nb3` -- see `dst_row` (ops.cpp:988 @171527522).
         // Reproduced verbatim: this is the reference's behaviour, and
         // correcting it here would make the port disagree with the thing it
         // is measured against.
@@ -383,7 +383,7 @@ fn add1QF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
     }
 }
 
-/// Ports `ggml_compute_forward_add1` (ops.cpp:1097 @b1b770d90).
+/// Ports `ggml_compute_forward_add1` (ops.cpp:1097 @171527522).
 pub fn ggml_compute_forward_add1(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -440,7 +440,7 @@ pub fn ggml_compute_forward_add1(params: *const ggml.cpu.defs.ComputeParams, dst
     }
 }
 
-/// Ports `ggml_compute_forward_acc_f32` (ops.cpp:1172 @b1b770d90).
+/// Ports `ggml_compute_forward_acc_f32` (ops.cpp:1172 @171527522).
 fn accF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -526,7 +526,7 @@ fn accF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggm
     }
 }
 
-/// Ports `ggml_compute_forward_acc` (ops.cpp:1252 @b1b770d90).
+/// Ports `ggml_compute_forward_acc` (ops.cpp:1252 @171527522).
 pub fn ggml_compute_forward_acc(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

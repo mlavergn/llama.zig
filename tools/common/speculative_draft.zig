@@ -7,7 +7,7 @@
 //! `common_speculative_impl_draft_eagle3`,
 //! `common_speculative_impl_draft_dflash` and
 //! `common_speculative_impl_draft_mtp` from
-//! `llama.cpp/common/speculative.cpp` (v1.0.0, `b1b770d90`), with
+//! `llama.cpp/common/speculative.cpp` (v1.1.0, `171527522`), with
 //! `spec_retune`. Each declaration names what it ports and the line it
 //! began at; the rest of the file is `speculative.zig`.
 //!
@@ -124,7 +124,7 @@ fn freeSamplers(smpls: []*mod.sampling.Sampler) void {
 /// keeps a whole `common_params_sampling` and reads these two.
 pub const SmplCfg = struct { temp: f32, seed: u32 };
 
-/// Ports `spec_retune` (speculative.cpp:35 @b1b770d90): rebuilds
+/// Ports `spec_retune` (speculative.cpp:35 @171527522): rebuilds
 /// `seq_id`'s draft sampler at the target's temperature, since rejection
 /// weighs q against p and both have to sample alike. Only temp and seed
 /// carry over; the draft keeps its own top_k.
@@ -180,8 +180,8 @@ fn embdView(data: [*]const f32, n_rows: usize, n_embd: usize) llama.impl.llama_c
 // -----------------------------------------------------------------------------
 // draft-simple
 
-/// Ports `common_speculative_impl_draft_simple` (speculative.cpp:218
-/// @b1b770d90): a standalone draft model, decoding its own guesses.
+/// Ports `common_speculative_impl_draft_simple` (speculative.cpp:220
+/// @171527522): a standalone draft model, decoding its own guesses.
 pub const DraftSimple = struct {
     params: mod.params.SpeculativeDraft,
     batch: mod.common.Batch,
@@ -194,8 +194,8 @@ pub const DraftSimple = struct {
 
     smpls_cfg: std.ArrayList(SmplCfg) = .empty,
 
-    /// Ports `common_speculative_impl_draft_simple` (speculative.cpp:231
-    /// @b1b770d90), the constructor.
+    /// Ports `common_speculative_impl_draft_simple` (speculative.cpp:233
+    /// @171527522), the constructor.
     pub fn init(base: *mod.speculative.Base, params: *const mod.params.Speculative) mod.speculative.InitError!DraftSimple {
         const func = "common_speculative_impl_draft_simple";
         const p = params.draft;
@@ -252,14 +252,14 @@ pub const DraftSimple = struct {
         self.smpls_cfg.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `begin` (speculative.cpp:299 @b1b770d90): the sequence's
+    /// Ports `begin` (speculative.cpp:301 @171527522): the sequence's
     /// sampler is reset here rather than per round, or two identical
     /// requests differ.
     pub fn begin(self: *DraftSimple, _: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, _: []const llama.impl.llama_c.llama_token) void {
         self.smpls[@intCast(seq_id)].reset();
     }
 
-    /// Ports `process` (speculative.cpp:304 @b1b770d90): the target's batch
+    /// Ports `process` (speculative.cpp:306 @171527522): the target's batch
     /// copied to one the draft context owns, only the last entry an output;
     /// an embedding entry the draft cannot read becomes a zero row.
     pub fn process(self: *DraftSimple, _: *mod.speculative.Base, batch_in: *const mod.common.Batch) bool {
@@ -305,7 +305,7 @@ pub const DraftSimple = struct {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:350 @b1b770d90): every drafting
+    /// Ports `draft` (speculative.cpp:352 @171527522): every drafting
     /// sequence decodes `id_last`, then its own guess -- the best one, or a
     /// sample with its candidates kept when the caller verifies by
     /// rejection -- until it runs out of confidence or room.
@@ -422,7 +422,7 @@ pub const DraftSimple = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:474 @b1b770d90): nothing to do.
+    /// Ports `accept` (speculative.cpp:476 @171527522): nothing to do.
     pub fn accept(_: *DraftSimple, _: *mod.speculative.Base, _: llama.impl.llama_c.llama_seq_id, _: u16, _: bool) void {
         // noop
     }
@@ -431,8 +431,8 @@ pub const DraftSimple = struct {
 // -----------------------------------------------------------------------------
 // draft-eagle3
 
-/// Ports `common_speculative_impl_draft_eagle3` (speculative.cpp:514
-/// @b1b770d90). See the C++'s comment for the input convention and the
+/// Ports `common_speculative_impl_draft_eagle3` (speculative.cpp:516
+/// @171527522). See the C++'s comment for the input convention and the
 /// deferred boundary: at memory position P the decoder reads the pair
 /// (token[P+1], g[P]), so the last position of every `process` waits for the
 /// next call -- or `draft`'s seed step -- to bring its token.
@@ -467,8 +467,8 @@ pub const Eagle3 = struct {
     features_buf: std.ArrayList(f32) = .empty,
     g_embd_buf: std.ArrayList(f32) = .empty,
 
-    /// Ports `common_speculative_impl_draft_eagle3` (speculative.cpp:545
-    /// @b1b770d90), the constructor.
+    /// Ports `common_speculative_impl_draft_eagle3` (speculative.cpp:547
+    /// @171527522), the constructor.
     pub fn init(base: *mod.speculative.Base, params: *const mod.params.Speculative) mod.speculative.InitError!Eagle3 {
         const func = "common_speculative_impl_draft_eagle3";
         const n_seq = base.n_seq;
@@ -478,7 +478,7 @@ pub const Eagle3 = struct {
         const p = params.draft;
         const ctx_tgt = p.ctx_tgt;
         const ctx_dft = p.ctx_dft;
-        assertC(ctx_tgt != null and ctx_dft != null, 554, "ctx_tgt && ctx_dft && \"EAGLE3 requires ctx_tgt and ctx_dft to be set\"");
+        assertC(ctx_tgt != null and ctx_dft != null, 556, "ctx_tgt && ctx_dft && \"EAGLE3 requires ctx_tgt and ctx_dft to be set\"");
 
         const model_dft = llama.api.context.llama_get_model(ctx_dft);
         const model_tgt = llama.api.context.llama_get_model(ctx_tgt);
@@ -511,7 +511,7 @@ pub const Eagle3 = struct {
             } else if (lid == n_layer_tgt) {
                 mod.speculative.ext.setEmbeddingsNextn(ctx_tgt, true, false);
             } else {
-                _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 606, "EAGLE3: target layer id %d exceeds target n_layer %d", lid, n_layer_tgt);
+                _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 608, "EAGLE3: target layer id %d exceeds target n_layer %d", lid, n_layer_tgt);
             }
         }
 
@@ -553,7 +553,7 @@ pub const Eagle3 = struct {
         };
     }
 
-    /// Ports the destructor of `common_speculative_impl_draft_eagle3` (speculative.cpp:622 @b1b770d90).
+    /// Ports the destructor of `common_speculative_impl_draft_eagle3` (speculative.cpp:624 @171527522).
     pub fn deinit(self: *Eagle3) void {
         freeBackendChains(self.params.ctx_dft, self.backend_chains);
         self.batch.deinit();
@@ -570,7 +570,7 @@ pub const Eagle3 = struct {
         self.g_embd_buf.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `begin` (speculative.cpp:636 @b1b770d90): warns when the
+    /// Ports `begin` (speculative.cpp:638 @171527522): warns when the
     /// draft context is missing more than the one deferred position.
     pub fn begin(self: *Eagle3, _: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
         const n: i32 = @intCast(prompt.len);
@@ -584,7 +584,7 @@ pub const Eagle3 = struct {
         }
     }
 
-    /// Ports `process` (speculative.cpp:652 @b1b770d90): the target's
+    /// Ports `process` (speculative.cpp:654 @171527522): the target's
     /// features through the encoder, then the decoder over this batch's
     /// pairs, the last position deferred.
     pub fn process(self: *Eagle3, base: *mod.speculative.Base, batch_in: *const mod.common.Batch) bool {
@@ -633,7 +633,7 @@ pub const Eagle3 = struct {
             else
                 mod.speculative.ext.getEmbeddingsNextn(ctx_tgt);
             if (layer == null) {
-                _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 692, "EAGLE3: target layer %d input not extracted.", lid);
+                _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 694, "EAGLE3: target layer %d input not extracted.", lid);
             }
             for (0..n_tokens) |i| {
                 const dst = self.features_buf.items.ptr + i * n_embd_enc + k * n_embd_tgt;
@@ -670,7 +670,7 @@ pub const Eagle3 = struct {
 
             // g_embd has shape [n_chunk, n_embd_dec] in ctx_dft's pre-norm embeddings buffer.
             const g_embd_chunk = mod.speculative.ext.getEmbeddingsNextn(ctx_dft);
-            assertC(g_embd_chunk != null, 726, "g_embd_chunk && \"EAGLE3 encoder produced no output.\"");
+            assertC(g_embd_chunk != null, 728, "g_embd_chunk && \"EAGLE3 encoder produced no output.\"");
             rowCopy(self.g_embd_buf.items.ptr + i * n_embd_dec, g_embd_chunk.?, n_chunk * n_embd_dec);
         }
 
@@ -728,7 +728,7 @@ pub const Eagle3 = struct {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:797 @b1b770d90): the seed step
+    /// Ports `draft` (speculative.cpp:799 @171527522): the seed step
     /// completes the deferred pair with `id_last`, then each step feeds back
     /// its own pre-norm state.
     pub fn draft(self: *Eagle3, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
@@ -837,7 +837,7 @@ pub const Eagle3 = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:920 @b1b770d90): the deferred
+    /// Ports `accept` (speculative.cpp:922 @171527522): the deferred
     /// boundary moves to the first position the target did not accept.
     pub fn accept(self: *Eagle3, base: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16, _: bool) void {
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return;
@@ -852,14 +852,14 @@ pub const Eagle3 = struct {
         rowCopy(self.pending_g_last[s].ptr, self.verify_g[s].items.ptr + @as(usize, @intCast(i_g)) * n_embd_dec, n_embd_dec);
     }
 
-    /// Ports `need_boundary_stash` (speculative.cpp:939 @b1b770d90): only a
+    /// Ports `need_boundary_stash` (speculative.cpp:941 @171527522): only a
     /// recurrent or hybrid target drops the deferred row on restore.
     fn needBoundaryStash(self: *const Eagle3) bool {
         const model_tgt = llama.api.context.llama_get_model(self.params.ctx_tgt);
         return llama.api.model.llama_model_is_recurrent(model_tgt) or llama.api.model.llama_model_is_hybrid(model_tgt);
     }
 
-    /// Ports `get_state` (speculative.cpp:944 @b1b770d90): the deferred
+    /// Ports `get_state` (speculative.cpp:946 @171527522): the deferred
     /// position and its row, as bytes.
     pub fn getState(self: *const Eagle3, base: *const mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, data: *std.ArrayList(u8)) bool {
         if (!self.needBoundaryStash()) return false;
@@ -875,7 +875,7 @@ pub const Eagle3 = struct {
         return true;
     }
 
-    /// Ports `set_state` (speculative.cpp:961 @b1b770d90).
+    /// Ports `set_state` (speculative.cpp:963 @171527522).
     pub fn setState(self: *Eagle3, base: *const mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, data: []const u8) void {
         if (!self.needBoundaryStash()) return;
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return;
@@ -895,15 +895,16 @@ pub const Eagle3 = struct {
 };
 
 // -----------------------------------------------------------------------------
-// draft-dflash, draft-dspark
+// draft-dflash, draft-dspark, draft-dflash2, draft-lilicorr
 
-/// Ports `common_speculative_impl_draft_dflash` (speculative.cpp:982
-/// @b1b770d90): block-diffusion drafting with the target's features
-/// injected into the draft's KV cache. DSpark is the same driver with a
-/// Markov head, an anchor-first block and an optional confidence head;
-/// LiliCorr (`lilicorr.candidate_topk` in the draft's metadata) walks a
-/// candidate lattice as DFlash2 does, its head reading the draft's own
-/// projected embeddings, kept per sequence, as a state input.
+/// Ports `common_speculative_impl_draft_dflash` (speculative.cpp:984
+/// @171527522): block-diffusion drafting with the target's features
+/// injected into the draft's KV cache. Its three subclasses -- DSpark
+/// (`common_speculative_impl_draft_dspark`), DFlash2
+/// (`common_speculative_impl_draft_dflash2`) and LiliCorr
+/// (`common_speculative_impl_draft_lilicorr`) -- are `head`, which carries
+/// each one's own members; `begin`, `process` and `draft` dispatch on it
+/// where a subclass overrides them.
 pub const DFlash = struct {
     params: mod.params.SpeculativeDraft,
 
@@ -924,26 +925,6 @@ pub const DFlash = struct {
     block_size: i32 = 0,
     mask_token_id: llama.impl.llama_c.llama_token = 0,
 
-    is_lilicorr: bool = false,
-    lilicorr_top_k: i32 = 0,
-    lilicorr_rows: usize = 0,
-    lilicorr_embd: []f32 = &.{},
-    lilicorr_pos: []llama.impl.llama_c.llama_pos = &.{},
-
-    is_dflash2: bool = false,
-    is_mrope: bool = false,
-    selector_top_k: i32 = 0,
-
-    // DFlash2 probabilistic drafting: one generator per sequence and the seed it was last seeded with (-1: reseed)
-    dflash2_rng: []stdlib.libcxx.Mt19937 = &.{},
-    dflash2_seed: []i64 = &.{},
-
-    // draft-dspark: the draft carries a Markov head and uses an anchor-first block layout
-    is_dspark: bool,
-
-    // dspark speculators
-    sample_from_anchor: bool = true,
-
     // block-internal attention
     causal_attn: bool = false,
 
@@ -953,23 +934,169 @@ pub const DFlash = struct {
     // inject target features from the target's device buffer instead of host copies (env LLAMA_DFLASH_DEV=0 disables)
     use_dev_features: bool = false,
 
-    /// Ports `common_speculative_impl_draft_dflash` (speculative.cpp:1031
-    /// @b1b770d90), the constructor.
+    head: Head = .dflash,
+
+    /// The subclass upstream constructs, with its own members.
+    pub const Head = union(enum) {
+        dflash,
+        dspark: DSpark,
+        dflash2: DFlash2,
+        lilicorr: LiliCorr,
+    };
+
+    /// Ports `dflash_options` (speculative.cpp:1027 @171527522): what
+    /// `init` sets up, per draft type.
+    const Options = struct {
+        n_draft_max: i32, // longest draft a block yields, n_max and n_min are clamped to it
+        backend_sampling: bool, // the block logits can be sampled on the backend
+        dev_features: bool, // the target features can come from the target's device buffer
+        nextn_masked: bool, // h_nextn is only read at the output rows
+    };
+
+    /// Ports the constructors of `common_speculative_impl_draft_dflash`
+    /// (speculative.cpp:1013 @171527522), `common_speculative_impl_draft_dspark`
+    /// (speculative.cpp:1391 @171527522), `common_speculative_impl_draft_dflash2`
+    /// (speculative.cpp:1638 @171527522) and
+    /// `common_speculative_impl_draft_lilicorr` (speculative.cpp:1802
+    /// @171527522): the shared constructor, then the subclass's own members,
+    /// then `init` with its options.
+    ///
+    /// Parameters:
+    /// - `base`: the implementation's shared state; `n_max` is set here.
+    /// - `params`: the speculative parameters, copied.
+    /// - `kind`: the subclass, `draft_dflash`, `draft_dspark`,
+    ///   `draft_dflash2` or `draft_lilicorr`.
+    ///
+    /// Return: the drafter, freed with `deinit`.
     pub fn init(base: *mod.speculative.Base, params: *const mod.params.Speculative, kind: mod.params.SpeculativeType) mod.speculative.InitError!DFlash {
-        const func = "common_speculative_impl_draft_dflash";
-        var p = params.draft;
+        var self = initBase(base, params, kind);
         const n_seq = base.n_seq;
-        const is_dspark = kind == .draft_dspark;
+        const model_dft = llama.api.context.llama_get_model(self.params.ctx_dft);
+        const block_size = self.block_size;
+        switch (kind) {
+            .draft_dspark => {
+                const func = "common_speculative_impl_draft_dspark";
+                var h: DSpark = .{};
+                {
+                    var buf = std.mem.zeroes([32]u8);
+                    if (llama.api.model.llama_model_meta_val_str(model_dft, "dflash.sample_from_anchor", &buf, buf.len) >= 0) {
+                        h.sample_from_anchor = std.mem.eql(u8, std.mem.sliceTo(&buf, 0), "true");
+                    }
+                    if (llama.api.model.llama_model_meta_val_str(model_dft, "dflash.has_markov_context", &buf, buf.len) >= 0) {
+                        h.has_markov_context = std.mem.eql(u8, std.mem.sliceTo(&buf, 0), "true");
+                    }
+                }
+
+                if (h.has_markov_context) {
+                    const n_embd_dec: usize = @intCast(self.n_embd_dec);
+                    h.ctx_rows = @as(usize, @intCast(block_size)) + 1;
+                    h.ctx_embd = std.heap.c_allocator.alloc(f32, n_seq * h.ctx_rows * n_embd_dec) catch oom();
+                    @memset(h.ctx_embd, 0.0);
+                    h.ctx_pos = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_pos, n_seq * h.ctx_rows) catch oom();
+                    @memset(h.ctx_pos, -1);
+                    h.block_state.ensureTotalCapacityPrecise(std.heap.c_allocator, n_seq * @as(usize, @intCast(block_size)) * n_embd_dec) catch oom();
+                    h.draw_rng = std.heap.c_allocator.alloc(stdlib.libcxx.Mt19937, n_seq) catch oom();
+                    for (h.draw_rng) |*g| g.* = .init(stdlib.libcxx.Mt19937.default_seed);
+                    h.draw_seed = std.heap.c_allocator.alloc(i64, n_seq) catch oom();
+                    @memset(h.draw_seed, -1);
+                }
+                self.head = .{ .dspark = h };
+
+                if (self.params.p_min > 0.0) {
+                    var buf = std.mem.zeroes([16]u8);
+                    const has_conf =
+                        llama.api.model.llama_model_meta_val_str(model_dft, "dflash.has_confidence_head", &buf, buf.len) < 0 or
+                        std.mem.eql(u8, std.mem.sliceTo(&buf, 0), "true");
+                    if (!has_conf) {
+                        // nothing but the subclass's members is allocated before init()
+                        self.freeHead();
+                        return mod.speculative.throwRuntime("DSpark draft has no confidence head: please set --spec-draft-p-min 0");
+                    }
+                }
+
+                mod.log.inf("%s: - sample_from_anchor=%s, has_markov_context=%s\n", .{ @as([*:0]const u8, func), @as([*:0]const u8, if (h.sample_from_anchor) "true" else "false"), @as([*:0]const u8, if (h.has_markov_context) "true" else "false") });
+
+                // anchor-first DSpark yields a full block_size draft tokens
+                // the context state is read back from h_nextn at every injected row
+                self.initOptions(base, .{
+                    .n_draft_max = if (h.sample_from_anchor) block_size else block_size -% 1,
+                    .backend_sampling = true,
+                    .dev_features = true,
+                    .nextn_masked = !h.has_markov_context,
+                });
+            },
+            .draft_dflash2 => {
+                const rng = std.heap.c_allocator.alloc(stdlib.libcxx.Mt19937, n_seq) catch oom();
+                for (rng) |*g| g.* = .init(stdlib.libcxx.Mt19937.default_seed);
+                const seed = std.heap.c_allocator.alloc(i64, n_seq) catch oom();
+                @memset(seed, -1);
+                self.head = .{ .dflash2 = .{
+                    .selector_top_k = mod.speculative.ext.modelDflashSelectorTopK(model_dft),
+                    .dflash2_rng = rng,
+                    .dflash2_seed = seed,
+                } };
+
+                // DFlash2 reads its selector lattice from h_nextn and never consumes raw logits
+                self.initOptions(base, .{
+                    .n_draft_max = block_size -% 1,
+                    .backend_sampling = false,
+                    .dev_features = true,
+                    .nextn_masked = false,
+                });
+            },
+            .draft_lilicorr => {
+                var lilicorr_meta = std.mem.zeroes([32]u8);
+                var h: LiliCorr = .{};
+                h.lilicorr_top_k = if (llama.api.model.llama_model_meta_val_str(model_dft, "lilicorr.candidate_topk", &lilicorr_meta, lilicorr_meta.len) >= 0)
+                    stdlib.num.atoi(std.mem.sliceTo(&lilicorr_meta, 0))
+                else
+                    0;
+                h.lilicorr_rows = @as(usize, @intCast(block_size)) + 1;
+                const lilicorr_slots = n_seq * h.lilicorr_rows;
+                h.lilicorr_embd = std.heap.c_allocator.alloc(f32, lilicorr_slots * @as(usize, @intCast(self.n_embd_dec))) catch oom();
+                @memset(h.lilicorr_embd, 0.0);
+                h.lilicorr_pos = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_pos, lilicorr_slots) catch oom();
+                @memset(h.lilicorr_pos, -1);
+                self.head = .{ .lilicorr = h };
+
+                // the context features are read back from h_nextn after a host copy injection
+                self.initOptions(base, .{
+                    .n_draft_max = block_size -% 1,
+                    .backend_sampling = false,
+                    .dev_features = false,
+                    .nextn_masked = false,
+                });
+            },
+            else => {
+                // DFlash input is [id_last, <mask> * (block_size-1)]: in-place denoising yields at most block_size-1 draft tokens
+                self.initOptions(base, .{
+                    .n_draft_max = block_size -% 1,
+                    .backend_sampling = true,
+                    .dev_features = true,
+                    .nextn_masked = true,
+                });
+            },
+        }
+        return self;
+    }
+
+    /// Ports the protected constructor of
+    /// `common_speculative_impl_draft_dflash` (speculative.cpp:1034
+    /// @171527522): the draft's geometry and metadata; nothing allocated.
+    fn initBase(base: *mod.speculative.Base, params: *const mod.params.Speculative, kind: mod.params.SpeculativeType) DFlash {
+        const func = "common_speculative_impl_draft_dflash";
+        _ = base;
+        const p = params.draft;
         const ctx_tgt = p.ctx_tgt;
         const ctx_dft = p.ctx_dft;
-        assertC(ctx_tgt != null and ctx_dft != null, 1039, "ctx_tgt && ctx_dft && \"DFlash requires ctx_tgt and ctx_dft to be set\"");
+        assertC(ctx_tgt != null and ctx_dft != null, 1041, "ctx_tgt && ctx_dft && \"DFlash requires ctx_tgt and ctx_dft to be set\"");
 
         const model_dft = llama.api.context.llama_get_model(ctx_dft);
         const model_tgt = llama.api.context.llama_get_model(ctx_tgt);
 
         const target_layer_ids = mod.speculative.ext.modelTargetLayerIds(model_dft);
         const target_layer_ids_n = mod.speculative.ext.modelTargetLayerIdsN(model_dft);
-        assertC(target_layer_ids_n > 0, 1046, "target_layer_ids_n > 0 && \"DFlash model has no target_layer_ids\"");
+        assertC(target_layer_ids_n > 0, 1048, "target_layer_ids_n > 0 && \"DFlash model has no target_layer_ids\"");
 
         const n_embd_tgt = llama.api.model.llama_model_n_embd(model_tgt);
         const n_embd_dec = llama.api.model.llama_model_n_embd(model_dft);
@@ -977,157 +1104,147 @@ pub const DFlash = struct {
 
         // read the trained block size from the dflash.block_size metadata key
         var block_size: i32 = 16;
-        var sample_from_anchor = true;
         var causal_attn = false;
         {
             var buf = std.mem.zeroes([32]u8);
             if (llama.api.model.llama_model_meta_val_str(model_dft, "dflash.block_size", &buf, buf.len) >= 0) {
                 block_size = stdlib.num.atoi(std.mem.sliceTo(&buf, 0));
             }
-            if (llama.api.model.llama_model_meta_val_str(model_dft, "dflash.sample_from_anchor", &buf, buf.len) >= 0) {
-                sample_from_anchor = std.mem.eql(u8, std.mem.sliceTo(&buf, 0), "true");
-            }
             if (llama.api.model.llama_model_meta_val_str(model_dft, "dflash.attention.causal", &buf, buf.len) >= 0) {
                 causal_attn = std.mem.eql(u8, std.mem.sliceTo(&buf, 0), "true");
             }
         }
 
-        const selector_top_k = mod.speculative.ext.modelDflashSelectorTopK(model_dft);
-        const is_dflash2 = selector_top_k > 0;
-        const dflash2_rng = std.heap.c_allocator.alloc(stdlib.libcxx.Mt19937, n_seq) catch oom();
-        const dflash2_seed = std.heap.c_allocator.alloc(i64, n_seq) catch oom();
-        @memset(dflash2_seed, -1);
-        var lilicorr_meta = std.mem.zeroes([32]u8);
-        const lilicorr_top_k: i32 = if (llama.api.model.llama_model_meta_val_str(model_dft, "lilicorr.candidate_topk", &lilicorr_meta, lilicorr_meta.len) >= 0)
-            stdlib.num.atoi(std.mem.sliceTo(&lilicorr_meta, 0))
-        else
-            0;
-        const is_lilicorr = lilicorr_top_k > 0;
-        var lilicorr_rows: usize = 0;
-        var lilicorr_embd: []f32 = &.{};
-        var lilicorr_pos: []llama.impl.llama_c.llama_pos = &.{};
-        if (is_lilicorr) {
-            lilicorr_rows = @as(usize, @intCast(block_size)) + 1;
-            const lilicorr_slots = n_seq * lilicorr_rows;
-            lilicorr_embd = std.heap.c_allocator.alloc(f32, lilicorr_slots * @as(usize, @intCast(n_embd_dec))) catch oom();
-            @memset(lilicorr_embd, 0.0);
-            lilicorr_pos = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_pos, lilicorr_slots) catch oom();
-            @memset(lilicorr_pos, -1);
-        }
         const mask_token_id = llama.api.vocab.llama_vocab_mask(llama.api.model.llama_model_get_vocab(model_dft));
-
-        if (is_dspark and p.p_min > 0.0) {
-            var buf = std.mem.zeroes([16]u8);
-            const has_conf =
-                llama.api.model.llama_model_meta_val_str(model_dft, "dflash.has_confidence_head", &buf, buf.len) < 0 or
-                std.mem.eql(u8, std.mem.sliceTo(&buf, 0), "true");
-            if (!has_conf) {
-                return mod.speculative.throwRuntime("DSpark draft has no confidence head: please set --spec-draft-p-min 0");
-            }
-        }
 
         const type_str = mod.speculative.typeToStr(kind);
         mod.log.inf("%s: adding speculative implementation '%s'\n", .{ @as([*:0]const u8, func), type_str.ptr });
         mod.log.inf("%s: - n_max=%d, n_min=%d, p_min=%.2f\n", .{ @as([*:0]const u8, func), p.n_max, p.n_min, @as(f64, p.p_min) });
-        mod.log.inf("%s: - block_size=%d, mask_token_id=%d, n_extract=%u, sample_from_anchor=%s\n", .{ @as([*:0]const u8, func), block_size, mask_token_id, target_layer_ids_n, @as([*:0]const u8, if (sample_from_anchor) "true" else "false") });
-
-        // DFlash input is [id_last, <mask> * (block_size-1)]: in-place denoising yields at most
-        // block_size-1 draft tokens, anchor-first DSpark yields a full block_size draft tokens
-        const n_draft_max: i32 = if (is_dspark and sample_from_anchor) block_size else block_size -% 1;
-        if (p.n_max > n_draft_max or p.n_min > n_draft_max) {
-            mod.log.wrn("%s: requested draft size (n_max=%d, n_min=%d) exceeds the trained block size %d -- clamping to %d\n", .{ @as([*:0]const u8, func), p.n_max, p.n_min, block_size, n_draft_max });
-            p.n_max = @min(p.n_max, n_draft_max);
-            p.n_min = @min(p.n_min, n_draft_max);
-        }
-        base.n_max = p.n_max;
-
-        const batch = mod.common.Batch.init(std.heap.c_allocator, ctx_dft);
-        const batch_inject = mod.common.Batch.init(std.heap.c_allocator, ctx_dft);
-
-        // embd batches on an M-RoPE draft carry 4 position rows per token
-        const is_mrope = llama.api.model.llama_model_rope_type(model_dft) == llama.impl.llama_c.LLAMA_ROPE_TYPE_MROPE;
-
-        const smpls = std.heap.c_allocator.alloc(*mod.sampling.Sampler, n_seq) catch oom();
-        for (smpls) |*s| s.* = draftSampler(model_dft);
-
-        // offload draft sampling to the backend
-        const chains = backendChains(ctx_dft, n_seq, p.backend_sampling and !is_dflash2 and !is_lilicorr);
-
-        // turn on extraction of the target layers' input embeddings
-        for (0..target_layer_ids_n) |k| mod.speculative.ext.setEmbeddingsLayerInp(ctx_tgt, @intCast(target_layer_ids[k]), true);
-
-        // the device buffer keeps layers in ascending id order, the fc input expects target_layer_ids order
-        var use_dev_features = false;
-        {
-            const env = stdlib.env.get("LLAMA_DFLASH_DEV");
-            const ascending = for (1..target_layer_ids_n) |k| {
-                if (target_layer_ids[k - 1] >= target_layer_ids[k]) break false;
-            } else true;
-
-            use_dev_features = !is_lilicorr and ascending and (env == null or stdlib.num.atoi(env.?) != 0);
-            if (use_dev_features) {
-                mod.speculative.ext.setEmbeddingsLayerInpDev(ctx_tgt, true);
-                use_dev_features = mod.speculative.ext.supportsEmbdRow(ctx_dft);
-                if (!use_dev_features) {
-                    mod.speculative.ext.setEmbeddingsLayerInpDev(ctx_tgt, false);
-                }
-            }
-            mod.log.inf("%s: DFlash target features via %s\n", .{ @as([*:0]const u8, func), @as([*:0]const u8, if (use_dev_features) "device buffer" else "host copies") });
-        }
-
-        // DFlash2 reads its selector lattice from h_nextn and never consumes raw logits.
-        mod.speculative.ext.setEmbeddingsNextn(ctx_dft, true, !is_dflash2 and !is_lilicorr);
-        llama.api.context.llama_set_causal_attn(ctx_dft, causal_attn); // DFlash needs non-causal attention unless the model says otherwise
+        mod.log.inf("%s: - block_size=%d, mask_token_id=%d, n_extract=%u\n", .{ @as([*:0]const u8, func), block_size, mask_token_id, target_layer_ids_n });
 
         return .{
             .params = p,
-            .batch = batch,
-            .batch_inject = batch_inject,
-            .smpls = smpls,
-            .backend_chains = chains,
+            // set by `initOptions`, as the C++ assigns them in init()
+            .batch = undefined,
+            .batch_inject = undefined,
+            .smpls = &.{},
+            .backend_chains = &.{},
             .n_embd_dec = n_embd_dec,
             .n_embd_enc = n_embd_enc,
             .n_embd_tgt = n_embd_tgt,
             .block_size = block_size,
             .mask_token_id = mask_token_id,
-            .is_lilicorr = is_lilicorr,
-            .lilicorr_top_k = lilicorr_top_k,
-            .lilicorr_rows = lilicorr_rows,
-            .lilicorr_embd = lilicorr_embd,
-            .lilicorr_pos = lilicorr_pos,
-            .is_dflash2 = is_dflash2,
-            .dflash2_rng = dflash2_rng,
-            .dflash2_seed = dflash2_seed,
-            .is_mrope = is_mrope,
-            .selector_top_k = selector_top_k,
-            .is_dspark = is_dspark,
-            .sample_from_anchor = sample_from_anchor,
             .causal_attn = causal_attn,
             .target_layer_ids = target_layer_ids,
             .target_layer_ids_n = target_layer_ids_n,
-            .use_dev_features = use_dev_features,
         };
     }
 
-    /// Ports the destructor of `common_speculative_impl_draft_dflash` (speculative.cpp:1167 @b1b770d90).
+    /// Ports `init` (speculative.cpp:1074 @171527522): clamps the draft size
+    /// to what a block yields, then the batches, samplers, backend chains,
+    /// feature extraction and the draft's attention.
+    fn initOptions(self: *DFlash, base: *mod.speculative.Base, opt: Options) void {
+        const func = "init";
+        const ctx_tgt = self.params.ctx_tgt;
+        const ctx_dft = self.params.ctx_dft;
+        const n_seq = base.n_seq;
+
+        const model_dft = llama.api.context.llama_get_model(ctx_dft);
+
+        const n_draft_max = opt.n_draft_max;
+        if (self.params.n_max > n_draft_max or self.params.n_min > n_draft_max) {
+            mod.log.wrn("%s: requested draft size (n_max=%d, n_min=%d) exceeds the trained block size %d -- clamping to %d\n", .{ @as([*:0]const u8, func), self.params.n_max, self.params.n_min, self.block_size, n_draft_max });
+            self.params.n_max = @min(self.params.n_max, n_draft_max);
+            self.params.n_min = @min(self.params.n_min, n_draft_max);
+        }
+        base.n_max = self.params.n_max;
+
+        self.batch = mod.common.Batch.init(std.heap.c_allocator, ctx_dft);
+        self.batch_inject = mod.common.Batch.init(std.heap.c_allocator, ctx_dft);
+
+        self.smpls = std.heap.c_allocator.alloc(*mod.sampling.Sampler, n_seq) catch oom();
+        for (self.smpls) |*s| s.* = draftSampler(model_dft);
+
+        // offload draft sampling to the backend
+        self.backend_chains = backendChains(ctx_dft, n_seq, self.params.backend_sampling and opt.backend_sampling);
+
+        // turn on extraction of the target layers' input embeddings
+        for (0..self.target_layer_ids_n) |k| mod.speculative.ext.setEmbeddingsLayerInp(ctx_tgt, @intCast(self.target_layer_ids[k]), true);
+
+        // the device buffer keeps layers in ascending id order, the fc input expects target_layer_ids order
+        {
+            const env = stdlib.env.get("LLAMA_DFLASH_DEV");
+            const ascending = for (1..self.target_layer_ids_n) |k| {
+                if (self.target_layer_ids[k - 1] >= self.target_layer_ids[k]) break false;
+            } else true;
+
+            self.use_dev_features = opt.dev_features and ascending and (env == null or stdlib.num.atoi(env.?) != 0);
+            if (self.use_dev_features) {
+                mod.speculative.ext.setEmbeddingsLayerInpDev(ctx_tgt, true);
+                self.use_dev_features = mod.speculative.ext.supportsEmbdRow(ctx_dft);
+                if (!self.use_dev_features) {
+                    mod.speculative.ext.setEmbeddingsLayerInpDev(ctx_tgt, false);
+                }
+            }
+            mod.log.inf("%s: DFlash target features via %s\n", .{ @as([*:0]const u8, func), @as([*:0]const u8, if (self.use_dev_features) "device buffer" else "host copies") });
+        }
+
+        mod.speculative.ext.setEmbeddingsNextn(ctx_dft, true, opt.nextn_masked);
+        llama.api.context.llama_set_causal_attn(ctx_dft, self.causal_attn); // DFlash needs non-causal attention unless the model says otherwise
+    }
+
+    /// Ports the destructor of `common_speculative_impl_draft_dflash`
+    /// (speculative.cpp:1148 @171527522), and the subclasses' members.
     pub fn deinit(self: *DFlash) void {
         freeBackendChains(self.params.ctx_dft, self.backend_chains);
         self.batch.deinit();
         self.batch_inject.deinit();
         self.features_buf.deinit(std.heap.c_allocator);
-        std.heap.c_allocator.free(self.lilicorr_embd);
-        std.heap.c_allocator.free(self.lilicorr_pos);
-        std.heap.c_allocator.free(self.dflash2_rng);
-        std.heap.c_allocator.free(self.dflash2_seed);
+        self.freeHead();
         freeSamplers(self.smpls);
     }
 
-    /// Ports `begin` (speculative.cpp:1181 @b1b770d90).
-    pub fn begin(self: *DFlash, base: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
-        if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return;
+    /// The subclass's members, freed.
+    fn freeHead(self: *DFlash) void {
+        switch (self.head) {
+            .dflash => {},
+            .dspark => |*h| {
+                std.heap.c_allocator.free(h.ctx_embd);
+                std.heap.c_allocator.free(h.ctx_pos);
+                h.block_state.deinit(std.heap.c_allocator);
+                std.heap.c_allocator.free(h.draw_rng);
+                std.heap.c_allocator.free(h.draw_seed);
+            },
+            .dflash2 => |*h| {
+                std.heap.c_allocator.free(h.dflash2_rng);
+                std.heap.c_allocator.free(h.dflash2_seed);
+            },
+            .lilicorr => |*h| {
+                std.heap.c_allocator.free(h.lilicorr_embd);
+                std.heap.c_allocator.free(h.lilicorr_pos);
+            },
+        }
+    }
 
-        // reseed per request rather than per round, or two identical requests differ
-        self.dflash2_seed[@intCast(seq_id)] = -1;
+    /// Ports `begin` (speculative.cpp:1162 @171527522), and the overrides of
+    /// DSpark (speculative.cpp:1469 @171527522) and DFlash2
+    /// (speculative.cpp:1654 @171527522), which reseed their generators
+    /// first.
+    pub fn begin(self: *DFlash, base: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
+        const in_range = seq_id >= 0 and seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq));
+        switch (self.head) {
+            .dspark => |*h| {
+                // the markov context draws: reseed per request rather than per round, or two identical requests differ
+                if (h.has_markov_context and in_range) h.draw_seed[@intCast(seq_id)] = -1;
+            },
+            .dflash2 => |*h| {
+                // reseed per request rather than per round, or two identical requests differ
+                if (in_range) h.dflash2_seed[@intCast(seq_id)] = -1;
+            },
+            else => {},
+        }
+
+        if (!in_range) return;
 
         const n: i32 = @intCast(prompt.len);
         if (n <= 0) return;
@@ -1139,10 +1256,41 @@ pub const DFlash = struct {
         }
     }
 
-    /// Ports `process` (speculative.cpp:1202 @b1b770d90): each sequence's
+    /// Ports `store_context_features` (speculative.cpp:1145 @171527522) and
+    /// its overrides in DSpark (speculative.cpp:1439 @171527522) and
+    /// LiliCorr (speculative.cpp:1823 @171527522): after the injection of a
+    /// chunk, while h_nextn still holds the context features of
+    /// `batch_inject`, those of the last `block_size + 1` positions are kept.
+    fn storeContextFeatures(self: *DFlash, seq_id: llama.impl.llama_c.llama_seq_id, n_chunk: i32) void {
+        const rows: usize, const embd: []f32, const pos_of: []llama.impl.llama_c.llama_pos = switch (self.head) {
+            .dflash, .dflash2 => return,
+            .dspark => |*h| blk: {
+                if (!h.has_markov_context) return;
+                break :blk .{ h.ctx_rows, h.ctx_embd, h.ctx_pos };
+            },
+            .lilicorr => |*h| .{ h.lilicorr_rows, h.lilicorr_embd, h.lilicorr_pos },
+        };
+        // Ordinary DFlash can write to the KV cache, but LiliCorr needs to store embeddings across sequences.
+        const state = mod.speculative.ext.getEmbeddingsNextn(self.params.ctx_dft) orelse return;
+        const n_embd_dec: usize = @intCast(self.n_embd_dec);
+        const seq_offset = @as(usize, @intCast(seq_id)) * rows;
+        const inj = self.batch_inject.tokens.items;
+        const pos_min: llama.impl.llama_c.llama_pos = @max(0, inj[inj.len - 1].pos[0] - self.block_size);
+        for (0..@intCast(n_chunk)) |i| {
+            const pos = inj[i].pos[0];
+            if (pos < pos_min) {
+                continue;
+            }
+            const slot = seq_offset + @as(usize, @intCast(pos)) % rows;
+            @memcpy(embd[slot * n_embd_dec ..][0..n_embd_dec], state[i * n_embd_dec ..][0..n_embd_dec]);
+            pos_of[slot] = pos;
+        }
+    }
+
+    /// Ports `process` (speculative.cpp:1180 @171527522): each sequence's
     /// target features, chunked by the draft's micro-batch, injected into
-    /// the draft's KV cache at the target positions; LiliCorr also keeps the
-    /// draft's projected embeddings of the last `block_size + 1` positions.
+    /// the draft's KV cache at the target positions, each chunk's context
+    /// features then kept by `storeContextFeatures`.
     pub fn process(self: *DFlash, base: *mod.speculative.Base, batch_in: *const mod.common.Batch) bool {
         if (batch_in.size() <= 0) return true;
 
@@ -1212,6 +1360,7 @@ pub const DFlash = struct {
                         mod.log.err("%s: llama_process(ctx_dft) failed rc=%d (n_tokens=%d, offset=%d)\n", .{ @as([*:0]const u8, "process"), rc, n_chunk, offset });
                         return false;
                     }
+                    self.storeContextFeatures(seq_id, n_chunk);
                     continue;
                 }
 
@@ -1221,7 +1370,7 @@ pub const DFlash = struct {
                 for (0..self.target_layer_ids_n) |k| {
                     const layer = mod.speculative.ext.getEmbeddingsLayerInp(ctx_tgt, @intCast(self.target_layer_ids[k]));
                     if (layer == null) {
-                        _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 1279, "DFlash: target layer %d input not extracted.", self.target_layer_ids[k]);
+                        _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 1258, "DFlash: target layer %d input not extracted.", self.target_layer_ids[k]);
                     }
                     for (0..nc) |i| {
                         const dst = self.features_buf.items.ptr + i * n_embd_enc + k * n_embd_tgt;
@@ -1241,41 +1390,33 @@ pub const DFlash = struct {
                     mod.log.err("%s: llama_process(ctx_dft) failed rc=%d (n_tokens=%d, offset=%d)\n", .{ @as([*:0]const u8, "process"), rc, n_chunk, offset });
                     return false;
                 }
-                if (self.is_lilicorr) {
-                    // Ordinary DFlash can write to the KV cache, but LiliCorr needs to store embeddings across sequences.
-                    if (mod.speculative.ext.getEmbeddingsNextn(ctx_dft)) |projected| {
-                        const n_embd_dec: usize = @intCast(self.n_embd_dec);
-                        const seq_offset = s * self.lilicorr_rows;
-                        const inj = self.batch_inject.tokens.items;
-                        const pos_min: llama.impl.llama_c.llama_pos = @max(0, inj[inj.len - 1].pos[0] - self.block_size);
-                        for (0..nc) |i| {
-                            const pos = inj[i].pos[0];
-                            if (pos < pos_min) {
-                                continue;
-                            }
-                            const slot = seq_offset + @as(usize, @intCast(pos)) % self.lilicorr_rows;
-                            @memcpy(self.lilicorr_embd[slot * n_embd_dec ..][0..n_embd_dec], projected[i * n_embd_dec ..][0..n_embd_dec]);
-                            self.lilicorr_pos[slot] = pos;
-                        }
-                    }
-                }
+                self.storeContextFeatures(seq_id, n_chunk);
             }
         }
 
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:1324 @b1b770d90): one noise block per
-    /// drafting sequence, all decoded at once, then each block read out --
-    /// through the candidate lattice (DFlash2, LiliCorr), the confidence
-    /// head (DSpark) or the samplers.
+    /// Dispatches `draft` to the subclass's override.
     pub fn draft(self: *DFlash, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
+        switch (self.head) {
+            .dflash => self.draftDflash(base, dparams),
+            .dspark => self.draftDspark(base, dparams),
+            .dflash2 => self.draftDflash2(base, dparams),
+            .lilicorr => self.draftLilicorr(base, dparams),
+        }
+    }
+
+    /// Ports `draft` (speculative.cpp:1286 @171527522): one noise block per
+    /// drafting sequence, all decoded at once, each block then read out
+    /// greedily through the samplers.
+    fn draftDflash(self: *DFlash, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
         const ctx_dft = self.params.ctx_dft;
         const n_seq = base.n_seq;
 
         self.batch.clear();
 
-        // build one batch holding every drafting sequence's noise block into a single decode)
+        // build one batch holding every drafting sequence's noise block into a single decode
         // record where each block starts and its size
         const i_block_beg = std.heap.c_allocator.alloc(i32, n_seq) catch oom();
         defer std.heap.c_allocator.free(i_block_beg);
@@ -1294,21 +1435,248 @@ pub const DFlash = struct {
             const n: i32 = dp.pos0;
 
             const n_draft = self.params.n_max;
-
-            const n_block_tokens: i32 = if (self.is_lilicorr) self.block_size else n_draft + @as(i32, if (self.is_dspark and self.sample_from_anchor) 0 else 1);
+            const n_block_tokens: i32 = n_draft + 1;
             i_block_beg[s] = self.batch.size();
             n_block[s] = n_block_tokens;
             var i: i32 = 0;
             while (i < n_block_tokens) : (i += 1) {
-                const idx = self.batch.add(if (i == 0) dp.id_last else self.mask_token_id, n + i, seq_id, !self.is_dflash2 and !self.is_lilicorr);
-                if (self.is_lilicorr) {
-                    // For LiliCorr drafting batch, set state embeddings for use in the associated transformer head.
-                    const pos: llama.impl.llama_c.llama_pos = dp.pos0 - 1;
-                    // `(size_t) pos`: sign-extended, as the C++ converts it
-                    const slot = s * self.lilicorr_rows + @as(usize, @bitCast(@as(isize, pos))) % self.lilicorr_rows;
-                    const n_embd_dec: usize = @intCast(self.n_embd_dec);
-                    _ = self.batch.setEmbdState(idx, embdView(self.lilicorr_embd.ptr + slot * n_embd_dec, 1, n_embd_dec));
+                _ = self.batch.add(if (i == 0) dp.id_last else self.mask_token_id, n + i, seq_id, true);
+            }
+        }
+
+        if (self.batch.size() == 0) return;
+
+        // decode all sequence's noise block in a single batch
+        const ret = llama.api.context.llama_process(ctx_dft, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, self.batch.get());
+        if (ret != 0) {
+            mod.log.wrn("%s: llama_process returned %d\n", .{ @as([*:0]const u8, "draft"), ret });
+            return;
+        }
+
+        for (0..n_seq) |s| {
+            const seq_id: llama.impl.llama_c.llama_seq_id = @intCast(s);
+            if (i_block_beg[s] < 0) continue;
+            const dp = &dparams[s];
+
+            const beg = i_block_beg[s];
+            const n_block_tokens = n_block[s];
+
+            const smpl = self.smpls[s];
+
+            const result = dp.result.?;
+
+            // greedily read the predicted block at this sequence's noise positions 1..n_block_tokens-1
+            var i: i32 = 1;
+            while (i < n_block_tokens) : (i += 1) {
+                _ = smpl.sample(ctx_dft, beg + i, true) catch oom();
+
+                const cur_p = smpl.getCandidates(true);
+
+                logCandidatesPlain(ctx_dft, seq_id, i - 1, cur_p);
+
+                const id = cur_p.data[0].id;
+
+                if (cur_p.data[0].p < self.params.p_min) break;
+
+                smpl.accept(id, true);
+
+                result.append(std.heap.c_allocator, id) catch oom();
+            }
+
+            if (result.items.len < @as(usize, @bitCast(@as(isize, self.params.n_min)))) result.clearRetainingCapacity();
+        }
+    }
+
+    /// Ports DSpark's `draft` (speculative.cpp:1478 @171527522): an
+    /// anchor-first block per drafting sequence, its Markov head reading the
+    /// context state of the token before the block; with probabilistic
+    /// drafting the graph draws each block token and returns its
+    /// distribution, otherwise the samplers read the block, cut at the
+    /// confidence head.
+    fn draftDspark(self: *DFlash, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
+        const h = &self.head.dspark;
+        const ctx_dft = self.params.ctx_dft;
+        const n_seq = base.n_seq;
+        const n_embd_dec: usize = @intCast(self.n_embd_dec);
+
+        self.batch.clear();
+
+        // build one batch holding every drafting sequence's noise block into a single decode
+        // record where each block starts and its size
+        const i_block_beg = std.heap.c_allocator.alloc(i32, n_seq) catch oom();
+        defer std.heap.c_allocator.free(i_block_beg);
+        const n_block = std.heap.c_allocator.alloc(i32, n_seq) catch oom();
+        defer std.heap.c_allocator.free(n_block);
+        const sampled = std.heap.c_allocator.alloc(bool, n_seq) catch oom();
+        defer std.heap.c_allocator.free(sampled);
+        @memset(i_block_beg, -1);
+        @memset(n_block, 0);
+        @memset(sampled, false);
+
+        h.block_state.clearRetainingCapacity();
+
+        for (0..n_seq) |s| {
+            const seq_id: llama.impl.llama_c.llama_seq_id = @intCast(s);
+            const dp = &dparams[s];
+            if (!dp.drafting) continue;
+
+            // the Markov head reads the context state of the token before the block, no draft without it
+            const state: ?[*]const f32 = if (h.has_markov_context) h.getContextState(n_embd_dec, seq_id, dp.pos0 - 1) else null;
+            if (h.has_markov_context and state == null) continue;
+
+            // the graph draws the block at the target's temperature, the verifier then does rejection sampling with q
+            sampled[s] = h.has_markov_context and self.params.probabilistic and dp.result_q != null and dp.temp > 0.0;
+            if (sampled[s] and h.draw_seed[s] != @as(i64, dp.seed)) {
+                h.draw_seed[s] = dp.seed;
+                // the default seed means random; mixed so it differs from the target's, as in spec_retune
+                h.draw_rng[s].seed(if (dp.seed == llama.impl.llama_c.LLAMA_DEFAULT_SEED) stdlib.libcxx.randomDevice() else dp.seed ^ 0x85ebca6b);
+            }
+
+            self.smpls[s].reset();
+
+            const n: i32 = dp.pos0;
+
+            const n_draft = self.params.n_max;
+            const n_block_tokens: i32 = n_draft + @as(i32, if (h.sample_from_anchor) 0 else 1);
+
+            // all blocks share one decode: a block that does not fit in the draft context fails every sequence's draft
+            if (@as(u64, @bitCast(@as(i64, dp.pos0))) +% @as(u64, @bitCast(@as(i64, n_block_tokens))) > llama.api.context.llama_n_ctx_seq(ctx_dft)) continue;
+
+            i_block_beg[s] = self.batch.size();
+            n_block[s] = n_block_tokens;
+            var i: i32 = 0;
+            while (i < n_block_tokens) : (i += 1) {
+                const idx = self.batch.add(if (i == 0) dp.id_last else self.mask_token_id, n + i, seq_id, true);
+                if (state) |st| {
+                    // reserved up front, so the views of the earlier tokens stay valid
+                    assertC(h.block_state.items.len + n_embd_dec <= h.block_state.capacity, 1529, "block_state.size() + n_embd_dec <= block_state.capacity()");
+                    const row = h.block_state.items.ptr + h.block_state.items.len;
+                    if (i == 0) {
+                        h.block_state.appendSliceAssumeCapacity(st[0..n_embd_dec]);
+                    } else {
+                        h.block_state.appendNTimesAssumeCapacity(0.0, n_embd_dec);
+                        if (sampled[s]) {
+                            // u in [0, 1): a draw in double can round up to 1 in float
+                            const u: f32 = @floatCast(stdlib.libcxx.uniformF64(&h.draw_rng[s]));
+                            row[0] = @min(u, std.math.nextAfter(f32, 1.0, 0.0));
+                            row[1] = 1.0 / dp.temp;
+                        }
+                    }
+                    _ = self.batch.setEmbdState(idx, embdView(row, 1, n_embd_dec));
                 }
+            }
+        }
+
+        if (self.batch.size() == 0) return;
+
+        // decode all sequence's noise block in a single batch
+        const ret = llama.api.context.llama_process(ctx_dft, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, self.batch.get());
+        if (ret != 0) {
+            mod.log.wrn("%s: llama_process returned %d\n", .{ @as([*:0]const u8, "draft"), ret });
+            return;
+        }
+
+        for (0..n_seq) |s| {
+            const seq_id: llama.impl.llama_c.llama_seq_id = @intCast(s);
+            if (i_block_beg[s] < 0) continue;
+            const dp = &dparams[s];
+
+            const beg = i_block_beg[s];
+            const n_block_tokens = n_block[s];
+
+            const smpl = self.smpls[s];
+
+            const result = dp.result.?;
+
+            // bonus-anchor drafts read the mask positions only, like DFlash
+            const i_draft_beg: i32 = if (h.sample_from_anchor) 0 else 1;
+
+            if (sampled[s]) {
+                // the tokens the graph drew, and the distribution q each one was drawn from
+                const draws = mod.speculative.ext.getEmbeddingsNextn(ctx_dft);
+                assertC(draws != null, 1577, "draws && \"DSpark draws missing from h_nextn\"");
+                var i = i_draft_beg;
+                while (i < n_block_tokens) : (i += 1) {
+                    const row = draws.? + @as(usize, @intCast(beg + i)) * n_embd_dec;
+                    const n_cand: usize = @intCast(@as(i32, @intFromFloat(row[1])));
+
+                    const q = dp.result_q.?.addOne(std.heap.c_allocator) catch oom();
+                    q.* = .empty;
+                    q.ensureTotalCapacity(std.heap.c_allocator, n_cand) catch oom();
+                    for (0..n_cand) |k| {
+                        const p = row[2 + n_cand + k];
+                        q.appendAssumeCapacity(.{ .id = @intFromFloat(row[2 + k]), .logit = stdlib.libm.logf(p), .p = p });
+                    }
+                    result.append(std.heap.c_allocator, @intFromFloat(row[0])) catch oom();
+                }
+                if (result.items.len < @as(usize, @bitCast(@as(isize, self.params.n_min)))) {
+                    result.clearRetainingCapacity();
+                    mod.speculative.truncateCandidates(dp.result_q.?, 0);
+                }
+                continue;
+            }
+
+            // DSpark: read from the first draft slot, truncate below the confidence threshold
+            const conf: ?[*]const f32 = if (self.params.p_min > 0.0) mod.speculative.ext.getEmbeddingsNextn(ctx_dft) else null;
+            var i = i_draft_beg;
+            while (i < n_block_tokens) : (i += 1) {
+                const idx = beg + i;
+
+                if (conf != null and conf.?[@as(usize, @intCast(idx)) * n_embd_dec] < self.params.p_min) break;
+
+                _ = smpl.sample(ctx_dft, idx, true) catch oom();
+
+                const cur_p = smpl.getCandidates(true);
+
+                logCandidatesPlain(ctx_dft, seq_id, i, cur_p);
+
+                const id = cur_p.data[0].id;
+
+                smpl.accept(id, true);
+
+                result.append(std.heap.c_allocator, id) catch oom();
+            }
+
+            if (result.items.len < @as(usize, @bitCast(@as(isize, self.params.n_min)))) result.clearRetainingCapacity();
+        }
+    }
+
+    /// Ports DFlash2's `draft` (speculative.cpp:1663 @171527522): walks the
+    /// selector's lattice over the block's top-k candidates, greedily or,
+    /// with probabilistic drafting, by sampling each step and handing q to
+    /// the verifier.
+    fn draftDflash2(self: *DFlash, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
+        const h = &self.head.dflash2;
+        const ctx_dft = self.params.ctx_dft;
+        const n_seq = base.n_seq;
+
+        self.batch.clear();
+
+        // build one batch holding every drafting sequence's noise block into a single decode
+        // record where each block starts and its size
+        const i_block_beg = std.heap.c_allocator.alloc(i32, n_seq) catch oom();
+        defer std.heap.c_allocator.free(i_block_beg);
+        const n_block = std.heap.c_allocator.alloc(i32, n_seq) catch oom();
+        defer std.heap.c_allocator.free(n_block);
+        @memset(i_block_beg, -1);
+        @memset(n_block, 0);
+
+        for (0..n_seq) |s| {
+            const seq_id: llama.impl.llama_c.llama_seq_id = @intCast(s);
+            const dp = &dparams[s];
+            if (!dp.drafting) continue;
+
+            self.smpls[s].reset();
+
+            const n: i32 = dp.pos0;
+
+            const n_draft = self.params.n_max;
+            const n_block_tokens: i32 = n_draft + 1;
+            i_block_beg[s] = self.batch.size();
+            n_block[s] = n_block_tokens;
+            var i: i32 = 0;
+            while (i < n_block_tokens) : (i += 1) {
+                _ = self.batch.add(if (i == 0) dp.id_last else self.mask_token_id, n + i, seq_id, false);
             }
         }
 
@@ -1324,159 +1692,248 @@ pub const DFlash = struct {
         const n_embd_dec: usize = @intCast(self.n_embd_dec);
 
         for (0..n_seq) |s| {
-            const seq_id: llama.impl.llama_c.llama_seq_id = @intCast(s);
             if (i_block_beg[s] < 0) continue;
             const dp = &dparams[s];
 
             const beg = i_block_beg[s];
             const n_block_tokens = n_block[s];
 
-            const smpl = self.smpls[s];
+            const result = dp.result.?;
+
+            const lattice = mod.speculative.ext.getEmbeddingsNextn(ctx_dft);
+            assertC(lattice != null, 1715, "lattice && \"DFlash2 selector produced no lattice\"");
+
+            // DFlash2 can instead sample each step and hand q to the verifier for rejection sampling
+            const sample = self.params.probabilistic and dp.result_q != null;
+
+            // greedy keeps temperature 1, sampling uses the target's
+            const temp: f32 = if (sample) dp.temp else 1.0;
+
+            if (sample and h.dflash2_seed[s] != @as(i64, dp.seed)) {
+                h.dflash2_seed[s] = dp.seed;
+                // the default seed means random; mixed so it differs from the target's, as in spec_retune
+                h.dflash2_rng[s].seed(if (dp.seed == llama.impl.llama_c.LLAMA_DEFAULT_SEED) stdlib.libcxx.randomDevice() else dp.seed ^ 0x85ebca6b);
+            }
+
+            var probs: std.ArrayList(f32) = .empty;
+            defer probs.deinit(std.heap.c_allocator);
+            var sorted_idx: std.ArrayList(i32) = .empty;
+            defer sorted_idx.deinit(std.heap.c_allocator);
+
+            var predecessor: usize = 0;
+            var i: i32 = 1;
+            while (i < n_block_tokens) : (i += 1) {
+                const row = lattice.? + @as(usize, @intCast(beg + i)) * n_embd_dec;
+                const top_k: usize = @intCast(h.selector_top_k);
+                const scores = row + top_k + predecessor * top_k;
+
+                predecessor = maxElement(scores, top_k);
+                if (self.params.p_min > 0.0 or sample) {
+                    // softmax(scores / temp) at the argmax, i.e. 1 / sum(exp((s_k - s_max) / temp))
+                    probs.resize(std.heap.c_allocator, top_k) catch oom();
+                    var sum: f32 = 0.0;
+                    for (0..top_k) |k| {
+                        probs.items[k] = @exp((scores[k] - scores[predecessor]) / temp);
+                        sum += probs.items[k];
+                    }
+                    if (1.0 / sum < self.params.p_min) break;
+                    for (0..top_k) |k| probs.items[k] /= sum;
+                }
+                if (sample) {
+                    // ggml_top_k leaves candidates unordered, so walk them by token id to keep a seed's draft stable
+                    sorted_idx.resize(std.heap.c_allocator, top_k) catch oom();
+                    for (0..top_k) |k| sorted_idx.items[k] = @intCast(k);
+                    stdlib.libcxx.sort(i32, sorted_idx.items, row, struct {
+                        fn lt(r: [*]const f32, x: i32, y: i32) bool {
+                            return r[@intCast(x)] < r[@intCast(y)];
+                        }
+                    }.lt);
+
+                    // a round-off overshoot keeps the argmax, which has q > 0
+                    var u = stdlib.libcxx.uniformF64(&h.dflash2_rng[s]);
+                    for (sorted_idx.items) |k| {
+                        u -= probs.items[@intCast(k)];
+                        if (u < 0.0) {
+                            predecessor = @intCast(k);
+                            break;
+                        }
+                    }
+
+                    const q = dp.result_q.?.addOne(std.heap.c_allocator) catch oom();
+                    q.* = .empty;
+                    q.ensureTotalCapacity(std.heap.c_allocator, top_k) catch oom();
+                    for (0..top_k) |k| {
+                        q.appendAssumeCapacity(.{ .id = @intFromFloat(row[k]), .logit = scores[k], .p = probs.items[k] });
+                    }
+                }
+                result.append(std.heap.c_allocator, @intFromFloat(row[predecessor])) catch oom();
+            }
+
+            if (result.items.len < @as(usize, @bitCast(@as(isize, self.params.n_min)))) {
+                result.clearRetainingCapacity();
+                if (sample) mod.speculative.truncateCandidates(dp.result_q.?, 0);
+            }
+        }
+    }
+
+    /// Ports LiliCorr's `draft` (speculative.cpp:1843 @171527522): a full
+    /// block per drafting sequence carrying the anchor's context features
+    /// as its state, then a greedy walk of the scorer's lattice over the
+    /// block's top-k candidates.
+    fn draftLilicorr(self: *DFlash, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
+        const h = &self.head.lilicorr;
+        const ctx_dft = self.params.ctx_dft;
+        const n_seq = base.n_seq;
+        const n_embd_dec: usize = @intCast(self.n_embd_dec);
+
+        self.batch.clear();
+
+        // build one batch holding every drafting sequence's noise block into a single decode
+        // record where each block starts, all blocks have the same size
+        const i_block_beg = std.heap.c_allocator.alloc(i32, n_seq) catch oom();
+        defer std.heap.c_allocator.free(i_block_beg);
+        @memset(i_block_beg, -1);
+
+        for (0..n_seq) |s| {
+            const seq_id: llama.impl.llama_c.llama_seq_id = @intCast(s);
+            const dp = &dparams[s];
+            if (!dp.drafting) continue;
+
+            self.smpls[s].reset();
+
+            const n: i32 = dp.pos0;
+
+            // the scorer reads a full block
+            i_block_beg[s] = self.batch.size();
+            var i: i32 = 0;
+            while (i < self.block_size) : (i += 1) {
+                const idx = self.batch.add(if (i == 0) dp.id_last else self.mask_token_id, n + i, seq_id, false);
+                // For LiliCorr drafting batch, set state embeddings for use in the associated transformer head.
+                const pos: llama.impl.llama_c.llama_pos = dp.pos0 - 1;
+                // `(size_t) pos`: sign-extended, as the C++ converts it
+                const slot = s * h.lilicorr_rows + @as(usize, @bitCast(@as(isize, pos))) % h.lilicorr_rows;
+                _ = self.batch.setEmbdState(idx, embdView(h.lilicorr_embd.ptr + slot * n_embd_dec, 1, n_embd_dec));
+            }
+        }
+
+        if (self.batch.size() == 0) return;
+
+        // decode all sequence's noise block in a single batch
+        const ret = llama.api.context.llama_process(ctx_dft, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, self.batch.get());
+        if (ret != 0) {
+            mod.log.wrn("%s: llama_process returned %d\n", .{ @as([*:0]const u8, "draft"), ret });
+            return;
+        }
+
+        for (0..n_seq) |s| {
+            if (i_block_beg[s] < 0) continue;
+            const dp = &dparams[s];
+
+            const beg = i_block_beg[s];
 
             const result = dp.result.?;
 
-            if (self.is_dflash2 or self.is_lilicorr) {
-                // Both DFlash and LiliCorr greedily walk the candidate lattice.
-                const lattice = mod.speculative.ext.getEmbeddingsNextn(ctx_dft);
-                assertC(lattice != null, 1386, "lattice && \"DFlash2 selector produced no lattice\"");
+            const lattice = mod.speculative.ext.getEmbeddingsNextn(ctx_dft);
+            assertC(lattice != null, 1895, "lattice && \"LiliCorr scorer produced no lattice\"");
 
-                // DFlash2 can instead sample each step and hand q to the verifier for rejection sampling
-                const sample = self.is_dflash2 and self.params.probabilistic and dp.result_q != null;
+            var predecessor: usize = 0;
+            var i: i32 = 1;
+            while (i < self.params.n_max + 1) : (i += 1) {
+                const row = lattice.? + @as(usize, @intCast(beg + i)) * n_embd_dec;
+                const top_k: usize = @intCast(h.lilicorr_top_k);
+                const scores = row + top_k + predecessor * top_k;
 
-                // greedy keeps temperature 1, sampling uses the target's
-                const temp: f32 = if (sample) dp.temp else 1.0;
-
-                const seq: usize = @intCast(seq_id);
-                if (sample and self.dflash2_seed[seq] != @as(i64, dp.seed)) {
-                    self.dflash2_seed[seq] = dp.seed;
-                    // the default seed means random; mixed so it differs from the target's, as in spec_retune
-                    self.dflash2_rng[seq].seed(if (dp.seed == llama.impl.llama_c.LLAMA_DEFAULT_SEED) stdlib.libcxx.randomDevice() else dp.seed ^ 0x85ebca6b);
-                }
-
-                var probs: std.ArrayList(f32) = .empty;
-                defer probs.deinit(std.heap.c_allocator);
-                var sorted_idx: std.ArrayList(i32) = .empty;
-                defer sorted_idx.deinit(std.heap.c_allocator);
-
-                var predecessor: usize = 0;
-                var i: i32 = 1;
-                while (i < (if (self.is_dflash2) n_block_tokens else self.params.n_max + 1)) : (i += 1) {
-                    const row = lattice.? + @as(usize, @intCast(beg + i)) * n_embd_dec;
-                    const top_k: usize = @intCast(if (self.is_dflash2) self.selector_top_k else self.lilicorr_top_k);
-                    const scores = row + top_k + predecessor * top_k;
-
-                    // std::max_element: the first of the largest
-                    var best: usize = 0;
-                    for (1..top_k) |k| {
-                        if (scores[best] < scores[k]) best = k;
+                predecessor = maxElement(scores, top_k);
+                if (self.params.p_min > 0.0) {
+                    // softmax(scores) at the argmax, i.e. 1 / sum(exp(s_k - s_max))
+                    var sum: f32 = 0.0;
+                    for (0..top_k) |k| {
+                        sum += @exp(scores[k] - scores[predecessor]);
                     }
-                    predecessor = best;
-                    if (self.params.p_min > 0.0 or sample) {
-                        // softmax(scores / temp) at the argmax, i.e. 1 / sum(exp((s_k - s_max) / temp))
-                        probs.resize(std.heap.c_allocator, top_k) catch oom();
-                        var sum: f32 = 0.0;
-                        for (0..top_k) |k| {
-                            probs.items[k] = @exp((scores[k] - scores[predecessor]) / temp);
-                            sum += probs.items[k];
-                        }
-                        if (1.0 / sum < self.params.p_min) break;
-                        for (0..top_k) |k| probs.items[k] /= sum;
-                    }
-                    if (sample) {
-                        // ggml_top_k leaves candidates unordered, so walk them by token id to keep a seed's draft stable
-                        sorted_idx.resize(std.heap.c_allocator, top_k) catch oom();
-                        for (0..top_k) |k| sorted_idx.items[k] = @intCast(k);
-                        stdlib.libcxx.sort(i32, sorted_idx.items, row, struct {
-                            fn lt(r: [*]const f32, x: i32, y: i32) bool {
-                                return r[@intCast(x)] < r[@intCast(y)];
-                            }
-                        }.lt);
-
-                        // a round-off overshoot keeps the argmax, which has q > 0
-                        var u = stdlib.libcxx.uniformF64(&self.dflash2_rng[seq]);
-                        for (sorted_idx.items) |k| {
-                            u -= probs.items[@intCast(k)];
-                            if (u < 0.0) {
-                                predecessor = @intCast(k);
-                                break;
-                            }
-                        }
-
-                        const q = dp.result_q.?.addOne(std.heap.c_allocator) catch oom();
-                        q.* = .empty;
-                        q.ensureTotalCapacity(std.heap.c_allocator, top_k) catch oom();
-                        for (0..top_k) |k| {
-                            q.appendAssumeCapacity(.{ .id = @intFromFloat(row[k]), .logit = scores[k], .p = probs.items[k] });
-                        }
-                    }
-                    result.append(std.heap.c_allocator, @intFromFloat(row[predecessor])) catch oom();
+                    if (1.0 / sum < self.params.p_min) break;
                 }
-
-                if (result.items.len < @as(usize, @bitCast(@as(isize, self.params.n_min)))) {
-                    result.clearRetainingCapacity();
-                    if (sample) mod.speculative.truncateCandidates(dp.result_q.?, 0);
-                }
-                continue;
-            }
-
-            if (self.is_dspark) {
-                // DSpark: read from the first draft slot, truncate below the confidence threshold
-                const conf: ?[*]const f32 = if (self.params.p_min > 0.0) mod.speculative.ext.getEmbeddingsNextn(ctx_dft) else null;
-                // bonus-anchor drafts read the mask positions only, like DFlash
-                const i_draft_beg: i32 = if (self.sample_from_anchor) 0 else 1;
-                var i = i_draft_beg;
-                while (i < n_block_tokens) : (i += 1) {
-                    const idx = beg + i;
-
-                    if (conf != null and conf.?[@as(usize, @intCast(idx)) * n_embd_dec] < self.params.p_min) break;
-
-                    _ = smpl.sample(ctx_dft, idx, true) catch oom();
-
-                    const cur_p = smpl.getCandidates(true);
-
-                    logCandidatesPlain(ctx_dft, seq_id, i, cur_p);
-
-                    const id = cur_p.data[0].id;
-
-                    smpl.accept(id, true);
-
-                    result.append(std.heap.c_allocator, id) catch oom();
-                }
-            } else {
-                // greedily read the predicted block at this sequence's noise positions 1..n_block_tokens-1
-                var i: i32 = 1;
-                while (i < n_block_tokens) : (i += 1) {
-                    _ = smpl.sample(ctx_dft, beg + i, true) catch oom();
-
-                    const cur_p = smpl.getCandidates(true);
-
-                    logCandidatesPlain(ctx_dft, seq_id, i - 1, cur_p);
-
-                    const id = cur_p.data[0].id;
-
-                    if (cur_p.data[0].p < self.params.p_min) break;
-
-                    smpl.accept(id, true);
-
-                    result.append(std.heap.c_allocator, id) catch oom();
-                }
+                result.append(std.heap.c_allocator, @intFromFloat(row[predecessor])) catch oom();
             }
 
             if (result.items.len < @as(usize, @bitCast(@as(isize, self.params.n_min)))) result.clearRetainingCapacity();
         }
     }
 
-    /// Ports `accept` (speculative.cpp:1521 @b1b770d90): nothing to do.
+    /// Ports `accept` (speculative.cpp:1368 @171527522): nothing to do.
     pub fn accept(_: *DFlash, _: *mod.speculative.Base, _: llama.impl.llama_c.llama_seq_id, _: u16, _: bool) void {
         // noop
     }
 };
 
+/// `std::max_element` over `n` scores: the index of the first of the
+/// largest.
+fn maxElement(scores: [*]const f32, n: usize) usize {
+    var best: usize = 0;
+    for (1..n) |k| {
+        if (scores[best] < scores[k]) best = k;
+    }
+    return best;
+}
+
+/// Ports the members `common_speculative_impl_draft_dspark`
+/// (speculative.cpp:1374 @171527522) adds: a semi-autoregressive Markov
+/// head (+ Confidence head) on the block, anchor-first block layout.
+pub const DSpark = struct {
+    // bonus anchor (SpecForge exports) when false: slot 0 is a bonus token, not a prediction slot
+    sample_from_anchor: bool = true,
+
+    // the Markov head reads the context state of the last committed token (Inkling2 f_rnn)
+    // it comes back from the injection as h_nextn, kept for the last ctx_rows positions of each sequence
+    has_markov_context: bool = false,
+    ctx_rows: usize = 0,
+    ctx_embd: []f32 = &.{},
+    ctx_pos: []llama.impl.llama_c.llama_pos = &.{},
+
+    // per-token state of the block tokens, n_embd_dec wide: the context state on the anchor row, [uniform | 1/temp] on the draft rows, see llama_batch_ext_select_n_embd_state
+    // with probabilistic drafting the graph draws each block token from it and returns [token, k, ids, probs] in h_nextn
+    block_state: std.ArrayList(f32) = .empty,
+    draw_rng: []stdlib.libcxx.Mt19937 = &.{},
+    draw_seed: []i64 = &.{}, // the seed each generator was last seeded with (-1: reseed)
+
+    /// Ports `get_context_state` (speculative.cpp:1460 @171527522): the
+    /// context state of the token before the block.
+    ///
+    /// Return: borrowed from `ctx_embd`; null if it was not injected.
+    fn getContextState(self: *const DSpark, n_embd_dec: usize, seq_id: llama.impl.llama_c.llama_seq_id, pos: llama.impl.llama_c.llama_pos) ?[*]const f32 {
+        if (pos < 0) return null;
+        const slot = @as(usize, @intCast(seq_id)) * self.ctx_rows + @as(usize, @intCast(pos)) % self.ctx_rows;
+        return if (self.ctx_pos[slot] == pos) self.ctx_embd.ptr + slot * n_embd_dec else null;
+    }
+};
+
+/// Ports the members `common_speculative_impl_draft_dflash2`
+/// (speculative.cpp:1631 @171527522) adds: the selector's lattice width
+/// and the probabilistic drafting's generators.
+pub const DFlash2 = struct {
+    selector_top_k: i32 = 0,
+
+    // probabilistic drafting: one generator per sequence and the seed it was last seeded with (-1: reseed)
+    dflash2_rng: []stdlib.libcxx.Mt19937 = &.{},
+    dflash2_seed: []i64 = &.{},
+};
+
+/// Ports the members `common_speculative_impl_draft_lilicorr`
+/// (speculative.cpp:1794 @171527522) adds: the scorer's lattice width and
+/// the context features of the anchor, kept per sequence.
+pub const LiliCorr = struct {
+    lilicorr_top_k: i32 = 0,
+
+    // context features of the last lilicorr_rows positions of each sequence, indexed by position
+    lilicorr_rows: usize = 0,
+    lilicorr_embd: []f32 = &.{},
+    lilicorr_pos: []llama.impl.llama_c.llama_pos = &.{},
+};
+
 // -----------------------------------------------------------------------------
 // draft-mtp
 
-/// Ports `common_speculative_impl_draft_mtp` (speculative.cpp:1526
-/// @b1b770d90): multi-token prediction heads, in one of three modes -- a
+/// Ports `common_speculative_impl_draft_mtp` (speculative.cpp:1925
+/// @171527522): multi-token prediction heads, in one of three modes -- a
 /// shared KV cache with every head in one graph (Gemma 4), chained heads
 /// one per draft step (Step 3.5), or a single head (Qwen 3.5).
 pub const Mtp = struct {
@@ -1518,18 +1975,18 @@ pub const Mtp = struct {
     n_batch_tgt: i32 = 0,
     verify_row0: []i32, // [n_seq] device row of the first verify row, see verify_h_rows
 
-    /// Ports `common_speculative_impl_draft_mtp` (speculative.cpp:1571
-    /// @b1b770d90), the constructor.
+    /// Ports `common_speculative_impl_draft_mtp` (speculative.cpp:1970
+    /// @171527522), the constructor.
     pub fn init(base: *mod.speculative.Base, params: *const mod.params.Speculative) mod.speculative.InitError!Mtp {
         const func = "common_speculative_impl_draft_mtp";
         var p = params.draft;
         const n_seq = base.n_seq;
         const ctx_tgt = p.ctx_tgt;
         const ctx_dft = p.ctx_dft;
-        assertC(ctx_tgt != null and ctx_dft != null, 1577, "ctx_tgt && ctx_dft && \"MTP requires ctx_tgt and ctx_dft to be set\"");
+        assertC(ctx_tgt != null and ctx_dft != null, 1976, "ctx_tgt && ctx_dft && \"MTP requires ctx_tgt and ctx_dft to be set\"");
 
         const n_embd = llama.api.model.llama_model_n_embd_out(llama.api.context.llama_get_model(ctx_dft));
-        assertC(n_embd == llama.api.model.llama_model_n_embd_out(llama.api.context.llama_get_model(ctx_tgt)), 1580, "n_embd == llama_model_n_embd_out(llama_get_model(ctx_tgt)) && \"MTP input row width must match the target h_nextn width\"");
+        assertC(n_embd == llama.api.model.llama_model_n_embd_out(llama.api.context.llama_get_model(ctx_tgt)), 1979, "n_embd == llama_model_n_embd_out(llama_get_model(ctx_tgt)) && \"MTP input row width must match the target h_nextn width\"");
         const n_mtp_layers: i32 = @max(1, llama.api.model.llama_model_n_layer_nextn(llama.api.context.llama_get_model(ctx_dft)));
 
         mod.speculative.spcTrc(func, "%s", .{@as([*:0]const u8, "adding speculative implementation 'draft-mtp'\n")});
@@ -1625,7 +2082,7 @@ pub const Mtp = struct {
         };
     }
 
-    /// Ports the destructor of `common_speculative_impl_draft_mtp` (speculative.cpp:1660 @b1b770d90).
+    /// Ports the destructor of `common_speculative_impl_draft_mtp` (speculative.cpp:2059 @171527522).
     pub fn deinit(self: *Mtp) void {
         if (self.dev_rows) {
             _ = llama.api.context.llama_set_ctx_state_src(self.params.ctx_dft, null);
@@ -1648,7 +2105,7 @@ pub const Mtp = struct {
         std.heap.c_allocator.free(self.chain_h);
     }
 
-    /// Ports `begin` (speculative.cpp:1678 @b1b770d90): the sequence's
+    /// Ports `begin` (speculative.cpp:2077 @171527522): the sequence's
     /// sampler is reset here rather than per round, or two identical
     /// requests differ.
     pub fn begin(self: *Mtp, _: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
@@ -1667,7 +2124,7 @@ pub const Mtp = struct {
         }
     }
 
-    /// Ports `process` (speculative.cpp:1699 @b1b770d90): the catch-up
+    /// Ports `process` (speculative.cpp:2098 @171527522): the catch-up
     /// decode of the target's batch under every head, the hidden states
     /// shifted one position right as each entry's state input, and the rows
     /// the next `accept` chooses from. Vision tokens, which carry an
@@ -1709,7 +2166,7 @@ pub const Mtp = struct {
             //                                                       ^--- this is a problem
             // TODO:this is generally true, but would be nice to assert it
             if (self.dev_rows) {
-                assertC(n_tokens <= self.n_batch_tgt, 1741, "n_tokens <= n_batch_tgt && \"the target batch exceeds the h_nextn device buffer\"");
+                assertC(n_tokens <= self.n_batch_tgt, 2140, "n_tokens <= n_batch_tgt && \"the target batch exceeds the h_nextn device buffer\"");
                 for (0..n_seq) |s| {
                     if (self.i_batch_beg[s] >= 0) {
                         _ = llama.api.context.llama_set_embeddings_nextn_rows(ctx_tgt, self.n_batch_tgt + @as(i64, @intCast(s)), 1, self.pending_h[s].ptr);
@@ -1806,7 +2263,7 @@ pub const Mtp = struct {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:1846 @b1b770d90): the best guess of
+    /// Ports `draft` (speculative.cpp:2245 @171527522): the best guess of
     /// each head, or a sample with its candidates kept when the caller
     /// verifies by rejection.
     pub fn draft(self: *Mtp, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
@@ -1957,7 +2414,7 @@ pub const Mtp = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:2012 @b1b770d90): the hidden row of
+    /// Ports `accept` (speculative.cpp:2411 @171527522): the hidden row of
     /// the first position the target did not accept becomes pending.
     pub fn accept(self: *Mtp, base: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16, _: bool) void {
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return;
@@ -1978,7 +2435,7 @@ pub const Mtp = struct {
         rowCopy(self.pending_h[s].ptr, self.verify_h[s].items.ptr + @as(usize, @intCast(i_h)) * n_embd, n_embd);
     }
 
-    /// Ports `get_state` (speculative.cpp:2034 @b1b770d90): the pending
+    /// Ports `get_state` (speculative.cpp:2433 @171527522): the pending
     /// hidden row, as bytes.
     pub fn getState(self: *const Mtp, base: *const mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, data: *std.ArrayList(u8)) bool {
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return false;
@@ -1989,7 +2446,7 @@ pub const Mtp = struct {
         return true;
     }
 
-    /// Ports `set_state` (speculative.cpp:2045 @b1b770d90).
+    /// Ports `set_state` (speculative.cpp:2444 @171527522).
     pub fn setState(self: *Mtp, base: *const mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, data: []const u8) void {
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return;
 

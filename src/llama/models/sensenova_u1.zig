@@ -5,11 +5,11 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/sensenova-u1.cpp` at v1.0.0
-//! (`b1b770d90`): `llm_graph_input_pos_sensenova_u1`,
+//! Ported from `llama.cpp/src/models/sensenova-u1.cpp` at v1.1.0
+//! (`171527522`): `llm_graph_input_pos_sensenova_u1`,
 //! `llama_model_sensenova_u1`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`. `rope_freq_base_spatial`, a member
-//! of the C++'s class (src/models/models.h:559 @b1b770d90), is a field of
+//! of the C++'s class (src/models/models.h:599 @171527522), is a field of
 //! `Model`.
 
 const std = @import("std");
@@ -17,13 +17,13 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `llm_graph_input_pos_sensenova_u1` (src/models/sensenova-u1.cpp:4
-/// @b1b770d90). The C++ derives from `llm_graph_input_pos`; here the base
+/// @171527522). The C++ derives from `llm_graph_input_pos`; here the base
 /// is a member.
 const InpPosSensenovaU1 = struct {
     base: llama.graph.InpPos = .{ .n_pos_per_embd = 4 },
 
     /// Ports `llm_graph_input_pos_sensenova_u1`'s `set_input`
-    /// (src/models/sensenova-u1.cpp:8 @b1b770d90).
+    /// (src/models/sensenova-u1.cpp:8 @171527522).
     pub fn setInput(self: *InpPosSensenovaU1, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const pos = self.base.pos;
@@ -54,7 +54,7 @@ const InpPosSensenovaU1 = struct {
     }
 };
 
-/// Ports `llama_model_sensenova_u1`'s `load_arch_hparams` (src/models/sensenova-u1.cpp:28 @b1b770d90).
+/// Ports `llama_model_sensenova_u1`'s `load_arch_hparams` (src/models/sensenova-u1.cpp:28 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -71,7 +71,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_sensenova_u1`'s `load_arch_tensors` (src/models/sensenova-u1.cpp:41 @b1b770d90).
+/// Ports `llama_model_sensenova_u1`'s `load_arch_tensors` (src/models/sensenova-u1.cpp:41 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nr = llama.loader.tensor_not_required;
@@ -105,7 +105,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_sensenova_u1`'s `build_arch_graph` (src/models/sensenova-u1.cpp:72 @b1b770d90).
+/// Ports `llama_model_sensenova_u1`'s `build_arch_graph` (src/models/sensenova-u1.cpp:72 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
@@ -139,7 +139,7 @@ fn normalizeAndRotate(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_sensenova_u1`'s `graph`
-/// (src/models/sensenova-u1.cpp:76 @b1b770d90).
+/// (src/models/sensenova-u1.cpp:76 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

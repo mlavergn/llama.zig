@@ -26,7 +26,7 @@ from upstream_pin import COMMIT, TAG
 OUT = "src/llama/model_table.zig"
 
 # Case groups whose return reads the model; model.zig ports these.
-CONDITIONAL = {"LLM_ARCH_BAILINGMOE3", "LLM_ARCH_DFLASH", "LLM_ARCH_GLM4", "LLM_ARCH_GLM4_MOE", "LLM_ARCH_HUNYUAN_VL"}
+CONDITIONAL = {"LLM_ARCH_BAILINGMOE3", "LLM_ARCH_DFLASH", "LLM_ARCH_GLM4", "LLM_ARCH_GLM4_MOE", "LLM_ARCH_HUNYUAN_VL", "LLM_ARCH_HY_V4_FLASH"}
 
 hdr = open(HDR).read()
 src = open(SRC).read()
@@ -188,7 +188,7 @@ w(f"//! Both at {TAG} (`{COMMIT}`). **Do not edit**: regenerate after moving the
 w("//! pin. The rope rules marked `.conditional` read the hyperparameters and are")
 w("//! ported by hand in `model.zig`.")
 w("")
-w('const c = @import("impl.zig").c;')
+w('const mod = @import("module.zig");')
 w("")
 w(f"/// Mirrors `llm_type` (llama-model.h:{line_of(hdr, 'enum llm_type {')} @{COMMIT}).")
 w("pub const Type = enum(c_int) {")
@@ -205,7 +205,7 @@ w("};")
 w("")
 w("/// How `llama_model_rope_type` answers for one architecture.")
 w("pub const RopeRule = union(enum) {")
-w("    fixed: c.enum_llama_rope_type,")
+w("    fixed: mod.impl.llama_c.enum_llama_rope_type,")
 w("    /// Decided from the hyperparameters; see `model.zig`.")
 w("    conditional,")
 w("    /// `LLM_ARCH_UNKNOWN`: `GGML_ABORT(\"unknown architecture\")`.")
@@ -221,7 +221,7 @@ for a in archs:
     if r in ("conditional", "abort"):
         w(f"    .{r}, // {a}")
     else:
-        w(f"    .{{ .fixed = c.{r} }}, // {a}")
+        w(f"    .{{ .fixed = mod.impl.llama_c.{r} }}, // {a}")
 w("};")
 w("")
 w(f"/// Ports the cases of `llama_model_mapping` (llama-model.cpp:{mapping_line} @{COMMIT}), by")

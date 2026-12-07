@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/beam.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/beam.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_beam`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, `beam_residual_add`, and its `graph`.
 
@@ -15,7 +15,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_beam`'s `load_arch_hparams` (models/beam.cpp:3 @b1b770d90).
+/// Ports `llama_model_beam`'s `load_arch_hparams` (models/beam.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -71,7 +71,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_beam`'s `load_arch_tensors` (models/beam.cpp:59 @b1b770d90).
+/// Ports `llama_model_beam`'s `load_arch_tensors` (models/beam.cpp:59 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -122,12 +122,12 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_beam`'s `build_arch_graph` (models/beam.cpp:105 @b1b770d90).
+/// Ports `llama_model_beam`'s `build_arch_graph` (models/beam.cpp:105 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports `beam_residual_add` (models/beam.cpp:109 @b1b770d90): the running
+/// Ports `beam_residual_add` (models/beam.cpp:109 @171527522): the running
 /// average of the sublayers' outputs, `i` the sublayer's ordinal.
 fn beamResidualAdd(ctx: *llama.impl.llama_c.ggml_context, h: *llama.impl.llama_c.ggml_tensor, r: *llama.impl.llama_c.ggml_tensor, i: c_int) *llama.impl.llama_c.ggml_tensor {
     const di: f64 = @floatFromInt(i);
@@ -137,7 +137,7 @@ fn beamResidualAdd(ctx: *llama.impl.llama_c.ggml_context, h: *llama.impl.llama_c
 }
 
 /// Ports the constructor of `llama_model_beam`'s `graph`
-/// (models/beam.cpp:115 @b1b770d90).
+/// (models/beam.cpp:115 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

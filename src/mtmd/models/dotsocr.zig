@@ -3,14 +3,14 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/dotsocr.cpp` at v1.0.0 (`b1b770d90`).
+//! Ports `llama.cpp/tools/mtmd/models/dotsocr.cpp` at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
 /// The `add_pos` lambda of a 4-section vision M-RoPE (dotsocr.cpp:14,
-/// paddleocr.cpp:16 @b1b770d90): `ggml_rope_multi` over the `positions`
+/// paddleocr.cpp:16 @171527522): `ggml_rope_multi` over the `positions`
 /// input, a quarter of the head per section.
 pub const MropeVision = struct {
     positions: mtmd.graph.T,
@@ -23,7 +23,7 @@ pub const MropeVision = struct {
     }
 };
 
-/// Ports `build` (dotsocr.cpp:3 @b1b770d90), a member of `mtmd_graph_dotsocr`.
+/// Ports `build` (dotsocr.cpp:3 @171527522), a member of `mtmd_graph_dotsocr`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

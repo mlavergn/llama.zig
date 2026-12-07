@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/rwkv7.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/rwkv7.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_rwkv7`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`. The shared blocks are in
 //! `rwkv7_base.zig`.
@@ -12,7 +12,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_rwkv7`'s `load_arch_hparams` (models/rwkv7.cpp:3 @b1b770d90).
+/// Ports `llama_model_rwkv7`'s `load_arch_hparams` (models/rwkv7.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     try loadHparams(self, ml, exc);
 }
@@ -59,7 +59,7 @@ pub fn loadHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc
     };
 }
 
-/// Ports `llama_model_rwkv7`'s `load_arch_tensors` (models/rwkv7.cpp:46 @b1b770d90).
+/// Ports `llama_model_rwkv7`'s `load_arch_tensors` (models/rwkv7.cpp:46 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -114,8 +114,8 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 
 /// The decay, in-context learning rate and value-residual tensors, from
 /// `time_mix_w0` on, which RWKV-7 and ARWKV-7 load alike
-/// (models/rwkv7.cpp:76 @b1b770d90, and `time_mix_w0` in
-/// models/arwkv7.cpp:66 @b1b770d90). The first layer's value-residual
+/// (models/rwkv7.cpp:76 @171527522, and `time_mix_w0` in
+/// models/arwkv7.cpp:66 @171527522). The first layer's value-residual
 /// tensors are loaded at the ICLR rank and never used.
 pub fn createTimeMixLora(self: *llama.model.Model, layer: *llama.model.Layer, i: i32, n_embd: i64, n_lora_decay: i64, n_lora_iclr: i64, n_lora_value_res_mix: i64, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     layer.time_mix_w0 = try self.createTensor(.{ .tensor = .time_mix_w0, .suffix = "weight", .bid = i }, &.{n_embd}, 0, exc);
@@ -140,8 +140,8 @@ pub fn createTimeMixLora(self: *llama.model.Model, layer: *llama.model.Layer, i:
 
 /// The key/receptance mixing vectors and the key, value and receptance
 /// projections, from `time_mix_k_k` on, which RWKV-7 and ARWKV-7 load
-/// alike (models/rwkv7.cpp:100 @b1b770d90, and `time_mix_k_k` in
-/// models/arwkv7.cpp:95 @b1b770d90).
+/// alike (models/rwkv7.cpp:100 @171527522, and `time_mix_k_k` in
+/// models/arwkv7.cpp:95 @171527522).
 pub fn createTimeMixKr(self: *llama.model.Model, layer: *llama.model.Layer, i: i32, n_embd: i64, attn_hidden_size: i64, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     layer.time_mix_k_k = try self.createTensor(.{ .tensor = .time_mix_k_k, .suffix = "weight", .bid = i }, &.{attn_hidden_size}, 0, exc);
     layer.time_mix_k_a = try self.createTensor(.{ .tensor = .time_mix_k_a, .suffix = "weight", .bid = i }, &.{attn_hidden_size}, 0, exc);
@@ -152,12 +152,12 @@ pub fn createTimeMixKr(self: *llama.model.Model, layer: *llama.model.Layer, i: i
     layer.time_mix_receptance = try self.createTensor(.{ .tensor = .time_mix_receptance, .suffix = "weight", .bid = i }, &.{ attn_hidden_size, n_embd }, 0, exc);
 }
 
-/// Ports `llama_model_rwkv7`'s `build_arch_graph` (models/rwkv7.cpp:120 @b1b770d90).
+/// Ports `llama_model_rwkv7`'s `build_arch_graph` (models/rwkv7.cpp:120 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports the constructor of `llama_model_rwkv7`'s `graph` (models/rwkv7.cpp:124 @b1b770d90).
+/// Ports the constructor of `llama_model_rwkv7`'s `graph` (models/rwkv7.cpp:124 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

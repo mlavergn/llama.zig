@@ -1,15 +1,15 @@
-//! `argsort`, `top_k`, `top_k_mask`, `tri`, `fill` and `fwht`.
+//! `argsort`, `top_k`, `top_k_mask`, `tri`, `fill`, `sleep` and `fwht`.
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! The grouping is ours. `argsort` and `top_k` sit together in the C; `fill`
 //! and `tri` sit among the activations, and `fwht` near the end of the file.
 //! `top_k_mask` sits among the `dsv4_hc` ops. They are gathered here because
 //! none of them computes anything but an ordering, a mask, a constant or a
-//! butterfly.
+//! butterfly (`sleep`, which sits between `fill` and `tri`, computes nothing).
 //!
 //! # Where the C's own answer is unspecified
 //!
@@ -37,7 +37,7 @@ const stdlib = @import("stdlib");
 // fill
 
 /// Ports `ggml_compute_forward_fill_f32` and `ggml_compute_forward_fill_f16`
-/// (ops.cpp:2184, 2203 @b1b770d90).
+/// (ops.cpp:2184, 2203 @171527522).
 ///
 /// The two differ only in the element type and which `ggml_vec_set_*` they
 /// call. The `f16` constant is narrowed once, before the loop, as the C does.
@@ -68,7 +68,7 @@ fn fillTyped(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: 
     }
 }
 
-/// Ports `ggml_compute_forward_fill` (ops.cpp:2222 @b1b770d90).
+/// Ports `ggml_compute_forward_fill` (ops.cpp:2222 @171527522).
 pub fn ggml_compute_forward_fill(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -80,14 +80,38 @@ pub fn ggml_compute_forward_fill(params: *const ggml.cpu.defs.ComputeParams, dst
 }
 
 // -----------------------------------------------------------------------------
+// sleep
+
+/// Ports `ggml_compute_forward_sleep` (ops.cpp:2243 @171527522).
+///
+/// A busy-wait on `ggml_time_us`, the clock its callers use, by the first
+/// thread only. The data is never touched: the result aliases `src[0]`.
+///
+/// Parameters:
+/// - `params`: this thread's index.
+/// - `dst`: the `GGML_OP_SLEEP` node; op param 0 is the wait in microseconds.
+///
+/// Return: nothing, once the wait has elapsed.
+pub fn ggml_compute_forward_sleep(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+    if (params.ith != 0) {
+        return;
+    }
+
+    const t_end = ggml.runtime.ggml_time_us() + ggml.impl.getOpParamsI32(dst, 0);
+
+    while (ggml.runtime.ggml_time_us() < t_end) {}
+}
+
+// -----------------------------------------------------------------------------
 // tri
 
-/// Ports `ggml_compute_forward_tri_f32` (ops.cpp:2243 @b1b770d90).
+/// Ports `ggml_compute_forward_tri_t` (ops.cpp:2257 @171527522).
 ///
 /// The C picks one of four lambdas into a function pointer before the loop;
 /// here the switch is on the row/column comparison itself, which is the same
-/// predicate per element.
-fn triF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+/// predicate per element. `T` is an unsigned integer of the element's width:
+/// the C copies bits, so a kept `-0.0` or NaN payload survives.
+fn triT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     const ttype = ggml.impl.getOpParamsI32(dst, 0);
@@ -112,8 +136,8 @@ fn triF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggm
         const j02 = @divTrunc(ir - j03 * l.ne02 * l.ne01, l.ne01);
         const j01 = ir - j03 * l.ne02 * l.ne01 - j02 * l.ne01;
 
-        const src_ptr: [*]const f32 = @ptrCast(@alignCast(s0 + ggml.cpu.ops.common.byteOff(j03, l.nb03) + ggml.cpu.ops.common.byteOff(j02, l.nb02) + ggml.cpu.ops.common.byteOff(j01, l.nb01)));
-        const dst_ptr: [*]f32 = @ptrCast(@alignCast(dd + ggml.cpu.ops.common.byteOff(j03, l.nb3) + ggml.cpu.ops.common.byteOff(j02, l.nb2) + ggml.cpu.ops.common.byteOff(j01, l.nb1)));
+        const src_ptr: [*]const T = @ptrCast(@alignCast(s0 + ggml.cpu.ops.common.byteOff(j03, l.nb03) + ggml.cpu.ops.common.byteOff(j02, l.nb02) + ggml.cpu.ops.common.byteOff(j01, l.nb01)));
+        const dst_ptr: [*]T = @ptrCast(@alignCast(dd + ggml.cpu.ops.common.byteOff(j03, l.nb3) + ggml.cpu.ops.common.byteOff(j02, l.nb2) + ggml.cpu.ops.common.byteOff(j01, l.nb1)));
 
         // The C's lambdas take `int`; the comparison is the same in `i64`.
         var j0: i64 = 0;
@@ -125,17 +149,18 @@ fn triF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggm
                 else => j0 >= j01,
             };
             const k: usize = @intCast(j0);
-            dst_ptr[k] = if (keep) src_ptr[k] else 0.0;
+            dst_ptr[k] = if (keep) src_ptr[k] else 0;
         }
     }
 }
 
-/// Ports `ggml_compute_forward_tri` (ops.cpp:2278 @b1b770d90).
+/// Ports `ggml_compute_forward_tri` (ops.cpp:2292 @171527522).
 pub fn ggml_compute_forward_tri(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => triF32(params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_F32 => triT(u32, params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16 => triT(u16, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -143,7 +168,7 @@ pub fn ggml_compute_forward_tri(params: *const ggml.cpu.defs.ComputeParams, dst:
 // -----------------------------------------------------------------------------
 // argsort
 
-/// Ports `cmp_argsort` (ops.cpp:8591 @b1b770d90), the comparator.
+/// Ports `cmp_argsort` (ops.cpp:8834 @171527522), the comparator.
 ///
 /// `template<enum ggml_sort_order order>` becomes a comptime `bool`. A strict
 /// `<` or `>` on the referenced floats, exactly as the C compares.
@@ -159,7 +184,7 @@ fn CmpArgsort(comptime ascending: bool) type {
     };
 }
 
-/// Ports `ggml_compute_forward_argsort_f32` (ops.cpp:8602 @b1b770d90).
+/// Ports `ggml_compute_forward_argsort_f32` (ops.cpp:8845 @171527522).
 ///
 /// `std::sort` becomes a stable sort; see the file header for why that is the
 /// right answer to an unstable sort's ties.
@@ -202,7 +227,7 @@ fn argsortF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_compute_forward_argsort` (ops.cpp:8643 @b1b770d90).
+/// Ports `ggml_compute_forward_argsort` (ops.cpp:8886 @171527522).
 pub fn ggml_compute_forward_argsort(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -215,9 +240,9 @@ pub fn ggml_compute_forward_argsort(params: *const ggml.cpu.defs.ComputeParams, 
 // -----------------------------------------------------------------------------
 // top_k
 
-/// Ports `ggml_compute_forward_top_k_f32` (ops.cpp:8670 @b1b770d90).
+/// Ports `ggml_compute_forward_top_k_f32` (ops.cpp:8913 @171527522).
 ///
-/// `std::partial_sort` with `cmp_top_k` (ops.cpp:8663 @b1b770d90), a strict `>`, leaves
+/// `std::partial_sort` with `cmp_top_k` (ops.cpp:8906 @171527522), a strict `>`, leaves
 /// the `top_k` largest keys at the front in descending order. A stable sort of
 /// the whole row leaves exactly the same prefix whenever the keys are
 /// distinct; among equal keys it keeps index order, where libc++'s heap-based
@@ -267,7 +292,7 @@ fn topKF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
     }
 }
 
-/// Ports `ggml_compute_forward_top_k` (ops.cpp:8709 @b1b770d90).
+/// Ports `ggml_compute_forward_top_k` (ops.cpp:8952 @171527522).
 pub fn ggml_compute_forward_top_k(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -281,7 +306,7 @@ pub fn ggml_compute_forward_top_k(params: *const ggml.cpu.defs.ComputeParams, ds
 // fwht
 
 /// `GGML_F32_EPR`; see `simd.F32`.
-/// Ports `ggml_compute_forward_fwht_impl` (ops.cpp:12221 @b1b770d90), the
+/// Ports `ggml_compute_forward_fwht_impl` (ops.cpp:12538 @171527522), the
 /// `GGML_SIMD` arm without SVE. `S` is the template's `src_t`, `f32` or
 /// `ggml_fp16_t`; an `f16` element widens exactly, before the scale.
 ///
@@ -336,8 +361,8 @@ fn fwhtImpl(comptime S: type, params: *const ggml.cpu.defs.ComputeParams, dst: *
     }
 }
 
-/// Ports `ggml_fwht_load` (ops.cpp:12212 @b1b770d90) and its `ggml_fp16_t`
-/// overload, `ggml_fwht_load` (ops.cpp:12216 @b1b770d90).
+/// Ports `ggml_fwht_load` (ops.cpp:12529 @171527522) and its `ggml_fp16_t`
+/// overload, `ggml_fwht_load` (ops.cpp:12533 @171527522).
 inline fn fwhtLoad(comptime S: type, value: S) f32 {
     return if (S == f32) value else ggml.impl.fp16ToFp32(value);
 }
@@ -355,7 +380,7 @@ inline fn butterfly(row: [*]f32, n: usize, len: usize) void {
     }
 }
 
-/// Ports `ggml_compute_forward_fwht` (ops.cpp:12297 @b1b770d90).
+/// Ports `ggml_compute_forward_fwht` (ops.cpp:12614 @171527522).
 pub fn ggml_compute_forward_fwht(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
 
@@ -366,7 +391,7 @@ pub fn ggml_compute_forward_fwht(params: *const ggml.cpu.defs.ComputeParams, dst
     }
 }
 
-/// Ports `ggml_compute_forward_top_k_mask` (ops.cpp:11530 @b1b770d90): top-k sparse
+/// Ports `ggml_compute_forward_top_k_mask` (ops.cpp:11847 @171527522): top-k sparse
 /// attention's mask.
 ///
 /// Each row of `dst` starts at -inf and takes `mask`'s cell back for every

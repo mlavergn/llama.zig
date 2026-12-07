@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/sum.cu` at v1.0.0 (`b1b770d90`),
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/sum.cu` at v1.1.0 (`171527522`),
 //! the `GGML_CUDA_USE_CUB` arm. `cub::DeviceReduce::Sum` is reached through
 //! `cub_shim.cu`.
 
@@ -12,7 +12,7 @@ const ggml = @import("../module.zig");
 /// `cub_shim.cu`.
 pub extern fn ggml_cuda_cub_reduce_sum_f32(d_temp_storage: ?*anyopaque, tmp_size: *usize, x: ?*const f32, dst: ?*f32, ne: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) ggml.cuda.common.cuda_c.cudaError_t;
 
-/// Ports `sum_f32_cuda` (sum.cu:11 @b1b770d90). Upstream ignores both of
+/// Ports `sum_f32_cuda` (sum.cu:11 @171527522). Upstream ignores both of
 /// CUB's return values, and so does this.
 ///
 /// Parameters:
@@ -27,7 +27,7 @@ pub fn sumF32Cuda(pool: *ggml.cuda.common.Pool, x: ?*const f32, dst: ?*f32, ne: 
     _ = ggml_cuda_cub_reduce_sum_f32(tmp_alloc.get(), &tmp_size, x, dst, ne, stream);
 }
 
-/// Ports `ggml_cuda_op_sum` (sum.cu:25 @b1b770d90).
+/// Ports `ggml_cuda_op_sum` (sum.cu:25 @171527522).
 pub fn opSum(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

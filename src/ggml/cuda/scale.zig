@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/scale.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/scale.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/scale.cuh` at v1.1.0 (`171527522`). The
 //! kernel, `scale_f32`, stays CUDA and is launched from here;
 //! it is a template over the element type, and computes in F32 either way.
 //! `src` and `dst` may be views: rows are contiguous, dimensions
@@ -12,10 +12,10 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `CUDA_SCALE_BLOCK_SIZE` (scale.cuh:3 @b1b770d90).
+/// Ports `CUDA_SCALE_BLOCK_SIZE` (scale.cuh:3 @171527522).
 const block_size = 256;
 
-/// Ports `MAX_GRIDDIM_X` (scale.cu:4 @b1b770d90).
+/// Ports `MAX_GRIDDIM_X` (scale.cu:4 @171527522).
 const max_griddim_x = 0x7FFFFFFF;
 
 /// A byte stride in elements, into the kernel's `uint32_t` parameter.
@@ -23,7 +23,7 @@ fn elems(nb: usize, ts: usize) u32 {
     return @truncate(nb / ts);
 }
 
-/// Ports `scale_f32_cuda` (scale.cu:31 @b1b770d90), its element type `T`
+/// Ports `scale_f32_cuda` (scale.cu:31 @171527522), its element type `T`
 /// comptime: `f32` or `kernels.bf16`.
 fn scaleF32Cuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, scale: f32, bias: f32, src0: *const ggml.impl.ggml_c.ggml_tensor, t: *const ggml.impl.ggml_c.ggml_tensor, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const k = ggml.types.ggml_nelements(src0);
@@ -47,7 +47,7 @@ fn scaleF32Cuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, scale:
     });
 }
 
-/// Ports `ggml_cuda_op_scale` (scale.cu:47 @b1b770d90).
+/// Ports `ggml_cuda_op_scale` (scale.cu:47 @171527522).
 pub fn opScale(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const stream = ctx.stream();

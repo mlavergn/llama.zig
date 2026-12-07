@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/server/server.cpp` at v1.0.0 (`b1b770d90`):
+//! Ports `llama.cpp/tools/server/server.cpp` at v1.1.0 (`171527522`):
 //! `llama_server(argc, argv)` and what it runs by role -- the router, an
 //! instance, the download and measure children -- the route table, the 403
 //! handlers, shutdown and the signal handler, `ex_wrapper` and
@@ -41,7 +41,7 @@ const cli_fit = @import("cli_fit");
 // -----------------------------------------------------------------------------
 // shutdown
 
-/// Ports `shutdown_handler` (server.cpp:29 @b1b770d90): what a signal does,
+/// Ports `shutdown_handler` (server.cpp:29 @171527522): what a signal does,
 /// set once the server is up.
 var shutdown_handler: ?*const fn (signal: c_int) void = null;
 /// What `shutdown_handler` acts on.
@@ -49,10 +49,10 @@ var shutdown_ctx_server: ?*mod.context.ServerContext = null;
 /// The `mcp_mgr` `shutdown_handler` and `clean_up` shut down.
 var shutdown_mcp: ?*mod.mcp.Mcp = null;
 
-/// Ports `is_terminating` (server.cpp:30 @b1b770d90).
+/// Ports `is_terminating` (server.cpp:30 @171527522).
 var is_terminating: std.atomic.Value(bool) = .init(false);
 
-/// Ports `signal_handler` (server.cpp:32 @b1b770d90).
+/// Ports `signal_handler` (server.cpp:32 @171527522).
 fn signalHandler(sig: std.posix.SIG) callconv(.c) void {
     const signal: c_int = @intCast(@backingInt(sig));
     if (is_terminating.swap(true, .seq_cst)) {
@@ -65,9 +65,14 @@ fn signalHandler(sig: std.posix.SIG) callconv(.c) void {
     if (shutdown_handler) |h| h(signal);
 }
 
-/// The single-model `shutdown_handler` lambda (server.cpp:710 @b1b770d90):
-/// unblocks `start_loop()`.
+/// What the single-model `shutdown_handler` disconnects: the `/models/sse`
+/// clients of `server_run_instance`.
+var shutdown_sse_stopping: ?*std.atomic.Value(bool) = null;
+
+/// The single-model `shutdown_handler` lambda (server.cpp:772 @171527522):
+/// disconnects the SSE clients, unblocks `start_loop()`.
 fn shutdownSingleModel(_: c_int) void {
+    if (shutdown_sse_stopping) |f| f.store(true, .seq_cst);
     if (shutdown_mcp) |m| m.shutdown();
     // this will unblock start_loop()
     if (shutdown_ctx_server) |s| s.terminate();
@@ -77,7 +82,7 @@ fn shutdownSingleModel(_: c_int) void {
 var shutdown_models_routes: ?*mod.models.ModelsRoutes = null;
 var shutdown_ctx_http: ?*mod.http.Context = null;
 
-/// The router's `shutdown_handler` lambda (server.cpp:590 @b1b770d90):
+/// The router's `shutdown_handler` lambda (server.cpp:587 @171527522):
 /// disconnects the SSE clients and stops the HTTP server, which ends the
 /// router's wait on its thread.
 fn shutdownRouter(_: c_int) void {
@@ -89,7 +94,7 @@ fn shutdownRouter(_: c_int) void {
     if (shutdown_ctx_http) |h| h.stop();
 }
 
-/// Ports `llama_server_terminate` (server.cpp:55 @b1b770d90): for the CLI.
+/// Ports `llama_server_terminate` (server.cpp:55 @171527522): for the CLI.
 pub fn terminate() void {
     if (shutdown_handler) |h| h(0);
 }
@@ -97,7 +102,7 @@ pub fn terminate() void {
 // -----------------------------------------------------------------------------
 // ex_wrapper
 
-/// Ports `ex_wrapper` (server.cpp:64 @b1b770d90): a route that never
+/// Ports `ex_wrapper` (server.cpp:64 @171527522): a route that never
 /// throws -- an exception becomes an error response, 400 for
 /// `std::invalid_argument` and `common_json_error`, 500 for anything else.
 const ExWrapper = struct {
@@ -174,7 +179,7 @@ const ExWrapper = struct {
     }
 };
 
-/// The `res_403` handler (server.cpp:246 @b1b770d90): for disabled features.
+/// The `res_403` handler (server.cpp:247 @171527522): for disabled features.
 fn res403(_: ?*anyopaque, _: *const mod.http.Req) anyerror!*mod.http.Res {
     const res = try mod.http.Res.create(std.heap.c_allocator);
     errdefer res.destroy();
@@ -193,7 +198,7 @@ fn res403(_: ?*anyopaque, _: *const mod.http.Req) anyerror!*mod.http.Res {
 // -----------------------------------------------------------------------------
 // llama_server
 
-/// Ports `llama_server` (server.cpp:798 @b1b770d90), the overload taking
+/// Ports `llama_server` (server.cpp:860 @171527522), the overload taking
 /// `argc` and `argv`.
 ///
 /// Parameters:
@@ -271,7 +276,7 @@ fn httpParams(p: *const tools_common.params.Params) mod.http.Params {
     };
 }
 
-/// Ports `server_run_opts` (server.cpp:44 @b1b770d90): how the server is run;
+/// Ports `server_run_opts` (server.cpp:44 @171527522): how the server is run;
 /// everything is on when it is the llama-server binary.
 const RunOpts = struct {
     install_signal_handlers: bool = true, // off when embedded in llama-cli, which handles them itself
@@ -282,19 +287,20 @@ const RunOpts = struct {
 // shared by every role
 //
 
-/// Ports `server_role_detect` (server.cpp:106 @b1b770d90): a server given no
+/// Ports `server_role_detect` (server.cpp:106 @171527522): a server given no
 /// model is a router.
 fn serverRoleDetect(params: *const tools_common.params.Params, role: *const mod.models.Role) mod.models.RoleType {
     if (role.isManagedByRouter()) {
         return role.getRole();
     }
     const has_model = params.model.path.len != 0 or
+        params.model.url.len != 0 or
         params.model.hf_repo.len != 0 or
         params.model.docker_repo.len != 0;
     return if (has_model) .instance else .router;
 }
 
-/// Ports `server_prepare_params` (server.cpp:118 @b1b770d90): adjust the
+/// Ports `server_prepare_params` (server.cpp:119 @171527522): adjust the
 /// params for the role.
 ///
 /// Return: false on a configuration error.
@@ -357,7 +363,7 @@ fn exw(a: std.mem.Allocator, h: mod.http.Handler) !mod.http.Handler {
     return ExWrapper.wrap(a, h);
 }
 
-/// Ports `server_register_routes` (server.cpp:173 @b1b770d90): the API of
+/// Ports `server_register_routes` (server.cpp:174 @171527522): the API of
 /// every server; a router points the handlers in `routes` at its proxies
 /// before calling this.
 fn serverRegisterRoutes(a: std.mem.Allocator, ctx_http: *mod.http.Context, routes: *mod.routes.Routes) !void {
@@ -412,7 +418,7 @@ fn serverRegisterRoutes(a: std.mem.Allocator, ctx_http: *mod.http.Context, route
     try ctx_http.registerGcpCompat();
 }
 
-/// Ports `server_register_stream_routes` (server.cpp:227 @b1b770d90):
+/// Ports `server_register_stream_routes` (server.cpp:228 @171527522):
 /// resumable streaming: an instance binds the local session factories, a
 /// router binds proxies that resolve the owning child.
 fn serverRegisterStreamRoutes(a: std.mem.Allocator, ctx_http: *mod.http.Context, stream_get: mod.http.Handler, streams_lookup: mod.http.Handler, stream_delete: mod.http.Handler) !void {
@@ -421,7 +427,7 @@ fn serverRegisterStreamRoutes(a: std.mem.Allocator, ctx_http: *mod.http.Context,
     try ctx_http.del("/v1/stream", try exw(a, stream_delete));
 }
 
-/// Ports `server_setup_features` (server.cpp:239 @b1b770d90): the features
+/// Ports `server_setup_features` (server.cpp:240 @171527522): the features
 /// behind a flag, and the warning about the ones that must not face untrusted
 /// clients. Tools can run shell commands, so with tools, MCP servers or the
 /// MCP proxy on a non-loopback address the server needs an API key or
@@ -458,11 +464,14 @@ fn serverSetupFeatures(a: std.mem.Allocator, ctx_http: *mod.http.Context, params
         try warn_names.append(a, "peer-to-peer tunnel (llama-connect, experimental)");
     }
 
-    // CORS proxy (EXPERIMENTAL, only used by the Web UI for MCP)
+    // CORS proxy (EXPERIMENTAL, only used by Llama Chat for MCP)
     if (params.ui_mcp_proxy) {
-        try ctx_http.get("/cors-proxy", try exw(a, mod.cors_proxy.handler_get));
-        try ctx_http.post("/cors-proxy", try exw(a, mod.cors_proxy.handler_post));
-        try warn_names.append(a, "MCP proxy (experimental)");
+        try ctx_http.get("/cors-proxy", try exw(a, mod.cors_proxy.makeHandler("GET", params.ui_mcp_proxy_allow_private_urls)));
+        try ctx_http.post("/cors-proxy", try exw(a, mod.cors_proxy.makeHandler("POST", params.ui_mcp_proxy_allow_private_urls)));
+        try warn_names.append(a, if (params.ui_mcp_proxy_allow_private_urls)
+            "MCP proxy (experimental, local and private addresses allowed)"
+        else
+            "MCP proxy (experimental)");
     } else {
         try ctx_http.get("/cors-proxy", try exw(a, res_403));
         try ctx_http.post("/cors-proxy", try exw(a, res_403));
@@ -505,8 +514,9 @@ fn serverSetupFeatures(a: std.mem.Allocator, ctx_http: *mod.http.Context, params
     return true;
 }
 
-/// Ports `server_install_signal_handlers` (server.cpp:334 @b1b770d90), its
-/// POSIX arm.
+/// Ports `server_install_signal_handlers` (server.cpp:337 @171527522), its
+/// POSIX arm (the `_WIN32` console handler belongs to the executable, out of
+/// scope on Windows).
 fn serverInstallSignalHandlers() void {
     if (comptime builtin.os.tag != .windows) {
         var sigint_action: std.posix.Sigaction = .{
@@ -519,7 +529,7 @@ fn serverInstallSignalHandlers() void {
     }
 }
 
-/// Ports `server_on_listening` (server.cpp:352 @b1b770d90): once the HTTP
+/// Ports `server_on_listening` (server.cpp:355 @171527522): once the HTTP
 /// server listens: log the addresses and spawn llama-connect if asked, so the
 /// port is bound and the child startup health check reaches us. The
 /// destructor of `connect_proc` stops it.
@@ -537,117 +547,98 @@ fn serverOnListening(a: std.mem.Allocator, ctx_http: *const mod.http.Context, pa
     return true;
 }
 
-//
-// download worker: a child of the router that pulls a model into the cache and reports the progress
-//
+/// The `on_progress` of a `server_download_progress`: called under its lock.
+const ProgressFn = struct {
+    ctx: *anyopaque,
+    func: *const fn (ctx: *anyopaque, p: *const mod.download.Progress) void,
+};
 
-/// Ports `server_download_state` (server.cpp:368 @b1b770d90): a download
-/// child's progress, reported to the router.
-const DownloadState = struct {
-    role: *mod.models.Role,
-    cancelled: *std.atomic.Value(bool),
-    // files download in parallel threads: throttle each file on its own, a shared
-    // timer lets a small, fast file (e.g. a draft) starve the updates of the others
-    progress_mutex: stdlib.sync.Mutex = .{},
+/// Ports `server_download_progress` (server.cpp:368 @171527522): throttled
+/// download progress, shared by the download worker and single-model mode.
+const DownloadProgress = struct {
+    // called under the lock, the files are downloaded in parallel threads
+    on_progress: ProgressFn,
+    should_stop: ?*const std.atomic.Value(bool) = null,
+    // throttle each file on its own, a shared timer lets a small, fast file (e.g. a draft) starve the updates of the others
+    mutex: stdlib.sync.Mutex = .{},
     last_progress_time: std.StringHashMapUnmanaged(i64) = .empty, // keys are `gpa`'s
-    is_ok: bool = false,
 
-    fn deinit(dl: *DownloadState) void {
+    fn deinit(dl: *DownloadProgress) void {
         var it = dl.last_progress_time.keyIterator();
         while (it.next()) |k| std.heap.c_allocator.free(k.*);
         dl.last_progress_time.deinit(std.heap.c_allocator);
     }
 
-    fn callback(dl: *DownloadState) mod.download.Callback {
+    fn callback(dl: *DownloadProgress) mod.download.Callback {
         return .{ .ctx = dl, .on_start = onStart, .on_update = onUpdate, .on_done = onDone, .is_cancelled = isCancelled };
     }
 
-    /// Ports `run` (server.cpp:379 @b1b770d90), a member of
-    /// `server_download_state`.
-    fn run(dl: *DownloadState, params: *tools_common.params.Params) bool {
-        var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
-        defer arena.deinit();
-        const a = arena.allocator();
-        const cb = dl.callback();
-        blk: {
-            var handler = mod.download.modelsHandlerInit(a, params, .server) catch |e| {
-                dl.fail(params, e);
-                break :blk;
-            };
-            mod.download.modelsHandlerApply(a, &handler, params, &cb) catch |e| {
-                dl.fail(params, e);
-                break :blk;
-            };
-            dl.is_ok = true;
-        }
-        return dl.is_ok;
-    }
-
-    fn fail(dl: *DownloadState, params: *const tools_common.params.Params, e: anyerror) void {
-        const model_name = mod.common.dupZ(params.model.getName());
-        defer mod.common.freeZ(model_name);
-        const wz = mod.common.dupZ(mod.context.whatOf(e));
-        defer mod.common.freeZ(wz);
-        mod.common.srv(.err, "run", "download failed for model name=%s: %s\n", .{ model_name, wz });
-        dl.is_ok = false;
-    }
-
-    /// Ports `on_progress` (server.cpp:391 @b1b770d90), a member of
-    /// `server_download_state`.
-    fn onProgress(dl: *DownloadState, p: *const mod.download.Progress) void {
-        var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
-        defer arena.deinit();
-        var o = mod.common.Obj.init(arena.allocator());
-        o.put("url", p.url) catch return;
-        o.put("downloaded", p.downloaded) catch return;
-        o.put("total", p.total) catch return;
-        const v = o.done();
-        dl.role.notifyToRouter(mod.context.serverStateToStr(.downloading), &v);
+    /// Ports `notify` (server.cpp:376 @171527522), a member of
+    /// `server_download_progress`.
+    fn notify(dl: *DownloadProgress, p: *const mod.download.Progress) void {
+        dl.mutex.lock();
+        defer dl.mutex.unlock();
+        dl.on_progress.func(dl.on_progress.ctx, p);
     }
 
     fn onStart(ctx: *anyopaque, p: *const mod.download.Progress) void {
-        const dl: *DownloadState = @ptrCast(@alignCast(ctx));
-        dl.onProgress(p);
+        const dl: *DownloadProgress = @ptrCast(@alignCast(ctx));
+        dl.notify(p);
     }
 
-    /// Ports `on_update` (server.cpp:402 @b1b770d90), a member of
-    /// `server_download_state`.
+    /// Ports `on_update` (server.cpp:383 @171527522), a member of
+    /// `server_download_progress`.
     fn onUpdate(ctx: *anyopaque, p: *const mod.download.Progress) void {
-        const dl: *DownloadState = @ptrCast(@alignCast(ctx));
+        const dl: *DownloadProgress = @ptrCast(@alignCast(ctx));
         const now = llama.impl.llama_c.ggml_time_ms();
-        // throttle progress updates to avoid flooding logs; the first update of a file
-        // always passes, it carries the file's total size
-        {
-            dl.progress_mutex.lock();
-            defer dl.progress_mutex.unlock();
-            if (dl.last_progress_time.getPtr(p.url)) |t| {
-                if (now - t.* < 100) {
-                    return;
-                }
-                t.* = now;
-            } else {
-                const key = std.heap.c_allocator.dupe(u8, p.url) catch return;
-                dl.last_progress_time.put(std.heap.c_allocator, key, now) catch {
-                    std.heap.c_allocator.free(key);
-                    return;
-                };
+        // the first update of a file always passes, it carries the file's total size
+        dl.mutex.lock();
+        defer dl.mutex.unlock();
+        if (dl.last_progress_time.getPtr(p.url)) |t| {
+            if (now - t.* < 100) {
+                return;
             }
+            t.* = now;
+        } else {
+            const key = std.heap.c_allocator.dupe(u8, p.url) catch return;
+            dl.last_progress_time.put(std.heap.c_allocator, key, now) catch {
+                std.heap.c_allocator.free(key);
+                return;
+            };
         }
-        dl.onProgress(p);
+        dl.on_progress.func(dl.on_progress.ctx, p);
     }
 
     fn onDone(ctx: *anyopaque, p: *const mod.download.Progress, _: bool) void {
-        const dl: *DownloadState = @ptrCast(@alignCast(ctx));
-        dl.onProgress(p);
+        const dl: *DownloadProgress = @ptrCast(@alignCast(ctx));
+        dl.notify(p);
     }
 
     fn isCancelled(ctx: *anyopaque) bool {
-        const dl: *DownloadState = @ptrCast(@alignCast(ctx));
-        return dl.cancelled.load(.monotonic);
+        const dl: *DownloadProgress = @ptrCast(@alignCast(ctx));
+        return if (dl.should_stop) |f| f.load(.monotonic) else false;
     }
 };
 
-/// Ports `server_run_download` (server.cpp:424 @b1b770d90): download the
+//
+// download worker: a child of the router that pulls a model into the cache and reports the progress
+//
+
+/// The download worker's `on_progress` lambda (server.cpp:415 @171527522):
+/// each update to the router.
+fn downloadWorkerProgress(ctx: *anyopaque, p: *const mod.download.Progress) void {
+    const role: *mod.models.Role = @ptrCast(@alignCast(ctx));
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+    defer arena.deinit();
+    var o = mod.common.Obj.init(arena.allocator());
+    o.put("url", p.url) catch return;
+    o.put("downloaded", p.downloaded) catch return;
+    o.put("total", p.total) catch return;
+    const v = o.done();
+    role.notifyToRouter(mod.context.serverStateToStr(.downloading), &v);
+}
+
+/// Ports `server_run_download` (server.cpp:406 @171527522): download the
 /// model, report the result, and wait for the router's exit command.
 fn serverRunDownload(params: *tools_common.params.Params, role: *mod.models.Role) !u8 {
     const cancelled = try std.heap.c_allocator.create(std.atomic.Value(bool));
@@ -661,10 +652,28 @@ fn serverRunDownload(params: *tools_common.params.Params, role: *mod.models.Role
         }
     }.f });
 
-    var dl: DownloadState = .{ .role = role, .cancelled = cancelled };
+    var dl: DownloadProgress = .{ .on_progress = .{ .ctx = role, .func = downloadWorkerProgress }, .should_stop = cancelled };
     defer dl.deinit();
 
-    const ok = dl.run(params);
+    var ok = true;
+    {
+        var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const cb = dl.callback();
+        blk: {
+            var handler = mod.download.modelsHandlerInit(a, params, .server) catch |e| {
+                downloadFailed(params, e);
+                ok = false;
+                break :blk;
+            };
+            mod.download.modelsHandlerApply(a, &handler, params, &cb) catch |e| {
+                downloadFailed(params, e);
+                ok = false;
+                break :blk;
+            };
+        }
+    }
 
     {
         var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -684,11 +693,20 @@ fn serverRunDownload(params: *tools_common.params.Params, role: *mod.models.Role
     return 0;
 }
 
+/// The `catch` of `server_run_download`.
+fn downloadFailed(params: *const tools_common.params.Params, e: anyerror) void {
+    const model_name = mod.common.dupZ(params.model.getName());
+    defer mod.common.freeZ(model_name);
+    const wz = mod.common.dupZ(mod.context.whatOf(e));
+    defer mod.common.freeZ(wz);
+    mod.common.srv(.err, "server_run_download", "download failed for model name=%s: %s\n", .{ model_name, wz });
+}
+
 //
 // measure worker: a child of the router, reports the memory a model needs without loading it
 //
 
-/// Ports `server_run_measure` (server.cpp:456 @b1b770d90).
+/// Ports `server_run_measure` (server.cpp:453 @171527522).
 fn serverRunMeasure(a: std.mem.Allocator, params: *tools_common.params.Params, role: *mod.models.Role, models_handler: *mod.download.ModelsHandler) !u8 {
     const func = "server_run_measure";
     // the router sets --offline: only resolve the local path, never download
@@ -727,12 +745,13 @@ fn serverRunMeasure(a: std.mem.Allocator, params: *tools_common.params.Params, r
 // router
 //
 
-/// The instance's `clean_up` lambda (server.cpp:674 @b1b770d90).
+/// The instance's `clean_up` lambda (server.cpp:682 @171527522).
 const CleanUp = struct {
-    fn run(h: *mod.http.Context, s: *mod.context.ServerContext) void {
+    fn run(h: *mod.http.Context, s: *mod.context.ServerContext, sse_stopping: *std.atomic.Value(bool)) void {
         mod.common.srv(.inf, "operator()", "%s: cleaning up before exit...\n", .{@as([*:0]const u8, "operator()")});
         // stop the session GC first, it finalizes live sessions and wakes pending readers
         mod.stream.sessionManagerStop();
+        sse_stopping.store(true, .seq_cst); // disconnect the SSE clients
         h.stop();
         s.terminate();
         if (shutdown_mcp) |m| m.shutdown();
@@ -740,7 +759,7 @@ const CleanUp = struct {
     }
 };
 
-/// The router's `clean_up` lambda (server.cpp:571 @b1b770d90).
+/// The router's `clean_up` lambda (server.cpp:568 @171527522).
 const RouterCleanUp = struct {
     fn run(m: *mod.models.ModelsRoutes) void {
         mod.common.srv(.inf, "operator()", "%s: cleaning up before exit...\n", .{@as([*:0]const u8, "operator()")});
@@ -753,7 +772,7 @@ const RouterCleanUp = struct {
     }
 };
 
-/// Ports `server_run_router` (server.cpp:495 @b1b770d90).
+/// Ports `server_run_router` (server.cpp:492 @171527522).
 fn serverRunRouter(a: std.mem.Allocator, params: *tools_common.params.Params, argv: []const [:0]const u8, opts: RunOpts) !u8 {
     const func = "server_run_router";
     mod.common.srv(.inf, func, "%s", .{@as([*:0]const u8, "starting server in router mode. models will be automatically loaded on-demand\n")});
@@ -895,16 +914,135 @@ fn serverRunRouter(a: std.mem.Allocator, params: *tools_common.params.Params, ar
 // instance
 //
 
-/// Ports `server_run_instance` (server.cpp:638 @b1b770d90).
-fn serverRunInstance(a: std.mem.Allocator, params: *tools_common.params.Params, role: *mod.models.Role, models_handler: *mod.download.ModelsHandler, opts: RunOpts) !u8 {
-    const func = "server_run_instance";
-    // -hf / docker: download if needed and resolve the local path. a child resolves what the router downloaded
-    if (opts.resolve_model) {
-        mod.download.modelsHandlerApply(a, models_handler, params, null) catch |e| {
-            srvErrWhat(func, "failed to download model: %s\n", e);
-            return 1;
+/// `notify` (server.cpp:642 @171527522) and `notify_status` (server.cpp:647
+/// @171527522), lambdas of `server_run_instance`: a router child reports its
+/// state to the router, a single-model server to its own `/models/sse`
+/// clients.
+const InstanceNotify = struct {
+    managed: bool,
+    model_name: []const u8,
+    sse: *mod.models.ModelsSse,
+    role: *mod.models.Role,
+
+    fn notify(self: *const InstanceNotify, event: []const u8, data: ?*const json.Value) void {
+        if (!self.managed) {
+            self.sse.notify(event, self.model_name, data);
+        }
+    }
+
+    /// `notify_status`: `data` (an empty object when null) with its
+    /// "status", as a "status_change" event.
+    fn notifyStatus(self: *const InstanceNotify, status: mod.models.Status, data: ?json.Value) void {
+        var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        // a copy in this arena, which the member added below grows
+        var d = if (data) |x| x.clone(a) catch return else json.Value.emptyObject();
+        d.set(a, "status", json.Value.initString(a, mod.models.statusToString(status)) catch return) catch return;
+        self.notify("status_change", &d);
+    }
+
+    /// `notify_status` with `{{key, value}}`.
+    fn notifyStatusWith(self: *const InstanceNotify, status: mod.models.Status, key: []const u8, value: anytype) void {
+        var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+        defer arena.deinit();
+        var o = mod.common.Obj.init(arena.allocator());
+        o.put(key, value) catch return;
+        self.notifyStatus(status, o.done());
+    }
+
+    /// The `set_state_callback` lambda (server.cpp:730 @171527522): each
+    /// state to the router, or the matching status to the SSE clients.
+    fn stateCallback(self: *InstanceNotify) mod.context.StateCallback {
+        return .{
+            .ctx = self,
+            .func = struct {
+                fn f(ctx: ?*anyopaque, state: mod.context.ServerState, payload: *const json.Value) void {
+                    const n: *InstanceNotify = @ptrCast(@alignCast(ctx.?));
+                    if (n.managed) {
+                        n.role.notifyToRouter(mod.context.serverStateToStr(state), payload);
+                        return;
+                    }
+                    switch (state) {
+                        .loading => {
+                            var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+                            defer arena.deinit();
+                            n.notifyStatusWith(.loading, "progress", payload.clone(arena.allocator()) catch return);
+                        },
+                        .ready => n.notifyStatus(.loaded, null), // wakeup from sleeping
+                        .sleeping => n.notifyStatus(.sleeping, null),
+                        else => {},
+                    }
+                }
+            }.f,
         };
     }
+};
+
+/// The single-model download's `on_progress` lambda (server.cpp:704
+/// @171527522) and the `progress` object it fills: url -> {done, total},
+/// the same shape as the router sends.
+const InstanceDownload = struct {
+    const Entry = struct { url: []u8, done: usize, total: usize };
+
+    notifier: *const InstanceNotify,
+    entries: std.ArrayList(Entry) = .empty, // `progress`, in insertion order; `gpa`'s
+
+    fn deinit(self: *InstanceDownload) void {
+        for (self.entries.items) |e| std.heap.c_allocator.free(e.url);
+        self.entries.deinit(std.heap.c_allocator);
+    }
+
+    /// `progress`, as JSON in `a`.
+    fn progressJson(self: *const InstanceDownload, a: std.mem.Allocator) !json.Value {
+        var progress = json.Value.emptyObject();
+        for (self.entries.items) |e| {
+            var o = mod.common.Obj.init(a);
+            try o.put("done", e.done);
+            try o.put("total", e.total);
+            try progress.set(a, e.url, o.done());
+        }
+        return progress;
+    }
+
+    fn onProgress(ctx: *anyopaque, p: *const mod.download.Progress) void {
+        const self: *InstanceDownload = @ptrCast(@alignCast(ctx));
+        if (p.total == 0) {
+            return; // not started yet, or found in the cache
+        }
+        const entry = for (self.entries.items) |*e| {
+            if (std.mem.eql(u8, e.url, p.url)) break e;
+        } else blk: {
+            const url = std.heap.c_allocator.dupe(u8, p.url) catch return;
+            self.entries.append(std.heap.c_allocator, .{ .url = url, .done = 0, .total = 0 }) catch {
+                std.heap.c_allocator.free(url);
+                return;
+            };
+            break :blk &self.entries.items[self.entries.items.len - 1];
+        };
+        entry.done = p.downloaded;
+        entry.total = p.total;
+        var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var o = mod.common.Obj.init(a);
+        o.put("progress", self.progressJson(a) catch return) catch return;
+        const v = o.done();
+        self.notifier.notify("download_progress", &v);
+    }
+};
+
+/// Ports `server_run_instance` (server.cpp:635 @171527522).
+fn serverRunInstance(a: std.mem.Allocator, params: *tools_common.params.Params, role: *mod.models.Role, models_handler: *mod.download.ModelsHandler, opts: RunOpts) !u8 {
+    const func = "server_run_instance";
+    // a router child reports its state to the router, a single-model server to its own /models/sse clients
+    const managed = role.isManagedByRouter();
+    const model_name = try mod.common.serverGetModelName(a, params);
+    var sse = try mod.models.ModelsSse.init(true); // replay_last
+    defer sse.deinit();
+    var sse_stopping: std.atomic.Value(bool) = .init(false);
+
+    var notifier: InstanceNotify = .{ .managed = managed, .model_name = model_name, .sse = &sse, .role = role };
 
     // note: this is guaranteed to out-live ctx_http and tools
     var mcp_mgr: mod.mcp.Mcp = .{};
@@ -932,25 +1070,50 @@ fn serverRunInstance(a: std.mem.Allocator, params: *tools_common.params.Params, 
 
     try serverRegisterRoutes(a, &ctx_http, &routes);
     try serverRegisterStreamRoutes(a, &ctx_http, mod.stream.makeGetHandler(), mod.stream.makeLookupHandler(), mod.stream.makeDeleteHandler());
+    if (!managed) {
+        try ctx_http.get("/models/sse", try exw(a, sse.makeHandler(.{ .flag = &sse_stopping })));
+    }
 
     if (!try serverSetupFeatures(a, &ctx_http, params, &mcp_mgr, &tools, .instance)) {
         return 1;
     }
 
-    // start the HTTP server before loading the model to be able to serve /health requests
+    // start the HTTP server before downloading and loading the model to be able to serve /health and /models/sse requests
     if (!try ctx_http.start()) {
-        CleanUp.run(&ctx_http, &ctx_server);
+        CleanUp.run(&ctx_http, &ctx_server, &sse_stopping);
         mod.common.srv(.err, func, "%s", .{@as([*:0]const u8, "exiting due to HTTP server error\n")});
         return 1;
     }
 
-    // setup communication child --> router if necessary
-    if (role.isManagedByRouter()) {
-        ctx_server.setStateCallback(role.stateCallback());
+    // -hf / docker: download if needed and resolve the local path. a child resolves what the router downloaded
+    if (opts.resolve_model) {
+        var progress: InstanceDownload = .{ .notifier = &notifier };
+        defer progress.deinit();
+        var dl: DownloadProgress = .{ .on_progress = .{ .ctx = &progress, .func = InstanceDownload.onProgress } };
+        defer dl.deinit();
+        const cb = dl.callback();
+        if (mod.download.modelsHandlerApply(a, models_handler, params, if (managed) null else &cb)) {
+            if (progress.entries.items.len != 0) {
+                notifier.notify("download_finished", null);
+            }
+        } else |e| {
+            srvErrWhat(func, "failed to download model: %s\n", e);
+            notifier.notify("download_failed", null);
+            notifier.notifyStatusWith(.unloaded, "exit_code", @as(c_int, 1));
+            CleanUp.run(&ctx_http, &ctx_server, &sse_stopping);
+            ctx_http.join();
+            return 1;
+        }
     }
 
+    // setup communication child --> router, or to the SSE clients
+    ctx_server.setStateCallback(notifier.stateCallback());
+
+    notifier.notifyStatus(.loading, null);
+
     if (!try ctx_server.loadModel(params)) {
-        CleanUp.run(&ctx_http, &ctx_server);
+        notifier.notifyStatusWith(.unloaded, "exit_code", @as(c_int, 1));
+        CleanUp.run(&ctx_http, &ctx_server, &sse_stopping);
         ctx_http.join();
         mod.common.srv(.err, func, "%s", .{@as([*:0]const u8, "exiting due to model loading error\n")});
         return 1;
@@ -963,6 +1126,28 @@ fn serverRunInstance(a: std.mem.Allocator, params: *tools_common.params.Params, 
 
     mod.common.srv(.inf, func, "%s", .{@as([*:0]const u8, "model loaded\n")});
 
+    var info_arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+    defer info_arena.deinit();
+    const ia = info_arena.allocator();
+    var info = try routes.getModelInfo(ia);
+    var memory: json.Value = .null;
+    if (ctx_server.getLlamaContext()) |ll_ctx| {
+        const rows = try cli_fit.memoryBreakdownRows(ia, @ptrCast(ll_ctx));
+        const mem = try mod.models_sched.ServerModelMemory.fromRows(ia, llama.api.context.llama_n_ctx(ll_ctx), rows);
+        memory = try mem.toJson(ia);
+    }
+
+    {
+        var o = mod.common.Obj.init(ia);
+        try o.put("info", try info.clone(ia));
+        var data = o.done();
+        if (!memory.isNull()) {
+            try data.set(ia, "memory", try memory.clone(ia));
+        }
+        notifier.notifyStatus(.loaded, data);
+    }
+
+    shutdown_sse_stopping = &sse_stopping;
     shutdown_ctx_server = &ctx_server;
     shutdown_handler = shutdownSingleModel;
 
@@ -975,27 +1160,21 @@ fn serverRunInstance(a: std.mem.Allocator, params: *tools_common.params.Params, 
     if (!try serverOnListening(a, &ctx_http, params, &connect_proc)) {
         ctx_http.stop();
         ctx_http.join();
-        CleanUp.run(&ctx_http, &ctx_server);
+        CleanUp.run(&ctx_http, &ctx_server, &sse_stopping);
         return 1;
     }
 
     // optionally, notify router server that this instance is ready
     var monitor_thread: ?std.Thread = null;
-    if (role.isManagedByRouter()) {
+    if (managed) {
         monitor_thread = role.setup(.{ .ctx = null, .func = struct {
             fn f(_: ?*anyopaque, sig: c_int) void {
                 if (shutdown_handler) |h| h(sig);
             }
         }.f });
-        var info_arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
-        defer info_arena.deinit();
-        const ia = info_arena.allocator();
-        var info = try routes.getModelInfo(ia);
         // the router tracks device memory from these reports
-        if (ctx_server.getLlamaContext()) |ll_ctx| {
-            const rows = try cli_fit.memoryBreakdownRows(ia, @ptrCast(ll_ctx));
-            const mem = try mod.models_sched.ServerModelMemory.fromRows(ia, llama.api.context.llama_n_ctx(ll_ctx), rows);
-            try info.set(ia, "memory", try mem.toJson(ia));
+        if (!memory.isNull()) {
+            try info.set(ia, "memory", memory);
         }
         role.notifyToRouter(mod.context.serverStateToStr(.ready), &info);
     }
@@ -1003,7 +1182,7 @@ fn serverRunInstance(a: std.mem.Allocator, params: *tools_common.params.Params, 
     // this call blocks the main thread until queue_tasks.terminate() is called
     try ctx_server.startLoop();
 
-    CleanUp.run(&ctx_http, &ctx_server);
+    CleanUp.run(&ctx_http, &ctx_server, &sse_stopping);
     ctx_http.join();
     if (monitor_thread) |t| {
         t.join();
@@ -1020,7 +1199,7 @@ fn serverRunInstance(a: std.mem.Allocator, params: *tools_common.params.Params, 
 // entry points
 //
 
-/// Ports `server_run` (server.cpp:761 @b1b770d90).
+/// Ports `server_run` (server.cpp:823 @171527522).
 fn serverRun(a: std.mem.Allocator, params: *tools_common.params.Params, argv: []const [:0]const u8, role: *mod.models.Role, opts: RunOpts) !u8 {
     const func = "server_run";
     var models_handler: mod.download.ModelsHandler = .{};

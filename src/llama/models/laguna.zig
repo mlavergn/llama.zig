@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/laguna.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/laguna.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_laguna`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -15,13 +15,10 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_laguna`'s `load_arch_hparams` (models/laguna.cpp:9 @b1b770d90).
+/// Ports `llama_model_laguna`'s `load_arch_hparams` (models/laguna.cpp:9 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
-
-    if (try meta.getKey(f32, .rope_scaling_yarn_beta_fast, false, exc)) |v| hp.yarn_beta_fast = v;
-    if (try meta.getKey(f32, .rope_scaling_yarn_beta_slow, false, exc)) |v| hp.yarn_beta_slow = v;
 
     hp.f_norm_rms_eps = (try meta.getKey(f32, .attention_layernorm_rms_eps, true, exc)).?;
     hp.n_layer_dense_lead = (try meta.getKey(u32, .leading_dense_block_count, true, exc)).?;
@@ -77,7 +74,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_laguna`'s `load_arch_tensors` (models/laguna.cpp:68 @b1b770d90).
+/// Ports `llama_model_laguna`'s `load_arch_tensors` (models/laguna.cpp:65 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -130,7 +127,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
         if (gate_meta) |gm| {
             n_gate_out = gm.ne[1];
             if (n_gate_out != n_gate_per_head and n_gate_out != n_gate_per_elem) {
-                llama.impl.llama_c.ggml_abort("models/laguna.cpp", 120, "Laguna: unexpected attention gate width %lld at layer %d (expected %lld per-head or %lld per-element)", @as(c_longlong, n_gate_out), @as(c_int, i), @as(c_longlong, n_gate_per_head), @as(c_longlong, n_gate_per_elem));
+                llama.impl.llama_c.ggml_abort("models/laguna.cpp", 117, "Laguna: unexpected attention gate width %lld at layer %d (expected %lld per-head or %lld per-element)", @as(c_longlong, n_gate_out), @as(c_int, i), @as(c_longlong, n_gate_per_head), @as(c_longlong, n_gate_per_elem));
             }
         } else {
             n_gate_out = n_gate_per_head;
@@ -161,8 +158,8 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
     }
 }
 
-/// Ports `llama_model_laguna`'s `get_rope_params` (models/laguna.cpp:151
-/// @b1b770d90): plain RoPE on the SWA layers.
+/// Ports `llama_model_laguna`'s `get_rope_params` (models/laguna.cpp:148
+/// @171527522): plain RoPE on the SWA layers.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -184,7 +181,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_laguna`'s `build_arch_graph` (models/laguna.cpp:166 @b1b770d90).
+/// Ports `llama_model_laguna`'s `build_arch_graph` (models/laguna.cpp:163 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     // XS.2 is hybrid SWA and takes the interleaved-SWA KV input; M.1 is
     // all full attention and takes the plain one. The C++ picks the input,
@@ -194,12 +191,12 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_laguna`'s `graph`
-/// (models/laguna.cpp:170 @b1b770d90).
+/// (models/laguna.cpp:167 @171527522).
 fn buildGraph(comptime has_swa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/laguna.cpp", 172, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/laguna.cpp", 169, "n_embd_head == hparams.n_embd_head_k()");
 
     var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
     // No MuP embedding scale: laguna omits it, where afmoe scales by

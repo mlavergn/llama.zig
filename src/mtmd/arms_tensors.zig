@@ -6,7 +6,7 @@
 //!
 //! Ports the model-specific switch of `mtmd_model_loader::load_tensors`
 //! and `mtmd_model::n_mmproj_embd` from `llama.cpp/tools/mtmd/mtmd-model.cpp`
-//! at v1.0.0 (`b1b770d90`) -- `clip.cpp` until v0.9.0. Each declaration names what it ports and the line it
+//! at v1.1.0 (`171527522`) -- `clip.cpp` until v0.9.0. Each declaration names what it ports and the line it
 //! began at.
 //!
 //! # Order is part of the contract
@@ -90,8 +90,366 @@ fn getCat(tl: *mod.clip.TensorLoader, a: []const u8, b: []const u8, required: bo
     return tl.getTensor(name.ptr, required);
 }
 
-/// The `load_bn` lambda of the CHATTERBOX_SPKENC arm (mtmd-model.cpp:2835
-/// @b1b770d90).
+/// `get_tensor(prefix + suffix)` over names built at run time, as the
+/// voxcpm2 arms build them with `std::string` `+`.
+fn getFmt(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) mod.clip.Error!mod.graph.T {
+    var buf: [256]u8 = undefined;
+    const name = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return mod.clip.throwStr("voxcpm2: tensor name too long");
+    return tl.getTensor(name.ptr, true);
+}
+
+/// `gguf_find_tensor(ctx_gguf, name) >= 0` over a formatted name.
+fn hasFmt(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) bool {
+    var buf: [256]u8 = undefined;
+    const name = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return false;
+    return llama.impl.llama_c.gguf_find_tensor(tl.loader.ctx_gguf, name.ptr) >= 0;
+}
+
+/// Ports `load_tensors`'s `load_snake_vae` lambda (mtmd-model.cpp:1870
+/// @171527522): the `a.gen.vae.*` decoder, see `model.SnakeVae`.
+fn loadSnakeVae(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
+    const vae = &tl.model.snake_vae;
+    const p = "a.gen.vae";
+    vae.in_proj_w = try getFmtOpt(tl, "{s}.in_proj.weight", .{p}, false);
+    vae.in_proj_b = try getFmtOpt(tl, "{s}.in_proj.bias", .{p}, false);
+    vae.in_w = try getFmt(tl, "{s}.conv_in.weight", .{p});
+    vae.in_b = try getFmt(tl, "{s}.conv_in.bias", .{p});
+    var b: c_int = 0;
+    while (hasFmt(tl, "{s}.blk.{d}.up.weight", .{ p, b })) : (b += 1) {
+        var blk: mod.model.SnakeVae.Block = .{};
+        errdefer blk.res.deinit(std.heap.c_allocator);
+        blk.act = .{ .alpha = try getFmt(tl, "{s}.blk.{d}.snake.alpha", .{ p, b }), .beta = try getFmt(tl, "{s}.blk.{d}.snake.beta", .{ p, b }) };
+        blk.up_w = try getFmt(tl, "{s}.blk.{d}.up.weight", .{ p, b });
+        blk.up_b = try getFmt(tl, "{s}.blk.{d}.up.bias", .{ p, b });
+        var r: c_int = 0;
+        while (r < 3) : (r += 1) {
+            var ru: mod.model.SnakeVae.ResUnit = .{};
+            ru.act1 = .{ .alpha = try getFmt(tl, "{s}.blk.{d}.res.{d}.snake1.alpha", .{ p, b, r }), .beta = try getFmt(tl, "{s}.blk.{d}.res.{d}.snake1.beta", .{ p, b, r }) };
+            ru.conv1_w = try getFmt(tl, "{s}.blk.{d}.res.{d}.conv1.weight", .{ p, b, r });
+            ru.conv1_b = try getFmt(tl, "{s}.blk.{d}.res.{d}.conv1.bias", .{ p, b, r });
+            ru.act2 = .{ .alpha = try getFmt(tl, "{s}.blk.{d}.res.{d}.snake2.alpha", .{ p, b, r }), .beta = try getFmt(tl, "{s}.blk.{d}.res.{d}.snake2.beta", .{ p, b, r }) };
+            ru.conv2_w = try getFmt(tl, "{s}.blk.{d}.res.{d}.conv2.weight", .{ p, b, r });
+            ru.conv2_b = try getFmt(tl, "{s}.blk.{d}.res.{d}.conv2.bias", .{ p, b, r });
+            try blk.res.append(std.heap.c_allocator, ru);
+        }
+        try vae.blocks.append(std.heap.c_allocator, blk);
+    }
+    vae.post = .{ .alpha = try getFmt(tl, "{s}.post_snake.alpha", .{p}), .beta = try getFmt(tl, "{s}.post_snake.beta", .{p}) };
+    vae.out_w = try getFmt(tl, "{s}.conv_out.weight", .{p});
+    vae.out_b = try getFmtOpt(tl, "{s}.conv_out.bias", .{p}, false);
+    if (vae.blocks.items.len == 0) {
+        return mod.clip.throwErr("%s: no VAE decoder blocks\n", .{"operator()"});
+    }
+}
+
+/// `get_tensor(name, required)` over a name built at run time.
+fn getFmtOpt(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype, required: bool) mod.clip.Error!mod.graph.T {
+    var buf: [256]u8 = undefined;
+    const name = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return mod.clip.throwStr("tensor name too long");
+    return tl.getTensor(name.ptr, required);
+}
+
+/// Ports `load_tensors`'s yue2 `read_host` lambda (mtmd-model.cpp:3117
+/// @171527522): an F32 tensor of at most two dimensions, of the given shape,
+/// read from the file into `dst`.
+fn readHostShaped(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32), ne0: i64, ne1: i64) mod.clip.Error!void {
+    const t = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
+    if (t == null or t.*.type != llama.impl.llama_c.GGML_TYPE_F32 or t.*.ne[0] != ne0 or t.*.ne[1] != ne1 or llama.impl.llama_c.ggml_n_dims(t) > 2) {
+        return mod.clip.throwErr("%s: invalid or missing tensor %s\n", .{ "operator()", name });
+    }
+    try dst.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
+    if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(dst.items)[0..llama.impl.llama_c.ggml_nbytes(t)])) {
+        return mod.clip.throwErr("%s: failed to read %s\n", .{ "operator()", name });
+    }
+}
+
+/// Ports `load_tensors`'s `PROJECTOR_TYPE_YUE2_GEN` arm
+/// (mtmd-model.cpp:3105 @171527522): the NAR projections, its time
+/// embedder (host) and the VAE.
+fn loadYue2Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
+    const model = tl.model;
+    const hparams = &model.hparams;
+    const g = mod.models.yue2_gen;
+    const y = &model.yue2;
+    y.inp_w = try tl.getTensor("a.gen.nar.inp.weight", true);
+    y.inp_b = try tl.getTensor("a.gen.nar.inp.bias", true);
+    y.out_w = try tl.getTensor("a.gen.nar.out.weight", true);
+    y.out_b = try tl.getTensor("a.gen.nar.out.bias", true);
+    if (mod.graph.ne(y.inp_w, 0) != g.n_latent or mod.graph.ne(y.out_w, 1) != g.n_latent or
+        mod.graph.ne(y.inp_w, 1) != hparams.n_embd or mod.graph.ne(y.out_w, 0) != hparams.n_embd)
+    {
+        return mod.clip.throwErr("%s: yue2: unexpected latent projection shape\n", .{"load_tensors"});
+    }
+
+    const n_embd: i64 = hparams.n_embd;
+    try readHostShaped(tl, "a.gen.nar.time.0.weight", &y.time0_w, g.n_freq, n_embd);
+    try readHostShaped(tl, "a.gen.nar.time.0.bias", &y.time0_b, n_embd, 1);
+    try readHostShaped(tl, "a.gen.nar.time.2.weight", &y.time2_w, n_embd, n_embd);
+    try readHostShaped(tl, "a.gen.nar.time.2.bias", &y.time2_b, n_embd, 1);
+
+    // the tile cropping in mtmd_gen_wav_yue2() depends on the total stride
+    try loadSnakeVae(tl);
+    const vae = &model.snake_vae;
+    if (vae.ratio() != g.vae_ratio or vae.nLatent() != g.n_latent or mod.graph.ne(vae.out_w, 2) != g.n_channels) {
+        return mod.clip.throwErr("%s: yue2: unexpected VAE decoder layout\n", .{"load_tensors"});
+    }
+}
+
+/// Ports `load_tensors`'s `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` arm
+/// (mtmd-model.cpp:3255 @171527522): the depth decoder heads (its generic
+/// `a.gen.code.*` layers, position_embd and post_ln are loaded above), the
+/// condition encoder, the DiT and the vocoder.
+fn loadMusic3Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
+    const model = tl.model;
+    const hparams = &model.hparams;
+    const g = mod.models.music3_gen;
+    model.gen_code_proj_in_w = try get(tl, mod.names.TN_A_GEN_CODE_PROJ_IN, .{W}, true);
+    model.gen_code_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_EMBD, .{W}, true);
+    model.gen_code_head_w = try get(tl, mod.names.TN_A_GEN_CODE_HEAD, .{W}, true);
+    model.gen_code_out_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_OUT_EMBD, .{W}, true);
+    // the depth decoder sees the backbone hidden, then one row per code (all but the last)
+    const n_embd: i64 = hparams.n_embd;
+    const ne = mod.graph.ne;
+    if (model.post_ln_w == null or model.position_embeddings == null or n_embd != hparams.projection_dim or
+        ne(model.gen_code_proj_in_w, 0) != n_embd or ne(model.gen_code_proj_in_w, 1) != n_embd or
+        ne(model.gen_code_embd_w, 0) != n_embd or ne(model.gen_code_head_w, 0) != n_embd or
+        ne(model.gen_code_out_embd_w, 0) != n_embd or ne(model.position_embeddings, 0) != n_embd or
+        ne(model.gen_code_embd_w, 2) != ne(model.gen_code_head_w, 2) or
+        ne(model.gen_code_embd_w, 1) != ne(model.gen_code_head_w, 1) or
+        ne(model.position_embeddings, 1) < ne(model.gen_code_head_w, 2) + 1)
+    {
+        return mod.clip.throwErr("%s: minimax_music3: unexpected depth decoder layout\n", .{"load_tensors"});
+    }
+
+    const m = &model.music3;
+    m.cond_layer_w = try tl.getTensor("a.gen.cond.layer_w", true);
+    m.cond_w = try tl.getTensor("a.gen.cond.proj.weight", true);
+    m.cond_b = try tl.getTensor("a.gen.cond.proj.bias", true);
+    m.time_freq = try tl.getTensor("a.gen.flow.time_freq", true);
+    m.time_in_w = try tl.getTensor("a.gen.flow.time_in.weight", true);
+    m.time_in_b = try tl.getTensor("a.gen.flow.time_in.bias", true);
+    m.time_out_w = try tl.getTensor("a.gen.flow.time_out.weight", true);
+    m.time_out_b = try tl.getTensor("a.gen.flow.time_out.bias", true);
+    m.pre_w = try tl.getTensor("a.gen.flow.pre.weight", true);
+    m.proj_in_w = try tl.getTensor("a.gen.flow.proj_in.weight", true);
+    m.proj_out_w = try tl.getTensor("a.gen.flow.proj_out.weight", true);
+    m.post_w = try tl.getTensor("a.gen.flow.post.weight", true);
+    const q = s("a.gen.flow");
+    var il: c_int = 0;
+    while (hasFmtC(tl, mod.names.TN_ATTN_Q, q, il)) : (il += 1) {
+        var layer: mod.model.Layer = .{};
+        layer.ln_1_w = try get(tl, mod.names.TN_LN_1, .{ q, il, W }, true);
+        layer.ln_1_b = try get(tl, mod.names.TN_LN_1, .{ q, il, B }, true);
+        layer.q_w = try get(tl, mod.names.TN_ATTN_Q, .{ q, il, W }, true);
+        layer.k_w = try get(tl, mod.names.TN_ATTN_K, .{ q, il, W }, true);
+        layer.v_w = try get(tl, mod.names.TN_ATTN_V, .{ q, il, W }, true);
+        layer.o_w = try get(tl, mod.names.TN_ATTN_OUTPUT, .{ q, il, W }, true);
+        layer.ln_2_w = try get(tl, mod.names.TN_LN_2, .{ q, il, W }, true);
+        layer.ln_2_b = try get(tl, mod.names.TN_LN_2, .{ q, il, B }, true);
+        layer.ff_up_w = try get(tl, mod.names.TN_FFN_UP, .{ q, il, W }, true);
+        layer.ff_up_b = try get(tl, mod.names.TN_FFN_UP, .{ q, il, B }, true);
+        layer.ff_gate_w = try get(tl, mod.names.TN_FFN_GATE, .{ q, il, W }, true);
+        layer.ff_gate_b = try get(tl, mod.names.TN_FFN_GATE, .{ q, il, B }, true);
+        layer.ff_down_w = try get(tl, mod.names.TN_FFN_DOWN, .{ q, il, W }, true);
+        layer.ff_down_b = try get(tl, mod.names.TN_FFN_DOWN, .{ q, il, B }, true);
+        try m.dit.append(std.heap.c_allocator, layer);
+    }
+
+    try loadSnakeVae(tl);
+    const vae = &model.snake_vae;
+    const n_dit_embd = ne(m.proj_in_w, 1);
+    const n_cond = ne(m.cond_w, 2);
+    if (m.dit.items.len == 0 or ne(m.cond_layer_w, 0) != ne(model.gen_code_head_w, 2) + 1 or
+        ne(m.cond_w, 0) != 3 or ne(m.cond_w, 1) != hparams.n_embd or
+        ne(m.pre_w, 0) != 2 * g.n_latent + n_cond or ne(m.pre_w, 1) != ne(m.pre_w, 0) or
+        ne(m.proj_in_w, 0) != ne(m.pre_w, 0) or ne(m.proj_out_w, 0) != n_dit_embd or ne(m.proj_out_w, 1) != g.n_latent or
+        ne(m.post_w, 0) != g.n_latent or ne(m.post_w, 1) != g.n_latent or ne(m.cond_b, 0) != n_cond or
+        ne(m.time_freq, 0) * 2 != ne(m.time_in_w, 0) or ne(m.time_in_w, 1) != ne(m.time_out_w, 0) or
+        ne(m.time_in_b, 0) != ne(m.time_in_w, 1) or ne(m.time_out_w, 1) != n_dit_embd or ne(m.time_out_b, 0) != n_dit_embd or
+        @rem(n_dit_embd, g.dit_d_head) != 0 or
+        vae.ratio() != g.vae_ratio or vae.nLatent() * 2 != g.n_latent or ne(vae.out_w, 2) != 1)
+    {
+        return mod.clip.throwErr("%s: minimax_music3: unexpected DiT or vocoder layout\n", .{"load_tensors"});
+    }
+}
+
+/// `gguf_find_tensor(ctx_gguf, mtmd_format(fmt, prefix, il, "weight")) >= 0`.
+fn hasFmtC(tl: *mod.clip.TensorLoader, comptime fmt: [*:0]const u8, prefix: [*:0]const u8, il: c_int) bool {
+    var buf: [256]u8 = undefined;
+    _ = stdlib.libc.snprintf(&buf, buf.len, fmt, prefix, il, W);
+    return llama.impl.llama_c.gguf_find_tensor(tl.loader.ctx_gguf, @ptrCast(&buf)) >= 0;
+}
+
+/// Ports `load_tensors`'s `load_mimi_decoder` lambda
+/// (mtmd-model.cpp:1563 @171527522): upsample, transformer, SEANet decoder.
+pub fn loadMimiDecoder(tl: *mod.clip.TensorLoader, n_tfm_layer: c_int) mod.clip.Error!void {
+    const model = tl.model;
+    model.gen_upsample_w = try get(tl, mod.names.TN_A_GEN_WAV_UPSAMPLE, .{W}, true);
+    try tl.loadSeanet(&model.seanet, true);
+    try resizeList(mod.model.Layer, &model.gen_tfm_layers, @intCast(n_tfm_layer));
+    const p = s("a.gen.wav.tfm");
+    for (model.gen_tfm_layers.items, 0..) |*layer, ilu| {
+        const l: c_int = @intCast(ilu);
+        layer.ln_1_w = try get(tl, mod.names.TN_LN_1, .{ p, l, W }, true);
+        layer.ln_1_b = try get(tl, mod.names.TN_LN_1, .{ p, l, B }, true);
+        layer.q_w = try get(tl, mod.names.TN_ATTN_Q, .{ p, l, W }, true);
+        layer.k_w = try get(tl, mod.names.TN_ATTN_K, .{ p, l, W }, true);
+        layer.v_w = try get(tl, mod.names.TN_ATTN_V, .{ p, l, W }, true);
+        layer.o_w = try get(tl, mod.names.TN_ATTN_OUTPUT, .{ p, l, W }, true);
+        layer.ls_1_w = try get(tl, mod.names.TN_LS_1, .{ p, l, W }, true);
+        layer.ln_2_w = try get(tl, mod.names.TN_LN_2, .{ p, l, W }, true);
+        layer.ln_2_b = try get(tl, mod.names.TN_LN_2, .{ p, l, B }, true);
+        layer.ff_up_w = try get(tl, mod.names.TN_FFN_UP, .{ p, l, W }, true);
+        layer.ff_down_w = try get(tl, mod.names.TN_FFN_DOWN, .{ p, l, W }, true);
+        layer.ls_2_w = try get(tl, mod.names.TN_LS_2, .{ p, l, W }, true);
+    }
+}
+
+/// Ports `load_tensors`'s `load_dac_res` lambda (mtmd-model.cpp:1769
+/// @171527522): a DAC-style residual unit -- Snake, dilated conv, Snake,
+/// conv k = 1 (voxcpm2 AudioVAE).
+fn loadDacRes(tl: *mod.clip.TensorLoader, q: []const u8) mod.clip.Error!mod.model.Code2Wav.DacRes {
+    var ru: mod.model.Code2Wav.DacRes = .{};
+    ru.act1_alpha = try getFmt(tl, "{s}.snake1.alpha", .{q});
+    ru.act1_beta = try getFmt(tl, "{s}.snake1.beta", .{q});
+    ru.conv1_w = try getFmt(tl, "{s}.conv1.weight", .{q});
+    ru.conv1_b = try getFmt(tl, "{s}.conv1.bias", .{q});
+    ru.act2_alpha = try getFmt(tl, "{s}.snake2.alpha", .{q});
+    ru.act2_beta = try getFmt(tl, "{s}.snake2.beta", .{q});
+    ru.conv2_w = try getFmt(tl, "{s}.conv2.weight", .{q});
+    ru.conv2_b = try getFmt(tl, "{s}.conv2.bias", .{q});
+    return ru;
+}
+
+/// Ports `load_tensors`'s `PROJECTOR_TYPE_VOXCPM2_GEN` arm
+/// (mtmd-model.cpp:3142 @171527522): the generic `a.gen.code.blk.*` tensors
+/// are the LocDiT layers, LocEnc has the same hparams.
+fn loadVoxcpm2Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
+    const model = tl.model;
+    const hparams = &model.hparams;
+    const g = mod.models.voxcpm2_gen;
+    const v = &model.voxcpm2;
+    v.rope_factors = try tl.getTensor("a.gen.rope_factors", true);
+
+    try resizeList(mod.model.Layer, &v.enc_layers, @intCast(hparams.n_layer));
+    const p = s("a.gen.enc");
+    for (v.enc_layers.items, 0..) |*layer, ilu| {
+        const il: c_int = @intCast(ilu);
+        layer.ln_1_w = try get(tl, mod.names.TN_LN_1, .{ p, il, W }, true);
+        layer.q_w = try get(tl, mod.names.TN_ATTN_Q, .{ p, il, W }, true);
+        layer.k_w = try get(tl, mod.names.TN_ATTN_K, .{ p, il, W }, true);
+        layer.v_w = try get(tl, mod.names.TN_ATTN_V, .{ p, il, W }, true);
+        layer.o_w = try get(tl, mod.names.TN_ATTN_OUTPUT, .{ p, il, W }, true);
+        layer.ln_2_w = try get(tl, mod.names.TN_LN_2, .{ p, il, W }, true);
+        layer.ff_gate_w = try get(tl, mod.names.TN_FFN_GATE, .{ p, il, W }, true);
+        layer.ff_up_w = try get(tl, mod.names.TN_FFN_UP, .{ p, il, W }, true);
+        layer.ff_down_w = try get(tl, mod.names.TN_FFN_DOWN, .{ p, il, W }, true);
+    }
+    v.enc_special = try tl.getTensor("a.gen.enc.special_token", true);
+    v.enc_in_w = try tl.getTensor("a.gen.enc.in_proj.weight", true);
+    v.enc_in_b = try tl.getTensor("a.gen.enc.in_proj.bias", true);
+    v.enc_norm_w = try tl.getTensor("a.gen.enc.post_ln.weight", true);
+    v.enc_to_lm_w = try tl.getTensor("a.gen.enc_to_lm.weight", true);
+    v.enc_to_lm_b = try tl.getTensor("a.gen.enc_to_lm.bias", true);
+
+    v.dit_in_w = try tl.getTensor("a.gen.dit.in_proj.weight", true);
+    v.dit_in_b = try tl.getTensor("a.gen.dit.in_proj.bias", true);
+    v.dit_cond_w = try tl.getTensor("a.gen.dit.cond_proj.weight", true);
+    v.dit_cond_b = try tl.getTensor("a.gen.dit.cond_proj.bias", true);
+    v.dit_out_w = try tl.getTensor("a.gen.dit.out_proj.weight", true);
+    v.dit_out_b = try tl.getTensor("a.gen.dit.out_proj.bias", true);
+    v.time0_w = try tl.getTensor("a.gen.dit.time_mlp.0.weight", true);
+    v.time0_b = try tl.getTensor("a.gen.dit.time_mlp.0.bias", true);
+    v.time1_w = try tl.getTensor("a.gen.dit.time_mlp.1.weight", true);
+    v.time1_b = try tl.getTensor("a.gen.dit.time_mlp.1.bias", true);
+    v.lm_to_dit_w = try tl.getTensor("a.gen.lm_to_dit.weight", true);
+    v.lm_to_dit_b = try tl.getTensor("a.gen.lm_to_dit.bias", true);
+    v.res_to_dit_w = try tl.getTensor("a.gen.res_to_dit.weight", true);
+    v.res_to_dit_b = try tl.getTensor("a.gen.res_to_dit.bias", true);
+
+    v.fsq_in_w = try tl.getTensor("a.gen.fsq.in.weight", true);
+    v.fsq_in_b = try tl.getTensor("a.gen.fsq.in.bias", true);
+    v.fsq_out_w = try tl.getTensor("a.gen.fsq.out.weight", true);
+    v.fsq_out_b = try tl.getTensor("a.gen.fsq.out.bias", true);
+    v.fusion_w = try tl.getTensor("a.gen.fusion.weight", true);
+    v.fusion_b = try tl.getTensor("a.gen.fusion.bias", true);
+    v.stop_proj_w = try tl.getTensor("a.gen.stop_proj.weight", true);
+    v.stop_proj_b = try tl.getTensor("a.gen.stop_proj.bias", true);
+    v.stop_head_w = try tl.getTensor("a.gen.stop_head.weight", true);
+
+    const vp = "a.gen.vae";
+    v.dec_in_dw_w = try getFmt(tl, "{s}.conv_in_dw.weight", .{vp});
+    v.dec_in_dw_b = try getFmt(tl, "{s}.conv_in_dw.bias", .{vp});
+    v.dec_in_w = try getFmt(tl, "{s}.conv_in.weight", .{vp});
+    v.dec_in_b = try getFmt(tl, "{s}.conv_in.bias", .{vp});
+    var ratio: i64 = 1;
+    var b: c_int = 0;
+    while (hasFmt(tl, "{s}.blk.{d}.up.weight", .{ vp, b })) : (b += 1) {
+        var qbuf: [128]u8 = undefined;
+        const q = std.fmt.bufPrint(&qbuf, "{s}.blk.{d}", .{ vp, b }) catch unreachable;
+        var blk: mod.model.Code2Wav.DacBlock = .{};
+        blk.snake_alpha = try getFmt(tl, "{s}.snake.alpha", .{q});
+        blk.snake_beta = try getFmt(tl, "{s}.snake.beta", .{q});
+        blk.conv_w = try getFmt(tl, "{s}.up.weight", .{q});
+        blk.conv_b = try getFmt(tl, "{s}.up.bias", .{q});
+        for (0..3) |r| {
+            var rbuf: [160]u8 = undefined;
+            try blk.res.append(std.heap.c_allocator, try loadDacRes(tl, std.fmt.bufPrint(&rbuf, "{s}.res.{d}", .{ q, r }) catch unreachable));
+        }
+        ratio *= @divTrunc(blk.conv_w.?.ne[0], 2);
+        try v.dec_sr_scale.append(std.heap.c_allocator, try getFmt(tl, "{s}.sr_scale", .{q}));
+        try v.dec_sr_bias.append(std.heap.c_allocator, try getFmt(tl, "{s}.sr_bias", .{q}));
+        try v.dec.append(std.heap.c_allocator, blk);
+    }
+    v.dec_post_alpha = try getFmt(tl, "{s}.post_snake.alpha", .{vp});
+    v.dec_post_beta = try getFmt(tl, "{s}.post_snake.beta", .{vp});
+    v.dec_out_w = try getFmt(tl, "{s}.conv_out.weight", .{vp});
+    v.dec_out_b = try getFmt(tl, "{s}.conv_out.bias", .{vp});
+
+    // the graphs hard-code these shapes
+    if (v.rope_factors.?.ne[0] != g.head_dim / 2 or v.dit_in_w.?.ne[0] != g.n_latent or
+        v.dec_in_dw_w.?.ne[2] != g.n_latent or ratio != g.dec_ratio or v.dec_out_w.?.ne[2] != 1 or
+        model.layers.items.len == 0 or model.layers.items[0].q_w.?.ne[1] != @as(i64, g.head_dim) * hparams.n_head)
+    {
+        return mod.clip.throwErr("%s: voxcpm2: unexpected tensor shapes\n", .{"load_tensors"});
+    }
+}
+
+/// Ports `load_tensors`'s `PROJECTOR_TYPE_VOXCPM2_SPKENC` arm
+/// (mtmd-model.cpp:3228 @171527522): the AudioVAE encoder.
+fn loadVoxcpm2Spkenc(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
+    const model = tl.model;
+    const g = mod.models.voxcpm2_gen;
+    const v = &model.voxcpm2;
+    const p = "a.vae.enc";
+    v.enc_conv_in_w = try getFmt(tl, "{s}.conv_in.weight", .{p});
+    v.enc_conv_in_b = try getFmt(tl, "{s}.conv_in.bias", .{p});
+    var hop: i64 = 1;
+    var b: c_int = 0;
+    while (hasFmt(tl, "{s}.blk.{d}.down.weight", .{ p, b })) : (b += 1) {
+        var qbuf: [128]u8 = undefined;
+        const q = std.fmt.bufPrint(&qbuf, "{s}.blk.{d}", .{ p, b }) catch unreachable;
+        var blk: mod.model.Code2Wav.DacBlock = .{};
+        for (0..3) |r| {
+            var rbuf: [160]u8 = undefined;
+            try blk.res.append(std.heap.c_allocator, try loadDacRes(tl, std.fmt.bufPrint(&rbuf, "{s}.res.{d}", .{ q, r }) catch unreachable));
+        }
+        blk.snake_alpha = try getFmt(tl, "{s}.snake.alpha", .{q});
+        blk.snake_beta = try getFmt(tl, "{s}.snake.beta", .{q});
+        blk.conv_w = try getFmt(tl, "{s}.down.weight", .{q});
+        blk.conv_b = try getFmt(tl, "{s}.down.bias", .{q});
+        hop *= @divTrunc(blk.conv_w.?.ne[0], 2);
+        try v.enc.append(std.heap.c_allocator, blk);
+    }
+    v.enc_mu_w = try getFmt(tl, "{s}.fc_mu.weight", .{p});
+    v.enc_mu_b = try getFmt(tl, "{s}.fc_mu.bias", .{p});
+    if (hop * g.n_patch != model.hparams.audioSamplesPerToken() or v.enc_mu_w.?.ne[2] != g.n_latent) {
+        return mod.clip.throwErr("%s: voxcpm2: unexpected AudioVAE encoder layout\n", .{"load_tensors"});
+    }
+}
+
+/// The `load_bn` lambda of the CHATTERBOX_SPKENC arm (mtmd-model.cpp:3630
+/// @171527522).
 fn cbxLoadBn(tl: *mod.clip.TensorLoader, p: []const u8, n: *mod.model.Chatterbox.Bn) mod.clip.Error!void {
     n.mean = try getCat(tl, p, ".running_mean", true);
     n.@"var" = try getCat(tl, p, ".running_var", true);
@@ -99,8 +457,8 @@ fn cbxLoadBn(tl: *mod.clip.TensorLoader, p: []const u8, n: *mod.model.Chatterbox
     n.b = try getCat(tl, p, ".bias", false);
 }
 
-/// The `load_res2d` lambda of the CHATTERBOX_SPKENC arm (mtmd-model.cpp:2841
-/// @b1b770d90).
+/// The `load_res2d` lambda of the CHATTERBOX_SPKENC arm (mtmd-model.cpp:3636
+/// @171527522).
 fn cbxLoadRes2d(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatterbox.SpkRes2d) mod.clip.Error!void {
     var buf: [256]u8 = undefined;
     r.conv1_w = try getCat(tl, p, ".conv1.weight", true);
@@ -114,7 +472,7 @@ fn cbxLoadRes2d(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatter
 }
 
 /// The `load_cam_block` lambda of the CHATTERBOX_SPKENC arm
-/// (mtmd-model.cpp:2851 @b1b770d90).
+/// (mtmd-model.cpp:3646 @171527522).
 fn cbxLoadCamBlock(tl: *mod.clip.TensorLoader, bp: []const u8, tp: []const u8, blk: *mod.model.Chatterbox.SpkCamBlock) mod.clip.Error!void {
     var pbuf: [200]u8 = undefined;
     var nbuf: [256]u8 = undefined;
@@ -138,7 +496,7 @@ fn cbxLoadCamBlock(tl: *mod.clip.TensorLoader, bp: []const u8, tp: []const u8, b
     blk.transit_w = try getCat(tl, tp, ".linear.weight", true);
 }
 
-/// The `has` lambda of the CHATTERBOX arm (mtmd-model.cpp:2577 @b1b770d90),
+/// The `has` lambda of the CHATTERBOX arm (mtmd-model.cpp:3359 @171527522),
 /// over a name `std::to_string` and `+` would build.
 fn cbxHas(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) bool {
     var buf: [256]u8 = undefined;
@@ -146,8 +504,8 @@ fn cbxHas(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) b
     return llama.impl.llama_c.gguf_find_tensor(tl.loader.ctx_gguf, name.ptr) >= 0;
 }
 
-/// The `load_enc_layer` lambda of the CHATTERBOX arm (mtmd-model.cpp:2580
-/// @b1b770d90).
+/// The `load_enc_layer` lambda of the CHATTERBOX arm (mtmd-model.cpp:3362
+/// @171527522).
 fn cbxLoadEncLayer(tl: *mod.clip.TensorLoader, p: []const u8, l: *mod.model.Chatterbox.EncLayer) mod.clip.Error!void {
     l.norm_mha_w = try getCat(tl, p, ".norm_mha.weight", true);
     l.norm_mha_b = try getCat(tl, p, ".norm_mha.bias", true);
@@ -170,8 +528,8 @@ fn cbxLoadEncLayer(tl: *mod.clip.TensorLoader, p: []const u8, l: *mod.model.Chat
     l.ffn_2_b = try getCat(tl, p, ".feed_forward.w_2.bias", true);
 }
 
-/// The `load_causal` lambda of the CHATTERBOX arm (mtmd-model.cpp:2601
-/// @b1b770d90).
+/// The `load_causal` lambda of the CHATTERBOX arm (mtmd-model.cpp:3383
+/// @171527522).
 fn cbxLoadCausal(tl: *mod.clip.TensorLoader, p: []const u8, b: *mod.model.Chatterbox.CausalBlock) mod.clip.Error!void {
     b.conv_w = try getCat(tl, p, ".block.0.weight", true);
     b.conv_b = try getCat(tl, p, ".block.0.bias", true);
@@ -179,8 +537,8 @@ fn cbxLoadCausal(tl: *mod.clip.TensorLoader, p: []const u8, b: *mod.model.Chatte
     b.norm_b = try getCat(tl, p, ".block.2.bias", true);
 }
 
-/// The `load_resnet` lambda of the CHATTERBOX arm (mtmd-model.cpp:2607
-/// @b1b770d90).
+/// The `load_resnet` lambda of the CHATTERBOX arm (mtmd-model.cpp:3389
+/// @171527522).
 fn cbxLoadResnet(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatterbox.Resnet) mod.clip.Error!void {
     var buf: [200]u8 = undefined;
     try cbxLoadCausal(tl, std.fmt.bufPrint(&buf, "{s}.block1", .{p}) catch unreachable, &r.block1);
@@ -191,8 +549,8 @@ fn cbxLoadResnet(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatte
     r.res_conv_b = try getCat(tl, p, ".res_conv.bias", true);
 }
 
-/// The `load_tfm` lambda of the CHATTERBOX arm (mtmd-model.cpp:2615
-/// @b1b770d90).
+/// The `load_tfm` lambda of the CHATTERBOX arm (mtmd-model.cpp:3397
+/// @171527522).
 fn cbxLoadTfm(tl: *mod.clip.TensorLoader, p: []const u8, b: *mod.model.Chatterbox.TfmBlock) mod.clip.Error!void {
     b.norm1_w = try getCat(tl, p, ".norm1.weight", true);
     b.norm1_b = try getCat(tl, p, ".norm1.bias", true);
@@ -209,8 +567,8 @@ fn cbxLoadTfm(tl: *mod.clip.TensorLoader, p: []const u8, b: *mod.model.Chatterbo
     b.ff_out_b = try getCat(tl, p, ".ff.net.2.bias", true);
 }
 
-/// The `load_stage` lambda of the CHATTERBOX arm (mtmd-model.cpp:2630
-/// @b1b770d90).
+/// The `load_stage` lambda of the CHATTERBOX arm (mtmd-model.cpp:3412
+/// @171527522).
 fn cbxLoadStage(tl: *mod.clip.TensorLoader, p: []const u8, s_: *mod.model.Chatterbox.EstStage, boundary: bool) mod.clip.Error!void {
     var buf: [200]u8 = undefined;
     try cbxLoadResnet(tl, std.fmt.bufPrint(&buf, "{s}.0", .{p}) catch unreachable, &s_.res);
@@ -226,8 +584,8 @@ fn cbxLoadStage(tl: *mod.clip.TensorLoader, p: []const u8, s_: *mod.model.Chatte
     }
 }
 
-/// The `load_hres` lambda of the CHATTERBOX arm (mtmd-model.cpp:2642
-/// @b1b770d90).
+/// The `load_hres` lambda of the CHATTERBOX arm (mtmd-model.cpp:3424
+/// @171527522).
 fn cbxLoadHres(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatterbox.HiftRes) mod.clip.Error!void {
     var buf: [256]u8 = undefined;
     var j: c_int = 0;
@@ -251,7 +609,142 @@ fn cbxGet(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) m
     return tl.getTensor(name.ptr, true);
 }
 
-/// The `PROJECTOR_TYPE_CHATTERBOX` arm (mtmd-model.cpp:2574 @b1b770d90) of
+/// `model.cbx_tensors[name] = get_tensor(name)`, the key owned by the map.
+fn putCbx(tl: *mod.clip.TensorLoader, t: *llama.impl.llama_c.ggml_tensor) mod.clip.Error!void {
+    const name = std.mem.sliceTo(&t.name, 0);
+    const loaded = try tl.getTensor(@ptrCast(&t.name), true);
+    const gop = try tl.model.cbx_tensors.getOrPut(std.heap.c_allocator, name);
+    if (!gop.found_existing) gop.key_ptr.* = try std.heap.c_allocator.dupe(u8, name);
+    gop.value_ptr.* = loaded;
+}
+
+/// The load_tensors arm `PROJECTOR_TYPE_KOKORO` (mtmd-model.cpp:3689
+/// @171527522): the graphs and the host code look the tensors up by name
+/// (`models/kokoro.zig`); a voice is a table of style rows, the audio
+/// pipeline reads the row it needs.
+fn loadKokoro(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
+    const model = tl.model;
+    var t: ?*llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_first_tensor(tl.loader.ctx_meta);
+    while (t != null) : (t = llama.impl.llama_c.ggml_get_next_tensor(tl.loader.ctx_meta, t)) {
+        const name = std.mem.sliceTo(&t.?.name, 0);
+        if (std.mem.startsWith(u8, name, "a.gen.")) {
+            try putCbx(tl, t.?);
+        } else if (std.mem.startsWith(u8, name, "voice.")) {
+            try putCbx(tl, t.?);
+            _ = try model.gen_voices.getOrPut(name[6..]);
+        }
+    }
+    mod.impl.logInf("%s: %zu predefined voices\n", .{ "load_tensors", model.gen_voices.count() });
+}
+
+/// The lambda of load_tensors' tiny-voca arm `read_host` (mtmd-model.cpp:3728
+/// @171527522): an F32 tensor of shape
+/// `[ne0, ne1]` read from the file into `dst`.
+fn tinyVocaReadHost(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32), ne0: i64, ne1: i64) mod.clip.Error!void {
+    // `__func__` inside a lambda is the closure's call operator's name
+    const t: ?*const llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
+    if (t == null or t.?.type != llama.impl.llama_c.GGML_TYPE_F32 or t.?.ne[0] != ne0 or t.?.ne[1] != ne1 or llama.impl.llama_c.ggml_n_dims(t) > 2) {
+        return mod.clip.throwErr("%s: invalid or missing tensor %s\n", .{ "operator()", name });
+    }
+    try dst.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
+    if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(dst.items)[0..llama.impl.llama_c.ggml_nbytes(t)])) {
+        return mod.clip.throwErr("%s: failed to read %s\n", .{ "operator()", name });
+    }
+}
+
+/// The load_tensors arm `PROJECTOR_TYPE_TINY_VOCA` (mtmd-model.cpp:3704
+/// @171527522): the duration predictor and the source-filter heads, the
+/// small linear layers read on the host, the optional unknown-word model,
+/// the input tables and the voices.
+fn loadTinyVoca(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
+    const func = "load_tensors";
+    const g = mod.models.tiny_voca;
+    const model = tl.model;
+    const hparams = &model.hparams;
+    const tv = &model.tiny_voca;
+    tv.dur_conv1_w = try tl.getTensor("a.gen.dur.conv1.weight", true);
+    tv.dur_conv1_b = try tl.getTensor("a.gen.dur.conv1.bias", true);
+    tv.dur_norm1_w = try tl.getTensor("a.gen.dur.norm1.weight", true);
+    tv.dur_norm1_b = try tl.getTensor("a.gen.dur.norm1.bias", true);
+    tv.dur_conv2_w = try tl.getTensor("a.gen.dur.conv2.weight", true);
+    tv.dur_conv2_b = try tl.getTensor("a.gen.dur.conv2.bias", true);
+    tv.dur_norm2_w = try tl.getTensor("a.gen.dur.norm2.weight", true);
+    tv.dur_norm2_b = try tl.getTensor("a.gen.dur.norm2.bias", true);
+    tv.dur_out_w = try tl.getTensor("a.gen.dur.out.weight", true);
+    tv.dur_out_b = try tl.getTensor("a.gen.dur.out.bias", true);
+    tv.harm_w = try tl.getTensor("a.gen.voc.harmonic.weight", true);
+    tv.harm_b = try tl.getTensor("a.gen.voc.harmonic.bias", true);
+    tv.noise_w = try tl.getTensor("a.gen.voc.noise.weight", true);
+    tv.noise_b = try tl.getTensor("a.gen.voc.noise.bias", true);
+    if (tv.harm_w.?.ne[0] != hparams.n_embd or tv.harm_w.?.ne[1] != g.n_cep_causal + g.n_cep_anti + g.harm_steps or
+        tv.noise_w.?.ne[0] != hparams.n_embd or tv.noise_w.?.ne[1] != g.n_noise_cep + g.noise_steps or
+        tv.dur_out_w.?.ne[1] != 2)
+    {
+        return mod.clip.throwErr("%s: tiny_voca: unexpected head shape\n", .{func});
+    }
+
+    const n_embd: i64 = hparams.n_embd;
+    const tok: ?*const llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, "a.gen.tok_embd.weight");
+    if (tok == null) return mod.clip.throwErr("%s: tiny_voca: missing token table\n", .{func});
+    try tinyVocaReadHost(tl, "a.gen.token_class", &tv.token_class, tok.?.ne[1], 1);
+    try tinyVocaReadHost(tl, "a.gen.frame_pos.weight", &tv.frame_pos_w, 3, n_embd);
+    try tinyVocaReadHost(tl, "a.gen.frame_pos.bias", &tv.frame_pos_b, n_embd, 1);
+    try tinyVocaReadHost(tl, "a.gen.prosody_head.weight", &tv.prosody_head_w, n_embd, 3);
+    try tinyVocaReadHost(tl, "a.gen.prosody_head.bias", &tv.prosody_head_b, 3, 1);
+    try tinyVocaReadHost(tl, "a.gen.prosody_proj.weight", &tv.prosody_proj_w, 3, n_embd);
+    try tinyVocaReadHost(tl, "a.gen.prosody_proj.bias", &tv.prosody_proj_b, n_embd, 1);
+
+    // unknown-word model, optional
+    if (@as(?*const llama.impl.llama_c.ggml_tensor, llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, "a.gen.g2p.embed.weight"))) |e| {
+        const hh: ?*const llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, "a.gen.g2p.gru.weight_hh_l0");
+        if (hh == null or e.ne[1] != g.n_g2p_letter + 1) {
+            return mod.clip.throwErr("%s: tiny_voca: unexpected g2p model\n", .{func});
+        }
+        const w = e.ne[0];
+        const h = hh.?.ne[0];
+        tv.g2p_n_width = w;
+        tv.g2p_n_hidden = h;
+        try tinyVocaReadHost(tl, "a.gen.g2p.embed.weight", &tv.g2p_embd, w, g.n_g2p_letter + 1);
+        try tinyVocaReadHost(tl, "a.gen.g2p.slot", &tv.g2p_slot, w, g.n_g2p_slot);
+        var il: usize = 0;
+        while (cbxHas(tl, "a.gen.g2p.gru.weight_ih_l{d}", .{il})) : (il += 1) {
+            for ([_][]const u8{ "", "_reverse" }) |dir| {
+                var gru: mod.model.TinyVoca.G2pGru = .{};
+                var nb: [96]u8 = undefined;
+                try tinyVocaReadHost(tl, std.fmt.bufPrintSentinel(&nb, "a.gen.g2p.gru.weight_ih_l{d}{s}", .{ il, dir }, 0) catch unreachable, &gru.w_ih, if (il == 0) w else 2 * h, 3 * h);
+                try tinyVocaReadHost(tl, std.fmt.bufPrintSentinel(&nb, "a.gen.g2p.gru.weight_hh_l{d}{s}", .{ il, dir }, 0) catch unreachable, &gru.w_hh, h, 3 * h);
+                try tinyVocaReadHost(tl, std.fmt.bufPrintSentinel(&nb, "a.gen.g2p.gru.bias_ih_l{d}{s}", .{ il, dir }, 0) catch unreachable, &gru.b_ih, 3 * h, 1);
+                try tinyVocaReadHost(tl, std.fmt.bufPrintSentinel(&nb, "a.gen.g2p.gru.bias_hh_l{d}{s}", .{ il, dir }, 0) catch unreachable, &gru.b_hh, 3 * h, 1);
+                try tv.g2p_layers.append(std.heap.c_allocator, gru);
+            }
+        }
+        try tinyVocaReadHost(tl, "a.gen.g2p.out.weight", &tv.g2p_out_w, 2 * h, g.n_g2p_symbol + 1);
+        try tinyVocaReadHost(tl, "a.gen.g2p.out.bias", &tv.g2p_out_b, g.n_g2p_symbol + 1, 1);
+    }
+
+    // read by the audio pipeline: input tables and voices (encoder row, then frame row)
+    for ([_][*:0]const u8{ "a.gen.tok_embd.weight", "a.gen.stress_embd.weight" }) |name| {
+        const loaded = try tl.getTensor(name, true);
+        const key = std.mem.span(name);
+        const gop = try model.cbx_tensors.getOrPut(std.heap.c_allocator, key);
+        if (!gop.found_existing) gop.key_ptr.* = try std.heap.c_allocator.dupe(u8, key);
+        gop.value_ptr.* = loaded;
+    }
+    var t: ?*llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_first_tensor(tl.loader.ctx_meta);
+    while (t != null) : (t = llama.impl.llama_c.ggml_get_next_tensor(tl.loader.ctx_meta, t)) {
+        const name = std.mem.sliceTo(&t.?.name, 0);
+        if (std.mem.startsWith(u8, name, "voice.")) {
+            if (t.?.ne[0] != 2 * n_embd) {
+                return mod.clip.throwErr("%s: tiny_voca: unexpected voice shape\n", .{func});
+            }
+            try putCbx(tl, t.?);
+            _ = try model.gen_voices.getOrPut(name[6..]);
+        }
+    }
+    mod.impl.logInf("%s: %zu predefined voices\n", .{ func, model.gen_voices.count() });
+}
+
+/// The `PROJECTOR_TYPE_CHATTERBOX` arm (mtmd-model.cpp:3356 @171527522) of
 /// load_tensors.
 fn loadChatterbox(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     const func = "load_tensors";
@@ -439,8 +932,8 @@ fn loadChatterbox(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     }
 }
 
-/// The `take` lambda of the CHATTERBOX arm's voice loop (mtmd-model.cpp:2784
-/// @b1b770d90): strips `suffix` off `voice` if it ends with it.
+/// The `take` lambda of the CHATTERBOX arm's voice loop (mtmd-model.cpp:3566
+/// @171527522): strips `suffix` off `voice` if it ends with it.
 fn cbxTake(voice: *[]const u8, suffix: []const u8) bool {
     const n = suffix.len;
     if (voice.len > n and std.mem.eql(u8, voice.*[voice.len - n ..], suffix)) {
@@ -450,7 +943,7 @@ fn cbxTake(voice: *[]const u8, suffix: []const u8) bool {
     return false;
 }
 
-/// Ports the `load_code2wav` lambda (mtmd-model.cpp:1580 @b1b770d90) of
+/// Ports the `load_code2wav` lambda (mtmd-model.cpp:1783 @171527522) of
 /// `load_tensors`: code2wav, RVQ codes to raw PCM; drama3 has no quant,
 /// pre_conv or tfm projections (`with_proj` false).
 fn loadCode2wav(tl: *mod.clip.TensorLoader, with_proj: bool) mod.clip.Error!void {
@@ -541,8 +1034,212 @@ fn loadCode2wav(tl: *mod.clip.TensorLoader, with_proj: bool) mod.clip.Error!void
     c2w.dac_post_conv_b = try get(tl, mod.names.TN_A_GEN_WAV_DAC_POST_CONV, .{B}, true);
 }
 
-/// Ports the model-specific switch of `load_tensors` (mtmd-model.cpp:1321
-/// @b1b770d90), the `switch (model.proj_type)` after its generic layer loop.
+/// Ports the model-specific switch of `load_tensors` (mtmd-model.cpp:1482
+/// @171527522), the `switch (model.proj_type)` after its generic layer loop.
+/// Ports `load_tensors`'s `PROJECTOR_TYPE_FISH_S2_SPKENC` arm
+/// (mtmd-model.cpp:2697 @171527522): the codec encoder in the code2wav
+/// structs (`dac` = encoder blocks, `upsample` = quantizer downsample), the
+/// generic `a.blk.*` layers (0..3 last encoder block, 4..11 quantizer
+/// pre_module), the VQ and the backbone tables.
+fn loadFishS2Spkenc(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
+    const model = tl.model;
+    const hparams = &model.hparams;
+    const c2w = &model.c2w;
+    const alpha: [*:0]const u8 = "alpha";
+    const beta: [*:0]const u8 = "beta";
+    c2w.dac_entry_w = try get(tl, mod.names.TN_A_CODEC_ENC_ENTRY, .{W}, true);
+    c2w.dac_entry_b = try get(tl, mod.names.TN_A_CODEC_ENC_ENTRY, .{B}, true);
+    try resizeList(mod.model.Code2Wav.DacBlock, &c2w.dac, 4);
+    for (c2w.dac.items, 0..) |*blk, ilu| {
+        const il = ci(ilu);
+        blk.snake_alpha = try get(tl, mod.names.TN_A_CODEC_ENC_SNAKE, .{ il, alpha }, true);
+        blk.snake_beta = try get(tl, mod.names.TN_A_CODEC_ENC_SNAKE, .{ il, beta }, true);
+        blk.conv_w = try get(tl, mod.names.TN_A_CODEC_ENC_CONV, .{ il, W }, true);
+        blk.conv_b = try get(tl, mod.names.TN_A_CODEC_ENC_CONV, .{ il, B }, true);
+        try resizeList(mod.model.Code2Wav.DacRes, &blk.res, 3);
+        for (blk.res.items, 0..) |*res, iru| {
+            const ir = ci(iru);
+            res.act1_alpha = try get(tl, mod.names.TN_A_CODEC_ENC_RES_ACT1, .{ il, ir, alpha }, true);
+            res.act1_beta = try get(tl, mod.names.TN_A_CODEC_ENC_RES_ACT1, .{ il, ir, beta }, true);
+            res.conv1_w = try get(tl, mod.names.TN_A_CODEC_ENC_RES_CONV1, .{ il, ir, W }, true);
+            res.conv1_b = try get(tl, mod.names.TN_A_CODEC_ENC_RES_CONV1, .{ il, ir, B }, true);
+            res.act2_alpha = try get(tl, mod.names.TN_A_CODEC_ENC_RES_ACT2, .{ il, ir, alpha }, true);
+            res.act2_beta = try get(tl, mod.names.TN_A_CODEC_ENC_RES_ACT2, .{ il, ir, beta }, true);
+            res.conv2_w = try get(tl, mod.names.TN_A_CODEC_ENC_RES_CONV2, .{ il, ir, W }, true);
+            res.conv2_b = try get(tl, mod.names.TN_A_CODEC_ENC_RES_CONV2, .{ il, ir, B }, true);
+        }
+    }
+    c2w.dac_post_snake_alpha = try get(tl, mod.names.TN_A_CODEC_ENC_POST_SNAKE, .{alpha}, true);
+    c2w.dac_post_snake_beta = try get(tl, mod.names.TN_A_CODEC_ENC_POST_SNAKE, .{beta}, true);
+    c2w.dac_post_conv_w = try get(tl, mod.names.TN_A_CODEC_ENC_POST_CONV, .{W}, true);
+    c2w.dac_post_conv_b = try get(tl, mod.names.TN_A_CODEC_ENC_POST_CONV, .{B}, true);
+
+    try resizeList(mod.model.Code2Wav.UpsampleBlock, &c2w.upsample, 2);
+    for (c2w.upsample.items, 0..) |*down, ilu| {
+        const il = ci(ilu);
+        down.conv_w = try get(tl, mod.names.TN_A_CODEC_DOWN_CONV, .{ il, W }, true);
+        down.conv_b = try get(tl, mod.names.TN_A_CODEC_DOWN_CONV, .{ il, B }, true);
+        down.dwconv_w = try get(tl, mod.names.TN_A_CODEC_DOWN_DWCONV, .{ il, W }, true);
+        down.dwconv_b = try get(tl, mod.names.TN_A_CODEC_DOWN_DWCONV, .{ il, B }, true);
+        down.norm_w = try get(tl, mod.names.TN_A_CODEC_DOWN_NORM, .{ il, W }, true);
+        down.norm_b = try get(tl, mod.names.TN_A_CODEC_DOWN_NORM, .{ il, B }, true);
+        down.pw1_w = try get(tl, mod.names.TN_A_CODEC_DOWN_PW1, .{ il, W }, true);
+        down.pw1_b = try get(tl, mod.names.TN_A_CODEC_DOWN_PW1, .{ il, B }, true);
+        down.pw2_w = try get(tl, mod.names.TN_A_CODEC_DOWN_PW2, .{ il, W }, true);
+        down.pw2_b = try get(tl, mod.names.TN_A_CODEC_DOWN_PW2, .{ il, B }, true);
+        down.gamma = try get(tl, mod.names.TN_A_CODEC_DOWN_GAMMA, .{il}, true);
+    }
+    c2w.tfm_output_norm_w = try get(tl, mod.names.TN_A_CODEC_PRE_NORM, .{W}, true);
+    if (hparams.n_layer != mod.models.fish_s2_spkenc.n_tfm_layer) {
+        return mod.clip.throwErr("%s: fish_s2_spkenc expects %d transformer layers\n", .{ "load_tensors", mod.models.fish_s2_spkenc.n_tfm_layer });
+    }
+    // VQ: search with the normalized codebooks, subtract the codec decoder's out_proj tables
+    c2w.quant_first_in_w = try get(tl, mod.names.TN_A_CODEC_VQ_FIRST_IN, .{W}, true);
+    c2w.quant_first_in_b = try get(tl, mod.names.TN_A_CODEC_VQ_FIRST_IN, .{B}, true);
+    c2w.quant_first_cb_norm_w = try get(tl, mod.names.TN_A_CODEC_VQ_FIRST_CB, .{W}, true);
+    c2w.quant_rest_in_w = try get(tl, mod.names.TN_A_CODEC_VQ_REST_IN, .{W}, true);
+    c2w.quant_rest_in_b = try get(tl, mod.names.TN_A_CODEC_VQ_REST_IN, .{B}, true);
+    c2w.quant_rest_cb_norm_w = try get(tl, mod.names.TN_A_CODEC_VQ_REST_CB, .{W}, true);
+    c2w.quant_first_cb_w = try get(tl, mod.names.TN_A_GEN_WAV_QUANT_FIRST_CB, .{W}, true);
+    c2w.quant_rest_cb_w = try get(tl, mod.names.TN_A_GEN_WAV_QUANT_REST_CB, .{W}, true);
+
+    // codes -> backbone rows, same tables as fish_s2_gen
+    model.gen_code_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_EMBD, .{W}, true);
+    model.gen_code_out_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_OUT_EMBD, .{W}, true);
+}
+
+/// Ports the `PROJECTOR_TYPE_ZONOS3_GEN` arm of `load_tensors`, its
+/// `load_convnext` lambda (mtmd-model.cpp:3027 @171527522).
+fn zonos3LoadConvnext(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) mod.clip.Error!mod.model.Zonos3Wav.Convnext {
+    return .{
+        .dw_w = try getFmtOpt(tl, fmt ++ ".dw.weight", args, true),
+        .dw_b = try getFmtOpt(tl, fmt ++ ".dw.bias", args, true),
+        .norm_w = try getFmtOpt(tl, fmt ++ ".norm.weight", args, true),
+        .norm_b = try getFmtOpt(tl, fmt ++ ".norm.bias", args, true),
+        .pw1_w = try getFmtOpt(tl, fmt ++ ".pw1.weight", args, true),
+        .pw1_b = try getFmtOpt(tl, fmt ++ ".pw1.bias", args, true),
+        .pw2_w = try getFmtOpt(tl, fmt ++ ".pw2.weight", args, true),
+        .pw2_b = try getFmtOpt(tl, fmt ++ ".pw2.bias", args, true),
+    };
+}
+
+/// The `PROJECTOR_TYPE_ZONOS3_GEN` arm of `load_tensors`, its `has` lambda
+/// (mtmd-model.cpp:3024 @171527522): the tensor is in the file.
+fn zonos3Has(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) mod.clip.Error!bool {
+    var buf: [256]u8 = undefined;
+    const name = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return mod.clip.throwStr("tensor name too long");
+    return llama.impl.llama_c.gguf_find_tensor(tl.loader.ctx_gguf, name.ptr) >= 0;
+}
+
+/// Ports the `PROJECTOR_TYPE_ZONOS3_GEN` arm of `load_tensors`,
+/// its `read_host` lambda (mtmd-model.cpp:3083 @171527522): a 2D F32 tensor read
+/// from the file into `dst`; returns its meta tensor.
+fn zonos3ReadHost(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32)) mod.clip.Error!*const llama.impl.llama_c.ggml_tensor {
+    const t = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
+    if (t == null or t.*.type != llama.impl.llama_c.GGML_TYPE_F32 or llama.impl.llama_c.ggml_n_dims(t) != 2) {
+        return mod.clip.throwErr("%s: invalid or missing tensor %s\n", .{ "operator()", name });
+    }
+    try dst.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
+    if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(dst.items)[0..llama.impl.llama_c.ggml_nbytes(t)])) {
+        return mod.clip.throwErr("%s: failed to read %s\n", .{ "operator()", name });
+    }
+    return t;
+}
+
+/// Ports `load_tensors`'s `PROJECTOR_TYPE_ZONOS3_GEN` arm
+/// (mtmd-model.cpp:2993 @171527522): the codebook heads and tables, the
+/// predefined voices, the ZAC codec decoder and its host-side mixer and
+/// resampler.
+fn loadZonos3Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
+    const model = tl.model;
+    const zg = mod.models.zonos3_gen;
+    model.gen_code_head_w = try get(tl, mod.names.TN_A_GEN_CODE_HEAD, .{W}, true);
+    model.gen_code_out_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_OUT_EMBD, .{W}, true);
+    if (@rem(model.gen_code_out_embd_w.?.ne[1], zg.n_codebooks) != 0 or model.gen_code_head_w.?.ne[1] != model.gen_code_out_embd_w.?.ne[1]) {
+        return mod.clip.throwErr("%s: zonos3: unexpected codebook table shape\n", .{"load_tensors"});
+    }
+
+    // voice.<name>: the voice rows of the prompt
+    const ctx_gguf = tl.loader.ctx_gguf;
+    var i: i64 = 0;
+    while (i < llama.impl.llama_c.gguf_get_n_tensors(ctx_gguf)) : (i += 1) {
+        const name = llama.impl.llama_c.gguf_get_tensor_name(ctx_gguf, i);
+        if (!std.mem.startsWith(u8, std.mem.span(name), "voice.")) continue;
+        const t: *const llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
+        if (t.type != llama.impl.llama_c.GGML_TYPE_F32 or llama.impl.llama_c.ggml_n_dims(t) > 2 or t.ne[0] != model.gen_code_out_embd_w.?.ne[0]) {
+            return mod.clip.throwErr("%s: invalid voice tensor %s\n", .{ "load_tensors", name });
+        }
+        const embd = &(try model.gen_voices.getOrPut(std.mem.span(name + 6))).rows;
+        const old_len = embd.items.len;
+        try embd.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
+        if (embd.items.len > old_len) @memset(embd.items[old_len..], 0);
+        if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(embd.items)[0..llama.impl.llama_c.ggml_nbytes(t)])) {
+            return mod.clip.throwErr("%s: failed to read %s\n", .{ "load_tensors", name });
+        }
+    }
+    mod.impl.logInf("%s: %zu predefined voices\n", .{ "load_tensors", model.gen_voices.count() });
+
+    // ZAC codec decoder
+    const z = &model.zonos3;
+    const p = "a.gen.wav";
+    z.sem_table = try tl.getTensor(p ++ ".sem.table", true);
+    z.sem_bias = try tl.getTensor(p ++ ".sem.bias", true);
+    var n: usize = 0;
+    while (try zonos3Has(tl, p ++ ".sem.{d}.dw.weight", .{n})) : (n += 1) {
+        try z.sem.append(std.heap.c_allocator, try zonos3LoadConvnext(tl, p ++ ".sem.{d}", .{n}));
+    }
+    z.sem_out_w = try tl.getTensor(p ++ ".sem.out.weight", true);
+    z.sem_out_b = try tl.getTensor(p ++ ".sem.out.bias", true);
+    z.res_table = try tl.getTensor(p ++ ".res.table", true);
+    z.res_bias = try tl.getTensor(p ++ ".res.bias", true);
+    var si: usize = 0;
+    while (try zonos3Has(tl, p ++ ".stage.{d}.in.weight", .{si})) : (si += 1) {
+        var st: mod.model.Zonos3Wav.Stage = .{};
+        st.in_w = try getFmtOpt(tl, p ++ ".stage.{d}.in.weight", .{si}, true);
+        st.out_w = try getFmtOpt(tl, p ++ ".stage.{d}.out.weight", .{si}, false);
+        var il: usize = 0;
+        while (try zonos3Has(tl, p ++ ".stage.{d}.blk.{d}.qkv.weight", .{ si, il })) : (il += 1) {
+            const b = p ++ ".stage.{d}.blk.{d}";
+            try st.layers.append(std.heap.c_allocator, .{
+                .norm1_w = try getFmtOpt(tl, b ++ ".norm1.weight", .{ si, il }, true),
+                .norm1_b = try getFmtOpt(tl, b ++ ".norm1.bias", .{ si, il }, true),
+                .qkv_w = try getFmtOpt(tl, b ++ ".qkv.weight", .{ si, il }, true),
+                .wo_w = try getFmtOpt(tl, b ++ ".wo.weight", .{ si, il }, true),
+                .attn_scale = try getFmtOpt(tl, b ++ ".attn_scale", .{ si, il }, true),
+                .norm2_w = try getFmtOpt(tl, b ++ ".norm2.weight", .{ si, il }, true),
+                .norm2_b = try getFmtOpt(tl, b ++ ".norm2.bias", .{ si, il }, true),
+                .ffn1_w = try getFmtOpt(tl, b ++ ".ffn1.weight", .{ si, il }, true),
+                .ffn2_w = try getFmtOpt(tl, b ++ ".ffn2.weight", .{ si, il }, true),
+                .ffn_scale = try getFmtOpt(tl, b ++ ".ffn_scale", .{ si, il }, true),
+            });
+        }
+        try z.stages.append(std.heap.c_allocator, st);
+    }
+    n = 0;
+    while (try zonos3Has(tl, p ++ ".head.{d}.dw.weight", .{n})) : (n += 1) {
+        try z.head.append(std.heap.c_allocator, try zonos3LoadConvnext(tl, p ++ ".head.{d}", .{n}));
+    }
+    z.head_norm_w = try tl.getTensor(p ++ ".head.norm.weight", true);
+    z.head_norm_b = try tl.getTensor(p ++ ".head.norm.bias", true);
+    z.head_out_w = try tl.getTensor(p ++ ".head.out.weight", true);
+    z.head_out_b = try tl.getTensor(p ++ ".head.out.bias", true);
+    if (z.stages.items.len != zg.n_stages or z.sem.items.len == 0 or z.head.items.len == 0 or
+        z.head_out_w.?.ne[1] != zg.n_fft[0] + zg.n_fft[1] + 4)
+    {
+        return mod.clip.throwErr("%s: zonos3: unexpected codec decoder layout\n", .{"load_tensors"});
+    }
+
+    // read on the host
+    const mixer = try zonos3ReadHost(tl, p ++ ".mixer.weight", &z.mixer);
+    const rs = try zonos3ReadHost(tl, p ++ ".resample.weight", &z.resample);
+    if (mixer.ne[1] != 2 or rs.ne[1] != zg.rs_new or rs.ne[0] < zg.rs_orig or @rem(rs.ne[0] - zg.rs_orig, 2) != 0) {
+        return mod.clip.throwErr("%s: zonos3: unexpected mixer or resampler shape\n", .{"load_tensors"});
+    }
+    z.fir_kernel = mixer.ne[0];
+    z.rs_new = rs.ne[1];
+    z.rs_kernel_len = rs.ne[0];
+}
+
 pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     const func = "load_tensors";
     const model = tl.model;
@@ -767,6 +1464,64 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             }
             model.mm_fc_w = try get(tl, mod.names.TN_MM_AUDIO_FC, .{W}, true);
             model.mm_fc_b = try get(tl, mod.names.TN_MM_AUDIO_FC, .{B}, true);
+        },
+        // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd-model.cpp:2148 @171527522)
+        .vibevoice_asr => {
+            const n_stage: usize = hparams.audio_patch_sizes.items.len;
+            for (&model.cnx_enc, 0..) |*enc, eu| {
+                const e = ci(eu);
+                try enc.conv_w.appendNTimes(std.heap.c_allocator, null, n_stage + 1 - enc.conv_w.items.len);
+                try enc.conv_b.appendNTimes(std.heap.c_allocator, null, n_stage + 1 - enc.conv_b.items.len);
+                for (0..n_stage + 1) |i| {
+                    enc.conv_w.items[i] = try get(tl, mod.names.TN_A_CNX_CONV, .{ e, ci(i), W }, true);
+                    enc.conv_b.items[i] = try get(tl, mod.names.TN_A_CNX_CONV, .{ e, ci(i), B }, true);
+                    // the receptive field in load_hparams assumes these kernel sizes
+                    const k_expected: i64 = if (i == 0 or i == n_stage) hparams.audio_conv_kernel_size else 2 * @as(i64, hparams.audio_patch_sizes.items[i]);
+                    if (mod.graph.ne(enc.conv_w.items[i], 0) != k_expected) {
+                        return mod.clip.throwErr("%s: %s has kernel %lld, expected %lld\n", .{ func, llama.impl.llama_c.ggml_get_name(enc.conv_w.items[i]), @as(c_longlong, mod.graph.ne(enc.conv_w.items[i], 0)), @as(c_longlong, k_expected) });
+                    }
+                }
+                try resizeList(mod.model.Layer, &enc.blocks, @intCast(hparams.n_layer));
+                for (enc.blocks.items, 0..) |*layer, ilu| {
+                    const il = ci(ilu);
+                    layer.ln_1_w = try get(tl, mod.names.TN_A_CNX_NORM, .{ e, il, W }, true);
+                    layer.conv_w = try get(tl, mod.names.TN_A_CNX_DW, .{ e, il, W }, true);
+                    layer.conv_b = try get(tl, mod.names.TN_A_CNX_DW, .{ e, il, B }, true);
+                    layer.ls_1_w = try get(tl, mod.names.TN_A_CNX_LS1, .{ e, il, W }, true);
+                    layer.ln_2_w = try get(tl, mod.names.TN_A_CNX_FFN_NORM, .{ e, il, W }, true);
+                    layer.ff_up_w = try get(tl, mod.names.TN_A_CNX_FFN_UP, .{ e, il, W }, true);
+                    layer.ff_up_b = try get(tl, mod.names.TN_A_CNX_FFN_UP, .{ e, il, B }, true);
+                    layer.ff_down_w = try get(tl, mod.names.TN_A_CNX_FFN_DOWN, .{ e, il, W }, true);
+                    layer.ff_down_b = try get(tl, mod.names.TN_A_CNX_FFN_DOWN, .{ e, il, B }, true);
+                    layer.ls_2_w = try get(tl, mod.names.TN_A_CNX_LS2, .{ e, il, W }, true);
+                    if (mod.graph.ne(layer.conv_w, 0) != hparams.audio_conv_kernel_size or layer.conv_w.?.type != llama.impl.llama_c.GGML_TYPE_F32) {
+                        return mod.clip.throwErr("%s: %s must be F32 with kernel %d\n", .{ func, llama.impl.llama_c.ggml_get_name(layer.conv_w), hparams.audio_conv_kernel_size });
+                    }
+                }
+            }
+            // acoustic connector: mlp 0 -> norm -> mlp 1, semantic connector: mlp 2 -> norm -> mlp 3
+            model.mm_0_w = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(0), W }, true);
+            model.mm_0_b = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(0), B }, true);
+            model.mm_norm_pre_w = try get(tl, mod.names.TN_MM_AUDIO_MLP_NORM, .{ ci(0), W }, true);
+            model.mm_1_w = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(1), W }, true);
+            model.mm_1_b = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(1), B }, true);
+            model.mm_2_w = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(2), W }, true);
+            model.mm_2_b = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(2), B }, true);
+            model.mm_norm_mid_w = try get(tl, mod.names.TN_MM_AUDIO_MLP_NORM, .{ ci(2), W }, true);
+            model.mm_3_w = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(3), W }, true);
+            model.mm_3_b = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(3), B }, true);
+        },
+        // `PROJECTOR_TYPE_INKLING2V` (mtmd-model.cpp:2194 @171527522)
+        .inkling2v => {
+            // these come from the generic path above, where they are optional
+            if (model.class_embedding == null or model.position_embeddings == null or model.pre_ln_w == null or model.pre_ln_b == null) {
+                return mod.clip.throwErr("%s: missing class_embd, position_embd or pre_ln\n", .{func});
+            }
+            model.class_position_embedding = try tl.getTensor(mod.names.TN_CLASS_POS_EMBD, true);
+            model.mm_1_w = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(1), W }, true);
+            model.mm_1_b = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(1), B }, false);
+            model.mm_2_w = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(2), W }, true);
+            model.mm_2_b = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(2), B }, false);
         },
         .muse_glimmer => {
             // 3-linear MLP: fc -> erf-GELU -> proj -> erf-GELU -> vision_proj (into LLM residual dim)
@@ -1098,6 +1853,19 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.mm_fc_w = try get(tl, mod.names.TN_MM_AUDIO_FC, .{W}, true);
             model.mm_fc_b = try get(tl, mod.names.TN_MM_AUDIO_FC, .{B}, true);
         },
+        // `PROJECTOR_TYPE_HIGGS_AUDIO` (mtmd-model.cpp:2581 @171527522)
+        .higgs_audio => {
+            model.conv1d_1_w = try get(tl, mod.names.TN_CONV1D, .{ ci(1), W }, true);
+            model.conv1d_1_b = try get(tl, mod.names.TN_CONV1D, .{ ci(1), B }, true);
+            model.conv1d_2_w = try get(tl, mod.names.TN_CONV1D, .{ ci(2), W }, true);
+            model.conv1d_2_b = try get(tl, mod.names.TN_CONV1D, .{ ci(2), B }, true);
+            model.downsample_conv_w = try get(tl, mod.names.TN_A_DOWNSAMPLE_CONV, .{W}, true);
+            model.downsample_conv_b = try get(tl, mod.names.TN_A_DOWNSAMPLE_CONV, .{B}, true);
+            model.mm_1_w = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(1), W }, true);
+            model.mm_1_b = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(1), B }, true);
+            model.mm_2_w = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(2), W }, true);
+            model.mm_2_b = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(2), B }, true);
+        },
         .qwen3a => {
             model.conv2d_1_w = try get(tl, mod.names.TN_CONV2D, .{ ci(1), W }, true);
             model.conv2d_1_b = try get(tl, mod.names.TN_CONV2D, .{ ci(1), B }, true);
@@ -1201,7 +1969,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.downsample_w = try get(tl, mod.names.TN_A_DOWNSAMPLE_CONV, .{W}, true);
             model.spk_proj_w = try get(tl, mod.names.TN_A_SPEAKER_PROJ, .{W}, true);
         },
-        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-model.cpp:2829 @b1b770d90)
+        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-model.cpp:3624 @171527522)
         .chatterbox_spkenc => {
             const cb = &model.cbx;
             cb.spk_conv1_w = try tl.getTensor("a.spk.head.conv1.weight", true);
@@ -1233,7 +2001,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 }
             }
         },
-        // `PROJECTOR_TYPE_CHATTERBOX` (mtmd-model.cpp:2574 @b1b770d90)
+        // `PROJECTOR_TYPE_CHATTERBOX` (mtmd-model.cpp:3356 @171527522)
         .chatterbox => try loadChatterbox(tl),
         .pockettts_gen => {
             const flow = &model.flow;
@@ -1323,6 +2091,52 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 mod.impl.logInf("%s: %zu predefined voices\n", .{ "load_tensors", model.gen_voices.count() });
             }
         },
+        // `PROJECTOR_TYPE_MOSHI` (mtmd-model.cpp:2839 @171527522)
+        .moshi => {
+            // streaming mimi encoder, its RVQ, then the backbone embeddings of the input codes
+            try tl.loadSeanet(&model.seanet, false);
+            model.downsample_w = try get(tl, mod.names.TN_A_DOWNSAMPLE_CONV, .{W}, true);
+            const c2w = &model.c2w;
+            c2w.quant_first_in_w = try get(tl, mod.names.TN_A_CODEC_VQ_FIRST_IN, .{W}, true);
+            c2w.quant_first_cb_w = try get(tl, mod.names.TN_A_CODEC_VQ_FIRST_CB, .{W}, true);
+            c2w.quant_rest_in_w = try get(tl, mod.names.TN_A_CODEC_VQ_REST_IN, .{W}, true);
+            c2w.quant_rest_cb_w = try get(tl, mod.names.TN_A_CODEC_VQ_REST_CB, .{W}, true);
+            model.mm_a_code_embd = try get(tl, mod.names.TN_MM_A_CODE_EMBD, .{W}, true);
+            if (model.mm_a_code_embd.?.ne[2] != c2w.quant_rest_cb_w.?.ne[2] + 1) {
+                return mod.clip.throwErr("%s: the input code embeddings do not match the codebooks\n", .{"load_tensors"});
+            }
+        },
+        // `PROJECTOR_TYPE_MOSHI_GEN` (mtmd-model.cpp:2854 @171527522)
+        .moshi_gen => {
+            // depformer, the generic loop above loaded the a.gen.code.blk.* tensors (per-step weights on dim 2)
+            model.gen_code_proj_in_w = try get(tl, mod.names.TN_A_GEN_CODE_PROJ_IN, .{W}, true);
+            model.gen_code_tok_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_TOK_EMBD, .{W}, true);
+            model.gen_code_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_EMBD, .{W}, true);
+            model.gen_code_head_w = try get(tl, mod.names.TN_A_GEN_CODE_HEAD, .{W}, true);
+            model.gen_code_out_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_OUT_EMBD, .{W}, true);
+            const n_q = model.gen_code_head_w.?.ne[2];
+            if (model.gen_code_embd_w.?.ne[2] != n_q - 1 or model.gen_code_out_embd_w.?.ne[2] != n_q or
+                model.gen_code_proj_in_w.?.ne[2] > n_q or n_q > mod.models.moshi.n_q_max)
+            {
+                return mod.clip.throwErr("%s: invalid depformer tensors\n", .{"load_tensors"});
+            }
+
+            // RVQ decode, then the mimi decoder
+            const c2w = &model.c2w;
+            c2w.quant_first_out_w = try get(tl, mod.names.TN_A_GEN_WAV_QUANT_FIRST_OUT, .{W}, true);
+            c2w.quant_first_cb_w = try get(tl, mod.names.TN_A_GEN_WAV_QUANT_FIRST_CB, .{W}, true);
+            c2w.quant_rest_out_w = try get(tl, mod.names.TN_A_GEN_WAV_QUANT_REST_OUT, .{W}, true);
+            c2w.quant_rest_cb_w = try get(tl, mod.names.TN_A_GEN_WAV_QUANT_REST_CB, .{W}, true);
+            try loadMimiDecoder(tl, mod.models.moshi.mimi_n_layer);
+        },
+        // `PROJECTOR_TYPE_YUE2_GEN` (mtmd-model.cpp:3105 @171527522)
+        .yue2_gen => try loadYue2Gen(tl),
+        // `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-model.cpp:3255 @171527522)
+        .minimax_music3_gen => try loadMusic3Gen(tl),
+        // `PROJECTOR_TYPE_VOXCPM2_GEN` (mtmd-model.cpp:3142 @171527522)
+        .voxcpm2_gen => try loadVoxcpm2Gen(tl),
+        // `PROJECTOR_TYPE_VOXCPM2_SPKENC` (mtmd-model.cpp:3228 @171527522)
+        .voxcpm2_spkenc => try loadVoxcpm2Spkenc(tl),
         .lfm3a_gen => {
             // must match the "tts" chat template, see conversion/lfm3.py
             // note for contributor: this is one-off fix, do not repeat this for future models
@@ -1398,6 +2212,42 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             // code2wav: RVQ codes -> raw PCM, lives in the same ctx as code_predictor
             try loadCode2wav(tl, true);
         },
+        // `PROJECTOR_TYPE_FISH_S2_SPKENC` (mtmd-model.cpp:2697 @171527522)
+        .fish_s2_spkenc => try loadFishS2Spkenc(tl),
+        // `PROJECTOR_TYPE_ZONOS3_GEN` (mtmd-model.cpp:2993 @171527522)
+        .zonos3_gen => try loadZonos3Gen(tl),
+        // `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-model.cpp:3342 @171527522)
+        .fish_s2_gen => {
+            // generic a.gen.code.blk.* tensors are loaded by the loop above
+            model.gen_code_tok_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_TOK_EMBD, .{W}, true); // fast AR input
+            model.gen_code_head_w = try get(tl, mod.names.TN_A_GEN_CODE_HEAD, .{W}, true); // fast AR head, residual codebooks
+            model.gen_code_norm_w = try get(tl, mod.names.TN_A_GEN_CODE_NORM, .{W}, true);
+            model.gen_code_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_EMBD, .{W}, true); // merged 3D, backbone input tables
+            model.gen_code_out_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_OUT_EMBD, .{W}, true); // backbone rows of the semantic band
+            try loadCode2wav(tl, false);
+            // the graph reads model.layers[0]
+            if (hparams.n_layer < 1) {
+                return mod.clip.throwErr("%s: fish_s2_gen has no fast AR layer\n", .{func});
+            }
+        },
+        // `PROJECTOR_TYPE_ZONOS3_SPKENC` (mtmd-model.cpp:3611 @171527522)
+        .zonos3_spkenc => {
+            // the graph reads the tensors by name
+            const ctx_gguf = tl.loader.ctx_gguf;
+            var i: i64 = 0;
+            while (i < llama.impl.llama_c.gguf_get_n_tensors(ctx_gguf)) : (i += 1) {
+                const name = llama.impl.llama_c.gguf_get_tensor_name(ctx_gguf, i);
+                if (std.mem.startsWith(u8, std.mem.span(name), "a.spk.")) {
+                    const t = try tl.getTensor(name, true);
+                    const gop = try model.zonos3_spk.getOrPut(std.heap.c_allocator, std.mem.span(name));
+                    if (!gop.found_existing) gop.key_ptr.* = try std.heap.c_allocator.dupe(u8, std.mem.span(name));
+                    gop.value_ptr.* = t;
+                }
+            }
+            if (!model.zonos3_spk.contains("a.spk.proj.weight") or !model.zonos3_spk.contains("a.spk.linear.weight")) {
+                return mod.clip.throwErr("%s: zonos3: missing speaker encoder tensors\n", .{func});
+            }
+        },
         .drama3_gen => {
             // generic a.gen.code.blk.* tensors are loaded by the loop above
             try resizeList(mod.model.Drama3Layer, &model.drama3_layers, @intCast(hparams.n_layer));
@@ -1439,6 +2289,9 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 b.gamma = try get(tl, mod.names.TN_A_GEN_WAV_UP_GAMMA, .{il}, true);
             }
         },
+        // `PROJECTOR_TYPE_KOKORO`, `PROJECTOR_TYPE_TINY_VOCA` (mtmd-model.cpp:3689, 3704 @171527522)
+        .kokoro => try loadKokoro(tl),
+        .tiny_voca => try loadTinyVoca(tl),
         .voxtral, .voxtral_rt => {
             model.conv1d_1_w = try get(tl, mod.names.TN_CONV1D, .{ ci(1), W }, true);
             model.conv1d_1_b = try get(tl, mod.names.TN_CONV1D, .{ ci(1), B }, true);
@@ -1514,9 +2367,22 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.image_newline = try tl.getTensor(mod.names.TN_IMAGE_NEWLINE, true);
             model.view_seperator = try tl.getTensor(mod.names.TN_IMAGE_SEPERATOR, false);
             // the position embedding is resampled on the host as F32
-            if (model.position_embeddings == null or model.position_embeddings.?.type != llama.impl.llama_c.GGML_TYPE_F32) {
+            if (model.position_embeddings == null or model.position_embeddings.?.type != llama.impl.llama_c.GGML_TYPE_F32 or !llama.impl.llama_c.ggml_is_matrix(model.position_embeddings) or model.position_embeddings.?.ne[0] != hparams.n_embd) {
                 var pb: [256]u8 = undefined;
-                return mod.clip.throwErr("%s: HunyuanVL requires an F32 %s\n", .{ func, mod.clip.fmtKey(&pb, mod.names.TN_POS_EMBD, prefix) });
+                return mod.clip.throwErr("%s: HunyuanVL requires a 2D F32 %s\n", .{ func, mod.clip.fmtKey(&pb, mod.names.TN_POS_EMBD, prefix) });
+            }
+        },
+        // `PROJECTOR_TYPE_HY_V4_FLASH` (mtmd-model.cpp:3909 @171527522)
+        .hy_v4_flash => {
+            model.mm_0_w = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(0), W }, true);
+            model.mm_0_b = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(0), B }, true);
+            model.mm_1_w = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(2), W }, true);
+            model.mm_1_b = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(2), B }, true);
+            model.mm_pre_norm_w = try get(tl, mod.names.TN_MM_PRE_NORM, .{W}, true);
+            model.image_newline = try tl.getTensor(mod.names.TN_IMAGE_NEWLINE, true);
+            if (model.position_embeddings == null or model.position_embeddings.?.type != llama.impl.llama_c.GGML_TYPE_F32 or !llama.impl.llama_c.ggml_is_matrix(model.position_embeddings) or mod.graph.ne(model.position_embeddings, 0) != hparams.n_embd) {
+                var pb: [256]u8 = undefined;
+                return mod.clip.throwErr("%s: %s requires a 2D F32 %s\n", .{ func, @as([*:0]const u8, if (mod.names.projectorTypeName(model.proj_type)) |n| n.ptr else ""), mod.clip.fmtKey(&pb, mod.names.TN_POS_EMBD, prefix) });
             }
         },
         .janus_pro => {
@@ -1948,7 +2814,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 try loadQfLayer(tl, &b.qf_proj_layers.items[0], prefix, bid);
             }
         },
-        else => mod.impl.ggmlAssert(false, "mtmd-model.cpp", 3511, "false && \"unknown projector type\""),
+        else => mod.impl.ggmlAssert(false, "mtmd-model.cpp", 4425, "false && \"unknown projector type\""),
     }
 }
 
@@ -1990,7 +2856,7 @@ inline fn neI(t: mod.graph.T, i: usize) c_int {
     return @truncate(mod.graph.ne(t, i));
 }
 
-/// Ports `n_mmproj_embd` (mtmd-model.cpp:4223 @b1b770d90), a member of
+/// Ports `n_mmproj_embd` (mtmd-model.cpp:5195 @171527522), a member of
 /// `mtmd_model`: the embedding size of the projector's output, which must
 /// be the text model's.
 pub fn nMmprojEmbd(m: *const mod.model.Model) c_int {
@@ -2003,9 +2869,9 @@ pub fn nMmprojEmbd(m: *const mod.model.Model) c_int {
         .minicpmv4_6, .minicpmv4_7, .minicpm_ocr_1_0 => neI(m.mm_ffn_down_w, 1),
         .glm_edge => neI(m.mm_model_mlp_3_w, 1),
         .minimax_m3 => neI(m.mm_merger_fc2_b, 0),
-        .muse_glimmer => neI(m.mm_2_w, 1),
+        .muse_glimmer, .inkling2v => neI(m.mm_2_w, 1),
         .qwen2vl, .qwen25vl, .magevl, .lfm3vl, .exaone4_5, .janus_pro, .youtuvl => neI(m.mm_1_b, 0),
-        .sensenova_u1, .soprano => m.hparams.projection_dim,
+        .sensenova_u1, .soprano, .kokoro, .tiny_voca => m.hparams.projection_dim,
         // main path + deepstack paths
         .qwen3vl => @truncate(mod.graph.ne(m.mm_1_b, 0) * (1 + @as(i64, m.n_deepstack_layers))),
         .ling3vl => neI(m.mm_1_b, 0),
@@ -2014,15 +2880,17 @@ pub fn nMmprojEmbd(m: *const mod.model.Model) c_int {
         .gemma3, .gemma3nv => neI(m.mm_input_proj_w, 0),
         .gemma4v, .gemma4uv, .gemma4a, .gemma4ua => neI(m.mm_input_proj_w, 1),
         .idefics3, .muse_spark_audio => neI(m.mm_fc_w, 1),
+        .vibevoice_asr => neI(m.mm_1_w, 1),
         .ultravox, .voxtral, .voxtral_rt, .music_flamingo => neI(m.mm_2_w, 1),
         .meralion => neI(m.mm_3_w, 1), // out_proj output dim
         .internvl, .nemotron_v2_vl, .nemotron_omni => neI(m.mm_3_w, 1),
         .llama4 => neI(m.mm_model_proj, 1),
         .qwen2a, .nemotron_transcribe => neI(m.mm_fc_w, 1),
-        .qwen3a => neI(m.mm_2_w, 1),
+        .qwen3a, .higgs_audio => neI(m.mm_2_w, 1),
         .glma, .lfm2, .d1omni_v, .kimivl, .paddleocr, .kimik25, .yasa2, .deepseek4v, .deepseek41v, .cohere2v => neI(m.mm_2_w, 1),
         .kimik31 => neI(m.mm_2_w, 1),
         .hunyuanvl => neI(m.mm_model_proj, 1),
+        .hy_v4_flash => neI(m.mm_1_w, 3),
         .cogvlm => neI(m.mm_4h_to_h_w, 1),
         .deepseekocr, .deepseekocr2 => neI(m.mm_fc_w, 1),
         .lfm2a => neI(m.position_embeddings, 0),
@@ -2033,9 +2901,17 @@ pub fn nMmprojEmbd(m: *const mod.model.Model) c_int {
         .glm4v, .glm5v => neI(m.mm_ffn_down_w, 1),
         .mimo_audio => neI(m.mm_2_w, 1),
         .qwen3tts_spkenc => neI(m.mm_fc_w, 2),
-        .qwen3tts_gen, .drama3_gen, .lfm3a_gen => neI(m.gen_code_out_embd_w, 0),
+        .qwen3tts_gen, .drama3_gen, .lfm3a_gen, .zonos3_gen, .fish_s2_gen, .fish_s2_spkenc => neI(m.gen_code_out_embd_w, 0),
+        .zonos3_spkenc => neI(m.zonos3_spk.get("a.spk.proj.weight") orelse mod.impl.abortUncaught("std::out_of_range", "map::at:  key not found"), 1),
         .pockettts_spkenc => neI(m.spk_proj_w, 1),
         .pockettts_gen => neI(m.gen_input_lin_w, 1),
+        .yue2_gen => neI(m.yue2.inp_w, 1),
+        .minimax_music3_gen => neI(m.gen_code_out_embd_w, 0),
+        .voxcpm2_gen => neI(m.voxcpm2.enc_to_lm_w, 1),
+        // the rows come from LocEnc of the gen model, see voxcpm2_ref_encode()
+        .voxcpm2_spkenc => m.hparams.projection_dim,
+        .moshi => neI(m.mm_a_code_embd, 0),
+        .moshi_gen => neI(m.gen_code_out_embd_w, 0),
         // talker conditioning rows, the speaker projection carries their width
         .chatterbox_spkenc => neI(m.cbx_tensors.get("a.cenc.spkr_enc.weight") orelse
             mod.impl.abortUncaught("std::out_of_range", "unordered_map::at: key not found"), 1),
@@ -2043,7 +2919,7 @@ pub fn nMmprojEmbd(m: *const mod.model.Model) c_int {
         .chatterbox => neI(m.cbx_tensors.get("a.gen.code.out_embd.weight") orelse
             mod.impl.abortUncaught("std::out_of_range", "map::at:  key not found"), 0),
         .parakeet => neI(m.mm_1_w, 1),
-        else => mod.impl.abort("mtmd-model.cpp", 4353, "Unknown projector type"),
+        else => mod.impl.abort("mtmd-model.cpp", 5351, "Unknown projector type"),
     };
 }
 

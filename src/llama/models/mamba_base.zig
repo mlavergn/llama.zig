@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/mamba-base.cpp` at v1.0.0
-//! (`b1b770d90`): every member of `llm_build_mamba_base`.
+//! Ported from `llama.cpp/src/models/mamba-base.cpp` at v1.1.0
+//! (`171527522`): every member of `llm_build_mamba_base`.
 //!
 //! The C++ makes these members of a subclass of `llm_graph_context`; here
 //! they are functions over the builder.
@@ -49,7 +49,7 @@ pub const SsmRows = struct {
 };
 
 /// Ports `llm_build_mamba_base`'s `build_mamba_layer` (models/mamba-base.cpp:9
-/// @b1b770d90): a Mamba-1 block over the recurrent states.
+/// @171527522): a Mamba-1 block over the recurrent states.
 ///
 /// Return: `{n_embd, n_tokens}`.
 pub fn buildMambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, model: *const llama.model.Model, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -168,7 +168,7 @@ pub fn buildMambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.In
 }
 
 /// Ports `llm_build_mamba_base`'s `build_mamba2_layer` (models/mamba-base.cpp:152
-/// @b1b770d90): a Mamba-2 block over the recurrent states, with rollback
+/// @171527522): a Mamba-2 block over the recurrent states, with rollback
 /// snapshots when the context keeps them.
 ///
 /// Return: `{n_embd, n_tokens}`.

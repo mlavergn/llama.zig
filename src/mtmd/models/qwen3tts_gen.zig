@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/qwen3tts-gen.cpp` at v1.0.0
-//! (`b1b770d90`), and the `PROJECTOR_TYPE_QWEN3TTS_GEN` arm of
+//! Ports `llama.cpp/tools/mtmd/models/qwen3tts-gen.cpp` at v1.1.0
+//! (`171527522`), and the `PROJECTOR_TYPE_QWEN3TTS_GEN` arm of
 //! `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each
 //! declaration names what it ports and the line it began at.
 //!
@@ -32,7 +32,7 @@ fn mapAt(m: *const std.StringHashMapUnmanaged(mtmd.graph.T), key: []const u8) mt
     return m.get(key) orelse mtmd.impl.abortUncaught("std::out_of_range", "map::at:  key not found");
 }
 
-/// Ports `code_gen` (mtmd/models/models.h:371 @b1b770d90), nested in
+/// Ports `code_gen` (mtmd/models/models.h:467 @171527522), nested in
 /// `mtmd_graph_qwen3tts_gen`: the
 /// MTP-style code predictor, one token per codebook.
 pub const CodeGen = struct {
@@ -40,7 +40,7 @@ pub const CodeGen = struct {
     top_k: c_int,
     top_p: f32,
 
-    /// Ports `do_sampling` (qwen3tts-gen.cpp:6 @b1b770d90), a member of
+    /// Ports `do_sampling` (qwen3tts-gen.cpp:6 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code_gen`: top-k, top-p, then a random draw,
     /// all on the device.
     pub fn doSampling(self: *const CodeGen, logits_in: mtmd.graph.T, inp_rand: mtmd.graph.T) mtmd.graph.T {
@@ -109,7 +109,7 @@ pub const CodeGen = struct {
         return llama.impl.llama_c.ggml_reshape_1d(ctx0, llama.impl.llama_c.ggml_get_rows(ctx0, a2d, idx), mtmd.graph.ne(idx, 0));
     }
 
-    /// Ports `cache_set` (qwen3tts-gen.cpp:71 @b1b770d90), a member of
+    /// Ports `cache_set` (qwen3tts-gen.cpp:71 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code_gen`: a new cache with row `row_idx`
     /// set to `value`.
     pub fn cacheSet(self: *const CodeGen, cache: mtmd.graph.T, row_idx: c_int, value: mtmd.graph.T) mtmd.graph.T {
@@ -138,18 +138,18 @@ pub const CodeGen = struct {
         return result;
     }
 
-    /// Ports `const_i32` (qwen3tts-gen.cpp:98 @b1b770d90), a member of
+    /// Ports `const_i32` (qwen3tts-gen.cpp:98 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code_gen`: a constant with no host upload.
-    fn constI32(self: *const CodeGen, anchor: mtmd.graph.T, value: f32) mtmd.graph.T {
+    pub fn constI32(self: *const CodeGen, anchor: mtmd.graph.T, value: f32) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         var v = llama.impl.llama_c.ggml_view_1d(ctx0, anchor, 1, 0);
         if (v.*.type != llama.impl.llama_c.GGML_TYPE_F32) v = llama.impl.llama_c.ggml_cast(ctx0, v, llama.impl.llama_c.GGML_TYPE_F32);
         return llama.impl.llama_c.ggml_cast(ctx0, llama.impl.llama_c.ggml_scale_bias(ctx0, v, 0.0, value), llama.impl.llama_c.GGML_TYPE_I32);
     }
 
-    /// Ports `causal_mask_row` (qwen3tts-gen.cpp:107 @b1b770d90), a member of
+    /// Ports `causal_mask_row` (qwen3tts-gen.cpp:107 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code_gen`.
-    fn causalMaskRow(self: *const CodeGen, n_kv_pad: i64, pos: c_int) mtmd.graph.T {
+    pub fn causalMaskRow(self: *const CodeGen, n_kv_pad: i64, pos: c_int) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const ones = llama.impl.llama_c.ggml_fill(ctx0, llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, n_kv_pad, n_kv_pad), 1.0);
         const keep = llama.impl.llama_c.ggml_tri(ctx0, ones, llama.impl.llama_c.GGML_TRI_TYPE_LOWER_DIAG);
@@ -160,7 +160,7 @@ pub const CodeGen = struct {
         return mask;
     }
 
-    /// Ports `project_in` (qwen3tts-gen.cpp:120 @b1b770d90), a member of
+    /// Ports `project_in` (qwen3tts-gen.cpp:120 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code_gen`: talker hidden size to predictor
     /// hidden size.
     fn projectIn(self: *const CodeGen, cur_in: mtmd.graph.T) mtmd.graph.T {
@@ -171,10 +171,10 @@ pub const CodeGen = struct {
         return cur;
     }
 
-    /// Ports `layer_forward` (qwen3tts-gen.cpp:132 @b1b770d90), a member of
+    /// Ports `layer_forward` (qwen3tts-gen.cpp:132 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code_gen`: one layer at position `pos`,
     /// writing k/v into the caches at row `pos`.
-    fn layerForward(self: *const CodeGen, cur_in: mtmd.graph.T, layer: *const mtmd.model.Layer, inp_pos: mtmd.graph.T, kq_mask: mtmd.graph.T, k_cache_layer: *mtmd.graph.T, v_cache_layer: *mtmd.graph.T, n_kv_pad: i64, pos: c_int, il: c_int) mtmd.graph.T {
+    pub fn layerForward(self: *const CodeGen, cur_in: mtmd.graph.T, layer: *const mtmd.model.Layer, inp_pos: mtmd.graph.T, kq_mask: mtmd.graph.T, k_cache_layer: *mtmd.graph.T, v_cache_layer: *mtmd.graph.T, n_kv_pad: i64, pos: c_int, il: c_int) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const hparams = self.g.hparams;
         const n_head = hparams.n_head;
@@ -194,10 +194,13 @@ pub const CodeGen = struct {
         q = llama.impl.llama_c.ggml_reshape_3d(ctx0, q, d_head, n_head, 1);
         k = llama.impl.llama_c.ggml_reshape_3d(ctx0, k, d_head, n_head_kv, 1);
 
-        q = llama.impl.llama_c.ggml_rms_norm(ctx0, q, hparams.eps);
-        q = llama.impl.llama_c.ggml_mul(ctx0, q, layer.q_norm);
-        k = llama.impl.llama_c.ggml_rms_norm(ctx0, k, hparams.eps);
-        k = llama.impl.llama_c.ggml_mul(ctx0, k, layer.k_norm);
+        // fish_s2 fast AR has no qk norm
+        if (layer.q_norm != null) {
+            q = llama.impl.llama_c.ggml_rms_norm(ctx0, q, hparams.eps);
+            q = llama.impl.llama_c.ggml_mul(ctx0, q, layer.q_norm);
+            k = llama.impl.llama_c.ggml_rms_norm(ctx0, k, hparams.eps);
+            k = llama.impl.llama_c.ggml_mul(ctx0, k, layer.k_norm);
+        }
 
         q = llama.impl.llama_c.ggml_rope_ext(ctx0, q, inp_pos, null, @intCast(d_head), llama.impl.llama_c.GGML_ROPE_TYPE_NEOX, 0, hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
         k = llama.impl.llama_c.ggml_rope_ext(ctx0, k, inp_pos, null, @intCast(d_head), llama.impl.llama_c.GGML_ROPE_TYPE_NEOX, 0, hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
@@ -227,7 +230,7 @@ pub const CodeGen = struct {
         return cur;
     }
 
-    /// Ports `prefill` (qwen3tts-gen.cpp:195 @b1b770d90), a member of
+    /// Ports `prefill` (qwen3tts-gen.cpp:198 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code_gen`: position 0 seeds the cache from
     /// the hidden state; position 1 embeds code0 and samples codebook 1.
     fn prefill(self: *const CodeGen, k_cache: []mtmd.graph.T, v_cache: []mtmd.graph.T, out_code_cache: *mtmd.graph.T, h_state: mtmd.graph.T, code0_embd: mtmd.graph.T, inp_rand: mtmd.graph.T) void {
@@ -266,7 +269,7 @@ pub const CodeGen = struct {
         }
     }
 
-    /// Ports `step` (qwen3tts-gen.cpp:240 @b1b770d90), a member of
+    /// Ports `step` (qwen3tts-gen.cpp:243 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code_gen`: one decode step of the code
     /// predictor, `step_idx` in [1, n_acoustic - 1].
     fn step(self: *const CodeGen, k_cache: []mtmd.graph.T, v_cache: []mtmd.graph.T, out_code_cache: mtmd.graph.T, inp_rand: mtmd.graph.T, step_idx: c_int) mtmd.graph.T {
@@ -274,9 +277,9 @@ pub const CodeGen = struct {
         const model = self.g.model;
         const hparams = self.g.hparams;
         const n_acoustic = mtmd.graph.ne(model.gen_code_head_w, 2);
-        mtmd.impl.ggmlAssert(step_idx >= 1 and step_idx < n_acoustic, "qwen3tts-gen.cpp", 247, "step_idx >= 1 && step_idx < n_acoustic");
-        mtmd.impl.ggmlAssert(k_cache.len == model.layers.items.len, "qwen3tts-gen.cpp", 248, "k_cache.size() == model.layers.size()");
-        mtmd.impl.ggmlAssert(v_cache.len == model.layers.items.len, "qwen3tts-gen.cpp", 249, "v_cache.size() == model.layers.size()");
+        mtmd.impl.ggmlAssert(step_idx >= 1 and step_idx < n_acoustic, "qwen3tts-gen.cpp", 250, "step_idx >= 1 && step_idx < n_acoustic");
+        mtmd.impl.ggmlAssert(k_cache.len == model.layers.items.len, "qwen3tts-gen.cpp", 251, "k_cache.size() == model.layers.size()");
+        mtmd.impl.ggmlAssert(v_cache.len == model.layers.items.len, "qwen3tts-gen.cpp", 252, "v_cache.size() == model.layers.size()");
 
         const n_kv_pad = mtmd.graph.ne(k_cache[0], 1);
         const pos = step_idx + 1; // new cache row and RoPE position
@@ -320,10 +323,10 @@ pub const CodeGen = struct {
 /// One `state_out` entry: a slot name and the tensor holding its new state.
 pub const StateOut = struct { name: [:0]const u8, t: mtmd.graph.T };
 
-/// `DAC_DILATIONS` (qwen3tts-gen.cpp:588 @b1b770d90).
+/// `DAC_DILATIONS` (qwen3tts-gen.cpp:591 @171527522).
 pub const dac_dilations = [3]c_int{ 1, 3, 9 };
 
-/// Ports `code2wav` (mtmd/models/models.h:416 @b1b770d90), nested in
+/// Ports `code2wav` (mtmd/models/models.h:512 @171527522), nested in
 /// `mtmd_graph_qwen3tts_gen`: RVQ
 /// codes to raw PCM (quantizer, pre_conv, pre_transformer, upsample, DAC).
 pub const Code2Wav = struct {
@@ -332,7 +335,7 @@ pub const Code2Wav = struct {
     arena: std.mem.Allocator,
     state_in: std.StringHashMapUnmanaged(mtmd.graph.T) = .empty,
     state_out: std.ArrayList(StateOut) = .empty,
-    /// Ports `gelu_erf` (mtmd/models/models.h:437 @b1b770d90). drama3: erf
+    /// Ports `gelu_erf` (mtmd/models/models.h:534 @171527522). drama3: erf
     /// GELU in ConvNeXt, not the tanh approximation.
     gelu_erf: bool = false,
 
@@ -340,7 +343,7 @@ pub const Code2Wav = struct {
         self.state_out.append(self.arena, .{ .name = name, .t = t }) catch mtmd.impl.abort("qwen3tts-gen.cpp", 0, "out of memory");
     }
 
-    /// Ports `causal_conv1d` (qwen3tts-gen.cpp:293 @b1b770d90), a member of
+    /// Ports `causal_conv1d` (qwen3tts-gen.cpp:296 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code2wav`: stride 1, prepending the
     /// persisted left context instead of zero padding.
     pub fn causalConv1d(self: *Code2Wav, x: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, dilation: c_int, state_name: [:0]const u8) mtmd.graph.T {
@@ -363,19 +366,21 @@ pub const Code2Wav = struct {
         return y;
     }
 
-    /// Ports `causal_conv1d_dw` (qwen3tts-gen.cpp:317 @b1b770d90), a member
-    /// of `mtmd_graph_qwen3tts_gen::code2wav`.
-    fn causalConv1dDw(self: *Code2Wav, x: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, state_name: [:0]const u8) mtmd.graph.T {
+    /// Ports `causal_conv1d_dw` (qwen3tts-gen.cpp:320 @171527522), a member
+    /// of `mtmd_graph_qwen3tts_gen::code2wav`: causal depthwise conv1d,
+    /// stride 1, kernel from w's shape; x `[T, C]`, w `[K, 1, C]`, returns
+    /// `[T, C]`. See `causalConv1d` for the state contract.
+    pub fn causalConv1dDw(self: *Code2Wav, x: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, state_name: [:0]const u8, dilation: c_int) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const K: c_int = @intCast(mtmd.graph.ne(w, 0));
-        const pad = K - 1;
+        const pad = (K - 1) * dilation;
 
         var x_full = x;
         if (pad > 0) {
             const left = mapAt(&self.state_in, state_name); // [pad, C]
             x_full = llama.impl.llama_c.ggml_concat(ctx0, left, x, 0);
         }
-        var y = llama.impl.llama_c.ggml_conv_1d_dw(ctx0, w, x_full, 1, 0, 1); // [T, C, 1]
+        var y = llama.impl.llama_c.ggml_conv_1d_dw(ctx0, w, x_full, 1, 0, dilation); // [T, C, 1]
         y = llama.impl.llama_c.ggml_reshape_2d(ctx0, y, mtmd.graph.ne(y, 0), mtmd.graph.ne(y, 1));
         if (b != null) y = llama.impl.llama_c.ggml_add(ctx0, y, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
         if (pad > 0) {
@@ -385,7 +390,7 @@ pub const Code2Wav = struct {
         return y;
     }
 
-    /// Ports `causal_conv_transpose1d` (qwen3tts-gen.cpp:341 @b1b770d90), a
+    /// Ports `causal_conv_transpose1d` (qwen3tts-gen.cpp:344 @171527522), a
     /// member of `mtmd_graph_qwen3tts_gen::code2wav`: the (kernel - stride)
     /// overlap tail is kept as state for the next call.
     pub fn causalConvTranspose1d(self: *Code2Wav, x: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, stride: c_int, state_name: [:0]const u8) mtmd.graph.T {
@@ -419,7 +424,7 @@ pub const Code2Wav = struct {
         return out;
     }
 
-    /// Ports `snake` (qwen3tts-gen.cpp:375 @b1b770d90), a member of
+    /// Ports `snake` (qwen3tts-gen.cpp:378 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code2wav`: SnakeBeta, `x + sin(alpha*x)^2 *
     /// inv_beta`.
     pub fn snake(self: *const Code2Wav, x: mtmd.graph.T, alpha: mtmd.graph.T, beta: mtmd.graph.T) mtmd.graph.T {
@@ -437,7 +442,7 @@ pub const Code2Wav = struct {
         return llama.impl.llama_c.ggml_add(ctx0, x, s);
     }
 
-    /// Ports `quant_decode` (qwen3tts-gen.cpp:391 @b1b770d90), a member of
+    /// Ports `quant_decode` (qwen3tts-gen.cpp:394 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code2wav`: T frames of 16 codes to
     /// `[512, T]`.
     fn quantDecode(self: *const Code2Wav, inp_codes: mtmd.graph.T) mtmd.graph.T {
@@ -470,18 +475,18 @@ pub const Code2Wav = struct {
         return llama.impl.llama_c.ggml_view_1d(ctx0, inp_codes, Tn, @as(usize, @intCast(g)) * mtmd.graph.nb(inp_codes, 1));
     }
 
-    /// Ports `tfm_layer_forward` (qwen3tts-gen.cpp:421 @b1b770d90), a member
+    /// Ports `tfm_layer_forward` (qwen3tts-gen.cpp:424 @171527522), a member
     /// of `mtmd_graph_qwen3tts_gen::code2wav`: one pre_transformer layer over
-    /// a batch of N = sliding_window new frames, attending over the (W-1)
-    /// frames kept from the last batch.
-    pub fn tfmLayerForward(self: *Code2Wav, cur_in: mtmd.graph.T, layer: *const mtmd.model.Layer, il: c_int) mtmd.graph.T {
+    /// a batch of N new frames, attending over the (W-1) frames kept from the
+    /// last batch; `window` is W, or 0 for `wav_tfm_swa` (code2wav: == N).
+    pub fn tfmLayerForward(self: *Code2Wav, cur_in: mtmd.graph.T, layer: *const mtmd.model.Layer, il: c_int, window: i64) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const hparams = self.g.hparams;
         const n_head = hparams.wav_tfm_n_head;
         const n_head_kv = hparams.wav_tfm_n_head_kv;
         const d_head = @divTrunc(mtmd.graph.ne(layer.q_w, 1), n_head);
         const kq_scale = 1.0 / stdlib.libm.sqrtfInt(d_head);
-        const W: i64 = hparams.wav_tfm_swa; // == N, frames per batch
+        const W: i64 = if (window > 0) window else hparams.wav_tfm_swa; // code2wav: == N, frames per batch
         const N = mtmd.graph.ne(cur_in, 1);
         const prefix = W - 1;
         const total_kv = prefix + N;
@@ -561,14 +566,14 @@ pub const Code2Wav = struct {
         return cur;
     }
 
-    /// Ports `convnext_block` (qwen3tts-gen.cpp:518 @b1b770d90), a member of
+    /// Ports `convnext_block` (qwen3tts-gen.cpp:521 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code2wav`: dwconv, LayerNorm, pwconv1, GELU,
     /// pwconv2, layer scale, residual.
     pub fn convnextBlock(self: *Code2Wav, x: mtmd.graph.T, blk: *const mtmd.model.Code2Wav.UpsampleBlock, state_prefix: [:0]const u8) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const residual = x;
 
-        const h = self.causalConv1dDw(x, blk.dwconv_w, blk.dwconv_b, fmtName(self.arena, "%s_dwconv", .{state_prefix.ptr})); // [T, C]
+        const h = self.causalConv1dDw(x, blk.dwconv_w, blk.dwconv_b, fmtName(self.arena, "%s_dwconv", .{state_prefix.ptr}), 1); // [T, C]
         var hc = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, h)); // [C, T]
 
         hc = llama.impl.llama_c.ggml_norm(ctx0, hc, 1e-6);
@@ -586,7 +591,7 @@ pub const Code2Wav = struct {
         return llama.impl.llama_c.ggml_add(ctx0, residual, g_t);
     }
 
-    /// Ports `dac_res_unit` (qwen3tts-gen.cpp:541 @b1b770d90), a member of
+    /// Ports `dac_res_unit` (qwen3tts-gen.cpp:544 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code2wav`.
     pub fn dacResUnit(self: *Code2Wav, x: mtmd.graph.T, res: *const mtmd.model.Code2Wav.DacRes, dilation: c_int, state_name: [:0]const u8) mtmd.graph.T {
         const residual = x;
@@ -597,7 +602,7 @@ pub const Code2Wav = struct {
         return llama.impl.llama_c.ggml_add(self.g.ctx0, residual, h);
     }
 
-    /// Ports `decode` (qwen3tts-gen.cpp:551 @b1b770d90), a member of
+    /// Ports `decode` (qwen3tts-gen.cpp:554 @171527522), a member of
     /// `mtmd_graph_qwen3tts_gen::code2wav`: a batch of N = sliding_window
     /// frames of codes to PCM.
     fn decode(self: *Code2Wav, inp_codes: mtmd.graph.T) mtmd.graph.T {
@@ -620,7 +625,7 @@ pub const Code2Wav = struct {
 
         var il: c_int = 0;
         while (il < hparams.wav_tfm_n_layer) : (il += 1) {
-            cur = self.tfmLayerForward(cur, &c2w.tfm_layers.items[@intCast(il)], il);
+            cur = self.tfmLayerForward(cur, &c2w.tfm_layers.items[@intCast(il)], il, 0);
         }
 
         cur = llama.impl.llama_c.ggml_rms_norm(ctx0, cur, hparams.wav_tfm_eps);
@@ -662,9 +667,102 @@ pub const Code2Wav = struct {
     }
 };
 
-/// Ports `list_c2w_state_slots` (qwen3tts-gen.cpp:616 @b1b770d90): the
+/// Ports `list_c2w_state_slots` (qwen3tts-gen.cpp:619 @171527522): the
 /// position counter, K/V per pre_transformer layer, and the left context or
 /// tail of each stateful conv. The caller frees the slice with
+/// Ports `nearest_code` (qwen3tts-gen.cpp:668 @171527522), a static member
+/// of `mtmd_graph_qwen3tts_gen`: x `[dim, T]`, codebook `[dim, n_entries]`
+/// to `[T]`, the index of the nearest entry; argmin |x - e|^2 = argmax
+/// 2 x.e - |e|^2.
+pub fn nearestCode(ctx0: ?*llama.impl.llama_c.ggml_context, x: mtmd.graph.T, codebook: mtmd.graph.T) mtmd.graph.T {
+    const dots = llama.impl.llama_c.ggml_mul_mat(ctx0, codebook, x); // [n_entries, T]
+    var norms = llama.impl.llama_c.ggml_sum_rows(ctx0, llama.impl.llama_c.ggml_sqr(ctx0, codebook)); // [1, n_entries]
+    norms = llama.impl.llama_c.ggml_reshape_2d(ctx0, norms, mtmd.graph.ne(norms, 1), 1); // [n_entries, 1]
+    return llama.impl.llama_c.ggml_argmax(ctx0, llama.impl.llama_c.ggml_sub(ctx0, llama.impl.llama_c.ggml_scale(ctx0, dots, 2.0), norms));
+}
+
+/// Ports `rvq_encode` (qwen3tts-gen.cpp:676 @171527522), a static member of
+/// `mtmd_graph_qwen3tts_gen`: split RVQ (mimi), the first codebook on
+/// `x_first`, the residual ones on `x_rest`, `cb_rest` stacked on dim 2.
+/// Also used by the moshi encoder.
+///
+/// Parameters: `arena` owns the returned slice; `x_first`, `x_rest` `[dim, T]`.
+/// Return: one `[T]` code tensor per codebook.
+pub fn rvqEncode(arena: std.mem.Allocator, ctx0: ?*llama.impl.llama_c.ggml_context, x_first: mtmd.graph.T, cb_first: mtmd.graph.T, x_rest: mtmd.graph.T, cb_rest: mtmd.graph.T) mtmd.clip.Error![]mtmd.graph.T {
+    var codes: std.ArrayList(mtmd.graph.T) = .empty;
+    try codes.append(arena, nearestCode(ctx0, x_first, cb_first));
+
+    const n_rest = mtmd.graph.ne(cb_rest, 2);
+    var residual = x_rest;
+    var i: i64 = 0;
+    while (i < n_rest) : (i += 1) {
+        const codebook = llama.impl.llama_c.ggml_view_2d(ctx0, cb_rest, mtmd.graph.ne(cb_rest, 0), mtmd.graph.ne(cb_rest, 1), mtmd.graph.nb(cb_rest, 1), @as(usize, @intCast(i)) * mtmd.graph.nb(cb_rest, 2));
+        const code = nearestCode(ctx0, residual, codebook);
+        try codes.append(arena, code);
+        if (i + 1 < n_rest) {
+            residual = llama.impl.llama_c.ggml_sub(ctx0, residual, llama.impl.llama_c.ggml_get_rows(ctx0, codebook, code));
+        }
+    }
+    return codes.items;
+}
+
+/// `ref_enc_n_head`, `ref_enc_eps`, `ref_enc_rope_theta` (mtmd/models/models.h:452, 453, 454
+/// @171527522), members of `mtmd_graph_qwen3tts_gen`: the reference encoder
+/// transformer, see encoder_config in speech_tokenizer/config.json.
+pub const ref_enc_n_head: c_int = 8;
+pub const ref_enc_eps: f32 = 1e-5;
+pub const ref_enc_rope_theta: f32 = 10000.0;
+
+/// Ports `build_ref_encoder` (qwen3tts-gen.cpp:695 @171527522), a member of
+/// `mtmd_graph_qwen3tts_gen`: the mimi encoder of the speech tokenizer, then
+/// its RVQ (one semantic codebook and n_acoustic acoustic ones); outputs the
+/// codes and their talker input rows.
+fn buildRefEncoder(g: *mtmd.graph.Graph, arena: std.mem.Allocator) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+    const ctx0 = g.ctx0;
+    const model = g.model;
+    // the waveform comes in as a single-row "mel", [n_samples, 1]
+    const inp_raw = g.buildInpRaw(1);
+    var cur = llama.impl.llama_c.ggml_reshape_2d(ctx0, inp_raw, mtmd.graph.ne(inp_raw, 0), mtmd.graph.ne(inp_raw, 1));
+
+    var seanet: mtmd.models.pockettts_seanet.Seanet = .init(g, arena);
+    seanet.f32_im2col = true;
+    seanet.pad_replicate_end = true;
+
+    // the checkpoint is in the transformers layout, so rope rotates halves (neox)
+    var mimi: mtmd.models.pockettts_spkenc.Spkenc = .init(g);
+    mimi.tfm_n_head = ref_enc_n_head;
+    mimi.tfm_eps = ref_enc_eps;
+    mimi.tfm_rope_theta = ref_enc_rope_theta;
+    mimi.tfm_rope_type = llama.impl.llama_c.GGML_ROPE_TYPE_NEOX;
+    mimi.tfm_ffn_type = .gelu_erf;
+
+    cur = mimi.encode(&seanet, cur, model.ref_enc_layers.items);
+    cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur)); // [512, T]
+
+    const codes = try rvqEncode(arena, ctx0, g.buildMm(model.ref_quant_first_in_w, cur), model.ref_quant_first_cb, g.buildMm(model.ref_quant_rest_in_w, cur), model.ref_quant_rest_cb);
+    const n_acoustic = mtmd.graph.ne(model.ref_quant_rest_cb, 2);
+
+    // talker input rows of the reference frames: codebook 0 from the talker table, the rest from the code predictor's
+    var rows = llama.impl.llama_c.ggml_get_rows(ctx0, model.gen_code_out_embd_w, codes[0]);
+    var gi: i64 = 1;
+    while (gi <= n_acoustic) : (gi += 1) {
+        const e = model.gen_code_embd_w;
+        const embd = llama.impl.llama_c.ggml_view_2d(ctx0, e, mtmd.graph.ne(e, 0), mtmd.graph.ne(e, 1), mtmd.graph.nb(e, 1), @as(usize, @intCast(gi - 1)) * mtmd.graph.nb(e, 2));
+        rows = llama.impl.llama_c.ggml_add(ctx0, rows, llama.impl.llama_c.ggml_get_rows(ctx0, embd, codes[@intCast(gi)]));
+    }
+
+    for (codes, 0..) |c, k| {
+        const name = try std.fmt.allocPrintSentinel(arena, "out_ref_code_{d}", .{k}, 0);
+        _ = llama.impl.llama_c.ggml_set_name(c, name.ptr);
+        llama.impl.llama_c.ggml_set_output(c);
+        llama.impl.llama_c.ggml_build_forward_expand(g.gf, c);
+    }
+    _ = llama.impl.llama_c.ggml_set_name(rows, "out_ref_rows");
+    llama.impl.llama_c.ggml_set_output(rows);
+    llama.impl.llama_c.ggml_build_forward_expand(g.gf, rows);
+    return g.gf;
+}
+
 /// `module.freeSlots`.
 pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.model.Model) mtmd.clip.Error![]mtmd.models.dispatch.StateSlot {
     const c2w = &model.c2w;
@@ -711,10 +809,10 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
     return slots.toOwnedSlice(std.heap.c_allocator);
 }
 
-/// Ports `build` (qwen3tts-gen.cpp:666 @b1b770d90), a member of
+/// Ports `build` (qwen3tts-gen.cpp:740 @171527522), a member of
 /// `mtmd_graph_qwen3tts_gen`, with the builder's parameters derived as
 /// mtmd_get_graph_builder's `PROJECTOR_TYPE_QWEN3TTS_GEN` arm does
-/// (mtmd-graph.cpp:1023 @b1b770d90). Both sub-graphs are always built, so the
+/// (mtmd-graph.cpp:1132 @171527522). Both sub-graphs are always built, so the
 /// topology stays constant; `ggml_build_forward_select` picks the one that
 /// runs.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
@@ -726,16 +824,20 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
+    if (gen_process == .tokenize) {
+        return buildRefEncoder(g, arena);
+    }
+
     const ctx0 = g.ctx0;
     const model = g.model;
     const hparams = g.hparams;
 
-    mtmd.impl.ggmlAssert(g.n_batch == 1, "qwen3tts-gen.cpp", 667, "n_batch == 1"); // this module only ever processes one frame at a time
+    mtmd.impl.ggmlAssert(g.n_batch == 1, "qwen3tts-gen.cpp", 745, "n_batch == 1"); // this module only ever processes one frame at a time
 
     const idx: c_int = switch (gen_process) {
         .gen_code => 0,
         .gen_wav => 1,
-        else => mtmd.impl.abort("qwen3tts-gen.cpp", 673, "unknown gen_process"),
+        else => mtmd.impl.abort("qwen3tts-gen.cpp", 751, "unknown gen_process"),
     };
 
     // ---- MTMD_SUBCTX_GEN_PROCESS_GEN_CODE: backbone hidden state -> 16 RVQ codes + next-step embd ----

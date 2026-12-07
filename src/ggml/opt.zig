@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-opt.cpp` (v1.0.0, `b1b770d90`), 1,094
+//! Ported from `llama.cpp/ggml/src/ggml-opt.cpp` (v1.1.0, `171527522`), 1,094
 //! lines of C++, plus the three pieces of libc++ its one `std::shuffle`
 //! reaches, which are not upstream code and are cited by header and template:
 //! `__random/mersenne_twister_engine.h`, `__random/uniform_int_distribution.h`
@@ -104,7 +104,7 @@ pub const exported_names = [_][]const u8{
 // -----------------------------------------------------------------------------
 // The three opaque structs
 
-/// Ports `struct ggml_opt_dataset` (ggml-opt.cpp:16 @b1b770d90).
+/// Ports `struct ggml_opt_dataset` (ggml-opt.cpp:16 @171527522).
 ///
 /// `nbs_data` and `nbs_labels` are `size_t` initialised to `-1` in the C++,
 /// so they start at the maximum.
@@ -122,7 +122,7 @@ const Dataset = struct {
     permutation: []i64 = &.{},
 };
 
-/// Ports `struct ggml_opt_context` (ggml-opt.cpp:30 @b1b770d90).
+/// Ports `struct ggml_opt_context` (ggml-opt.cpp:30 @171527522).
 ///
 /// The three vectors of tensors are indexed by forward-graph node, with null
 /// for nodes that need no accumulator or momentum.
@@ -171,7 +171,7 @@ const Context = struct {
     optimizer: mod.impl.ggml_c.enum_ggml_opt_optimizer_type = mod.impl.ggml_c.GGML_OPT_OPTIMIZER_TYPE_ADAMW,
 };
 
-/// Ports `struct ggml_opt_result` (ggml-opt.cpp:74 @b1b770d90).
+/// Ports `struct ggml_opt_result` (ggml-opt.cpp:74 @171527522).
 const Result = struct {
     ndata: i64 = 0,
     loss: std.ArrayList(f32) = .empty,
@@ -218,7 +218,7 @@ fn oom() noreturn {
 // -----------------------------------------------------------------------------
 // Dataset
 
-/// Ports `ggml_opt_dataset_init` (ggml-opt.cpp:86 @b1b770d90).
+/// Ports `ggml_opt_dataset_init` (ggml-opt.cpp:86 @171527522).
 ///
 /// Parameters:
 /// - `type_data`: the type of the internal data tensor.
@@ -275,7 +275,7 @@ pub fn ggml_opt_dataset_init(
     return @ptrCast(result);
 }
 
-/// Ports `ggml_opt_dataset_free` (ggml-opt.cpp:132 @b1b770d90).
+/// Ports `ggml_opt_dataset_free` (ggml-opt.cpp:132 @171527522).
 ///
 /// Parameters:
 /// - `dataset`: the dataset; invalid afterwards.
@@ -289,7 +289,7 @@ pub fn ggml_opt_dataset_free(dataset: mod.impl.ggml_c.ggml_opt_dataset_t) callco
     std.heap.c_allocator.destroy(ds);
 }
 
-/// Ports `ggml_opt_dataset_ndata` (ggml-opt.cpp:138 @b1b770d90).
+/// Ports `ggml_opt_dataset_ndata` (ggml-opt.cpp:138 @171527522).
 ///
 /// Parameters:
 /// - `dataset`: the dataset.
@@ -299,7 +299,7 @@ pub fn ggml_opt_dataset_ndata(dataset: mod.impl.ggml_c.ggml_opt_dataset_t) callc
     return datasetOf(dataset).ndata;
 }
 
-/// Ports `ggml_opt_dataset_data` (ggml-opt.cpp:142 @b1b770d90).
+/// Ports `ggml_opt_dataset_data` (ggml-opt.cpp:142 @171527522).
 ///
 /// Parameters:
 /// - `dataset`: the dataset.
@@ -309,7 +309,7 @@ pub fn ggml_opt_dataset_data(dataset: mod.impl.ggml_c.ggml_opt_dataset_t) callco
     return datasetOf(dataset).data;
 }
 
-/// Ports `ggml_opt_dataset_labels` (ggml-opt.cpp:146 @b1b770d90).
+/// Ports `ggml_opt_dataset_labels` (ggml-opt.cpp:146 @171527522).
 ///
 /// Parameters:
 /// - `dataset`: the dataset.
@@ -320,7 +320,7 @@ pub fn ggml_opt_dataset_labels(dataset: mod.impl.ggml_c.ggml_opt_dataset_t) call
     return datasetOf(dataset).labels;
 }
 
-/// Ports `ggml_opt_dataset_shuffle` (ggml-opt.cpp:150 @b1b770d90).
+/// Ports `ggml_opt_dataset_shuffle` (ggml-opt.cpp:150 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context whose engine supplies the randomness.
@@ -344,7 +344,7 @@ pub fn ggml_opt_dataset_shuffle(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t, dat
     stdlib.libcxx.shuffle(i64, ds.permutation[0..@intCast(ishard_max)], &ctx.rng);
 }
 
-/// Ports `ggml_opt_dataset_get_batch` (ggml-opt.cpp:163 @b1b770d90).
+/// Ports `ggml_opt_dataset_get_batch` (ggml-opt.cpp:163 @171527522).
 ///
 /// Parameters:
 /// - `dataset`: the dataset.
@@ -392,7 +392,7 @@ pub fn ggml_opt_dataset_get_batch(
     }
 }
 
-/// Ports `ggml_opt_dataset_get_batch_host` (ggml-opt.cpp:196 @b1b770d90).
+/// Ports `ggml_opt_dataset_get_batch_host` (ggml-opt.cpp:196 @171527522).
 ///
 /// Parameters:
 /// - `dataset`: the dataset.
@@ -438,7 +438,7 @@ pub fn ggml_opt_dataset_get_batch_host(
 // -----------------------------------------------------------------------------
 // Model / Context
 
-/// Ports `ggml_opt_get_default_optimizer_params` (ggml-opt.cpp:223 @b1b770d90).
+/// Ports `ggml_opt_get_default_optimizer_params` (ggml-opt.cpp:223 @171527522).
 ///
 /// Parameters:
 /// - `userdata`: unused.
@@ -462,7 +462,7 @@ pub fn ggml_opt_get_default_optimizer_params(userdata: ?*anyopaque) callconv(.c)
     return result;
 }
 
-/// Ports `ggml_opt_get_constant_optimizer_params` (ggml-opt.cpp:241 @b1b770d90).
+/// Ports `ggml_opt_get_constant_optimizer_params` (ggml-opt.cpp:241 @171527522).
 ///
 /// Parameters:
 /// - `userdata`: a `ggml_opt_optimizer_params *`.
@@ -472,7 +472,7 @@ pub fn ggml_opt_get_constant_optimizer_params(userdata: ?*anyopaque) callconv(.c
     return @as(*const mod.impl.ggml_c.struct_ggml_opt_optimizer_params, @ptrCast(@alignCast(userdata))).*;
 }
 
-/// Ports `ggml_opt_default_params` (ggml-opt.cpp:245 @b1b770d90).
+/// Ports `ggml_opt_default_params` (ggml-opt.cpp:245 @171527522).
 ///
 /// Parameters:
 /// - `backend_sched`: the scheduler the graphs are built for.
@@ -500,7 +500,7 @@ pub fn ggml_opt_default_params(backend_sched: mod.impl.ggml_c.ggml_backend_sched
 /// insertion — so a hash map is equivalent.
 const TensorMap = std.AutoHashMapUnmanaged(*mod.impl.ggml_c.ggml_tensor, *mod.impl.ggml_c.ggml_tensor);
 
-/// Ports `map_tensor` (ggml-opt.cpp:262 @b1b770d90).
+/// Ports `map_tensor` (ggml-opt.cpp:262 @171527522).
 ///
 /// Duplicates `tensor` into `ctx` field for field, sharing its data, and
 /// recurses into its view source and sources first-come — the order decides
@@ -538,7 +538,7 @@ fn mapTensor(tensor_map: *TensorMap, ctx: ?*mod.impl.ggml_c.ggml_context, tensor
     return new_tensor;
 }
 
-/// Ports `dup_graph` (ggml-opt.cpp:293 @b1b770d90).
+/// Ports `dup_graph` (ggml-opt.cpp:293 @171527522).
 ///
 /// Parameters:
 /// - `ctx`: the context the copy and its tensors are allocated in.
@@ -586,7 +586,7 @@ fn resizeList(list: *std.ArrayList([*c]mod.impl.ggml_c.ggml_tensor), n: usize) v
     if (n > old) @memset(list.items[old..], null);
 }
 
-/// Ports `ggml_opt_build` (ggml-opt.cpp:322 @b1b770d90).
+/// Ports `ggml_opt_build` (ggml-opt.cpp:322 @171527522).
 ///
 /// Extends the forward graph with the loss, then — as far as the allocated
 /// build type reaches — duplicates it into the gradient graph and that into
@@ -811,7 +811,7 @@ fn optBuild(opt_ctx: *Context) void {
     opt_ctx.buf_cpu = mod.impl.ggml_c.ggml_backend_alloc_ctx_tensors_from_buft(opt_ctx.ctx_cpu, mod.impl.ggml_c.ggml_backend_cpu_buffer_type());
 }
 
-/// Ports `ggml_opt_init` (ggml-opt.cpp:549 @b1b770d90).
+/// Ports `ggml_opt_init` (ggml-opt.cpp:549 @171527522).
 ///
 /// Parameters:
 /// - `params`: the context's configuration. With `ctx_compute`, `inputs` and
@@ -856,7 +856,7 @@ pub fn ggml_opt_init(params: mod.impl.ggml_c.struct_ggml_opt_params) callconv(.c
     return @ptrCast(result);
 }
 
-/// Ports `ggml_opt_free` (ggml-opt.cpp:584 @b1b770d90).
+/// Ports `ggml_opt_free` (ggml-opt.cpp:584 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context, or null; invalid afterwards.
@@ -876,7 +876,7 @@ pub fn ggml_opt_free(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t) callconv(.c) v
     std.heap.c_allocator.destroy(ctx);
 }
 
-/// Ports `ggml_opt_reset` (ggml-opt.cpp:596 @b1b770d90).
+/// Ports `ggml_opt_reset` (ggml-opt.cpp:596 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -893,7 +893,7 @@ pub fn ggml_opt_reset(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t, optimizer: bo
     }
 }
 
-/// Ports `ggml_opt_static_graphs` (ggml-opt.cpp:605 @b1b770d90).
+/// Ports `ggml_opt_static_graphs` (ggml-opt.cpp:605 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -903,7 +903,7 @@ pub fn ggml_opt_static_graphs(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t) callc
     return contextOf(opt_ctx).static_graphs;
 }
 
-/// Ports `ggml_opt_inputs` (ggml-opt.cpp:609 @b1b770d90).
+/// Ports `ggml_opt_inputs` (ggml-opt.cpp:609 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -914,7 +914,7 @@ pub fn ggml_opt_inputs(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t) callconv(.c)
     return contextOf(opt_ctx).inputs;
 }
 
-/// Ports `ggml_opt_outputs` (ggml-opt.cpp:613 @b1b770d90).
+/// Ports `ggml_opt_outputs` (ggml-opt.cpp:613 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -925,7 +925,7 @@ pub fn ggml_opt_outputs(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t) callconv(.c
     return contextOf(opt_ctx).outputs;
 }
 
-/// Ports `ggml_opt_labels` (ggml-opt.cpp:617 @b1b770d90).
+/// Ports `ggml_opt_labels` (ggml-opt.cpp:617 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -936,7 +936,7 @@ pub fn ggml_opt_labels(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t) callconv(.c)
     return contextOf(opt_ctx).labels;
 }
 
-/// Ports `ggml_opt_loss` (ggml-opt.cpp:621 @b1b770d90).
+/// Ports `ggml_opt_loss` (ggml-opt.cpp:621 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -946,7 +946,7 @@ pub fn ggml_opt_loss(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t) callconv(.c) [
     return contextOf(opt_ctx).loss;
 }
 
-/// Ports `ggml_opt_pred` (ggml-opt.cpp:625 @b1b770d90).
+/// Ports `ggml_opt_pred` (ggml-opt.cpp:625 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -956,7 +956,7 @@ pub fn ggml_opt_pred(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t) callconv(.c) [
     return contextOf(opt_ctx).pred;
 }
 
-/// Ports `ggml_opt_ncorrect` (ggml-opt.cpp:629 @b1b770d90).
+/// Ports `ggml_opt_ncorrect` (ggml-opt.cpp:629 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -967,7 +967,7 @@ pub fn ggml_opt_ncorrect(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t) callconv(.
     return contextOf(opt_ctx).ncorrect;
 }
 
-/// Ports `ggml_opt_grad_acc` (ggml-opt.cpp:633 @b1b770d90).
+/// Ports `ggml_opt_grad_acc` (ggml-opt.cpp:633 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -981,14 +981,14 @@ pub fn ggml_opt_grad_acc(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t, node: [*c]
 // -----------------------------------------------------------------------------
 // Optimization Result
 
-/// Ports `ggml_opt_result_init` (ggml-opt.cpp:639 @b1b770d90).
+/// Ports `ggml_opt_result_init` (ggml-opt.cpp:639 @171527522).
 ///
 /// Return: an empty result; free it with `ggml_opt_result_free`.
 pub fn ggml_opt_result_init() callconv(.c) mod.impl.ggml_c.ggml_opt_result_t {
     return @ptrCast(create(Result));
 }
 
-/// Ports `ggml_opt_result_free` (ggml-opt.cpp:643 @b1b770d90).
+/// Ports `ggml_opt_result_free` (ggml-opt.cpp:643 @171527522).
 ///
 /// Parameters:
 /// - `result`: the result, or null; invalid afterwards.
@@ -1002,7 +1002,7 @@ pub fn ggml_opt_result_free(result: mod.impl.ggml_c.ggml_opt_result_t) callconv(
     std.heap.c_allocator.destroy(r);
 }
 
-/// Ports `ggml_opt_result_reset` (ggml-opt.cpp:647 @b1b770d90).
+/// Ports `ggml_opt_result_reset` (ggml-opt.cpp:647 @171527522).
 ///
 /// `opt_period` and `loss_per_datapoint` are left as they were; the next
 /// `ggml_opt_eval` overwrites them because `ndata` is 0.
@@ -1019,7 +1019,7 @@ pub fn ggml_opt_result_reset(result: mod.impl.ggml_c.ggml_opt_result_t) callconv
     r.ncorrect = 0;
 }
 
-/// Ports `ggml_opt_result_ndata` (ggml-opt.cpp:654 @b1b770d90).
+/// Ports `ggml_opt_result_ndata` (ggml-opt.cpp:654 @171527522).
 ///
 /// Parameters:
 /// - `result`: the result.
@@ -1030,7 +1030,7 @@ pub fn ggml_opt_result_ndata(result: mod.impl.ggml_c.ggml_opt_result_t, ndata: [
     ndata.* = resultOf(result).ndata;
 }
 
-/// Ports `ggml_opt_result_loss` (ggml-opt.cpp:658 @b1b770d90).
+/// Ports `ggml_opt_result_loss` (ggml-opt.cpp:658 @171527522).
 ///
 /// `loss_scaled*loss_scaled` is a `float` product, rounded to `float` before
 /// it is widened; `sum_squared/nbatches - mean*mean` is one fused
@@ -1079,7 +1079,7 @@ pub fn ggml_opt_result_loss(result: mod.impl.ggml_c.ggml_opt_result_t, loss: [*c
     unc.* = if (r.loss_per_datapoint) @sqrt(var_sum / nm1) else @sqrt(var_sum * nb / nm1);
 }
 
-/// Ports `ggml_opt_result_pred` (ggml-opt.cpp:693 @b1b770d90).
+/// Ports `ggml_opt_result_pred` (ggml-opt.cpp:693 @171527522).
 ///
 /// Parameters:
 /// - `result`: the result.
@@ -1090,7 +1090,7 @@ pub fn ggml_opt_result_pred(result: mod.impl.ggml_c.ggml_opt_result_t, pred: [*c
     for (resultOf(result).pred.items, 0..) |p, i| pred[i] = p;
 }
 
-/// Ports `ggml_opt_result_accuracy` (ggml-opt.cpp:699 @b1b770d90).
+/// Ports `ggml_opt_result_accuracy` (ggml-opt.cpp:699 @171527522).
 ///
 /// Parameters:
 /// - `result`: the result.
@@ -1113,7 +1113,7 @@ pub fn ggml_opt_result_accuracy(result: mod.impl.ggml_c.ggml_opt_result_t, accur
 // -----------------------------------------------------------------------------
 // Computation
 
-/// Ports `ggml_opt_prepare_alloc` (ggml-opt.cpp:712 @b1b770d90).
+/// Ports `ggml_opt_prepare_alloc` (ggml-opt.cpp:712 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: a context with dynamic graphs.
@@ -1138,7 +1138,7 @@ pub fn ggml_opt_prepare_alloc(
     ctx.outputs = outputs;
 }
 
-/// Ports `ggml_opt_alloc` (ggml-opt.cpp:725 @b1b770d90).
+/// Ports `ggml_opt_alloc` (ggml-opt.cpp:725 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -1198,7 +1198,7 @@ pub fn ggml_opt_alloc(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t, backward: boo
     ctx.eval_ready = true;
 }
 
-/// Ports `ggml_opt_eval` (ggml-opt.cpp:782 @b1b770d90).
+/// Ports `ggml_opt_eval` (ggml-opt.cpp:782 @171527522).
 ///
 /// `libm.powf(beta, iter)` converts the 64-bit iteration count to `float` and
 /// calls libm's `powf`, as the reference object does — two calls, measured.
@@ -1310,7 +1310,7 @@ pub fn ggml_opt_eval(opt_ctx: mod.impl.ggml_c.ggml_opt_context_t, result: mod.im
 // -----------------------------------------------------------------------------
 // High-Level Functions
 
-/// Ports `ggml_opt_epoch` (ggml-opt.cpp:881 @b1b770d90).
+/// Ports `ggml_opt_epoch` (ggml-opt.cpp:881 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: a context with static graphs.
@@ -1369,7 +1369,7 @@ pub fn ggml_opt_epoch(
     }
 }
 
-/// Ports `ggml_opt_epoch_callback_progress_bar` (ggml-opt.cpp:926 @b1b770d90).
+/// Ports `ggml_opt_epoch_callback_progress_bar` (ggml-opt.cpp:926 @171527522).
 ///
 /// Parameters:
 /// - `train`: whether the batch just evaluated was a training batch.
@@ -1468,7 +1468,7 @@ pub fn ggml_opt_epoch_callback_progress_bar(
     _ = dataset;
 }
 
-/// Ports `ggml_opt_fit` (ggml-opt.cpp:999 @b1b770d90).
+/// Ports `ggml_opt_fit` (ggml-opt.cpp:999 @171527522).
 ///
 /// Parameters:
 /// - `backend_sched`: the scheduler the graphs are built for.
@@ -1570,7 +1570,7 @@ pub fn ggml_opt_fit(
     ggml_opt_result_free(result_val);
 }
 
-/// Ports `ggml_opt_context_optimizer_type` (ggml-opt.cpp:1081 @b1b770d90).
+/// Ports `ggml_opt_context_optimizer_type` (ggml-opt.cpp:1081 @171527522).
 ///
 /// Parameters:
 /// - `opt_ctx`: the context.
@@ -1580,7 +1580,7 @@ pub fn ggml_opt_context_optimizer_type(opt_ctx: mod.impl.ggml_c.ggml_opt_context
     return contextOf(opt_ctx).optimizer;
 }
 
-/// Ports `ggml_opt_optimizer_name` (ggml-opt.cpp:1085 @b1b770d90).
+/// Ports `ggml_opt_optimizer_name` (ggml-opt.cpp:1085 @171527522).
 ///
 /// Parameters:
 /// - `o`: an optimizer type.

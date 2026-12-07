@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/glm4-moe.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/glm4-moe.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_glm4_moe`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` and `graph_mtp`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_glm4_moe`'s `load_arch_hparams` (models/glm4-moe.cpp:3 @b1b770d90).
+/// Ports `llama_model_glm4_moe`'s `load_arch_hparams` (models/glm4-moe.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -42,7 +42,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_glm4_moe`'s `load_arch_tensors` (models/glm4-moe.cpp:28 @b1b770d90).
+/// Ports `llama_model_glm4_moe`'s `load_arch_tensors` (models/glm4-moe.cpp:28 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -125,14 +125,19 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
             layer.nextn.shared_head_head = try self.createTensor(.{ .tensor = .nextn_shared_head_head, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_vocab }, nr | flags, exc);
             layer.nextn.shared_head_norm = try self.createTensor(.{ .tensor = .nextn_shared_head_norm, .suffix = "weight", .bid = i }, &.{l.n_embd}, nr | flags, exc);
         }
+
+        // Numerical issues with F16 accumulators.
+        self.prec_policy.setAcc(layer.wo, llama.impl.llama_c.GGML_PREC_BF16);
+        self.prec_policy.setAcc(layer.ffn_down, llama.impl.llama_c.GGML_PREC_BF16);
+        self.prec_policy.setAcc(layer.ffn_down_shexp, llama.impl.llama_c.GGML_PREC_BF16);
     }
 }
 
 // -----------------------------------------------------------------------------
 // The graph
 
-/// Ports `llama_model_glm4_moe`'s `build_arch_graph` (models/glm4-moe.cpp:119
-/// @b1b770d90): the MTP draft head for that graph type, the main model
+/// Ports `llama_model_glm4_moe`'s `build_arch_graph` (models/glm4-moe.cpp:124
+/// @171527522): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -140,27 +145,27 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_glm4_moe`'s `graph_mtp`
-/// (models/glm4-moe.cpp:126 @b1b770d90).
+/// (models/glm4-moe.cpp:131 @171527522).
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
-    llama.impl.assert(hp.n_layer_nextn > 0, "models/glm4-moe.cpp", 128, "hparams.n_layer_nextn > 0 && \"GLM4_MOE MTP requires n_layer_nextn > 0\"");
-    llama.impl.assert(hp.n_layer_nextn == 1, "models/glm4-moe.cpp", 129, "hparams.n_layer_nextn == 1 && \"GLM4_MOE MTP currently only supports a single MTP block\"");
+    llama.impl.assert(hp.n_layer_nextn > 0, "models/glm4-moe.cpp", 133, "hparams.n_layer_nextn > 0 && \"GLM4_MOE MTP requires n_layer_nextn > 0\"");
+    llama.impl.assert(hp.n_layer_nextn == 1, "models/glm4-moe.cpp", 134, "hparams.n_layer_nextn == 1 && \"GLM4_MOE MTP currently only supports a single MTP block\"");
 
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/glm4-moe.cpp", 132, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/glm4-moe.cpp", 137, "n_embd_head == hparams.n_embd_head_k()");
 
     const il: c_int = @as(c_int, @intCast(hp.nLayer())) + b.cparams.nextn_layer_offset;
-    llama.impl.assert(b.cparams.nextn_layer_offset >= 0 and b.cparams.nextn_layer_offset < @as(c_int, @intCast(hp.n_layer_nextn)), "models/glm4-moe.cpp", 137, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range [0, n_layer_nextn)\"");
+    llama.impl.assert(b.cparams.nextn_layer_offset >= 0 and b.cparams.nextn_layer_offset < @as(c_int, @intCast(hp.n_layer_nextn)), "models/glm4-moe.cpp", 142, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range [0, n_layer_nextn)\"");
 
     const layer = &model.layers[@intCast(il)];
 
-    llama.impl.assert(layer.nextn.eh_proj != null, "models/glm4-moe.cpp", 141, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
-    llama.impl.assert(layer.nextn.enorm != null, "models/glm4-moe.cpp", 142, "layer.nextn.enorm   && \"MTP block missing nextn.enorm\"");
-    llama.impl.assert(layer.nextn.hnorm != null, "models/glm4-moe.cpp", 143, "layer.nextn.hnorm   && \"MTP block missing nextn.hnorm\"");
-    llama.impl.assert(layer.ffn_gate_inp != null, "models/glm4-moe.cpp", 144, "layer.ffn_gate_inp  && \"MTP block missing ffn_gate_inp\"");
+    llama.impl.assert(layer.nextn.eh_proj != null, "models/glm4-moe.cpp", 146, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
+    llama.impl.assert(layer.nextn.enorm != null, "models/glm4-moe.cpp", 147, "layer.nextn.enorm   && \"MTP block missing nextn.enorm\"");
+    llama.impl.assert(layer.nextn.hnorm != null, "models/glm4-moe.cpp", 148, "layer.nextn.hnorm   && \"MTP block missing nextn.hnorm\"");
+    llama.impl.assert(layer.ffn_gate_inp != null, "models/glm4-moe.cpp", 149, "layer.ffn_gate_inp  && \"MTP block missing ffn_gate_inp\"");
 
-    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/glm4-moe.cpp", 146, "out of memory");
+    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/glm4-moe.cpp", 151, "out of memory");
     inp.* = .{ .n_embd = hp.nEmbdInp(), .n_embd_state = hp.n_embd };
 
     inp.tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
@@ -170,7 +175,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     llama.impl.llama_c.ggml_set_input(inp.embd);
 
     var tok_embd: *llama.impl.llama_c.ggml_tensor = undefined;
-    b.ubatch.assertEmbdOrToken("models/glm4-moe.cpp", 155);
+    b.ubatch.assertEmbdOrToken("models/glm4-moe.cpp", 160);
     if (b.ubatch.token != null) {
         const tok_embd_w = layer.nextn.embed_tokens orelse model.tok_embd.?;
         tok_embd = llama.impl.llama_c.ggml_get_rows(ctx, tok_embd_w, inp.tokens);
@@ -262,7 +267,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_post_ffn", il);
 
     const head_norm_w = layer.nextn.shared_head_norm orelse model.output_norm;
-    llama.impl.assert(head_norm_w != null, "models/glm4-moe.cpp", 253, "head_norm_w && \"GLM4_MOE MTP: missing both nextn.shared_head_norm and output_norm\"");
+    llama.impl.assert(head_norm_w != null, "models/glm4-moe.cpp", 258, "head_norm_w && \"GLM4_MOE MTP: missing both nextn.shared_head_norm and output_norm\"");
 
     cur = b.buildNorm(cur, head_norm_w, null, .rms, -1);
     b.cb(cur, "h_nextn", -1);
@@ -273,7 +278,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
     const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
-    llama.impl.assert(head_w != null, "models/glm4-moe.cpp", 270, "head_w && \"GLM4_MOE MTP: missing LM head (nextn.shared_head_head or model.output)\"");
+    llama.impl.assert(head_w != null, "models/glm4-moe.cpp", 275, "head_w && \"GLM4_MOE MTP: missing LM head (nextn.shared_head_head or model.output)\"");
 
     cur = b.buildLoraMm(head_w.?, cur, head_s);
     b.cb(cur, "result_output", -1);
@@ -282,20 +287,20 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 }
 
 /// Ports the constructor of `llama_model_glm4_moe`'s `graph`
-/// (models/glm4-moe.cpp:278 @b1b770d90).
+/// (models/glm4-moe.cpp:283 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/glm4-moe.cpp", 281, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/glm4-moe.cpp", 286, "n_embd_head == hparams.n_embd_head_k()");
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 
     const use_mrope = hp.useMrope();
     if (b.ubatch.embd != null and !use_mrope) {
         // Stopped here rather than give wrong results.
-        llama.impl.abort("models/glm4-moe.cpp", 291, "This GGUF does not support multimodal. Please reconvert it.");
+        llama.impl.abort("models/glm4-moe.cpp", 296, "This GGUF does not support multimodal. Please reconvert it.");
     }
 
     // The positions.

@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/rwkv7-base.cpp` at v1.0.0
-//! (`b1b770d90`): `llm_build_rwkv7_base`'s `build_rwkv7_channel_mix` and
+//! Ported from `llama.cpp/src/models/rwkv7-base.cpp` at v1.1.0
+//! (`171527522`): `llm_build_rwkv7_base`'s `build_rwkv7_channel_mix` and
 //! `build_rwkv7_time_mix`. Its constructor only stores the model, which the
 //! port passes to each function instead.
 
@@ -19,7 +19,7 @@ fn doubleToFloat(comptime x: f64) f32 {
 }
 
 /// Ports `llm_build_rwkv7_base`'s `build_rwkv7_channel_mix`
-/// (models/rwkv7-base.cpp:8 @b1b770d90): the squared-ReLU feed-forward.
+/// (models/rwkv7-base.cpp:8 @171527522): the squared-ReLU feed-forward.
 pub fn buildRwkv7ChannelMix(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur_: *llama.impl.llama_c.ggml_tensor, x_prev: *llama.impl.llama_c.ggml_tensor, arch: llama.arch_table.Arch) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     var cur = cur_;
@@ -38,7 +38,7 @@ pub fn buildRwkv7ChannelMix(b: *const llama.graph.Builder, layer: *const llama.m
 }
 
 /// Ports `llm_build_rwkv7_base`'s `build_rwkv7_time_mix`
-/// (models/rwkv7-base.cpp:29 @b1b770d90): the WKV-7 recurrence.
+/// (models/rwkv7-base.cpp:29 @171527522): the WKV-7 recurrence.
 /// `first_layer_value` is the first layer's value, set by the first call
 /// and mixed back into every later layer's.
 pub fn buildRwkv7TimeMix(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *const llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, x_prev: *llama.impl.llama_c.ggml_tensor, first_layer_value: *?*llama.impl.llama_c.ggml_tensor, ubatch: *const llama.batch.Ubatch, il: c_int) *llama.impl.llama_c.ggml_tensor {

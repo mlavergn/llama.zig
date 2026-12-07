@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Four fused multiply-adds
@@ -37,7 +37,7 @@ const stdlib = @import("stdlib");
 
 /// Typed pointer at a byte offset; see `common.ptr`.
 /// Stride as `i64`; see `common.sz`.
-/// Ports `rope_yarn_ramp` (ops.cpp:6076 @b1b770d90).
+/// Ports `rope_yarn_ramp` (ops.cpp:6311 @171527522).
 ///
 /// `MIN` and `MAX` are the C's ternary macros, mixing `int` literals with
 /// `float`; the comparisons happen in `float`.
@@ -53,7 +53,7 @@ fn ropeYarnRamp(low: f32, high: f32, j0: c_int) f32 {
 /// The cosine and sine `rope_yarn` writes through its two out-pointers.
 const CosSin = struct { cos: f32, sin: f32 };
 
-/// Ports `rope_yarn` (ops.cpp:6083 @b1b770d90).
+/// Ports `rope_yarn` (ops.cpp:6318 @171527522).
 ///
 /// YaRN algorithm based on LlamaYaRNScaledRotaryEmbedding.py from
 /// https://github.com/jquesnelle/yarn — MIT licensed. Copyright (c) 2023
@@ -84,7 +84,7 @@ fn ropeYarn(
     return .{ .cos = sc.cos * mscale, .sin = sc.sin * mscale };
 }
 
-/// Ports `ggml_rope_cache_init` (ops.cpp:6100 @b1b770d90).
+/// Ports `ggml_rope_cache_init` (ops.cpp:6335 @171527522).
 fn ropeCacheInit(
     theta_base: f32,
     freq_scale: f32,
@@ -112,7 +112,7 @@ fn ropeCacheInit(
     }
 }
 
-/// Ports `ggml_mrope_cache_init` (ops.cpp:6116 @b1b770d90).
+/// Ports `ggml_mrope_cache_init` (ops.cpp:6351 @171527522).
 fn mropeCacheInit(
     theta_base_t: f32,
     theta_base_h: f32,
@@ -194,7 +194,7 @@ fn mropeCacheInit(
     }
 }
 
-/// Ports `rotate_pairs` (ops.cpp:6188 @b1b770d90).
+/// Ports `rotate_pairs` (ops.cpp:6423 @171527522).
 ///
 /// Parameters:
 /// - `n`: elements to rotate, stepped two at a time.
@@ -223,10 +223,10 @@ inline fn rotatePairs(comptime T: type, n: i64, n_offset: i64, cache: [*]const f
     }
 }
 
-/// Ports `ggml_compute_forward_rope_flt` (ops.cpp:6207 @b1b770d90).
+/// Ports `ggml_compute_forward_rope_flt` (ops.cpp:6442 @171527522).
 ///
 /// Parameters:
-/// - `T`: `f32` or `ggml_fp16_t`.
+/// - `T`: `f32`, `ggml_fp16_t` or `ggml_bf16_t`.
 /// - `forward`: false for `rope_back`, which rotates by the transpose — the
 ///   same rotation with the sine negated.
 fn ropeFlt(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor, forward: bool) void {
@@ -234,7 +234,7 @@ fn ropeFlt(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *g
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
     const src2: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[2];
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16");
+    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16");
     ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_I32, "src1->type == GGML_TYPE_I32");
 
     //const n_past     = ((int32_t *) dst->op_params)[0];
@@ -403,23 +403,25 @@ fn ropeFlt(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *g
     }
 }
 
-/// Ports `ggml_compute_forward_rope` (ops.cpp:6365 @b1b770d90).
+/// Ports `ggml_compute_forward_rope` (ops.cpp:6600 @171527522).
 pub fn ggml_compute_forward_rope(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
         ggml.impl.ggml_c.GGML_TYPE_F16 => ropeFlt(ggml.impl.ggml_c.ggml_fp16_t, params, dst, true),
+        ggml.impl.ggml_c.GGML_TYPE_BF16 => ropeFlt(ggml.impl.ggml_c.ggml_bf16_t, params, dst, true),
         ggml.impl.ggml_c.GGML_TYPE_F32 => ropeFlt(f32, params, dst, true),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
-/// Ports `ggml_compute_forward_rope_back` (ops.cpp:6389 @b1b770d90).
+/// Ports `ggml_compute_forward_rope_back` (ops.cpp:6628 @171527522).
 pub fn ggml_compute_forward_rope_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
         ggml.impl.ggml_c.GGML_TYPE_F16 => ropeFlt(ggml.impl.ggml_c.ggml_fp16_t, params, dst, false),
+        ggml.impl.ggml_c.GGML_TYPE_BF16 => ropeFlt(ggml.impl.ggml_c.ggml_bf16_t, params, dst, false),
         ggml.impl.ggml_c.GGML_TYPE_F32 => ropeFlt(f32, params, dst, false),
         else => ggml.impl.abort("fatal error"),
     }

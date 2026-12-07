@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/mtmd/mtmd-image.cpp` and
-//! `llama.cpp/tools/mtmd/mtmd-image.h` at v1.0.0 (`b1b770d90`). Each
+//! `llama.cpp/tools/mtmd/mtmd-image.h` at v1.1.0 (`171527522`). Each
 //! declaration names what it ports and the line it began at. Upstream's
 //! `MTMD_DEBUG_FUNCTIONS` block at the end of `mtmd-image.cpp` (the PPM and
 //! BMP writers and an `f32` to `u8` converter) is compiled out, as
@@ -51,7 +51,7 @@ fn toD(x: anytype) f64 {
 }
 
 /// `static_cast<int>(f)`: truncation toward zero.
-/// `MTMD_ALIGN` (mtmd-impl.h:493 @b1b770d90).
+/// `MTMD_ALIGN` (mtmd-impl.h:537 @171527522).
 fn clipAlign(x: c_int, n: c_int) c_int {
     return @divTrunc(x + n - 1, n) * n;
 }
@@ -60,7 +60,7 @@ fn toI(x: anytype) c_int {
     return @intFromFloat(x);
 }
 
-/// Ports `mtmd_image_preproc_out` (mtmd-image.h:11 @b1b770d90): what a
+/// Ports `mtmd_image_preproc_out` (mtmd-image.h:11 @171527522): what a
 /// preprocessor produces. The caller owns it.
 pub const PreprocOut = struct {
     entries: std.ArrayList(mod.impl.ImageF32) = .empty,
@@ -76,7 +76,7 @@ pub const PreprocOut = struct {
         self.overview.deinit();
     }
 
-    /// Ports `append` (mtmd-image.cpp:7 @b1b770d90),
+    /// Ports `append` (mtmd-image.cpp:7 @171527522),
     /// a member of `mtmd_image_preproc_out`: one `u8` image.
     pub fn appendU8(self: *PreprocOut, hparams: *const mod.model.Hparams, img: *const mod.impl.ImageU8, normalized: bool) !void {
         var dst: mod.impl.ImageF32 = .{};
@@ -86,13 +86,13 @@ pub const PreprocOut = struct {
         try self.entries.append(std.heap.c_allocator, dst);
     }
 
-    /// Ports `append` (mtmd-image.cpp:16 @b1b770d90),
+    /// Ports `append` (mtmd-image.cpp:16 @171527522),
     /// a member of `mtmd_image_preproc_out`: several `u8` images.
     pub fn appendU8s(self: *PreprocOut, hparams: *const mod.model.Hparams, imgs: []const mod.impl.ImageU8, normalized: bool) !void {
         for (imgs) |*img| try self.appendU8(hparams, img, normalized);
     }
 
-    /// Ports `append` (mtmd-image.cpp:22 @b1b770d90),
+    /// Ports `append` (mtmd-image.cpp:22 @171527522),
     /// a member of `mtmd_image_preproc_out`: an `f32` image, moved in; `img`
     /// is left empty.
     pub fn appendF32(self: *PreprocOut, hparams: *const mod.model.Hparams, img: *mod.impl.ImageF32, normalized: bool) !void {
@@ -102,13 +102,13 @@ pub const PreprocOut = struct {
     }
 
     /// Ports `append_overview` (mtmd-image.cpp:29
-    /// @b1b770d90), a member of `mtmd_image_preproc_out`.
+    /// @171527522), a member of `mtmd_image_preproc_out`.
     pub fn appendOverview(self: *PreprocOut, hparams: *const mod.model.Hparams, img: *const mod.impl.ImageU8, normalized: bool) !void {
         try self.overview.fromU8(img);
         if (normalized) self.overview.normalize(&hparams.image_mean, &hparams.image_std);
     }
 
-    /// `has_overview` (mtmd-image.h:24 @b1b770d90).
+    /// `has_overview` (mtmd-image.h:24 @171527522).
     pub fn hasOverview(self: *const PreprocOut) bool {
         return self.overview.nx() > 0 or self.overview.ny() > 0;
     }
@@ -117,10 +117,10 @@ pub const PreprocOut = struct {
 // -----------------------------------------------------------------------------
 // img_tool
 
-/// Ports `img_tool` (mtmd-image.cpp:38 @b1b770d90): the image
+/// Ports `img_tool` (mtmd-image.cpp:38 @171527522): the image
 /// manipulations every preprocessor shares.
 pub const ImgTool = struct {
-    /// Ports `resize` (mtmd-image.cpp:39 @b1b770d90), a member of
+    /// Ports `resize` (mtmd-image.cpp:39 @171527522), a member of
     /// `img_tool`.
     pub fn resize(src: *const mod.impl.ImageU8, dst: *mod.impl.ImageU8, target_resolution: mod.impl.ImageSize, algo: mod.model.ResizeAlgo, padding: mod.model.PadStyle, pad_color: [3]u8) !void {
         try dst.setSize(target_resolution, src.isPlaceholder());
@@ -175,7 +175,7 @@ pub const ImgTool = struct {
         }
     }
 
-    /// Ports `crop` (mtmd-image.cpp:95 @b1b770d90), a member of
+    /// Ports `crop` (mtmd-image.cpp:95 @171527522), a member of
     /// `img_tool`.
     pub fn crop(image: *const mod.impl.ImageU8, dst: *mod.impl.ImageU8, x: c_int, y: c_int, w: c_int, h: c_int) !void {
         assert_(x >= 0 and y >= 0 and w > 0 and h > 0, 96, "x >= 0 && y >= 0 && w > 0 && h > 0");
@@ -194,7 +194,7 @@ pub const ImgTool = struct {
         }
     }
 
-    /// Ports `calc_size_opt` (mtmd-image.cpp:112 @b1b770d90), a
+    /// Ports `calc_size_opt` (mtmd-image.cpp:112 @171527522), a
     /// member of `img_tool`.
     pub const CalcSizeOpt = struct {
         align_size: c_int = 1,
@@ -206,7 +206,7 @@ pub const ImgTool = struct {
     };
 
     /// Ports `calc_size_preserved_ratio` (mtmd-image.cpp:123
-    /// @b1b770d90), a member of `img_tool`: the size of the **resized**
+    /// @171527522), a member of `img_tool`: the size of the **resized**
     /// image, preserving the aspect ratio and aligned to `align_size`
     /// ("smart_resize" in transformers).
     pub fn calcSizePreservedRatio(inp_size: mod.impl.ImageSize, opts: CalcSizeOpt) mod.impl.ImageSize {
@@ -254,7 +254,7 @@ pub const ImgTool = struct {
         return .{ .width = w_bar, .height = h_bar };
     }
 
-    /// Ports `composite` (mtmd-image.cpp:164 @b1b770d90), a member
+    /// Ports `composite` (mtmd-image.cpp:164 @171527522), a member
     /// of `img_tool`: draw `src` into `dst` at an offset.
     pub fn composite(dst: *mod.impl.ImageU8, src: *const mod.impl.ImageU8, offset_x: c_int, offset_y: c_int) void {
         if (src.isPlaceholder()) {
@@ -277,7 +277,7 @@ pub const ImgTool = struct {
         }
     }
 
-    /// Ports `fill` (mtmd-image.cpp:186 @b1b770d90), a member of
+    /// Ports `fill` (mtmd-image.cpp:186 @171527522), a member of
     /// `img_tool`: a solid colour.
     pub fn fill(img: *mod.impl.ImageU8, color: [3]u8) void {
         if (img.isPlaceholder()) {
@@ -297,7 +297,7 @@ pub const ImgTool = struct {
     const precision_bits = 32 - 8 - 2;
 
     /// The `resample_filter` lambda
-    /// (mtmd-image.cpp:239 @b1b770d90) of `img_tool::resize_pillow`: the weight at distance `x`. For
+    /// (mtmd-image.cpp:239 @171527522) of `img_tool::resize_pillow`: the weight at distance `x`. For
     /// bicubic, Pillow (and PyTorch with antialias) uses a = -0.5, where GGML
     /// (and PyTorch without antialias) uses -0.75. `algo` is the base
     /// algorithm, without the torchvision flag.
@@ -332,7 +332,7 @@ pub const ImgTool = struct {
     }
 
     /// The `precompute_weights` lambda
-    /// (mtmd-image.cpp:291 @b1b770d90) of `img_tool::resize_pillow`: one dimension's input ranges and
+    /// (mtmd-image.cpp:291 @171527522) of `img_tool::resize_pillow`: one dimension's input ranges and
     /// fixed-point weights.
     ///
     /// Return: the kernel size.
@@ -420,7 +420,7 @@ pub const ImgTool = struct {
     }
 
     /// The `resample_horizontal` lambda
-    /// (mtmd-image.cpp:388 @b1b770d90) of `img_tool::resize_pillow`: width from `in_nx` to `out_nx`.
+    /// (mtmd-image.cpp:388 @171527522) of `img_tool::resize_pillow`: width from `in_nx` to `out_nx`.
     /// The caller owns the result.
     fn resampleHorizontal(src: []const u8, in_nx: c_int, in_ny: c_int, out_nx: c_int, ksize: c_int, bounds: []const c_int, weights: []const i32) ![]u8 {
         const onx: usize = @intCast(out_nx);
@@ -462,7 +462,7 @@ pub const ImgTool = struct {
     }
 
     /// The `resample_vertical` lambda
-    /// (mtmd-image.cpp:431 @b1b770d90) of `img_tool::resize_pillow`: height to `out_ny`, a whole row at
+    /// (mtmd-image.cpp:431 @171527522) of `img_tool::resize_pillow`: height to `out_ny`, a whole row at
     /// a time. The caller owns the result.
     fn resampleVertical(src: []const u8, in_nx: c_int, out_ny: c_int, ksize: c_int, bounds: []const c_int, weight: []const i32) ![]u8 {
         const row_elems = @as(usize, @intCast(in_nx)) * 3;
@@ -494,7 +494,7 @@ pub const ImgTool = struct {
         return out;
     }
 
-    /// Ports `resize_pillow` (mtmd-image.cpp:210 @b1b770d90), a
+    /// Ports `resize_pillow` (mtmd-image.cpp:210 @171527522), a
     /// member of `img_tool`: Pillow-compatible separable resampling
     /// (bilinear, bicubic, Lanczos) in 22-bit fixed point, adapted upstream
     /// from Pillow's `Resample.c`. `flag_torch` is the same, except for the
@@ -574,63 +574,66 @@ pub const ImgTool = struct {
 
 /// Which of upstream's preprocessor classes a `Preprocessor` is.
 pub const Kind = enum {
-    /// `mtmd_image_preprocessor_llava_uhd` (mtmd-image.h:65 @b1b770d90)
+    /// `mtmd_image_preprocessor_llava_uhd` (mtmd-image.h:65 @171527522)
     llava_uhd,
-    /// `mtmd_image_preprocessor_fixed_size` (mtmd-image.h:130 @b1b770d90)
+    /// `mtmd_image_preprocessor_fixed_size` (mtmd-image.h:130 @171527522)
     fixed_size,
-    /// `mtmd_image_preprocessor_dyn_size` (mtmd-image.h:138 @b1b770d90)
+    /// `mtmd_image_preprocessor_dyn_size` (mtmd-image.h:138 @171527522)
     dyn_size,
-    /// `mtmd_image_preprocessor_longest_edge` (mtmd-image.h:178 @b1b770d90)
+    /// `mtmd_image_preprocessor_longest_edge` (mtmd-image.h:178 @171527522)
     longest_edge,
-    /// `mtmd_image_preprocessor_minicpmv` (mtmd-image.h:210 @b1b770d90)
+    /// `mtmd_image_preprocessor_minicpmv` (mtmd-image.h:210 @171527522)
     minicpmv,
-    /// `mtmd_image_preprocessor_lfm2` (mtmd-image.h:249 @b1b770d90)
+    /// `mtmd_image_preprocessor_lfm2` (mtmd-image.h:249 @171527522)
     lfm2,
-    /// `mtmd_image_preprocessor_idefics3` (mtmd-image.h:267 @b1b770d90)
+    /// `mtmd_image_preprocessor_idefics3` (mtmd-image.h:267 @171527522)
     idefics3,
-    /// `mtmd_image_preprocessor_internvl` (mtmd-image.h:272 @b1b770d90)
+    /// `mtmd_image_preprocessor_internvl` (mtmd-image.h:272 @171527522)
     internvl,
-    /// `mtmd_image_preprocessor_deepseekocr` (mtmd-image.h:286 @b1b770d90)
+    /// `mtmd_image_preprocessor_deepseekocr` (mtmd-image.h:286 @171527522)
     deepseekocr,
-    /// `mtmd_image_preprocessor_step3vl` (mtmd-image.h:312 @b1b770d90)
+    /// `mtmd_image_preprocessor_step3vl` (mtmd-image.h:312 @171527522)
     step3vl,
-    /// `mtmd_image_preprocessor_youtuvl` (mtmd-image.h:339 @b1b770d90)
+    /// `mtmd_image_preprocessor_youtuvl` (mtmd-image.h:339 @171527522)
     youtuvl,
-    /// `mtmd_image_preprocessor_granite` (mtmd-image.h:345 @b1b770d90)
+    /// `mtmd_image_preprocessor_granite` (mtmd-image.h:345 @171527522)
     granite,
-    /// `mtmd_image_preprocessor_muse_glimmer` (mtmd-image.h:351 @b1b770d90)
+    /// `mtmd_image_preprocessor_muse_glimmer` (mtmd-image.h:351 @171527522)
     muse_glimmer,
-    /// `mtmd_image_preprocessor_deepseek4v` (mtmd-image.h:185 @b1b770d90),
+    /// `mtmd_image_preprocessor_deepseek4v` (mtmd-image.h:185 @171527522),
     /// last so the earlier kinds keep their ordinals, which
     /// `testing/harness/mtmd_image_ref.cpp` switches on
     deepseek4v,
-    /// `mtmd_image_preprocessor_glm5v` (mtmd-image.h:172 @b1b770d90),
+    /// `mtmd_image_preprocessor_glm5v` (mtmd-image.h:172 @171527522),
     /// after `deepseek4v` for the same reason
     glm5v,
-    /// `mtmd_image_preprocessor_cohere2v` (mtmd-image.h:279 @b1b770d90),
+    /// `mtmd_image_preprocessor_cohere2v` (mtmd-image.h:279 @171527522),
     /// after `glm5v` for the same reason
     cohere2v,
-    /// `mtmd_image_preprocessor_lfm3vl` (mtmd-image.h:166 @b1b770d90),
+    /// `mtmd_image_preprocessor_lfm3vl` (mtmd-image.h:166 @171527522),
     /// after `cohere2v` for the same reason; derived from
     /// `qwen3vl`
     lfm3vl,
-    /// `mtmd_image_preprocessor_deepseek41v` (mtmd-image.h:201 @b1b770d90),
+    /// `mtmd_image_preprocessor_deepseek41v` (mtmd-image.h:201 @171527522),
     /// after `lfm3vl` for the same reason
     deepseek41v,
     /// `mtmd_image_preprocessor_minicpm_ocr_1_0` (mtmd-image.h:236
-    /// @b1b770d90), after `deepseek41v` for the same reason
+    /// @171527522), after `deepseek41v` for the same reason
     minicpm_ocr_1_0,
-    /// `mtmd_image_preprocessor_qwen3vl` (mtmd-image.h:153 @b1b770d90),
+    /// `mtmd_image_preprocessor_qwen3vl` (mtmd-image.h:153 @171527522),
     /// after `minicpm_ocr_1_0` for the same reason: `dyn_size` for images, video
     /// frames sized as `Qwen3VLVideoProcessor`
     qwen3vl,
-    /// `mtmd_image_preprocessor_kimik25` (mtmd-image.h:147 @b1b770d90),
-    /// for Kimi-K2.5 and K3.1, last for the same reason
+    /// `mtmd_image_preprocessor_kimik25` (mtmd-image.h:147 @171527522),
+    /// for Kimi-K2.5 and K3.1, after `qwen3vl` for the same reason
     kimik25,
+    /// `mtmd_image_preprocessor_inkling2v` (mtmd-image.h:357 @171527522),
+    /// last for the same reason
+    inkling2v,
 };
 
 /// Ports `slice_coordinates`
-/// (mtmd-image.h:70 @b1b770d90).
+/// (mtmd-image.h:70 @171527522).
 pub const SliceCoordinates = struct {
     x: c_int = 0,
     y: c_int = 0,
@@ -638,7 +641,7 @@ pub const SliceCoordinates = struct {
 };
 
 /// Ports `slice_instructions`
-/// (mtmd-image.h:76 @b1b770d90).
+/// (mtmd-image.h:76 @171527522).
 pub const SliceInstructions = struct {
     overview_size: mod.impl.ImageSize = .{}, // size of downscaled image
     refined_size: mod.impl.ImageSize = .{}, // size of image right before slicing (must be multiple of slice size)
@@ -651,7 +654,7 @@ pub const SliceInstructions = struct {
 };
 
 /// Ports `slice_output` (mtmd-image.h:85
-/// @b1b770d90).
+/// @171527522).
 pub const SliceOutput = struct {
     overview: mod.impl.ImageU8 = .{},
     slices: std.ArrayList(mod.impl.ImageU8) = .empty,
@@ -666,20 +669,20 @@ pub const SliceOutput = struct {
 /// `mtmd_image_preprocessor_step3vl`'s `default_image_longest_edge`,
 /// `default_image_crop_size`, `small_aspect_ratio_limit`,
 /// `wide_aspect_ratio_limit` and `crop_rounding_threshold`
-/// (mtmd-image.h:318, 319, 320, 321, 322 @b1b770d90).
+/// (mtmd-image.h:318, 319, 320, 321, 322 @171527522).
 const step3vl_default_image_longest_edge: c_int = 3024;
 const step3vl_default_image_crop_size: c_int = 504;
 const step3vl_small_aspect_ratio_limit: f32 = 1.5;
 const step3vl_wide_aspect_ratio_limit: f32 = 4.0;
 const step3vl_crop_rounding_threshold: f32 = 0.2;
 
-/// Ports `mtmd_image_preprocessor` (mtmd-image.h:30 @b1b770d90) and its
+/// Ports `mtmd_image_preprocessor` (mtmd-image.h:30 @171527522) and its
 /// subclasses: one preprocessor of kind `kind`.
 pub const Preprocessor = struct {
     kind: Kind,
     hparams: *const mod.model.Hparams,
 
-    // `fuse_row` (mtmd-image.h:297 @b1b770d90) and the four members after
+    // `fuse_row` (mtmd-image.h:297 @171527522) and the four members after
     // it, of `mtmd_image_preprocessor_deepseekocr`, set at construction as
     // upstream sets them
     fuse_row: bool = false, // v1 fuses a tile-row into one image; v2 keeps tiles separate
@@ -691,7 +694,7 @@ pub const Preprocessor = struct {
     /// The constructors, from a model or from `hparams`
     /// themselves: `hparams` as `model->hparams`, `proj_type` as
     /// `model->proj_type` (only `deepseekocr` reads it, mtmd-image.h:287
-    /// @b1b770d90). `hparams` must outlive the preprocessor.
+    /// @171527522). `hparams` must outlive the preprocessor.
     pub fn init(kind: Kind, hparams: *const mod.model.Hparams, proj_type: mod.names.ProjectorType) Preprocessor {
         var self: Preprocessor = .{ .kind = kind, .hparams = hparams };
         if (kind == .deepseekocr) {
@@ -704,7 +707,7 @@ pub const Preprocessor = struct {
         return self;
     }
 
-    /// The virtual `preprocess` (mtmd-image.h:37 @b1b770d90), dispatched.
+    /// The virtual `preprocess` (mtmd-image.h:37 @171527522), dispatched.
     /// The caller owns the result.
     pub fn preprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
         return switch (self.kind) {
@@ -725,10 +728,11 @@ pub const Preprocessor = struct {
             .granite => self.granitePreprocess(img),
             .muse_glimmer => self.museGlimmerPreprocess(img),
             .cohere2v => self.cohere2vPreprocess(img),
+            .inkling2v => inkling2vPreprocess(self, img),
         };
     }
 
-    /// The virtual `preprocess_video_frame` (mtmd-image.h:39 @b1b770d90),
+    /// The virtual `preprocess_video_frame` (mtmd-image.h:39 @171527522),
     /// dispatched: the frames of a video, which the video helper may have
     /// already sized. `preprocess` unless the kind overrides it. The caller
     /// owns the result.
@@ -739,7 +743,7 @@ pub const Preprocessor = struct {
         };
     }
 
-    /// The virtual `get_video_frame_size` (mtmd-image.h:41 @b1b770d90),
+    /// The virtual `get_video_frame_size` (mtmd-image.h:41 @171527522),
     /// dispatched: the frame size of a video with `n_frames` sampled frames,
     /// as the reference video processor gives it.
     ///
@@ -756,7 +760,7 @@ pub const Preprocessor = struct {
         };
     }
 
-    /// The virtual `get_slice_instructions` (mtmd-image.h:83 @b1b770d90),
+    /// The virtual `get_slice_instructions` (mtmd-image.h:83 @171527522),
     /// dispatched. The caller owns the result.
     pub fn getSliceInstructions(self: *const Preprocessor, original_size: mod.impl.ImageSize) !SliceInstructions {
         return switch (self.kind) {
@@ -767,13 +771,13 @@ pub const Preprocessor = struct {
         };
     }
 
-    /// Ports `get_slice_align` (mtmd-image.h:93 @b1b770d90), a virtual
+    /// Ports `get_slice_align` (mtmd-image.h:93 @171527522), a virtual
     /// member of `mtmd_image_preprocessor_llava_uhd`: align slices to a
     /// multiple of the merger factor (integer merger tokens per slice); and
-    /// its override `get_slice_align` (mtmd-image.h:216 @b1b770d90) in
+    /// its override `get_slice_align` (mtmd-image.h:216 @171527522) in
     /// `mtmd_image_preprocessor_minicpmv`: always `patch_size * 4`, even in
     /// 4x mode (the 2x2 vit_merger slot stays); and its override
-    /// `get_slice_align` (mtmd-image.h:240 @b1b770d90) in
+    /// `get_slice_align` (mtmd-image.h:240 @171527522) in
     /// `mtmd_image_preprocessor_minicpm_ocr_1_0`: `find_best_resize` aligns
     /// to `patch_size * n_merge` (28 in 4x), with a merge of 2 when unset.
     fn getSliceAlign(self: *const Preprocessor) c_int {
@@ -784,10 +788,10 @@ pub const Preprocessor = struct {
         return hparams.patch_size * merge;
     }
 
-    /// Ports `align_round` (mtmd-image.h:99 @b1b770d90), a virtual member of
+    /// Ports `align_round` (mtmd-image.h:99 @171527522), a virtual member of
     /// `mtmd_image_preprocessor_llava_uhd`: the rounding for snapping a
     /// length to a multiple of the align size, `std::round`; and its
-    /// override `align_round` (mtmd-image.h:221 @b1b770d90) in
+    /// override `align_round` (mtmd-image.h:221 @171527522) in
     /// `mtmd_image_preprocessor_minicpmv`, which breaks ties to even, as
     /// Python's `round()` does.
     fn alignRound(self: *const Preprocessor, v: f64) c_int {
@@ -806,7 +810,7 @@ pub const Preprocessor = struct {
     // llava_uhd
 
     /// Ports `preprocess` (mtmd-image.cpp:519
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_llava_uhd`.
+    /// @171527522), a member of `mtmd_image_preprocessor_llava_uhd`.
     fn llavaUhdPreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
         const original_size = img.getSize();
         var inst = try self.getSliceInstructions(original_size);
@@ -825,7 +829,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `get_slice_instructions`
-    /// (mtmd-image.cpp:533 @b1b770d90), a member of
+    /// (mtmd-image.cpp:533 @171527522), a member of
     /// `mtmd_image_preprocessor_llava_uhd`.
     fn llavaUhdGetSliceInstructions(self: *const Preprocessor, original_size: mod.impl.ImageSize) !SliceInstructions {
         const func = "get_slice_instructions";
@@ -936,7 +940,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `slice_image` (mtmd-image.cpp:636
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_llava_uhd`. The
+    /// @171527522), a member of `mtmd_image_preprocessor_llava_uhd`. The
     /// caller owns the result.
     pub fn sliceImage(self: *const Preprocessor, img: *const mod.impl.ImageU8, inst: *const SliceInstructions) !SliceOutput {
         const hparams = self.hparams;
@@ -968,7 +972,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `get_best_resize`
-    /// (mtmd-image.cpp:668 @b1b770d90), a member of
+    /// (mtmd-image.cpp:668 @171527522), a member of
     /// `mtmd_image_preprocessor_llava_uhd`.
     fn getBestResize(self: *const Preprocessor, original_size: mod.impl.ImageSize, scale_resolution: c_int, patch_size: c_int, allow_upscale: bool) mod.impl.ImageSize {
         var width = original_size.width;
@@ -982,7 +986,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `resize_maintain_aspect_ratio`
-    /// (mtmd-image.cpp:682 @b1b770d90), a member of
+    /// (mtmd-image.cpp:682 @171527522), a member of
     /// `mtmd_image_preprocessor_llava_uhd`.
     fn resizeMaintainAspectRatio(orig: mod.impl.ImageSize, target_max: mod.impl.ImageSize) mod.impl.ImageSize {
         const scale_width = toF(target_max.width) / toF(orig.width);
@@ -992,7 +996,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `select_best_resolution`
-    /// (mtmd-image.cpp:692 @b1b770d90), a member of
+    /// (mtmd-image.cpp:692 @171527522), a member of
     /// `mtmd_image_preprocessor_llava_uhd`: the candidate that wastes the
     /// least resolution.
     pub fn selectBestResolution(original_size: mod.impl.ImageSize, possible_resolutions: []const mod.impl.ImageSize) mod.impl.ImageSize {
@@ -1022,14 +1026,14 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `ensure_divide`
-    /// (mtmd-image.cpp:716 @b1b770d90), a member of
+    /// (mtmd-image.cpp:716 @171527522), a member of
     /// `mtmd_image_preprocessor_llava_uhd`.
     fn ensureDivide(self: *const Preprocessor, length: c_int, patch_size: c_int) c_int {
         return @max(self.alignRound(toD(length) / toD(patch_size)) *% patch_size, patch_size);
     }
 
     /// Ports `get_refine_size`
-    /// (mtmd-image.cpp:720 @b1b770d90), a member of
+    /// (mtmd-image.cpp:720 @171527522), a member of
     /// `mtmd_image_preprocessor_llava_uhd`.
     fn getRefineSize(self: *const Preprocessor, original_size: mod.impl.ImageSize, grid: mod.impl.ImageSize, scale_resolution: c_int, patch_size: c_int, allow_upscale: bool) mod.impl.ImageSize {
         const width = original_size.width;
@@ -1047,7 +1051,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `get_best_grid`
-    /// (mtmd-image.cpp:743 @b1b770d90), a member of
+    /// (mtmd-image.cpp:743 @171527522), a member of
     /// `mtmd_image_preprocessor_llava_uhd`.
     fn getBestGrid(max_slice_nums: c_int, multiple: c_int, log_ratio: f32) !mod.impl.ImageSize {
         var candidate_split_grids_nums: std.ArrayList(c_int) = .empty;
@@ -1082,7 +1086,7 @@ pub const Preprocessor = struct {
     // fixed_size, dyn_size, longest_edge
 
     /// Ports `preprocess`
-    /// (mtmd-image.cpp:779 @b1b770d90), a member of
+    /// (mtmd-image.cpp:779 @171527522), a member of
     /// `mtmd_image_preprocessor_fixed_size`: downscale or upscale to a fixed
     /// size.
     fn fixedSizePreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
@@ -1097,7 +1101,7 @@ pub const Preprocessor = struct {
         return output;
     }
 
-    /// Ports `get_target_size` (mtmd-image.cpp:795 @b1b770d90), a static
+    /// Ports `get_target_size` (mtmd-image.cpp:795 @171527522), a static
     /// member of `mtmd_image_preprocessor_dyn_size`: a multiple of
     /// `patch_size * n_merge`, preserving the aspect ratio.
     pub fn dynSizeGetTargetSize(hparams: *const mod.model.Hparams, original_size: mod.impl.ImageSize) mod.impl.ImageSize {
@@ -1113,9 +1117,9 @@ pub const Preprocessor = struct {
         });
     }
 
-    /// The virtual `target_size` (mtmd-image.h:143 @b1b770d90) of
+    /// The virtual `target_size` (mtmd-image.h:143 @171527522) of
     /// `mtmd_image_preprocessor_dyn_size`, dispatched; and its override
-    /// `target_size` (mtmd-image.cpp:922 @b1b770d90) in
+    /// `target_size` (mtmd-image.cpp:922 @171527522) in
     /// `mtmd_image_preprocessor_lfm3vl` (`qwen3vl` keeps `dyn_size`'s).
     fn targetSize(self: *const Preprocessor, original_size: mod.impl.ImageSize) mod.impl.ImageSize {
         const hparams = self.hparams;
@@ -1125,7 +1129,7 @@ pub const Preprocessor = struct {
         return dynSizeGetTargetSize(hparams, original_size);
     }
 
-    /// Ports `preprocess` (mtmd-image.cpp:810 @b1b770d90), a member of
+    /// Ports `preprocess` (mtmd-image.cpp:810 @171527522), a member of
     /// `mtmd_image_preprocessor_dyn_size`: resize to `target_size`.
     fn dynSizePreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
         return self.qwen3vlResizeTo(img, self.targetSize(img.getSize()));
@@ -1134,7 +1138,7 @@ pub const Preprocessor = struct {
     // -------------------------------------------------------------------------
     // kimik25
 
-    /// Ports `preprocess` (mtmd-image.cpp:825 @b1b770d90), a member of
+    /// Ports `preprocess` (mtmd-image.cpp:825 @171527522), a member of
     /// `mtmd_image_preprocessor_kimik25`: Kimi-K2.5 / K3.1
     /// `navit_resize_image` -- scale down to the patch limits, then pad
     /// bottom-right with black to a multiple of `patch_size * n_merge`.
@@ -1177,7 +1181,7 @@ pub const Preprocessor = struct {
         return output;
     }
 
-    /// Ports `smart_resize` (mtmd-image.cpp:865 @b1b770d90), a static member
+    /// Ports `smart_resize` (mtmd-image.cpp:865 @171527522), a static member
     /// of `mtmd_image_preprocessor_qwen3vl` as transformers'
     /// Qwen2-VL `smart_resize`, rounding before the pixel checks (an edge may
     /// round to 0) and computing in `double`. With `temporal_factor > 1` it
@@ -1210,7 +1214,7 @@ pub const Preprocessor = struct {
         return .{ .width = @max(factor, w_bar), .height = @max(factor, h_bar) };
     }
 
-    /// Ports `get_video_frame_size` (mtmd-image.cpp:892 @b1b770d90), a member
+    /// Ports `get_video_frame_size` (mtmd-image.cpp:892 @171527522), a member
     /// of `mtmd_image_preprocessor_qwen3vl`: `Qwen3VLVideoProcessor`'s (and
     /// `Lfm3VlVideoProcessor`'s) size, `shortest_edge` 4096, `longest_edge`
     /// 25165824, `temporal_patch_size` 2.
@@ -1220,7 +1224,7 @@ pub const Preprocessor = struct {
         return true;
     }
 
-    /// Ports `preprocess_video_frame` (mtmd-image.cpp:898 @b1b770d90), a
+    /// Ports `preprocess_video_frame` (mtmd-image.cpp:898 @171527522), a
     /// member of `mtmd_image_preprocessor_qwen3vl`: the video helper sizes the
     /// frames, so they are only snapped to the grid.
     fn qwen3vlPreprocessVideoFrame(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
@@ -1232,9 +1236,9 @@ pub const Preprocessor = struct {
         });
     }
 
-    /// Ports `resize_to` (mtmd-image.cpp:907 @b1b770d90), a member of
+    /// Ports `resize_to` (mtmd-image.cpp:907 @171527522), a member of
     /// `mtmd_image_preprocessor_qwen3vl`. `dyn_size`'s `preprocess`
-    /// (mtmd-image.cpp:810 @b1b770d90) has the same body over `target_size`,
+    /// (mtmd-image.cpp:810 @171527522) has the same body over `target_size`,
     /// and calls this. The caller owns the result.
     pub fn qwen3vlResizeTo(self: *const Preprocessor, img: *const mod.impl.ImageU8, size: mod.impl.ImageSize) !PreprocOut {
         const hparams = self.hparams;
@@ -1247,7 +1251,7 @@ pub const Preprocessor = struct {
         return output;
     }
 
-    /// Ports `preprocess` (mtmd-image.cpp:933 @b1b770d90), a member of
+    /// Ports `preprocess` (mtmd-image.cpp:933 @171527522), a member of
     /// `mtmd_image_preprocessor_glm5v`: the canvas is
     /// ceil-aligned to `patch_size * n_merge` and fitted to the token budget;
     /// the image is rescaled only to meet the budget and sits top-left, with
@@ -1327,7 +1331,7 @@ pub const Preprocessor = struct {
         return output;
     }
 
-    /// Ports `get_target_size` (mtmd-image.cpp:1000 @b1b770d90), a static
+    /// Ports `get_target_size` (mtmd-image.cpp:1000 @171527522), a static
     /// member of `mtmd_image_preprocessor_longest_edge`: as `dyn_size`'s,
     /// with the longest edge capped at `image_longest_edge`.
     ///
@@ -1357,7 +1361,7 @@ pub const Preprocessor = struct {
         });
     }
 
-    /// Ports `preprocess` (mtmd-image.cpp:1027 @b1b770d90), a member of
+    /// Ports `preprocess` (mtmd-image.cpp:1027 @171527522), a member of
     /// `mtmd_image_preprocessor_longest_edge`: as `dyn_size`, with the longest
     /// edge capped at `image_longest_edge`.
     fn longestEdgePreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
@@ -1376,7 +1380,7 @@ pub const Preprocessor = struct {
     // minicpmv, lfm2
 
     /// Ports `get_slice_instructions`
-    /// (mtmd-image.cpp:1043 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1043 @171527522), a member of
     /// `mtmd_image_preprocessor_minicpmv`.
     fn minicpmvGetSliceInstructions(self: *const Preprocessor, original_size: mod.impl.ImageSize) !SliceInstructions {
         const hparams = self.hparams;
@@ -1394,7 +1398,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `preprocess` (mtmd-image.cpp:1061
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_lfm2`.
+    /// @171527522), a member of `mtmd_image_preprocessor_lfm2`.
     fn lfm2Preprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
         var inst = try self.getSliceInstructions(img.getSize());
         defer inst.deinit();
@@ -1411,7 +1415,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `should_tile` (mtmd-image.cpp:1075
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_lfm2`.
+    /// @171527522), a member of `mtmd_image_preprocessor_lfm2`.
     pub fn lfm2ShouldTile(hparams: *const mod.model.Hparams, original_size: mod.impl.ImageSize) bool {
         const align_size = hparams.patch_size * hparams.n_merge;
 
@@ -1428,7 +1432,7 @@ pub const Preprocessor = struct {
             toD(h_bar) * toD(w_bar) > toD(hparams.image_max_pixels) * @as(f64, hparams.preproc_max_pixels_tolerance);
     }
 
-    /// Ports `smart_resize` (mtmd-image.cpp:1094 @b1b770d90), a static member
+    /// Ports `smart_resize` (mtmd-image.cpp:1094 @171527522), a static member
     /// of `mtmd_image_preprocessor_lfm2`: `Lfm2VlImageProcessor.smart_resize`,
     /// Python's round half to even in `double`.
     pub fn lfm2SmartResize(hparams: *const mod.model.Hparams, original_size: mod.impl.ImageSize) mod.impl.ImageSize {
@@ -1454,7 +1458,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `get_slice_instructions`
-    /// (mtmd-image.cpp:1117 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1117 @171527522), a member of
     /// `mtmd_image_preprocessor_lfm2`.
     fn lfm2GetSliceInstructions(self: *const Preprocessor, original_size: mod.impl.ImageSize) !SliceInstructions {
         const func = "get_slice_instructions";
@@ -1504,7 +1508,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `find_closest_aspect_ratio`
-    /// (mtmd-image.cpp:1159 @b1b770d90), a static member of
+    /// (mtmd-image.cpp:1159 @171527522), a static member of
     /// `mtmd_image_preprocessor_lfm2`: in `double` as in Python, since `float`
     /// breaks exact ties such as 720/1600 between 2/4 and 2/5.
     fn lfm2FindClosestAspectRatio(hparams: *const mod.model.Hparams, aspect_ratio: f64, target_ratios: []const mod.impl.ImageSize, width: c_int, height: c_int) mod.impl.ImageSize {
@@ -1528,7 +1532,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `find_closest_aspect_ratio`
-    /// (mtmd-image.cpp:1435 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1435 @171527522), a member of
     /// `mtmd_image_preprocessor_deepseekocr`, which stays in `float`.
     fn findClosestAspectRatio(tile_size: c_int, aspect_ratio: f32, target_ratios: []const mod.impl.ImageSize, width: c_int, height: c_int) mod.impl.ImageSize {
         var best_ratio_diff = std.math.floatMax(f32);
@@ -1554,9 +1558,9 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `get_target_ratios`
-    /// (mtmd-image.cpp:1185 @b1b770d90) and
+    /// (mtmd-image.cpp:1185 @171527522) and
     /// `get_target_ratios`
-    /// (mtmd-image.cpp:1408 @b1b770d90), each a member of its class: every
+    /// (mtmd-image.cpp:1408 @171527522), each a member of its class: every
     /// (w, h) tiling of `min_tiles` to `max_tiles` tiles, by area, with
     /// libc++'s unstable `std::sort` deciding the order among equal areas.
     /// The caller owns the result.
@@ -1586,7 +1590,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `get_grid_layout`
-    /// (mtmd-image.cpp:1213 @b1b770d90), a static member of
+    /// (mtmd-image.cpp:1213 @171527522), a static member of
     /// `mtmd_image_preprocessor_lfm2`.
     pub fn lfm2GetGridLayout(hparams: *const mod.model.Hparams, height: c_int, width: c_int) !mod.impl.ImageSize {
         const aspect_ratio = toD(width) / toD(height);
@@ -1599,7 +1603,7 @@ pub const Preprocessor = struct {
     // idefics3, internvl
 
     /// Ports `preprocess` (mtmd-image.cpp:1223
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_idefics3`: an
+    /// @171527522), a member of `mtmd_image_preprocessor_idefics3`: an
     /// aspect-preserving resize to the longest edge, then a stretch to
     /// multiples of `image_size`, rounding up.
     fn idefics3Preprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
@@ -1711,7 +1715,7 @@ pub const Preprocessor = struct {
     // -------------------------------------------------------------------------
     // cohere2v
 
-    /// Ports `preprocess` (mtmd-image.cpp:1323 @b1b770d90), a member of
+    /// Ports `preprocess` (mtmd-image.cpp:1323 @171527522), a member of
     /// `mtmd_image_preprocessor_cohere2v`: the image stretched to a grid of
     /// tiles, slices first, then a thumbnail if there is more than one tile.
     fn cohere2vPreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
@@ -1735,7 +1739,7 @@ pub const Preprocessor = struct {
         return output;
     }
 
-    /// Ports `get_slice_instructions` (mtmd-image.cpp:1340 @b1b770d90), a
+    /// Ports `get_slice_instructions` (mtmd-image.cpp:1340 @171527522), a
     /// member of `mtmd_image_preprocessor_cohere2v`: the grid with the least
     /// upscale, or if every grid needs a downscale, the one with the least
     /// downscale; grids are visited by tile count, then by width, the same
@@ -1789,7 +1793,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `preprocess` (mtmd-image.cpp:1389
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_internvl`: the slices
+    /// @171527522), a member of `mtmd_image_preprocessor_internvl`: the slices
     /// first, then the overview.
     fn internvlPreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
         const hparams = self.hparams;
@@ -1818,7 +1822,7 @@ pub const Preprocessor = struct {
     // The resize solver picks the largest target size (multiple of
     // patch_size) whose LLM token block fits max_n_token.
 
-    /// Ports `grid_info` (mtmd-image.h:190 @b1b770d90), private to
+    /// Ports `grid_info` (mtmd-image.h:190 @171527522), private to
     /// `mtmd_image_preprocessor_deepseek4v`.
     const Dsv4GridInfo = struct {
         n_llm_h: c_int,
@@ -1826,7 +1830,7 @@ pub const Preprocessor = struct {
         n_tokens: c_int, // token count of the block (incl. newline/pad rows and start/end, excl. lead pads)
     };
 
-    /// Ports `grid_tokens` (mtmd-image.cpp:1468 @b1b770d90), a static
+    /// Ports `grid_tokens` (mtmd-image.cpp:1468 @171527522), a static
     /// member of `mtmd_image_preprocessor_deepseek4v`.
     fn dsv4GridTokens(best_height: c_int, best_width: c_int, patch_size: c_int, r: c_int) Dsv4GridInfo {
         var g: Dsv4GridInfo = undefined;
@@ -1836,7 +1840,7 @@ pub const Preprocessor = struct {
         return g;
     }
 
-    /// Ports `solve_resize_ratio` (mtmd-image.cpp:1477 @b1b770d90), a
+    /// Ports `solve_resize_ratio` (mtmd-image.cpp:1477 @171527522), a
     /// static member of `mtmd_image_preprocessor_deepseek4v`.
     fn dsv4SolveResizeRatio(height: c_int, width: c_int, p: c_int, r: c_int, max_n_token: c_int, best_height: *c_int, best_width: *c_int) void {
         const ratio = toD(height) / toD(width);
@@ -1870,7 +1874,7 @@ pub const Preprocessor = struct {
         }
     }
 
-    /// Ports `safe_resize` (mtmd-image.cpp:1511 @b1b770d90), a static
+    /// Ports `safe_resize` (mtmd-image.cpp:1511 @171527522), a static
     /// member of `mtmd_image_preprocessor_deepseek4v`.
     fn dsv4SafeResize(height: c_int, width: c_int, best_height: *c_int, best_width: *c_int, p: c_int, r: c_int, max_n_token_in: c_int) void {
         var max_n_token = max_n_token_in;
@@ -1884,7 +1888,7 @@ pub const Preprocessor = struct {
         }
     }
 
-    /// Ports `preprocess` (mtmd-image.cpp:1524 @b1b770d90), a member of
+    /// Ports `preprocess` (mtmd-image.cpp:1524 @171527522), a member of
     /// `mtmd_image_preprocessor_deepseek4v` (`load_image` in the
     /// reference): an aspect-preserving, padded resize to the solver's
     /// size, or a stretch for an extreme aspect ratio.
@@ -1942,7 +1946,7 @@ pub const Preprocessor = struct {
         return n_llm_h * (n_llm_w + 1) + 2;
     }
 
-    /// Ports `plan_grid` (mtmd-image.cpp:1569 @b1b770d90), a static member of
+    /// Ports `plan_grid` (mtmd-image.cpp:1569 @171527522), a static member of
     /// `mtmd_image_preprocessor_deepseek41v`: the target pixel size (multiples
     /// of `patch_size`) for an image of the given size.
     pub fn deepseek41vPlanGrid(width_in: c_int, height_in: c_int, p: c_int, r: c_int, max_n_token: c_int, min_pixels: c_int, best_width: *c_int, best_height: *c_int) void {
@@ -1978,7 +1982,7 @@ pub const Preprocessor = struct {
         }
     }
 
-    /// Ports `preprocess` (mtmd-image.cpp:1605 @b1b770d90), a member of
+    /// Ports `preprocess` (mtmd-image.cpp:1605 @171527522), a member of
     /// `mtmd_image_preprocessor_deepseek41v` (`load_image` in the reference):
     /// PIL's `ImageOps.pad(color=127)`, which is `ImageOps.contain` then a
     /// centered paste, with Python's round half to even, and the normalized
@@ -2042,7 +2046,7 @@ pub const Preprocessor = struct {
     // deepseekocr
 
     /// Ports `preprocess`
-    /// (mtmd-image.cpp:1656 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1656 @171527522), a member of
     /// `mtmd_image_preprocessor_deepseekocr`: a padded global view, and a
     /// local tile grid for an image larger than one tile.
     fn deepseekocrPreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
@@ -2122,7 +2126,7 @@ pub const Preprocessor = struct {
     // step3vl
 
     /// Ports `img_u8_resize_bilinear_to_f32`
-    /// (mtmd-image.cpp:1726 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1726 @171527522), a member of
     /// `mtmd_image_preprocessor_step3vl`: normalize, then interpolate.
     fn step3vlResizeBilinearToF32(src: *const mod.impl.ImageU8, dst: *mod.impl.ImageF32, target_width: c_int, target_height: c_int, mean: *const [3]f32, std_: *const [3]f32) !void {
         const src_size = src.getSize();
@@ -2186,14 +2190,14 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `get_image_longest_edge`
-    /// (mtmd-image.cpp:1787 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1787 @171527522), a member of
     /// `mtmd_image_preprocessor_step3vl`.
     fn step3vlGetImageLongestEdge(params: *const mod.model.Hparams) c_int {
         return if (params.image_longest_edge > 0) params.image_longest_edge else step3vl_default_image_longest_edge;
     }
 
     /// Ports `determine_window_size`
-    /// (mtmd-image.cpp:1791 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1791 @171527522), a member of
     /// `mtmd_image_preprocessor_step3vl`.
     fn step3vlDetermineWindowSize(params: *const mod.model.Hparams, longer: c_int, shorter: c_int) c_int {
         const image_size = params.image_size;
@@ -2206,7 +2210,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `calc_crop_extent`
-    /// (mtmd-image.cpp:1803 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1803 @171527522), a member of
     /// `mtmd_image_preprocessor_step3vl`.
     fn step3vlCalcCropExtent(length: c_int, window_size: c_int) c_int {
         const ratio = toF(length) / toF(window_size);
@@ -2218,7 +2222,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `calc_grid` (mtmd-image.cpp:1816
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_step3vl`. The caller
+    /// @171527522), a member of `mtmd_image_preprocessor_step3vl`. The caller
     /// owns the result.
     fn step3vlCalcGrid(length: c_int, window_size: c_int) !std.ArrayList(c_int) {
         const n: c_int = if (length <= window_size) 1 else toI(@ceil(toF(length - window_size) / toF(window_size) + 1.0));
@@ -2236,7 +2240,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `prepare_image` (mtmd-image.cpp:1833
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_step3vl`. The caller
+    /// @171527522), a member of `mtmd_image_preprocessor_step3vl`. The caller
     /// owns the result.
     fn step3vlPrepareImage(img: *const mod.impl.ImageU8, params: *const mod.model.Hparams) !mod.impl.ImageU8 {
         var resized = try img.clone();
@@ -2275,7 +2279,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `crop_with_black_padding`
-    /// (mtmd-image.cpp:1864 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1864 @171527522), a member of
     /// `mtmd_image_preprocessor_step3vl`. The caller owns the result.
     fn step3vlCropWithBlackPadding(image: *const mod.impl.ImageU8, x: c_int, y: c_int, w: c_int, h: c_int) !mod.impl.ImageU8 {
         var dst: mod.impl.ImageU8 = .{};
@@ -2306,7 +2310,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `build_slice_instructions`
-    /// (mtmd-image.cpp:1891 @b1b770d90), a member of
+    /// (mtmd-image.cpp:1891 @171527522), a member of
     /// `mtmd_image_preprocessor_step3vl`. The caller owns the result.
     pub fn step3vlBuildSliceInstructions(params: *const mod.model.Hparams, prepared_size: mod.impl.ImageSize) !SliceInstructions {
         var instructions: SliceInstructions = .{};
@@ -2340,7 +2344,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `preprocess` (mtmd-image.cpp:1931
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_step3vl`.
+    /// @171527522), a member of `mtmd_image_preprocessor_step3vl`.
     fn step3vlPreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
         const hparams = self.hparams;
         var prepared = try step3vlPrepareImage(img, hparams);
@@ -2392,7 +2396,7 @@ pub const Preprocessor = struct {
     // youtuvl, granite, muse_glimmer
 
     /// Ports `preprocess` (mtmd-image.cpp:1985
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_youtuvl`: a linear
+    /// @171527522), a member of `mtmd_image_preprocessor_youtuvl`: a linear
     /// search, in steps of 0.02, for the scale that fits `max_num_patches`.
     fn youtuvlPreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
         const hparams = self.hparams;
@@ -2446,7 +2450,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `preprocess` (mtmd-image.cpp:2034
-    /// @b1b770d90), a member of `mtmd_image_preprocessor_granite`: llava-next
+    /// @171527522), a member of `mtmd_image_preprocessor_granite`: llava-next
     /// "anyres", the overview and every tile stacked on the Y axis so the
     /// whole grid goes through one graph.
     fn granitePreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
@@ -2507,7 +2511,7 @@ pub const Preprocessor = struct {
     }
 
     /// Ports `preprocess`
-    /// (mtmd-image.cpp:2129 @b1b770d90), a member of
+    /// (mtmd-image.cpp:2129 @171527522), a member of
     /// `mtmd_image_preprocessor_muse_glimmer`: the patch grid closest to the
     /// input aspect ratio under the token cap, stretched to.
     fn museGlimmerPreprocess(self: *const Preprocessor, img: *const mod.impl.ImageU8) !PreprocOut {
@@ -2532,7 +2536,56 @@ pub const Preprocessor = struct {
     }
 };
 
-/// Ports `muse_glimmer_grid_size` (mtmd-image.cpp:2091 @b1b770d90):
+/// Ports `preprocess` (mtmd-image.cpp:2152 @171527522), a member of
+/// `mtmd_image_preprocessor_inkling2v`: pad bottom-right (with -1 after
+/// normalization) to a multiple of `patch_size * n_merge`; resize only if
+/// the image is above `image_max_pixels`.
+fn inkling2vPreprocess(self: *const Preprocessor, input: *const mod.impl.ImageU8) !PreprocOut {
+    const hparams = self.hparams;
+    const align_ = hparams.patch_size * hparams.n_merge;
+    var size = input.getSize();
+    var resized: mod.impl.ImageU8 = .{};
+    defer resized.deinit();
+    const too_large = hparams.image_max_pixels > 0 and
+        @as(i64, clipAlign(size.width, align_)) * clipAlign(size.height, align_) > hparams.image_max_pixels;
+    if (too_large) {
+        // the reference does not resize; this only bounds the number of image tokens
+        size = ImgTool.calcSizePreservedRatio(size, .{ .align_size = align_, .max_pixels = hparams.image_max_pixels });
+        try ImgTool.resize(input, &resized, size, hparams.image_resize_algo, .none, .{ 0, 0, 0 });
+    }
+    const img = if (too_large) &resized else input;
+    const width = clipAlign(size.width, align_);
+    const height = clipAlign(size.height, align_);
+    var padded: mod.impl.ImageF32 = .{};
+    errdefer padded.deinit();
+    try padded.setSize(.{ .width = width, .height = height }, img.isPlaceholder(), false);
+    if (!img.isPlaceholder()) {
+        const wu: usize = @intCast(width);
+        const pixels = try std.heap.c_allocator.alloc(f32, wu * @as(usize, @intCast(height)) * 3);
+        defer std.heap.c_allocator.free(pixels);
+        @memset(pixels, -1.0);
+        const src = img.buf.items;
+        const sw: usize = @intCast(size.width);
+        for (0..@intCast(size.height)) |y| {
+            for (0..sw * 3) |k| pixels[y * wu * 3 + k] = @floatFromInt(src[y * sw * 3 + k]);
+        }
+        try padded.cpyBuf(pixels);
+        // Match the reference's fused rescale and normalization, including negative padding.
+        var mean: [3]f32 = undefined;
+        var std_: [3]f32 = undefined;
+        for (0..3) |c| {
+            mean[c] = hparams.image_mean[c] * 255.0;
+            std_[c] = hparams.image_std[c] * 255.0;
+        }
+        padded.normalize(&mean, &std_);
+    }
+    var result: PreprocOut = .{};
+    errdefer result.deinit();
+    try result.appendF32(hparams, &padded, false);
+    return result;
+}
+
+/// Ports `muse_glimmer_grid_size` (mtmd-image.cpp:2091 @171527522):
 /// transformers' `get_aspect_ratio_preserving_size`.
 fn museGlimmerGridSize(img_w: c_int, img_h: c_int, patch_hw: c_int, max_tokens: c_int) mod.impl.ImageSize {
     var i_nph = toD(img_h) / toD(patch_hw);

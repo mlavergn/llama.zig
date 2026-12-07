@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/ggml/src/ggml-metal/ggml-metal-ops.cpp` at v1.0.0
-//! (`b1b770d90`).
+//! Ports `llama.cpp/ggml/src/ggml-metal/ggml-metal-ops.cpp` at v1.1.0
+//! (`171527522`).
 //!
 //! # What this file does
 //!
@@ -32,7 +32,7 @@ const stdlib = @import("stdlib");
 
 /// The allocator ported ggml uses — libc's, which is what a C entry point
 /// can reach, so memory crossing the C ABI can be freed by either side.
-/// Ports `GGML_METAL_MIN_THREADGROUPS` (ggml-metal-ops.cpp:20 @b1b770d90):
+/// Ports `GGML_METAL_MIN_THREADGROUPS` (ggml-metal-ops.cpp:20 @171527522):
 /// the threadgroups needed to fill the GPU.
 const min_threadgroups: i64 = 128;
 
@@ -52,13 +52,13 @@ inline fn srcOpt(op: *const ggml.impl.ggml_c.ggml_tensor, i: usize) ?*const ggml
 
 // Where the C reads a possibly-absent source through
 // `GGML_TENSOR_LOCALS(int32_t, ne1, op->src[1], ne)`, the macro is
-// **null-guarded** -- `GGML_TENSOR_LOCALS_1` (ggml.h:125 @b1b770d90)
+// **null-guarded** -- `GGML_TENSOR_LOCALS_1` (ggml.h:125 @171527522)
 // expands to `(pointer) ? (pointer)->array[0] : 0`. So an absent source
 // contributes **zeros** to the `kargs`, not garbage and not a
 // dereference, which is why `encodeSoftMax` writes
 // `if (s1) |t| t.nb[1] else 0` rather than asserting it is present.
 
-/// Ports `ggml_metal_get_buffer_id` (ggml-metal-ops.cpp:22 @b1b770d90).
+/// Ports `ggml_metal_get_buffer_id` (ggml-metal-ops.cpp:22 @171527522).
 ///
 /// Return: the Metal buffer and offset backing `t`, or a null handle when
 /// `t` is absent. A view reads its source's buffer.
@@ -96,7 +96,7 @@ inline fn maxThreads(pipeline: ggml.metal.device_c.PipelineWithParams) c_int {
     return ggml.metal.device_c.ggml_metal_pipeline_max_theads_per_threadgroup(pipeline);
 }
 
-/// Ports `struct ggml_metal_op` (ggml-metal-ops.cpp:34 @b1b770d90).
+/// Ports `struct ggml_metal_op` (ggml-metal-ops.cpp:34 @171527522).
 ///
 /// The C's one STL member is `std::vector<int> idxs`, the non-empty node
 /// indices; here it is a heap slice sized once from `gf->n_nodes`, which
@@ -125,7 +125,7 @@ pub const Op = struct {
     n_idxs: usize,
 
     /// Ports `ggml_metal_op`'s constructor (ggml-metal-ops.cpp:35
-    /// @b1b770d90).
+    /// @171527522).
     fn init(
         dev: *ggml.metal.device_c.Device,
         cmd_buf: ggml.metal.device_c.CmdBuf,
@@ -173,7 +173,7 @@ pub const Op = struct {
     }
 
     /// Ports `ggml_metal_op`'s destructor (ggml-metal-ops.cpp:69
-    /// @b1b770d90).
+    /// @171527522).
     fn deinit(self: *Op) void {
         ggml.metal.device_c.ggml_metal_encoder_end_encoding(self.enc);
         ggml.metal.device_c.ggml_metal_encoder_free(self.enc);
@@ -182,18 +182,18 @@ pub const Op = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `n_nodes` (ggml-metal-ops.cpp:75 @b1b770d90).
+    /// Ports `n_nodes` (ggml-metal-ops.cpp:75 @171527522).
     fn nNodes(self: *const Op) c_int {
         return @intCast(self.n_idxs);
     }
 
-    /// Ports `node` (ggml-metal-ops.cpp:79 @b1b770d90).
+    /// Ports `node` (ggml-metal-ops.cpp:79 @171527522).
     fn node(self: *const Op, i: c_int) *ggml.impl.ggml_c.ggml_tensor {
         ggml.impl.assert(i >= 0 and i < self.nNodes(), "i >= 0 && i < (int) idxs.size()");
         return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, ggml.graph.ggml_graph_node(@ptrCast(self.gf), self.idxs[@intCast(i)]));
     }
 
-    /// Ports `can_fuse` (ggml-metal-ops.cpp:86 @b1b770d90): the
+    /// Ports `can_fuse` (ggml-metal-ops.cpp:86 @171527522): the
     /// fusion table's longest pattern starting at `j0`, over this
     /// encoder's non-empty nodes only, so a run never crosses into
     /// another encoder's split.
@@ -210,7 +210,7 @@ pub const Op = struct {
         return ggml.metal.fusion.ggml_metal_fusion_next(self.gf, self.idxs.ptr, self.nNodes(), j0, mode, n_out);
     }
 
-    /// Ports `use_fusion` (ggml-metal-ops.cpp:95 @b1b770d90): whether to
+    /// Ports `use_fusion` (ggml-metal-ops.cpp:95 @171527522): whether to
     /// attempt fusion. The toggle lives in the device's shared fusion
     /// info, set from `GGML_METAL_FUSION_DISABLE` and overridable through
     /// `ggml_backend_fusion_set_enabled`.
@@ -218,7 +218,7 @@ pub const Op = struct {
         return ggml.metal.fusion.ggml_metal_fusion_info_enabled(self.finfo);
     }
 
-    /// Ports `count_fusions` (ggml-metal-ops.cpp:100 @b1b770d90): record
+    /// Ports `count_fusions` (ggml-metal-ops.cpp:100 @171527522): record
     /// that a fusion fired, indexed by its table entry.
     fn countFusions(self: *const Op, f: *const ggml.metal.fusion.Fusion) void {
         ggml.metal.fusion.ggml_metal_fusion_info_count_fusion(self.finfo, f);
@@ -231,7 +231,7 @@ pub const Op = struct {
     }
 };
 
-/// Ports `ggml_metal_op_init` (ggml-metal-ops.cpp:127 @b1b770d90).
+/// Ports `ggml_metal_op_init` (ggml-metal-ops.cpp:127 @171527522).
 pub fn ggml_metal_op_init(
     dev: *ggml.metal.device_c.Device,
     cmd_buf: ggml.metal.device_c.CmdBuf,
@@ -256,18 +256,18 @@ pub fn ggml_metal_op_init(
     );
 }
 
-/// Ports `ggml_metal_op_free` (ggml-metal-ops.cpp:151 @b1b770d90).
+/// Ports `ggml_metal_op_free` (ggml-metal-ops.cpp:151 @171527522).
 pub fn ggml_metal_op_free(ctx: *Op) callconv(.c) void {
     ctx.deinit();
 }
 
-/// Ports `ggml_metal_op_n_nodes` (ggml-metal-ops.cpp:155 @b1b770d90).
+/// Ports `ggml_metal_op_n_nodes` (ggml-metal-ops.cpp:155 @171527522).
 pub fn ggml_metal_op_n_nodes(ctx: *Op) callconv(.c) c_int {
     return ctx.nNodes();
 }
 
 /// Ports `ggml_metal_op_concurrency_reset` (ggml-metal-ops.cpp:159
-/// @b1b770d90).
+/// @171527522).
 fn concurrencyReset(ctx: *Op) bool {
     const mr = ctx.mem_ranges orelse return true;
 
@@ -279,14 +279,14 @@ fn concurrencyReset(ctx: *Op) bool {
 }
 
 /// Ports `ggml_metal_op_concurrency_check` (ggml-metal-ops.cpp:171
-/// @b1b770d90).
+/// @171527522).
 fn concurrencyCheck(ctx: *Op, node: *const ggml.impl.ggml_c.ggml_tensor) bool {
     const mr = ctx.mem_ranges orelse return false;
 
     return ggml.metal.common.ggml_mem_ranges_check(mr, node);
 }
 
-/// Ports `ggml_metal_op_encode` (ggml-metal-ops.cpp:546 @b1b770d90).
+/// Ports `ggml_metal_op_encode` (ggml-metal-ops.cpp:546 @171527522).
 ///
 /// Return: how many nodes were consumed — more than one when the encoder
 /// fused a run of them.
@@ -310,7 +310,7 @@ pub fn ggml_metal_op_encode(ctx: *Op, idx: c_int) callconv(.c) c_int {
 }
 
 /// Ports `ggml_metal_op_concurrency_add` (ggml-metal-ops.cpp:179
-/// @b1b770d90).
+/// @171527522).
 fn concurrencyAdd(ctx: *Op, node: *const ggml.impl.ggml_c.ggml_tensor) bool {
     const mr = ctx.mem_ranges orelse return true;
 
@@ -318,7 +318,7 @@ fn concurrencyAdd(ctx: *Op, node: *const ggml.impl.ggml_c.ggml_tensor) bool {
 }
 
 /// Ports the dispatch switch of `ggml_metal_op_encode_impl`
-/// (ggml-metal-ops.cpp:187 @b1b770d90), which begins at its line 286.
+/// (ggml-metal-ops.cpp:187 @171527522), which begins at its line 286.
 ///
 /// Each arm is written as `=> encodeX(ctx, idx)` rather than the C's
 /// `n_fuse = …; break;`, so a missing arm is a compile error here where
@@ -401,7 +401,7 @@ fn dispatch(ctx: *Op, node: *const ggml.impl.ggml_c.ggml_tensor, idx: c_int) c_i
     };
 }
 
-/// Ports `ggml_metal_op_encode_impl` (ggml-metal-ops.cpp:187 @b1b770d90).
+/// Ports `ggml_metal_op_encode_impl` (ggml-metal-ops.cpp:187 @171527522).
 fn encodeImpl(ctx: *Op, idx: c_int) c_int {
     const node = ctx.node(idx);
 
@@ -495,7 +495,7 @@ fn encodeImpl(ctx: *Op, idx: c_int) c_int {
 }
 
 /// The `debug_graph > 1` block of `ggml_metal_op_encode_impl`
-/// (ggml-metal-ops.cpp:187 @b1b770d90), at its line 251 — lifted out so
+/// (ggml-metal-ops.cpp:187 @171527522), at its line 251 — lifted out so
 /// the control flow above reads.
 ///
 /// The C expands ten `GGML_TENSOR_LOCALS` here and prints four sources
@@ -550,7 +550,7 @@ const todo = struct {
     }
 };
 
-/// Ports `ggml_metal_op_concat` (ggml-metal-ops.cpp:564 @b1b770d90).
+/// Ports `ggml_metal_op_concat` (ggml-metal-ops.cpp:564 @171527522).
 ///
 /// A quantized type concatenates whole blocks: its row lengths are passed
 /// in blocks, so `nb0 == type_size` is the block's size.
@@ -646,7 +646,7 @@ pub fn ggml_metal_op_concat(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_bin` (ggml-metal-ops.cpp:4351 @b1b770d90).
+/// Ports `ggml_metal_op_bin` (ggml-metal-ops.cpp:4372 @171527522).
 ///
 /// Fuses a run of up to **seven** `ADD`s into one kernel by passing each
 /// operand's offset in `o1[]`; all of them must live in the same Metal
@@ -818,7 +818,7 @@ pub fn ggml_metal_op_bin(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return n_fuse;
 }
 
-/// Ports `ggml_metal_op_add_id` (ggml-metal-ops.cpp:3154 @b1b770d90).
+/// Ports `ggml_metal_op_add_id` (ggml-metal-ops.cpp:3175 @171527522).
 ///
 /// Short, despite the 250 lines the file gives it -- the rest of that
 /// span is the `flash_attn_ext` helper group that follows it.
@@ -872,7 +872,7 @@ pub fn ggml_metal_op_add_id(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_repeat` (ggml-metal-ops.cpp:658 @b1b770d90).
+/// Ports `ggml_metal_op_repeat` (ggml-metal-ops.cpp:658 @171527522).
 pub fn ggml_metal_op_repeat(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -922,7 +922,7 @@ pub fn ggml_metal_op_repeat(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_acc` (ggml-metal-ops.cpp:704 @b1b770d90).
+/// Ports `ggml_metal_op_acc` (ggml-metal-ops.cpp:704 @171527522).
 ///
 /// Two dispatches when not in-place: a `cpy` of src0 into dst, then an
 /// `ADD` of src1 into a *window* of it — which is what the `pnb*` strides
@@ -1056,7 +1056,7 @@ pub fn ggml_metal_op_acc(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_unary` (ggml-metal-ops.cpp:821 @b1b770d90).
+/// Ports `ggml_metal_op_unary` (ggml-metal-ops.cpp:821 @171527522).
 ///
 /// One kernel for nine ops plus twenty-two `GGML_UNARY_OP_*`; the op's
 /// own parameters are packed into the six trailing float fields, which
@@ -1183,7 +1183,7 @@ pub fn ggml_metal_op_unary(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_silu_back` (ggml-metal-ops.cpp:4492 @b1b770d90).
+/// Ports `ggml_metal_op_silu_back` (ggml-metal-ops.cpp:4513 @171527522).
 pub fn ggml_metal_op_silu_back(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -1218,7 +1218,7 @@ pub fn ggml_metal_op_silu_back(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_glu` (ggml-metal-ops.cpp:926 @b1b770d90).
+/// Ports `ggml_metal_op_glu` (ggml-metal-ops.cpp:926 @171527522).
 ///
 /// `src[1]` is optional: without it the kernel reads both halves out of
 /// `src[0]`, which is what `i00`/`i10` select — and note the C passes
@@ -1285,7 +1285,7 @@ pub fn ggml_metal_op_glu(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_sum` (ggml-metal-ops.cpp:986 @b1b770d90).
+/// Ports `ggml_metal_op_sum` (ggml-metal-ops.cpp:986 @171527522).
 pub fn ggml_metal_op_sum(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -1325,7 +1325,7 @@ pub fn ggml_metal_op_sum(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_sum_rows` (ggml-metal-ops.cpp:1023 @b1b770d90).
+/// Ports `ggml_metal_op_sum_rows` (ggml-metal-ops.cpp:1023 @171527522).
 pub fn ggml_metal_op_sum_rows(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -1399,7 +1399,7 @@ pub fn ggml_metal_op_sum_rows(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_cumsum` (ggml-metal-ops.cpp:1088 @b1b770d90).
+/// Ports `ggml_metal_op_cumsum` (ggml-metal-ops.cpp:1088 @171527522).
 ///
 /// Up to three dispatches: a per-block scan, then — only when the row
 /// exceeds one threadgroup — a scan of the block totals and an add of
@@ -1576,7 +1576,7 @@ pub fn ggml_metal_op_cumsum(ctx: *Op, idx: c_int) callconv(.c) c_int {
 }
 
 /// Ports `ggml_metal_op_lightning_indexer` (ggml-metal-ops.cpp:1380
-/// @b1b770d90).
+/// @171527522).
 ///
 /// The head count is a function constant of the pipeline; `q` is not
 /// asserted to have `OP_LIGHTNING_INDEXER_NH` heads.
@@ -1657,7 +1657,7 @@ pub fn ggml_metal_op_lightning_indexer(ctx: *Op, idx: c_int) callconv(.c) c_int 
     return 1;
 }
 
-/// Ports `ggml_metal_op_top_k_mask` (ggml-metal-ops.cpp:1445 @b1b770d90).
+/// Ports `ggml_metal_op_top_k_mask` (ggml-metal-ops.cpp:1445 @171527522).
 ///
 /// `src[0]` is the mask, `src[1]` the indices kept per row, and three
 /// optional sources shape them: per-index scores (`src[2]`), block ids
@@ -1784,7 +1784,7 @@ pub fn ggml_metal_op_top_k_mask(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_dsv4_hc` (ggml-metal-ops.cpp:1563 @b1b770d90).
+/// Ports `ggml_metal_op_dsv4_hc` (ggml-metal-ops.cpp:1563 @171527522).
 ///
 /// Three ops behind one entry point, each with its own `kargs` struct and
 /// its own source naming. Note the pipeline is set **before** the switch,
@@ -1944,7 +1944,7 @@ pub fn ggml_metal_op_dsv4_hc(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_soft_max` (ggml-metal-ops.cpp:1698 @b1b770d90).
+/// Ports `ggml_metal_op_soft_max` (ggml-metal-ops.cpp:1698 @171527522).
 ///
 /// A `SOFT_MAX` opening the MoE routing pattern goes to
 /// `ggml_metal_op_topk_moe` instead.
@@ -2048,7 +2048,7 @@ pub fn ggml_metal_op_soft_max(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_ssm_conv` (ggml-metal-ops.cpp:1796 @b1b770d90).
+/// Ports `ggml_metal_op_ssm_conv` (ggml-metal-ops.cpp:1796 @171527522).
 ///
 /// Fuses a following SILU (`SSM_CONV_SILU`): the kernel applies it and
 /// writes to the UNARY's destination. The kernel width `nc`
@@ -2154,7 +2154,7 @@ pub fn ggml_metal_op_ssm_conv(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return n_fuse;
 }
 
-/// Ports `ggml_metal_op_ssm_scan` (ggml-metal-ops.cpp:1888 @b1b770d90).
+/// Ports `ggml_metal_op_ssm_scan` (ggml-metal-ops.cpp:1888 @171527522).
 ///
 /// Seven sources, and the `ns*` fields are stride *ratios* — `nb12/nb10`
 /// and friends — element counts rather than byte counts.
@@ -2284,7 +2284,7 @@ pub fn ggml_metal_op_ssm_scan(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_rwkv` (ggml-metal-ops.cpp:2021 @b1b770d90).
+/// Ports `ggml_metal_op_rwkv` (ggml-metal-ops.cpp:2021 @171527522).
 ///
 /// The one encoder with **no `kargs` struct**: it passes `B`, `T`, `C`
 /// and `H` as four separate `set_bytes` of an `int64_t` each.
@@ -2339,7 +2339,7 @@ pub fn ggml_metal_op_rwkv(ctx: *Op, idx: c_int) callconv(.c) c_int {
 }
 
 /// Ports `ggml_metal_op_gated_delta_net` (ggml-metal-ops.cpp:2062
-/// @b1b770d90).
+/// @171527522).
 ///
 /// Fused with the `CPY` that follows it (`GDN_CACHE` in `fusion.zig`),
 /// the kernel writes the state snapshots straight into the recurrent
@@ -2385,6 +2385,12 @@ pub fn ggml_metal_op_gated_delta_net(ctx: *Op, idx: c_int) callconv(.c) c_int {
         }
     }
 
+    // replay of pending tokens, see ggml_gated_delta_net_ext
+    const pk = srcOpt(op, 6);
+    const pv = srcOpt(op, 7);
+    const pgb = srcOpt(op, 8);
+    const rep = srcOpt(op, 9);
+
     var ida: c_int = 0;
 
     var args: ggml.metal.kargs.gated_delta_net = .{
@@ -2424,6 +2430,17 @@ pub fn ggml_metal_op_gated_delta_net(ctx: *Op, idx: c_int) callconv(.c) c_int {
         .nb2 = op.nb[2],
         .nb3 = op.nb[3],
         .nb_out = nb_out,
+        .n_pend = if (pk != null) ggml.impl.getOpParamsI32(op, 1) else 0,
+        .keep = if (pk != null) ggml.impl.getOpParamsI32(op, 2) else 0,
+        .nb61 = if (pk) |t| t.nb[1] else 0,
+        .nb62 = if (pk) |t| t.nb[2] else 0,
+        .nb63 = if (pk) |t| t.nb[3] else 0,
+        .nb71 = if (pv) |t| t.nb[1] else 0,
+        .nb72 = if (pv) |t| t.nb[2] else 0,
+        .nb73 = if (pv) |t| t.nb[3] else 0,
+        .nb81 = if (pgb) |t| t.nb[1] else 0,
+        .nb82 = if (pgb) |t| t.nb[2] else 0,
+        .nb83 = if (pgb) |t| t.nb[3] else 0,
     };
 
     ggml.metal.device_c.ggml_metal_encoder_set_pipeline(enc, pipeline);
@@ -2437,6 +2454,14 @@ pub fn ggml_metal_op_gated_delta_net(ctx: *Op, idx: c_int) callconv(.c) c_int {
     setBuffer(enc, op, ida);
     ida += 1;
     ggml.metal.device_c.ggml_metal_encoder_set_buffer(enc, bid_out, ida);
+    ida += 1;
+    setBuffer(enc, pk orelse s0, ida); // pend_k
+    ida += 1;
+    setBuffer(enc, pv orelse s0, ida); // pend_v
+    ida += 1;
+    setBuffer(enc, pgb orelse s0, ida); // pend_gb
+    ida += 1;
+    setBuffer(enc, rep orelse s0, ida); // n_rep
     ida += 1;
 
     const nsg = pipeline.nsg;
@@ -2454,7 +2479,7 @@ pub fn ggml_metal_op_gated_delta_net(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return n_fuse;
 }
 
-/// Ports `ggml_metal_op_solve_tri` (ggml-metal-ops.cpp:2166 @b1b770d90).
+/// Ports `ggml_metal_op_solve_tri` (ggml-metal-ops.cpp:2187 @171527522).
 pub fn ggml_metal_op_solve_tri(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -2518,7 +2543,7 @@ pub fn ggml_metal_op_solve_tri(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_try_fusion` (ggml-metal-ops.cpp:2579 @b1b770d90):
+/// Ports `ggml_metal_op_try_fusion` (ggml-metal-ops.cpp:2600 @171527522):
 /// the number of nodes from `idx` on that the fusion table fuses as
 /// pattern `id` into one dispatch, 1 if it fuses none.
 fn tryFusion(ctx: *Op, idx: c_int, id: ggml.metal.fusion.Id) c_int {
@@ -2546,7 +2571,7 @@ fn tryFusion(ctx: *Op, idx: c_int, id: ggml.metal.fusion.Id) c_int {
     return n;
 }
 
-/// Ports `ggml_metal_op_mul_mat_mma` (ggml-metal-ops.cpp:2599 @b1b770d90).
+/// Ports `ggml_metal_op_mul_mat_mma` (ggml-metal-ops.cpp:2620 @171527522).
 ///
 /// The few-row MMA mat-mul (`mul_mv_mma.metal`). When the
 /// fusion table fuses the `ADD` after this node (`MUL_MAT_ADD`), the
@@ -2635,7 +2660,7 @@ fn mulMatMma(ctx: *Op, idx: c_int) c_int {
     return n_fuse;
 }
 
-/// Ports `ggml_metal_op_mul_mat_mv` (ggml-metal-ops.cpp:2665 @b1b770d90):
+/// Ports `ggml_metal_op_mul_mat_mv` (ggml-metal-ops.cpp:2686 @171527522):
 /// the generic mat-vec kernel, `ggml_metal_op_mul_mat`'s last arm.
 fn mulMatMv(ctx: *Op, idx: c_int) c_int {
     const op = ctx.node(idx);
@@ -2725,7 +2750,7 @@ fn mulMatMv(ctx: *Op, idx: c_int) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_mul_mat` (ggml-metal-ops.cpp:2730 @b1b770d90).
+/// Ports `ggml_metal_op_mul_mat` (ggml-metal-ops.cpp:2751 @171527522).
 ///
 /// Five kernels behind one op, chosen in order: a Hadamard hint goes to
 /// `fwht`; a few F32 `src1` rows go to the MMA kernels
@@ -2924,7 +2949,7 @@ pub fn ggml_metal_op_mul_mat(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_mul_mat_id` (ggml-metal-ops.cpp:2951 @b1b770d90).
+/// Ports `ggml_metal_op_mul_mat_id` (ggml-metal-ops.cpp:2972 @171527522).
 ///
 /// Where `ggml_metal_op_mul_mat_id_use_mm` says, it builds an expert->token id map
 /// into scratch after `dst`, barriers, then runs the simdgroup-matrix
@@ -3161,7 +3186,7 @@ pub fn ggml_metal_op_mul_mat_id(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_get_rows` (ggml-metal-ops.cpp:1231 @b1b770d90).
+/// Ports `ggml_metal_op_get_rows` (ggml-metal-ops.cpp:1231 @171527522).
 pub fn ggml_metal_op_get_rows(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -3213,7 +3238,7 @@ pub fn ggml_metal_op_get_rows(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_set_rows` (ggml-metal-ops.cpp:1276 @b1b770d90).
+/// Ports `ggml_metal_op_set_rows` (ggml-metal-ops.cpp:1276 @171527522).
 pub fn ggml_metal_op_set_rows(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -3282,7 +3307,7 @@ pub fn ggml_metal_op_set_rows(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_diag` (ggml-metal-ops.cpp:1338 @b1b770d90).
+/// Ports `ggml_metal_op_diag` (ggml-metal-ops.cpp:1338 @171527522).
 pub fn ggml_metal_op_diag(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -3330,7 +3355,7 @@ pub fn ggml_metal_op_diag(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_l2_norm` (ggml-metal-ops.cpp:4522 @b1b770d90).
+/// Ports `ggml_metal_op_l2_norm` (ggml-metal-ops.cpp:4543 @171527522).
 pub fn ggml_metal_op_l2_norm(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -3405,7 +3430,7 @@ pub fn ggml_metal_op_l2_norm(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_group_norm` (ggml-metal-ops.cpp:4590 @b1b770d90).
+/// Ports `ggml_metal_op_group_norm` (ggml-metal-ops.cpp:4611 @171527522).
 ///
 /// The kernel takes the source's batch stride and all
 /// of `dst`'s, and one threadgroup row per batch (`ne03`), so a source with
@@ -3458,7 +3483,7 @@ pub fn ggml_metal_op_group_norm(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_norm` (ggml-metal-ops.cpp:4645 @b1b770d90).
+/// Ports `ggml_metal_op_norm` (ggml-metal-ops.cpp:4666 @171527522).
 ///
 /// The first **fusion** encoder: it may swallow a following `MUL` and
 /// then an `ADD` into one kernel, or a `SCALE`, whose
@@ -3521,18 +3546,19 @@ pub fn ggml_metal_op_norm(ctx: *Op, idx: c_int) callconv(.c) c_int {
 
             var i: c_int = 1;
             while (i < n_fuse) : (i += 1) {
-                const fn1 = src(ctx.node(idx + i), 1);
+                const fn_ = ctx.node(idx + i);
+                const fs = if (fn_.src[0] == ctx.node(idx + i - 1)) src(fn_, 1) else src(fn_, 0);
                 const k: usize = @intCast(i);
 
-                bid_fuse[k - 1] = getBufferId(fn1);
+                bid_fuse[k - 1] = getBufferId(fs);
 
-                args.nef1[k] = @intCast(fn1.ne[1]);
-                args.nef2[k] = @intCast(fn1.ne[2]);
-                args.nef3[k] = @intCast(fn1.ne[3]);
+                args.nef1[k] = @intCast(fs.ne[1]);
+                args.nef2[k] = @intCast(fs.ne[2]);
+                args.nef3[k] = @intCast(fs.ne[3]);
 
-                args.nbf1[k] = fn1.nb[1];
-                args.nbf2[k] = fn1.nb[2];
-                args.nbf3[k] = fn1.nb[3];
+                args.nbf1[k] = fs.nb[1];
+                args.nbf2[k] = fs.nb[2];
+                args.nbf3[k] = fs.nb[3];
             }
 
             if (debug_fusion > 1) {
@@ -3611,7 +3637,7 @@ pub fn ggml_metal_op_norm(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return n_fuse;
 }
 
-/// Ports `ggml_metal_op_rope` (ggml-metal-ops.cpp:4779 @b1b770d90).
+/// Ports `ggml_metal_op_rope` (ggml-metal-ops.cpp:4801 @171527522).
 pub fn ggml_metal_op_rope(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -3717,7 +3743,7 @@ pub fn ggml_metal_op_rope(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_im2col` (ggml-metal-ops.cpp:4882 @b1b770d90).
+/// Ports `ggml_metal_op_im2col` (ggml-metal-ops.cpp:4904 @171527522).
 pub fn ggml_metal_op_im2col(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -3808,7 +3834,54 @@ pub fn ggml_metal_op_im2col(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_conv_2d` (ggml-metal-ops.cpp:4962 @b1b770d90).
+/// Ports `ggml_metal_op_conv_2d_nsplit` (ggml-metal-ops.cpp:4986
+/// @171527522): the number of reduction splits of the `CONV_2D` matmul
+/// kernels. A small output with a long reduction leaves the GPU idle, so
+/// the reduction is split until there are about 1M partial sums.
+///
+/// Parameters:
+/// - `op`: the `CONV_2D` node; borrowed for the call.
+/// - `nk`: when given, receives the reduction length per split.
+///
+/// Return: the number of splits, at least 1.
+fn conv2dNsplit(op: *const ggml.impl.ggml_c.ggml_tensor, nk: ?*i32) c_int {
+    const src0 = src(op, 0);
+    const K: i64 = src0.ne[0] * src0.ne[1] * src0.ne[2];
+    const nsteps: i64 = @divTrunc(K + 31, 32);
+    const ne: i64 = ggml.types.ggml_nelements(op);
+
+    // at least 3 reduction steps of 32 per split, at most 32 splits
+    const nsplit: i64 = @max(1, @min(@min(@divTrunc(1024 * 1024 + ne - 1, ne), @divTrunc(nsteps, 3)), 32));
+    const steps: i64 = @divTrunc(nsteps + nsplit - 1, nsplit);
+
+    if (nk) |p| {
+        p.* = @truncate(steps * 32);
+    }
+
+    return @intCast(@divTrunc(nsteps + steps - 1, steps));
+}
+
+/// Ports `ggml_metal_op_conv_2d_extra_tmp` (ggml-metal-ops.cpp:5002
+/// @171527522): the scratch, past `dst`, holding the partial sums of a
+/// split reduction.
+///
+/// Parameters:
+/// - `op`: the `CONV_2D` node; borrowed for the call.
+///
+/// Return: the extra bytes the buffer type allocates after `dst`.
+pub fn ggml_metal_op_conv_2d_extra_tmp(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+    const nsplit = conv2dNsplit(op, null);
+
+    // partial sums of the reduction splits
+    return if (nsplit > 1) @as(usize, @intCast(nsplit)) * @as(usize, @intCast(ggml.types.ggml_nelements(op))) * @sizeOf(f32) else 0;
+}
+
+/// Ports `ggml_metal_op_conv_2d` (ggml-metal-ops.cpp:5011 @171527522).
+///
+/// Where the device has simdgroup matrices and an image's byte offsets fit
+/// in 32 bits, an implicit-GEMM kernel, its reduction split across
+/// threadgroups into the scratch past `dst` and summed by a second kernel
+/// when the output is small; otherwise the generic per-output kernel.
 pub fn ggml_metal_op_conv_2d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -3861,7 +3934,82 @@ pub fn ggml_metal_op_conv_2d(ctx: *Op, idx: c_int) callconv(.c) c_int {
         .p1 = p1,
         .d0 = d0,
         .d1 = d1,
+        .nk = 0,
     };
+
+    const props_dev = ggml.metal.device_c.ggml_metal_device_get_props(ctx.dev);
+
+    // The C's `GGML_TENSOR_LOCALS` narrow these to int32_t.
+    const ne10: i32 = @intCast(src1.ne[0]);
+    const ne11: i32 = @intCast(src1.ne[1]);
+    const ne12: i32 = @intCast(src1.ne[2]);
+    const ne0: i32 = @intCast(op.ne[0]);
+    const ne1: i32 = @intCast(op.ne[1]);
+    const ne3: i32 = @intCast(op.ne[3]);
+    const ne03: i32 = @intCast(src0.ne[3]);
+
+    // the matmul kernels walk the patches with 32-bit byte offsets inside an image
+    // larger images, possibly a strided view, take the generic kernel
+    const max_off: u64 = @as(u64, @bitCast(@as(i64, ne12 -% 1))) *% src1.nb[2] +%
+        @as(u64, @bitCast(@as(i64, ne11 -% 1))) *% src1.nb[1] +%
+        @as(u64, @bitCast(@as(i64, ne10 -% 1))) *% src1.nb[0] +% @sizeOf(f32);
+    const fits_32 = max_off <= std.math.maxInt(u32);
+
+    if (props_dev.has_simdgroup_mm and fits_32) {
+        const pipeline = ggml.metal.library.ggml_metal_library_get_pipeline_conv_2d_mm(lib, op);
+
+        const nr0 = pipeline.nr0;
+        const nr1 = pipeline.nr1;
+        const nsg = pipeline.nsg;
+
+        const NP: i64 = ne3 * ne1 * ne0;
+        const OC: i64 = ne03;
+
+        const nsplit = conv2dNsplit(op, &args.nk);
+
+        const bid_dst = getBufferId(op);
+        var bid_tmp = bid_dst;
+        bid_tmp.offs += ggml.types.ggml_nbytes(op);
+
+        ggml.metal.device_c.ggml_metal_encoder_set_pipeline(enc, pipeline);
+        setBytes(enc, &args, 0);
+        setBuffer(enc, src0, 1);
+        setBuffer(enc, src1, 2);
+        ggml.metal.device_c.ggml_metal_encoder_set_buffer(enc, if (nsplit > 1) bid_tmp else bid_dst, 3);
+
+        ggml.metal.device_c.ggml_metal_encoder_set_threadgroup_memory_size(enc, pipeline.smem, 0);
+
+        if (props_dev.has_tensor) {
+            // per image: nr0 positions times nr1 channels per threadgroup
+            const OHW: i64 = ne1 * ne0;
+            ggml.metal.device_c.ggml_metal_encoder_dispatch_threadgroups(enc, @intCast(@divTrunc(OC + nr1 - 1, nr1)), @intCast(@divTrunc(OHW + nr0 - 1, nr0)), ne3 * nsplit, 32, nsg, 1);
+        } else {
+            ggml.metal.device_c.ggml_metal_encoder_dispatch_threadgroups(enc, @intCast(@divTrunc(NP + nr1 - 1, nr1)), @intCast(@divTrunc(OC + nr0 - 1, nr0)), nsplit, 32, nsg, 1);
+        }
+
+        if (nsplit > 1) {
+            ggml.impl.assert(ggml.types.ggml_is_contiguous(op), "ggml_is_contiguous(op)");
+
+            // sync the 2 kernels
+            _ = concurrencyReset(ctx);
+
+            var args0: ggml.metal.kargs.conv_2d_reduce = .{
+                .ne = @truncate(ggml.types.ggml_nelements(op)),
+                .nsplit = nsplit,
+            };
+
+            const pipeline0 = ggml.metal.library.ggml_metal_library_get_pipeline_conv_2d_mm_reduce(lib, op);
+
+            ggml.metal.device_c.ggml_metal_encoder_set_pipeline(enc, pipeline0);
+            setBytes(enc, &args0, 0);
+            ggml.metal.device_c.ggml_metal_encoder_set_buffer(enc, bid_tmp, 1);
+            ggml.metal.device_c.ggml_metal_encoder_set_buffer(enc, bid_dst, 2);
+
+            ggml.metal.device_c.ggml_metal_encoder_dispatch_threadgroups(enc, @divTrunc(args0.ne + 255, 256), 1, 1, 256, 1, 1);
+        }
+
+        return 1;
+    }
 
     const pipeline = ggml.metal.library.ggml_metal_library_get_pipeline_conv_2d(lib, op);
 
@@ -3886,7 +4034,7 @@ pub fn ggml_metal_op_conv_2d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_conv_2d_dw` (ggml-metal-ops.cpp:5040 @b1b770d90).
+/// Ports `ggml_metal_op_conv_2d_dw` (ggml-metal-ops.cpp:5153 @171527522).
 ///
 /// **The C writes `/*.nb02 =*/ nb03` here** — the `nb02` field is fed the
 /// weight tensor's `nb[3]`, not its `nb[2]`. Reproduced as written. Which
@@ -3976,8 +4124,8 @@ pub fn ggml_metal_op_conv_2d_dw(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_conv_transpose_1d` (ggml-metal-ops.cpp:5191
-/// @b1b770d90).
+/// Ports `ggml_metal_op_conv_transpose_1d` (ggml-metal-ops.cpp:5304
+/// @171527522).
 pub fn ggml_metal_op_conv_transpose_1d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -4021,8 +4169,8 @@ pub fn ggml_metal_op_conv_transpose_1d(ctx: *Op, idx: c_int) callconv(.c) c_int 
     return 1;
 }
 
-/// Ports `ggml_metal_op_conv_transpose_2d` (ggml-metal-ops.cpp:5326
-/// @b1b770d90).
+/// Ports `ggml_metal_op_conv_transpose_2d` (ggml-metal-ops.cpp:5439
+/// @171527522).
 ///
 /// One threadgroup per output pixel and channel, for each of the `N`
 /// images in the batch.
@@ -4080,7 +4228,7 @@ pub fn ggml_metal_op_conv_transpose_2d(ctx: *Op, idx: c_int) callconv(.c) c_int 
     return 1;
 }
 
-/// Ports `ggml_metal_op_col2im_1d` (ggml-metal-ops.cpp:5236 @b1b770d90).
+/// Ports `ggml_metal_op_col2im_1d` (ggml-metal-ops.cpp:5349 @171527522).
 pub fn ggml_metal_op_col2im_1d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -4124,7 +4272,7 @@ pub fn ggml_metal_op_col2im_1d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_conv_3d` (ggml-metal-ops.cpp:5120 @b1b770d90).
+/// Ports `ggml_metal_op_conv_3d` (ggml-metal-ops.cpp:5233 @171527522).
 ///
 /// The C's initialiser is positional from `s0` onwards rather than
 /// designated; the field names here come from the struct's declaration
@@ -4215,7 +4363,7 @@ pub fn ggml_metal_op_conv_3d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_upscale` (ggml-metal-ops.cpp:5384 @b1b770d90).
+/// Ports `ggml_metal_op_upscale` (ggml-metal-ops.cpp:5497 @171527522).
 pub fn ggml_metal_op_upscale(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -4298,7 +4446,7 @@ pub fn ggml_metal_op_upscale(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_pad` (ggml-metal-ops.cpp:5501 @b1b770d90).
+/// Ports `ggml_metal_op_pad` (ggml-metal-ops.cpp:5614 @171527522).
 pub fn ggml_metal_op_pad(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -4361,8 +4509,8 @@ pub fn ggml_metal_op_pad(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_pad_reflect_1d` (ggml-metal-ops.cpp:5551
-/// @b1b770d90).
+/// Ports `ggml_metal_op_pad_reflect_1d` (ggml-metal-ops.cpp:5664
+/// @171527522).
 pub fn ggml_metal_op_pad_reflect_1d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -4414,7 +4562,7 @@ pub fn ggml_metal_op_pad_reflect_1d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_roll` (ggml-metal-ops.cpp:5448 @b1b770d90).
+/// Ports `ggml_metal_op_roll` (ggml-metal-ops.cpp:5561 @171527522).
 pub fn ggml_metal_op_roll(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -4473,7 +4621,7 @@ pub fn ggml_metal_op_roll(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_arange` (ggml-metal-ops.cpp:5597 @b1b770d90).
+/// Ports `ggml_metal_op_arange` (ggml-metal-ops.cpp:5710 @171527522).
 pub fn ggml_metal_op_arange(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -4505,8 +4653,8 @@ pub fn ggml_metal_op_arange(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_timestep_embedding` (ggml-metal-ops.cpp:5631
-/// @b1b770d90).
+/// Ports `ggml_metal_op_timestep_embedding` (ggml-metal-ops.cpp:5744
+/// @171527522).
 pub fn ggml_metal_op_timestep_embedding(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -4538,7 +4686,7 @@ pub fn ggml_metal_op_timestep_embedding(ctx: *Op, idx: c_int) callconv(.c) c_int
     return 1;
 }
 
-/// Ports `ggml_metal_op_argsort` (ggml-metal-ops.cpp:5762 @b1b770d90).
+/// Ports `ggml_metal_op_argsort` (ggml-metal-ops.cpp:5875 @171527522).
 ///
 /// A bitonic sort of power-of-two blocks, then a merge ladder that
 /// ping-pongs between `dst` and the scratch immediately after it. The
@@ -4653,7 +4801,7 @@ pub fn ggml_metal_op_argsort(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_topk_moe` (ggml-metal-ops.cpp:6028 @b1b770d90).
+/// Ports `ggml_metal_op_topk_moe` (ggml-metal-ops.cpp:6141 @171527522).
 ///
 /// The fused MoE routing (`TOPK_MOE` in `fusion.zig`): the gating over the
 /// expert logits, its top-k selection and the gathered weights --
@@ -4757,7 +4905,7 @@ pub fn ggml_metal_op_topk_moe(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return n_fuse;
 }
 
-/// Ports `ggml_metal_op_moe_reduce` (ggml-metal-ops.cpp:6113 @b1b770d90).
+/// Ports `ggml_metal_op_moe_reduce` (ggml-metal-ops.cpp:6226 @171527522).
 ///
 /// The fused MoE output reduction (`MOE_REDUCE` in `fusion.zig`): the
 /// experts' outputs times their routing weights, summed over the experts,
@@ -4806,24 +4954,61 @@ pub fn ggml_metal_op_moe_reduce(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return n_fuse;
 }
 
-/// Ports `ggml_metal_op_top_k` (ggml-metal-ops.cpp:6155 @b1b770d90).
+/// Ports `ggml_metal_op_top_k_bitonic_ncols_thold` (ggml-metal-ops.cpp:6268
+/// @171527522): the longest row the bitonic sort takes.
+fn topKBitonicNcolsThold() c_int {
+    return 128;
+}
+
+/// Ports `ggml_metal_op_top_k_use_radix` (ggml-metal-ops.cpp:6272
+/// @171527522).
 ///
-/// Two paths. Radix-select has a fixed one-workgroup-per-row cost that only
-/// pays off for long rows, many rows or a large `k`; otherwise the bitonic
-/// sort and merge wins.
+/// Parameters:
+/// - `op`: the `TOP_K` node; borrowed for the call.
+///
+/// Return: true when the rows are longer than the bitonic threshold and
+/// radix-select takes them.
+pub fn ggml_metal_op_top_k_use_radix(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_TOP_K, "op->op == GGML_OP_TOP_K");
+
+    const ncols: c_int = @truncate(src(op, 0).ne[0]);
+
+    return ncols > topKBitonicNcolsThold();
+}
+
+/// Ports `ggml_metal_op_top_k_extra` (ggml-metal-ops.cpp:6280 @171527522).
+///
+/// Parameters:
+/// - `op`: the `TOP_K` node; borrowed for the call.
+///
+/// Return: the scratch bytes past `dst` the chosen path works in: two
+/// `int32` per input element for the bitonic sort; for radix-select, room
+/// for a bitonic pass over threshold-length rows, if `dst` is smaller.
+pub fn ggml_metal_op_top_k_extra(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_TOP_K, "op->op == GGML_OP_TOP_K");
+
+    const nrows: i64 = ggml.types.ggml_nrows(src(op, 0));
+    const tensor_bytes: usize = ggml.types.ggml_nbytes(op);
+
+    var total: usize = undefined;
+    if (ggml_metal_op_top_k_use_radix(op)) {
+        const bitonic: usize = 2 * @sizeOf(i32) * @as(usize, @intCast(topKBitonicNcolsThold())) *% @as(usize, @bitCast(nrows));
+        total = if (tensor_bytes > bitonic) tensor_bytes else bitonic;
+    } else {
+        total = 2 * @sizeOf(i32) *% @as(usize, @bitCast(ggml.types.ggml_nelements(src(op, 0))));
+    }
+
+    return total -% tensor_bytes;
+}
+
+/// Ports `ggml_metal_op_top_k` (ggml-metal-ops.cpp:6297 @171527522).
+///
+/// Two paths, chosen by `ggml_metal_op_top_k_use_radix`: radix-select for
+/// rows past the bitonic threshold, the bitonic sort and merge otherwise.
 pub fn ggml_metal_op_top_k(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
-    // radix-select has a fixed single-workgroup-per-row cost (~50-60us) that is only
-    // amortized for long rows, many rows, or a large k; otherwise the bitonic path wins
-    const ncols: c_int = @intCast(src(op, 0).ne[0]);
-    const k: c_int = @intCast(op.ne[0]);
-    const nrows: c_int = @intCast(ggml.types.ggml_nrows(src(op, 0)));
-
-    const use_radix =
-        ncols > 2048 and (k > 64 or (nrows > 4 and ncols >= 8192));
-
-    if (use_radix) {
+    if (ggml_metal_op_top_k_use_radix(op)) {
         topKRadix(ctx, idx);
     } else {
         topKBitonic(ctx, idx);
@@ -4832,7 +5017,7 @@ pub fn ggml_metal_op_top_k(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_top_k_radix` (ggml-metal-ops.cpp:5984 @b1b770d90).
+/// Ports `ggml_metal_op_top_k_radix` (ggml-metal-ops.cpp:6097 @171527522).
 ///
 /// One workgroup per row. Each float maps to an order-preserving unsigned
 /// key; four radix-8 histogram passes find the k-th largest, then the top-k
@@ -4880,7 +5065,7 @@ fn topKRadix(ctx: *Op, idx: c_int) void {
     ggml.metal.device_c.ggml_metal_encoder_dispatch_threadgroups(enc, @intCast(s0.ne[1]), @intCast(s0.ne[2]), @intCast(s0.ne[3]), nth, 1, 1);
 }
 
-/// Ports `ggml_metal_op_top_k_bitonic` (ggml-metal-ops.cpp:5871 @b1b770d90).
+/// Ports `ggml_metal_op_top_k_bitonic` (ggml-metal-ops.cpp:5984 @171527522).
 ///
 /// `argsort`'s structure, but each block keeps only its own top-k, so
 /// `args.ne0` is recomputed to the total kept rather than the row width,
@@ -5003,7 +5188,7 @@ fn topKBitonic(ctx: *Op, idx: c_int) void {
     }
 }
 
-/// Ports `ggml_metal_op_tri` (ggml-metal-ops.cpp:6176 @b1b770d90).
+/// Ports `ggml_metal_op_tri` (ggml-metal-ops.cpp:6309 @171527522).
 pub fn ggml_metal_op_tri(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -5062,8 +5247,8 @@ pub fn ggml_metal_op_tri(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_flash_attn_ext` (ggml-metal-ops.cpp:3560
-/// @b1b770d90).
+/// Ports `ggml_metal_op_flash_attn_ext` (ggml-metal-ops.cpp:3581
+/// @171527522).
 ///
 /// The largest encoder in the file, and up to **five** dispatches: an
 /// optional KV dequantise to F16, an optional KV-tail pad, an optional
@@ -5985,7 +6170,7 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_set` (ggml-metal-ops.cpp:2223 @b1b770d90).
+/// Ports `ggml_metal_op_set` (ggml-metal-ops.cpp:2244 @171527522).
 ///
 /// Two `cpy` dispatches when not in-place: src0 into dst, then src1 into
 /// a window of dst at `offs` with the `pnb*` strides. Note the second
@@ -6139,7 +6324,7 @@ pub fn ggml_metal_op_set(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_cpy` (ggml-metal-ops.cpp:2351 @b1b770d90).
+/// Ports `ggml_metal_op_cpy` (ggml-metal-ops.cpp:2372 @171527522).
 pub fn ggml_metal_op_cpy(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -6228,7 +6413,7 @@ pub fn ggml_metal_op_cpy(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_pool_1d` (ggml-metal-ops.cpp:2424 @b1b770d90).
+/// Ports `ggml_metal_op_pool_1d` (ggml-metal-ops.cpp:2445 @171527522).
 ///
 /// One threadgroup makes one output: its threads split the
 /// window, and the reduction goes through threadgroup memory, a sum and a
@@ -6282,7 +6467,7 @@ pub fn ggml_metal_op_pool_1d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_pool_2d` (ggml-metal-ops.cpp:2518 @b1b770d90).
+/// Ports `ggml_metal_op_pool_2d` (ggml-metal-ops.cpp:2539 @171527522).
 pub fn ggml_metal_op_pool_2d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -6342,7 +6527,7 @@ pub fn ggml_metal_op_pool_2d(ctx: *Op, idx: c_int) callconv(.c) c_int {
 /// How many parts `ggml_metal_op_argmax` splits a row of `ne00` into: one
 /// up to `N_ARGMAX_CHUNK`, then a part per chunk, up to `N_ARGMAX_NPART_MAX`.
 /// The C writes this twice, in `ggml_metal_op_argmax_extra` and
-/// `ggml_metal_op_argmax` (ggml-metal-ops.cpp:5665, 5684 @b1b770d90).
+/// `ggml_metal_op_argmax` (ggml-metal-ops.cpp:5778, 5797 @171527522).
 fn argmaxNpart(ne00: i64) c_int {
     if (ne00 > ggml.metal.impl_c.N_ARGMAX_CHUNK) {
         return @truncate(@min(ggml.metal.impl_c.N_ARGMAX_NPART_MAX, @divTrunc(ne00 + ggml.metal.impl_c.N_ARGMAX_CHUNK - 1, ggml.metal.impl_c.N_ARGMAX_CHUNK)));
@@ -6351,7 +6536,7 @@ fn argmaxNpart(ne00: i64) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_argmax_extra` (ggml-metal-ops.cpp:5665 @b1b770d90):
+/// Ports `ggml_metal_op_argmax_extra` (ggml-metal-ops.cpp:5778 @171527522):
 /// a partial max and a partial argmax per part of every row, after `dst`,
 /// and nothing for a row short enough to take one pass. The C's `assert`
 /// on the op compiles out in the reference and is not ported.
@@ -6369,7 +6554,7 @@ pub fn ggml_metal_op_argmax_extra(op: *const ggml.impl.ggml_c.ggml_tensor) callc
     return (@sizeOf(f32) + @sizeOf(i32)) *% @as(usize, @bitCast(@as(i64, npart))) *% @as(usize, @bitCast(ne01));
 }
 
-/// Ports `ggml_metal_op_argmax` (ggml-metal-ops.cpp:5684 @b1b770d90).
+/// Ports `ggml_metal_op_argmax` (ggml-metal-ops.cpp:5797 @171527522).
 ///
 /// A row over `N_ARGMAX_CHUNK` takes two kernels: one
 /// threadgroup per part per row into the scratch `ggml_metal_op_argmax_extra`
@@ -6451,8 +6636,8 @@ pub fn ggml_metal_op_argmax(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_opt_step_adamw` (ggml-metal-ops.cpp:6227
-/// @b1b770d90).
+/// Ports `ggml_metal_op_opt_step_adamw` (ggml-metal-ops.cpp:6360
+/// @171527522).
 pub fn ggml_metal_op_opt_step_adamw(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -6487,7 +6672,7 @@ pub fn ggml_metal_op_opt_step_adamw(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_opt_step_sgd` (ggml-metal-ops.cpp:6263 @b1b770d90).
+/// Ports `ggml_metal_op_opt_step_sgd` (ggml-metal-ops.cpp:6396 @171527522).
 pub fn ggml_metal_op_opt_step_sgd(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
@@ -6523,7 +6708,7 @@ pub fn ggml_metal_op_opt_step_sgd(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_count_equal` (ggml-metal-ops.cpp:6297 @b1b770d90).
+/// Ports `ggml_metal_op_count_equal` (ggml-metal-ops.cpp:6430 @171527522).
 ///
 /// Two dispatches with a concurrency reset between them: the destination
 /// is zeroed first, then atomically accumulated into, so the second pass
@@ -6596,7 +6781,7 @@ pub fn ggml_metal_op_count_equal(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_fwht` (ggml-metal-ops.cpp:2476 @b1b770d90).
+/// Ports `ggml_metal_op_fwht` (ggml-metal-ops.cpp:2497 @171527522).
 ///
 /// Not reached from the dispatch switch: `ggml_metal_op_mul_mat` calls it
 /// at its line 2597. Widths of `GGML_METAL_FWHT_TG_MIN_N` and
@@ -6646,7 +6831,7 @@ pub fn ggml_metal_op_fwht(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 1;
 }
 
-/// Ports `ggml_metal_op_snake_fused` (ggml-metal-ops.cpp:5279 @b1b770d90).
+/// Ports `ggml_metal_op_snake_fused` (ggml-metal-ops.cpp:5392 @171527522).
 ///
 /// Dispatch the fused snake kernel from the matched mul -> sin -> sqr ->
 /// mul -> add chain. `idx` points at the leading mul. The caller has
@@ -6699,8 +6884,8 @@ pub fn ggml_metal_op_snake_fused(ctx: *Op, idx: c_int) callconv(.c) c_int {
     return 5;
 }
 
-/// Ports `ggml_metal_op_mul_mat_id_max_tiles` (ggml-metal-ops.cpp:2918
-/// @b1b770d90).
+/// Ports `ggml_metal_op_mul_mat_id_max_tiles` (ggml-metal-ops.cpp:2939
+/// @171527522).
 ///
 /// The upper bound on the number of entry tiles `kernel_mul_mm_id_map0`
 /// emits: the full 32-row tiles over all `ne20*ne21` entries plus at most
@@ -6717,8 +6902,8 @@ fn mulMatIdMaxTiles(op: *const ggml.impl.ggml_c.ggml_tensor) i64 {
     return if (n_rows < tiles) n_rows else tiles;
 }
 
-/// Ports `ggml_metal_op_mul_mat_id_extra_tpe` (ggml-metal-ops.cpp:2929
-/// @b1b770d90).
+/// Ports `ggml_metal_op_mul_mat_id_extra_tpe` (ggml-metal-ops.cpp:2950
+/// @171527522).
 ///
 /// Scratch for the row map of `kernel_mul_mm_id`, allocated after `dst` by
 /// `backend.zig`'s `get_alloc_size`: the total tile count, then one
@@ -6731,8 +6916,8 @@ pub fn ggml_metal_op_mul_mat_id_extra_tpe(op: *const ggml.impl.ggml_c.ggml_tenso
     return ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_I32) *% @as(usize, @bitCast(1 + 3 * max_tiles));
 }
 
-/// Ports `ggml_metal_op_mul_mat_id_extra_ids` (ggml-metal-ops.cpp:2939
-/// @b1b770d90).
+/// Ports `ggml_metal_op_mul_mat_id_extra_ids` (ggml-metal-ops.cpp:2960
+/// @171527522).
 ///
 /// One entry per (expert used, token) pair of ids plus one padding slot
 /// per expert (see `kernel_mul_mm_id_map0`). The C's `assert` on the op
@@ -6745,8 +6930,8 @@ pub fn ggml_metal_op_mul_mat_id_extra_ids(op: *const ggml.impl.ggml_c.ggml_tenso
     return ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_I32) *% @as(usize, @bitCast(ne20 * ne21 + ne02));
 }
 
-/// Ports `ggml_metal_op_flash_attn_ext_use_vec` (ggml-metal-ops.cpp:3200
-/// @b1b770d90).
+/// Ports `ggml_metal_op_flash_attn_ext_use_vec` (ggml-metal-ops.cpp:3221
+/// @171527522).
 pub fn ggml_metal_op_flash_attn_ext_use_vec(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
@@ -6760,7 +6945,7 @@ pub fn ggml_metal_op_flash_attn_ext_use_vec(op: *const ggml.impl.ggml_c.ggml_ten
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_use_kv_f16`
-/// (ggml-metal-ops.cpp:3212 @b1b770d90).
+/// (ggml-metal-ops.cpp:3233 @171527522).
 ///
 /// ref: https://github.com/ggml-org/llama.cpp/pull/27390
 /// dequantize the quantized KV cache to F16 before running the F16 flash attention kernels
@@ -6789,7 +6974,7 @@ fn useKvF16(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_use_tensor`
-/// (ggml-metal-ops.cpp:3236 @b1b770d90).
+/// (ggml-metal-ops.cpp:3257 @171527522).
 ///
 /// Whether the tensor-API kernel (`kernel_flash_attn_ext_tensor_f16_*`
 /// and `_bf16_*`) takes this op: a device with
@@ -6843,7 +7028,7 @@ fn useTensor(op: *const ggml.impl.ggml_c.ggml_tensor, has_tensor: bool) bool {
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_n_kv_max_sparse`
-/// (ggml-metal-ops.cpp:3283 @b1b770d90).
+/// (ggml-metal-ops.cpp:3304 @171527522).
 ///
 /// The `n_kv_max` hint when the sparse path is available for this op, or 0.
 /// The mask (`src[3]`) stays the single source of truth: its finite entries
@@ -6908,7 +7093,7 @@ fn nKvMaxSparse(op: *const ggml.impl.ggml_c.ggml_tensor) c_int {
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_v_is_view_of_k`
-/// (ggml-metal-ops.cpp:3349 @b1b770d90).
+/// (ggml-metal-ops.cpp:3370 @171527522).
 ///
 /// in some models (e.g. MLA-based), V is a view of K (the first ne20 elements of each K row);
 /// the dequantized V is then a view of the dequantized K and does not need its own dequant or scratch
@@ -6929,7 +7114,7 @@ fn vIsViewOfK(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_kv_f16_k_size`
-/// (ggml-metal-ops.cpp:3359 @b1b770d90).
+/// (ggml-metal-ops.cpp:3380 @171527522).
 ///
 /// size of the F16 dequantized K tensor; the dequantized V tensor follows it in the same scratch buffer
 fn kvF16KSize(op: *const ggml.impl.ggml_c.ggml_tensor) usize {
@@ -6941,7 +7126,7 @@ fn kvF16KSize(op: *const ggml.impl.ggml_c.ggml_tensor) usize {
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_pad`
-/// (ggml-metal-ops.cpp:3367 @b1b770d90).
+/// (ggml-metal-ops.cpp:3388 @171527522).
 pub fn ggml_metal_op_flash_attn_ext_extra_pad(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
@@ -6996,7 +7181,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_pad(op: *const ggml.impl.ggml_c.ggml_t
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_blk`
-/// (ggml-metal-ops.cpp:3425 @b1b770d90).
+/// (ggml-metal-ops.cpp:3446 @171527522).
 pub fn ggml_metal_op_flash_attn_ext_extra_blk(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
@@ -7031,7 +7216,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_blk(op: *const ggml.impl.ggml_c.ggml_t
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_tmp`
-/// (ggml-metal-ops.cpp:3464 @b1b770d90).
+/// (ggml-metal-ops.cpp:3485 @171527522).
 pub fn ggml_metal_op_flash_attn_ext_extra_tmp(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
@@ -7057,7 +7242,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_tmp(op: *const ggml.impl.ggml_c.ggml_t
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_kv_f16`
-/// (ggml-metal-ops.cpp:3493 @b1b770d90).
+/// (ggml-metal-ops.cpp:3514 @171527522).
 pub fn ggml_metal_op_flash_attn_ext_extra_kv_f16(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
@@ -7081,7 +7266,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_kv_f16(op: *const ggml.impl.ggml_c.ggm
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_idx`
-/// (ggml-metal-ops.cpp:3518 @b1b770d90).
+/// (ggml-metal-ops.cpp:3539 @171527522).
 ///
 /// The sparse index lists: one list of KV indices per mask row, padded with
 /// -1 to a multiple of `OP_FLASH_ATTN_EXT_VEC_NCPSG`. Zero when the op does
@@ -7107,7 +7292,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_idx(op: *const ggml.impl.ggml_c.ggml_t
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_rows`
-/// (ggml-metal-ops.cpp:3536 @b1b770d90).
+/// (ggml-metal-ops.cpp:3557 @171527522).
 ///
 /// The contiguous F16 buffers holding the K/V rows a `kv_rows` op's lists
 /// reference: K, then V unless V is a view of K (then the gathered V is

@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/cohere2.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/cohere2.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_cohere2`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_cohere2`'s `load_arch_hparams` (models/cohere2.cpp:3 @b1b770d90).
+/// Ports `llama_model_cohere2`'s `load_arch_hparams` (models/cohere2.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -36,7 +36,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_cohere2`'s `load_arch_tensors` (models/cohere2.cpp:22 @b1b770d90).
+/// Ports `llama_model_cohere2`'s `load_arch_tensors` (models/cohere2.cpp:22 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
 
@@ -62,7 +62,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_cohere2`'s `get_rope_params` (models/cohere2.cpp:47 @b1b770d90).
+/// Ports `llama_model_cohere2`'s `get_rope_params` (models/cohere2.cpp:47 @171527522).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -80,13 +80,13 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_cohere2`'s `build_arch_graph` (models/cohere2.cpp:57 @b1b770d90).
+/// Ports `llama_model_cohere2`'s `build_arch_graph` (models/cohere2.cpp:57 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_cohere2`'s `graph`
-/// (models/cohere2.cpp:61 @b1b770d90).
+/// (models/cohere2.cpp:61 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

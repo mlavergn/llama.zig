@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.0.0, `b1b770d90`).
+//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.1.0, `171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # The vocabulary, through its C API
@@ -24,7 +24,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_sampler_infill` (llama-sampler.cpp:4066 @b1b770d90).
+/// Ports `llama_sampler_infill` (llama-sampler.cpp:4066 @171527522).
 const Infill = struct {
     vocab: ?*const llama.impl.llama_c.struct_llama_vocab,
 
@@ -32,7 +32,7 @@ const Infill = struct {
     buf1: [512]u8,
 };
 
-/// Ports `llama_sampler_infill_name` (llama-sampler.cpp:4073 @b1b770d90).
+/// Ports `llama_sampler_infill_name` (llama-sampler.cpp:4073 @171527522).
 fn infillName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "infill";
@@ -48,7 +48,7 @@ fn pieceInto(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, id: llama.imp
     return @intCast(len);
 }
 
-/// Ports `llama_sampler_infill_apply` (llama-sampler.cpp:4077 @b1b770d90).
+/// Ports `llama_sampler_infill_apply` (llama-sampler.cpp:4077 @171527522).
 ///
 /// Picks end-of-generation when its mass is high enough; otherwise merges
 /// each candidate into any it is a text prefix of, then drops the weak ones
@@ -175,17 +175,17 @@ fn infillApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]lla
     for (llama.sampler.core.items(cur_p)) |*d| d.p /= p_sum;
 }
 
-/// Ports `llama_sampler_infill_clone` (llama-sampler.cpp:4260 @b1b770d90).
+/// Ports `llama_sampler_infill_clone` (llama-sampler.cpp:4260 @171527522).
 fn infillClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     return llama_sampler_init_infill(llama.sampler.core.ctxOf(Infill, smpl).vocab);
 }
 
-/// Ports `llama_sampler_infill_free` (llama-sampler.cpp:4265 @b1b770d90).
+/// Ports `llama_sampler_infill_free` (llama-sampler.cpp:4265 @171527522).
 fn infillFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(Infill, llama.sampler.core.ctxOf(Infill, smpl));
 }
 
-/// Ports `llama_sampler_infill_i` (llama-sampler.cpp:4269 @b1b770d90).
+/// Ports `llama_sampler_infill_i` (llama-sampler.cpp:4269 @171527522).
 var infill_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = infillName,
     .accept = null,
@@ -195,7 +195,7 @@ var infill_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .free = infillFree,
 };
 
-/// Ports `llama_sampler_init_infill` (llama-sampler.cpp:4284 @b1b770d90).
+/// Ports `llama_sampler_init_infill` (llama-sampler.cpp:4284 @171527522).
 ///
 /// Parameters:
 /// - `vocab`: the vocabulary; borrowed for the sampler's lifetime.

@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/harmony-xml.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/harmony-xml.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -74,7 +74,7 @@ const Build = struct {
             return b.plus(try b.plus(start, try b.zeroOrMore(try b.plus(analysis, start))), response_format);
         }
 
-        if (self.has_tools and self.inputs.tool_choice != .none) {
+        if (self.has_tools and self.inputs.tool_choice.mode != .none) {
             // tolerate a missing closing tag
             const value_ends = try withEog(a, &.{ param_open, "<|end|>" });
             var string_ends: std.ArrayList([]const u8) = .empty;
@@ -92,7 +92,11 @@ const Build = struct {
                 "?",
             });
             self.arg_close = try p.toolArgClose(try b.gbnf(close_alts, close_gbnf));
-            self.arg_string = try b.rule("rfl-arg-string", try b.acOne(try b.plus(try p.toolArgStringValue(try b.untilOneOf(string_ends.items)), self.arg_close), param_close), false);
+            const string_value = try p.toolArgStringValue(try b.untilOneOf(string_ends.items));
+            self.arg_string = try b.rule("rfl-arg-string", try b.throughOne(string_value, try p.toolArgClose(try b.literal(param_close))), false);
+            // the parser also accepts a value with no closing tag, the grammar still requires the closing tag
+            const missing_close = try b.plus(string_value, try p.toolArgClose(try b.plus(try b.literal("\n"), try b.peek(try b.plus(try b.optional(try b.literal("\n")), next_open)))));
+            self.arg_string = try b.gbnf(try b.orr(self.arg_string, missing_close), "rfl-arg-string");
             self.arg_sep = try b.optional(try b.literal("\n"));
 
             var call_close_gbnf: std.ArrayList(u8) = .empty;
@@ -113,7 +117,7 @@ const Build = struct {
                 self.tool_choice;
             const tool_call = try b.triggerRule("tool-call", tool_calls);
 
-            if (self.inputs.tool_choice == .required) {
+            if (self.inputs.tool_choice.mode == .required) {
                 return b.plus(try b.plus(start, try b.zeroOrMore(try b.plus(analysis, start))), tool_call);
             }
 
@@ -203,7 +207,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_harmony_xml` (parsers/harmony-xml.cpp:4 @b1b770d90).
+/// Ports `common_chat_params_init_harmony_xml` (parsers/harmony-xml.cpp:4 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -238,7 +242,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
 
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = !inputs.json_schema.isNull() and inputs.json_schema.isObject();
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
     const extract_reasoning = inputs.reasoning_format != .none;
 
     var build: Build = .{
@@ -252,7 +256,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice == .required));
+        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice.mode == .required));
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
 
         if (data.grammar_lazy) {

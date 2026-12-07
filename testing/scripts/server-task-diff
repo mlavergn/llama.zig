@@ -3,7 +3,8 @@
 server-task and server-schema.
 
 `testing/harness/server_task_ref.cpp` compiles beside upstream's `server-common.cpp`,
-`server-task.cpp`, `server-schema.cpp` and `server-chat.cpp`, unmodified,
+`server-task.cpp`, `server-schema.cpp`, `server-chat.cpp`, `server-decision.cpp`
+and `server-slot-sched.cpp` (the prompt cache), unmodified,
 over the libraries `zig build tools-ref` installs; `testing/harness/server_task_diff.zig`
 is the port's (`zig build server-task-diff-bins`). Both read the same records
 and write one transcript each, which must be identical, and log through
@@ -876,6 +877,20 @@ def decision_records():
         for _ in range(N // 4):
             body = {"state": dec_state(), "questions": {rng.choice(["q", "a", "<|im_start|>"]) + str(i): dec_question() for i in range(rng.randint(1, 3))}}
             yield "D", {"v": base + d, "body": body, "pool": pool(), "n_slots": rng.choice([1, 2, 3])}
+    # lfm3-d1 packs its questions into sets of COMMON_DECISION_LFM3_D1_SET_SIZE
+    # (16), one task each, and slices each set's scores by question: across
+    # set boundaries, with a spoken question (never packed), and with the
+    # server's audio encoder absent, which rejects one
+    spoken = {"type": "noul", "instructions": {"type": "input_audio", "input_audio": {"data": "QUJD"}}}
+    for d in (d_lfm3, d_omni):
+        for n in (1, 2, 15, 16, 17, 32, 33):
+            qs = {f"q{i}": rng.choice([{"type": "noul", "instructions": f"is it {i}?"},
+                                       {"type": "choice", "instructions": "pick", "criteria": {"a": None, "b": "bee", "c": None}},
+                                       {"type": "score", "instructions": "rate", "criteria": ["low", "mid", "high"]}]) for i in range(n)}
+            yield "D", {"v": base + d, "body": {"state": dec_state(), "questions": qs}, "pool": pool(), "n_slots": rng.choice([1, 2, 4])}
+        for audio in (True, False):
+            qs = {"a": {"type": "noul", "instructions": "x"}, "s": spoken, "b": {"type": "noul", "instructions": "y"}}
+            yield "D", {"v": base + d, "body": {"state": "s", "questions": qs}, "pool": pool(), "n_slots": 2, "audio": audio}
     for _ in range(N // 3):
         yield "DR", {"index": rng.randint(0, 9), "n_tokens": rng.randint(0, 999),
                      "scores": [rng.uniform(-50, 50) for _ in range(rng.randint(0, 6))]}
@@ -1342,7 +1357,7 @@ COVERAGE = [
     "JSON is nested more than 128 levels deep", "this model answers exactly one question", "\"state\" must be the OCR text",
     "this model needs exactly 2 images", "\"instructions\" is not used by this model", "\"criteria\" must be {\"0\": null",
     "\"criteria\" is not supported for a noul question", "only choice and noul questions are supported",
-    "spoken instructions need a model with audio input", "decision model has no labels", "is not a single distinct token",
+    "spoken instructions are only supported by lfm3-d1-omni with audio input", "decision model has no labels", "is not a single distinct token",
     "decision model must have 2 classifier labels", "\"criteria\" must be a non-empty array", "media must be data URLs", "\\u003c",
     "invalid decision temperature:", "\"decisions\"", "\"input_modalities\"", "\"content\" must be an array",
     "\"scores\"", "\"noul\"", "\"confidence\"", "\"legend\"", "group ",
@@ -1389,7 +1404,7 @@ COVERAGE = [
     "'text' must be an object", "'text.format' must be an object", "'text.format.type' must be one of",
     "\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"n\"",
     "Only 'wav' and 'pcm' response_format are supported for speech", "Only 'audio' stream_format is supported for speech",
-    "'speed' is not supported for speech", "\"response_format\":\"pcm16\"", "pcm16(", "public(",
+    "\"response_format\":\"pcm16\"", "pcm16(", "public(",
     "\"json_object\" or \"json_schema\", but got", "\"temp\":-1.0",
 ]
 LOG_COVERAGE = [
@@ -1453,6 +1468,8 @@ def mask(s):
     # pointers, whose mask would break one that happens to hold "0x" and a hex digit
     s = re.sub(r'"id":"[0-9A-Za-z]{32}"', '"id":"*"', s)
     s = re.sub(r'0x[0-9a-f]+', '0x*', s)
+    # wall-clock time (server-slot-sched.cpp's prompt cache restore, v1.1.0)
+    s = re.sub(r'(prompt cache restore took )\d+\.\d+ ms', r'\1* ms', s)
     return s
 
 
@@ -1498,7 +1515,10 @@ def main():
              "-cflags", "-std=c++17", "-w", "--", "testing/harness/server_task_ref.cpp",
              "llama.cpp/tools/server/server-common.cpp", "llama.cpp/tools/server/server-task.cpp",
              "llama.cpp/tools/server/server-schema.cpp", "llama.cpp/tools/server/server-chat.cpp",
-             "llama.cpp/tools/server/server-decision.cpp",
+             "llama.cpp/tools/server/server-decision.cpp", "llama.cpp/tools/server/server-slot-sched.cpp",
+             # server-common.cpp's vendor::hash (hash_sha256) comes from
+             # libmtmd-ref.a, which carries vendor/hash's objects; the C files
+             # cannot take the -cflags C++ standard above.
              "zig-out/lib/libllama-common-ref.a", "zig-out/lib/libmtmd-ref.a", "zig-out/lib/libllama-ref.a",
              "zig-out/lib/libggml.a", "-lc++", "-lc"] + platform_libs("exe"),
             "could not build testing/harness/server_task_ref.cpp")

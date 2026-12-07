@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # `assert` versus `GGML_ASSERT`
@@ -32,7 +32,7 @@ const RowKind = enum { q, f16, bf16, f32 };
 
 /// Ports `ggml_compute_forward_get_rows_q`, `ggml_compute_forward_get_rows_f16`,
 /// `ggml_compute_forward_get_rows_bf16` and `ggml_compute_forward_get_rows_f32`
-/// (ops.cpp:5187, 5231, 5272, 5313 @b1b770d90).
+/// (ops.cpp:5388, 5432, 5473, 5514 @171527522).
 ///
 /// The four are the same loop with a different row conversion, so they are
 /// one function over a comptime kind. The `f32` variant also serves `I32`
@@ -89,7 +89,7 @@ fn getRows(comptime kind: RowKind, params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_get_rows` (ops.cpp:5354 @b1b770d90).
+/// Ports `ggml_compute_forward_get_rows` (ops.cpp:5555 @171527522).
 pub fn ggml_compute_forward_get_rows(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -132,10 +132,10 @@ pub fn ggml_compute_forward_get_rows(params: *const ggml.cpu.defs.ComputeParams,
 // -----------------------------------------------------------------------------
 // set_rows
 
-/// Ports `ggml_compute_forward_set_rows_impl` (ops.cpp:5430 @b1b770d90).
+/// Ports `ggml_compute_forward_set_rows_impl` (ops.cpp:5631 @171527522).
 ///
 /// Parameters:
-/// - `SrcT`: `f32` or `ggml_fp16_t`, the source row type.
+/// - `SrcT`: `f32`, `ggml_fp16_t` or `ggml_bf16_t`, the source row type.
 /// - `IdxT`: `i64` or `i32`, the index type in `src1`.
 fn setRowsImpl(comptime SrcT: type, comptime IdxT: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -149,7 +149,7 @@ fn setRowsImpl(comptime SrcT: type, comptime IdxT: type, params: *const ggml.cpu
     std.debug.assert(l.ne0 == nc);
     std.debug.assert(l.ne2 == l.ne02);
     std.debug.assert(l.ne3 == l.ne03);
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16");
+    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16");
     std.debug.assert(@rem(l.ne02, l.ne11) == 0);
     std.debug.assert(@rem(l.ne03, l.ne12) == 0);
 
@@ -195,6 +195,15 @@ fn setRowsImpl(comptime SrcT: type, comptime IdxT: type, params: *const ggml.cpu
                         ggml.runtime.ggml_fp16_to_fp32_row(ggml.cpu.ops.common.ptr(ggml.impl.ggml_c.ggml_fp16_t, src0.data, src_off), wdata, nc);
                         from_float.?(wdata, dst_row, nc);
                     }
+                } else if (SrcT == ggml.impl.ggml_c.ggml_bf16_t) {
+                    if (dst.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+                        @memcpy(dst_row[0..rs], ggml.cpu.ops.common.ptr(u8, src0.data, src_off)[0..rs]);
+                    } else {
+                        const wbase: [*]f32 = @ptrCast(@alignCast(params.wdata.?));
+                        const wdata = wbase + (@as(usize, @intCast(nc)) + ggml.cpu.ops.common.cache_line_size_f32) * @as(usize, @intCast(ith));
+                        ggml.runtime.ggml_bf16_to_fp32_row(ggml.cpu.ops.common.ptr(ggml.impl.ggml_c.ggml_bf16_t, src0.data, src_off), wdata, nc);
+                        from_float.?(wdata, dst_row, nc);
+                    }
                 } else {
                     @compileError("src0 type not supported");
                 }
@@ -203,7 +212,7 @@ fn setRowsImpl(comptime SrcT: type, comptime IdxT: type, params: *const ggml.cpu
     }
 }
 
-/// Ports `ggml_compute_forward_set_rows` (ops.cpp:5500 @b1b770d90).
+/// Ports `ggml_compute_forward_set_rows` (ops.cpp:5715 @171527522).
 pub fn ggml_compute_forward_set_rows(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -227,6 +236,15 @@ pub fn ggml_compute_forward_set_rows(params: *const ggml.cpu.defs.ComputeParams,
                 ggml.impl.abort("src1->type not supported");
             }
         },
+        ggml.impl.ggml_c.GGML_TYPE_BF16 => {
+            if (src1.type == ggml.impl.ggml_c.GGML_TYPE_I64) {
+                setRowsImpl(ggml.impl.ggml_c.ggml_bf16_t, i64, params, dst);
+            } else if (src1.type == ggml.impl.ggml_c.GGML_TYPE_I32) {
+                setRowsImpl(ggml.impl.ggml_c.ggml_bf16_t, i32, params, dst);
+            } else {
+                ggml.impl.abort("src1->type not supported");
+            }
+        },
         else => ggml.impl.abort("src0->type not supported"),
     }
 }
@@ -234,7 +252,7 @@ pub fn ggml_compute_forward_set_rows(params: *const ggml.cpu.defs.ComputeParams,
 // -----------------------------------------------------------------------------
 // get_rows_back
 
-/// Ports `ggml_compute_forward_get_rows_back_f32_f16` (ops.cpp:5537 @b1b770d90).
+/// Ports `ggml_compute_forward_get_rows_back_f32_f16` (ops.cpp:5762 @171527522).
 fn getRowsBackF32F16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -271,7 +289,7 @@ fn getRowsBackF32F16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl
     }
 }
 
-/// Ports `ggml_compute_forward_get_rows_back_f32` (ops.cpp:5572 @b1b770d90).
+/// Ports `ggml_compute_forward_get_rows_back_f32` (ops.cpp:5797 @171527522).
 fn getRowsBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -303,7 +321,7 @@ fn getRowsBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.gg
     }
 }
 
-/// Ports `ggml_compute_forward_get_rows_back` (ops.cpp:5607 @b1b770d90).
+/// Ports `ggml_compute_forward_get_rows_back` (ops.cpp:5832 @171527522).
 pub fn ggml_compute_forward_get_rows_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -317,8 +335,10 @@ pub fn ggml_compute_forward_get_rows_back(params: *const ggml.cpu.defs.ComputePa
 // -----------------------------------------------------------------------------
 // diag
 
-/// Ports `ggml_compute_forward_diag_f32` (ops.cpp:5649 @b1b770d90).
-fn diagF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+/// Ports `ggml_compute_forward_diag_t` (ops.cpp:5875 @171527522).
+///
+/// `T` is an unsigned integer of the element's width: the C copies bits.
+fn diagT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     if (params.ith != 0) return;
@@ -333,8 +353,8 @@ fn diagF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
     ggml.impl.assert(l.ne02 == l.ne2, "ne02 == ne2");
     ggml.impl.assert(l.ne03 == l.ne3, "ne03 == ne3");
 
-    ggml.impl.assert(l.nb00 == @sizeOf(f32), "nb00 == sizeof(float)");
-    ggml.impl.assert(l.nb0 == @sizeOf(f32), "nb0 == sizeof(float)");
+    ggml.impl.assert(l.nb00 == @sizeOf(T), "nb00 == sizeof(T)");
+    ggml.impl.assert(l.nb0 == @sizeOf(T), "nb0  == sizeof(T)");
 
     var j3: i64 = 0;
     while (j3 < l.ne3) : (j3 += 1) {
@@ -342,8 +362,8 @@ fn diagF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
         while (j2 < l.ne2) : (j2 += 1) {
             var j1: i64 = 0;
             while (j1 < l.ne1) : (j1 += 1) {
-                const d = ggml.cpu.ops.common.ptr(f32, dst.data, j3 * ggml.cpu.ops.common.sz(l.nb3) + j2 * ggml.cpu.ops.common.sz(l.nb2) + j1 * ggml.cpu.ops.common.sz(l.nb1));
-                const sp = ggml.cpu.ops.common.ptr(f32, src0.data, j3 * ggml.cpu.ops.common.sz(l.nb03) + j2 * ggml.cpu.ops.common.sz(l.nb02));
+                const d = ggml.cpu.ops.common.ptr(T, dst.data, j3 * ggml.cpu.ops.common.sz(l.nb3) + j2 * ggml.cpu.ops.common.sz(l.nb2) + j1 * ggml.cpu.ops.common.sz(l.nb1));
+                const sp = ggml.cpu.ops.common.ptr(T, src0.data, j3 * ggml.cpu.ops.common.sz(l.nb03) + j2 * ggml.cpu.ops.common.sz(l.nb02));
                 const k: usize = @intCast(j1);
                 var j0: usize = 0;
                 while (j0 < k) : (j0 += 1) d[j0] = 0;
@@ -355,12 +375,13 @@ fn diagF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
     }
 }
 
-/// Ports `ggml_compute_forward_diag` (ops.cpp:5689 @b1b770d90).
+/// Ports `ggml_compute_forward_diag` (ops.cpp:5915 @171527522).
 pub fn ggml_compute_forward_diag(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => diagF32(params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_F32 => diagT(u32, params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16 => diagT(u16, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }

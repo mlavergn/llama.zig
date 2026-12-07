@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/muse-spark.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/muse-spark.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -65,8 +65,8 @@ const Build = struct {
             return b.plus(try b.plus(try b.zeroOrMore(try b.plus(start, analysis)), start), response_format);
         }
 
-        if (self.has_tools and self.inputs.tool_choice != .none) {
-            self.string_value = try b.acOne(try b.plus(try p.toolArgStringValue(try b.until("</atem:parameter>")), try p.toolArgClose(try b.literal("</atem:parameter>"))), "</atem:parameter>");
+        if (self.has_tools and self.inputs.tool_choice.mode != .none) {
+            self.string_value = try b.throughOne(try p.toolArgStringValue(try b.until("</atem:parameter>")), try p.toolArgClose(try b.literal("</atem:parameter>")));
 
             self.tool_choice = try b.choiceEmpty();
             common_chat.parsers.foreachFunction(&self.inputs.tools, self, tool) catch |e| return common_chat.util.toPeg(e);
@@ -76,7 +76,7 @@ const Build = struct {
             else
                 try b.triggerRule("tool-call", self.tool_choice);
 
-            if (self.inputs.tool_choice == .required) {
+            if (self.inputs.tool_choice.mode == .required) {
                 return b.plus(try b.plus(try b.zeroOrMore(try b.plus(start, aside)), start), tool_calls);
             }
             const trailing_calls = try b.optional(try b.plus(try b.plus(try b.literal("<|eom|>"), start), tool_calls));
@@ -139,7 +139,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_muse_spark` (parsers/muse-spark.cpp:13 @b1b770d90).
+/// Ports `common_chat_params_init_muse_spark` (parsers/muse-spark.cpp:13 @171527522).
 /// The generation prompt is just `<|start|>assistant`; the model emits its
 /// own ` to=...<|message|>`.
 ///
@@ -182,7 +182,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = !inputs.json_schema.isNull() and inputs.json_schema.isObject();
     // Constrained grammar whenever tools are offered or a response format is requested.
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
     var build: Build = .{
         .a = a,
@@ -196,7 +196,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice == .required));
+        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice.mode == .required));
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
         try data.grammar_triggers.append(a, .{
             .type = .pattern,

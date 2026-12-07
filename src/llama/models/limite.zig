@@ -5,14 +5,14 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/limite.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/limite.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_limite`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_limite`'s `load_arch_hparams` (models/limite.cpp:7 @b1b770d90).
+/// Ports `llama_model_limite`'s `load_arch_hparams` (models/limite.cpp:7 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -29,6 +29,11 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     @memset(&hp.mudd_tap_idx, -1);
     if (try meta.getKey(u32, .mudd_tap_count, false, exc)) |v| hp.n_mudd_taps = v;
     if (hp.n_mudd_taps > 0) {
+        // Reject metadata where n_layer * n_mudd_taps would index past
+        // mudd_tap_idx.
+        if (hp.n_mudd_taps > llama.hparams.max_layers or @as(u64, hp.nLayer()) * hp.n_mudd_taps > llama.hparams.max_layers) {
+            return exc.throw(.runtime_error, "invalid limite mudd config: n_layer ({d}) * n_mudd_taps ({d}) exceeds LLAMA_MAX_LAYERS ({d})", .{ hp.nLayer(), hp.n_mudd_taps, llama.hparams.max_layers });
+        }
         hp.n_mudd_ff = (try meta.getKey(u32, .mudd_feed_forward_length, true, exc)).?;
         _ = try meta.getArr(i32, .mudd_tap_indices, &hp.mudd_tap_idx, true, exc);
     }
@@ -39,7 +44,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_limite`'s `load_arch_tensors` (models/limite.cpp:31 @b1b770d90).
+/// Ports `llama_model_limite`'s `load_arch_tensors` (models/limite.cpp:37 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     _ = ml;
     const hp = &self.hparams;
@@ -96,8 +101,8 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // -----------------------------------------------------------------------------
 // The graph
 
-/// Ports `llama_model_limite`'s `get_rope_params` (models/limite.cpp:72
-/// @b1b770d90): the SWA layers use the global base and scale.
+/// Ports `llama_model_limite`'s `get_rope_params` (models/limite.cpp:78
+/// @171527522): the SWA layers use the global base and scale.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -114,14 +119,14 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_limite`'s `build_arch_graph` (models/limite.cpp:82 @b1b770d90).
+/// Ports `llama_model_limite`'s `build_arch_graph` (models/limite.cpp:88 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
     buildGraph(model, b);
 }
 
-/// `mix`, a lambda of the `graph` constructor (models/limite.cpp:86
-/// @b1b770d90): the taps weighted by one half of the MUDD weights, the
+/// `mix`, a lambda of the `graph` constructor (models/limite.cpp:92
+/// @171527522): the taps weighted by one half of the MUDD weights, the
 /// fused hyper-connection kernel when there are exactly four.
 fn mix(b: *const llama.graph.Builder, stack: *llama.impl.llama_c.ggml_tensor, w: *llama.impl.llama_c.ggml_tensor, n_taps: i64, offset: usize) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -133,7 +138,7 @@ fn mix(b: *const llama.graph.Builder, stack: *llama.impl.llama_c.ggml_tensor, w:
     return llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_sum_rows(ctx, m), b.n_embd, b.n_tokens);
 }
 
-/// Ports the constructor of `llama_model_limite`'s `graph` (models/limite.cpp:86 @b1b770d90).
+/// Ports the constructor of `llama_model_limite`'s `graph` (models/limite.cpp:92 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -144,7 +149,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const n_tokens = b.n_tokens;
     const n_embd = b.n_embd;
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadV(0), "models/limite.cpp", 90, "n_embd_head == hparams.n_embd_head_v()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadV(0), "models/limite.cpp", 96, "n_embd_head == hparams.n_embd_head_v()");
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 
@@ -185,7 +190,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             var stack: ?*llama.impl.llama_c.ggml_tensor = null;
             var j: usize = 0;
             while (j < n_taps) : (j += 1) {
-                llama.impl.assert(taps[j] >= 0 and taps[j] <= il, "models/limite.cpp", 131, "taps[j] >= 0 && taps[j] <= il");
+                llama.impl.assert(taps[j] >= 0 and taps[j] <= il, "models/limite.cpp", 137, "taps[j] >= 0 && taps[j] <= il");
                 const h = llama.impl.llama_c.ggml_reshape_3d(ctx, hist[@intCast(taps[j])], n_embd, 1, n_tokens);
                 stack = if (stack) |s| llama.impl.llama_c.ggml_concat(ctx, s, h, 1) else h;
             }

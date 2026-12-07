@@ -3,19 +3,19 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/cumsum.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/cumsum.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/cumsum.cuh` at v1.1.0 (`171527522`). The
 //! kernels, `cumsum_cub_kernel` and `cumsum_kernel`, stay CUDA.
 //!
 //! # CUB
 //!
-//! `GGML_CUDA_USE_CUB` is defined for this build (common.cuh:117 @b1b770d90). Long
+//! `GGML_CUDA_USE_CUB` is defined for this build (common.cuh:118 @171527522). Long
 //! contiguous rows go to `cub::DeviceScan::InclusiveSum`, whose host-side
 //! dispatch is CUB's header templates; `cub_shim.cu` wraps that one call
 //! behind a C ABI. Only `float` is instantiated:
 //! upstream comments out the `F16` and `BF16` cases.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_CUMSUM_BLOCK_SIZE` (cumsum.cuh:3 @b1b770d90).
+/// Ports `CUDA_CUMSUM_BLOCK_SIZE` (cumsum.cuh:3 @171527522).
 const block_size = 256;
 
 /// `cub_shim.cu`'s wrapper of `cumsum_cub<float>`'s `InclusiveSum`.
@@ -32,7 +32,7 @@ fn strideOf(nb: i64, ts: usize) i64 {
     return @bitCast(@as(u64, @bitCast(nb)) / ts);
 }
 
-/// Ports `cumsum_cub` (cumsum.cu:190 @b1b770d90) for `T = float`. Upstream
+/// Ports `cumsum_cub` (cumsum.cu:190 @171527522) for `T = float`. Upstream
 /// checks neither call's result, and neither does this.
 fn cumsumCub(pool: *ggml.cuda.common.Pool, src: [*]const f32, dst: [*]f32, ne: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     var tmp_size: usize = 0;
@@ -47,7 +47,7 @@ fn cumsumCub(pool: *ggml.cuda.common.Pool, src: [*]const f32, dst: [*]f32, ne: i
     _ = ggml_cuda_cub_inclusive_sum_f32(tmp_alloc.get(), &tmp_size, src, dst, ne, stream);
 }
 
-/// Ports `cumsum_cuda` (cumsum.cu:214 @b1b770d90) for `T = float`.
+/// Ports `cumsum_cuda` (cumsum.cu:214 @171527522) for `T = float`.
 fn cumsumCuda(
     ctx: *ggml.cuda.common.Context,
     src: [*]const f32,
@@ -129,7 +129,7 @@ fn cumsumCuda(
     }
 }
 
-/// Ports `ggml_cuda_op_cumsum` (cumsum.cu:267 @b1b770d90).
+/// Ports `ggml_cuda_op_cumsum` (cumsum.cu:267 @171527522).
 pub fn opCumsum(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const stream = ctx.stream();

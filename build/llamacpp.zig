@@ -220,15 +220,16 @@ fn llamaCModule(b: *std.Build, opts: Options) *std.Build.Module {
 /// becomes a `ggml_metallib_<name>_{start,end}` symbol pair that the Obj-C
 /// device layer reads at runtime.
 const metal_kernels = [_][]const u8{
-    "fa_aux",          "fa_f16",      "fa_f32",      "fa_q4_0",
-    "fa_q4_1",         "fa_q5_0",     "fa_q5_1",     "fa_q8_0",
-    "fa_tensor",       "fa_vec_f16",  "fa_vec_f32",  "fa_vec_q4_0",
-    "fa_vec_q4_1",     "fa_vec_q5_0", "fa_vec_q5_1", "fa_vec_q8_0",
-    "mul_mv",          "mul_mv_mma",  "mul_mm",      "quantize",
-    "softmax",         "norm",        "unary",       "binbcast",
-    "reduce",          "tri",         "ssm",         "wkv",
-    "gated_delta_net", "solve_tri",   "rope",        "conv",
-    "upscale",         "argsort",     "pool",        "misc",
+    "fa_aux",      "fa_f16",          "fa_f32",      "fa_q4_0",
+    "fa_q4_1",     "fa_q5_0",         "fa_q5_1",     "fa_q8_0",
+    "fa_tensor",   "fa_vec_f16",      "fa_vec_f32",  "fa_vec_q4_0",
+    "fa_vec_q4_1", "fa_vec_q5_0",     "fa_vec_q5_1", "fa_vec_q8_0",
+    "mul_mv",      "mul_mv_mma",      "mul_mm",      "mul_mm_tensor",
+    "quantize",    "softmax",         "norm",        "unary",
+    "binbcast",    "reduce",          "tri",         "ssm",
+    "wkv",         "gated_delta_net", "solve_tri",   "rope",
+    "conv",        "upscale",         "argsort",     "pool",
+    "misc",
 };
 
 const ggml_base_sources = [_][]const u8{
@@ -543,9 +544,26 @@ const cuda_defines = [_][]const u8{
     "-DNDEBUG",
 };
 
-/// The K and V types a FlashAttention vector kernel can be instantiated
-/// for, in the order `ggml_cuda_fattn_vec_instances`
-/// (ggml/cmake/common.cmake:60 @b1b770d90) iterates them: its `FA_TYPES`.
+/// Whether a tile or MMA FlashAttention instance file is compiled: only for
+/// a selected combination, as `ggml_cuda_fattn_instances`
+/// (ggml/cmake/common.cmake:60 @171527522) globs
+/// `fattn-{tile,mma-f16}-instance-<combination>-*.cu`. Null for any other
+/// file.
+fn cudaFaInstance(name: []const u8, combinations: []const []const u8) ?bool {
+    for ([_][]const u8{ "fattn-tile-instance-", "fattn-mma-f16-instance-" }) |prefix| {
+        if (!std.mem.startsWith(u8, name, prefix)) continue;
+        const rest = name[prefix.len..];
+        for (combinations) |have| {
+            if (std.mem.startsWith(u8, rest, have) and rest.len > have.len and rest[have.len] == '-') return true;
+        }
+        return false;
+    }
+    return null;
+}
+
+/// The K and V types a FlashAttention kernel can be instantiated for, in
+/// the order `ggml_cuda_fattn_instances` (ggml/cmake/common.cmake:60
+/// @171527522) iterates them: its `FA_TYPES`.
 /// `f8_e4m3` is CUDA's OCP FP8 support.
 const cuda_fa_types = [_][]const u8{ "q4_0", "q4_1", "q5_0", "q5_1", "q8_0", "bf16", "f16", "f8_e4m3" };
 
@@ -558,9 +576,9 @@ const CudaFa = struct {
     combinations: []const []const u8,
 };
 
-/// Mirrors `ggml_cuda_fattn_vec_instances` (ggml/cmake/common.cmake:60
-/// @b1b770d90): the K-V type combinations whose FlashAttention vector
-/// kernel instances `GGML_CUDA_FA_QUANTS` selects. `"all"` is every pair,
+/// Mirrors `ggml_cuda_fattn_instances` (ggml/cmake/common.cmake:60
+/// @171527522): the K-V type combinations whose FlashAttention kernel
+/// instances `GGML_CUDA_FA_QUANTS` selects. `"all"` is every pair,
 /// V outermost; otherwise `f16-f16` and each listed combination, separated
 /// by `;` or `,`, duplicates dropped. A malformed list fails the build, as
 /// it fails CMake's configure.
@@ -689,7 +707,7 @@ fn addCuda(b: *std.Build, mod: *std.Build.Module, cuda: Cuda) !void {
 fn cudaSources(b: *std.Build, cuda: Cuda) ![]const []const u8 {
     const dir_path = root ++ "/ggml/src/ggml-cuda";
     var files: std.ArrayList([]const u8) = .empty;
-    const instance_prefixes = [_][]const u8{ "fattn-tile", "fattn-mma", "mmq", "mmf" };
+    const instance_prefixes = [_][]const u8{ "mmq", "mmf" };
     const fa_combinations = cudaFaCombinations(b, cuda).combinations;
     var fa_found: usize = 0;
     for ([_][]const u8{ "", "/template-instances" }) |sub| {
@@ -712,7 +730,9 @@ fn cudaSources(b: *std.Build, cuda: Cuda) ![]const []const u8 {
                         }
                     }
                     break :vec false;
-                } else for (instance_prefixes) |prefix| {
+                } else if (cudaFaInstance(entry.name, fa_combinations)) |selected|
+                    selected
+                else for (instance_prefixes) |prefix| {
                     if (std.mem.startsWith(u8, entry.name, prefix)) break true;
                 } else false;
                 if (!wanted) continue;
@@ -984,6 +1004,7 @@ const vulkan_glslc_features = [_]struct { define: []const u8, option: []const u8
     .{ .define = "-DGGML_VULKAN_COOPMAT_GLSLC_SUPPORT", .option = "vk_coopmat_glslc" },
     .{ .define = "-DGGML_VULKAN_COOPMAT2_GLSLC_SUPPORT", .option = "vk_coopmat2_glslc" },
     .{ .define = "-DGGML_VULKAN_COOPMAT2_DECODE_VECTOR_GLSLC_SUPPORT", .option = "vk_coopmat2_decode_vector_glslc" },
+    .{ .define = "-DGGML_VULKAN_COOPMAT_MAINTENANCE1_GLSLC_SUPPORT", .option = "vk_coopmat_maintenance1_glslc" },
     .{ .define = "-DGGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT", .option = "vk_integer_dot_glslc" },
     .{ .define = "-DGGML_VULKAN_BFLOAT16_GLSLC_SUPPORT", .option = "vk_bfloat16_glslc" },
     .{ .define = "-DGGML_VULKAN_FLOAT_E2M1_GLSLC_SUPPORT", .option = "vk_float_e2m1_glslc" },

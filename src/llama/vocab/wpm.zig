@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const llama = @import("../module.zig");
@@ -13,8 +13,8 @@ fn oom() noreturn {
     llama.impl.abort("llama-vocab.cpp", 0, "out of memory");
 }
 
-/// Ports `llm_tokenizer_wpm_session`'s `tokenize` (llama-vocab.cpp:872
-/// @b1b770d90).
+/// Ports `llm_tokenizer_wpm_session`'s `tokenize` (llama-vocab.cpp:887
+/// @171527522).
 ///
 /// Parameters:
 /// - `vocab`: the vocabulary.
@@ -39,7 +39,7 @@ pub fn tokenize(vocab: *const llama.vocab.Vocab, text: []const u8, output: *std.
 
         // prepend phantom space
         word1.clearRetainingCapacity();
-        word1.appendSlice(std.heap.c_allocator, "\xe2\x96\x81") catch oom();
+        word1.appendSlice(std.heap.c_allocator, llama.vocab.vocab.escaped_space) catch oom();
         word1.appendSlice(std.heap.c_allocator, word.items) catch oom();
         const n: i32 = @intCast(word1.items.len);
 
@@ -72,8 +72,8 @@ pub fn tokenize(vocab: *const llama.vocab.Vocab, text: []const u8, output: *std.
     }
 }
 
-/// Ports `llm_tokenizer_wpm_session`'s `preprocess` (llama-vocab.cpp:919
-/// @b1b770d90): NFD and accent stripping if asked, lowercasing if asked,
+/// Ports `llm_tokenizer_wpm_session`'s `preprocess` (llama-vocab.cpp:934
+/// @171527522): NFD and accent stripping if asked, lowercasing if asked,
 /// whitespace dropped, controls dropped, and punctuation, ASCII symbols and
 /// Chinese characters each a word of their own.
 ///
@@ -132,8 +132,8 @@ fn last(words: *std.ArrayList(std.ArrayList(u8))) *std.ArrayList(u8) {
     return &words.items[words.items.len - 1];
 }
 
-/// Ports `llm_tokenizer_wpm_session`'s `is_chinese_char` (llama-vocab.cpp:964
-/// @b1b770d90). Extension E starts at 0x2B920 here, as in the HF Rust code
+/// Ports `llm_tokenizer_wpm_session`'s `is_chinese_char` (llama-vocab.cpp:979
+/// @171527522). Extension E starts at 0x2B920 here, as in the HF Rust code
 /// it follows, not at 0x2B820.
 pub fn isChineseChar(cpt: u32) bool {
     return (cpt >= 0x04E00 and cpt <= 0x09FFF) or

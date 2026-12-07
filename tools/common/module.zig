@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Barrel for `tools/common/`. `build_info.zig` ports
-//! `llama.cpp/common/build-info.cpp.in` (v1.0.0, `b1b770d90`) as
+//! `llama.cpp/common/build-info.cpp.in` (v1.1.0, `171527522`) as
 //! `llama.cpp.zmake` fills it in; the rest says what it ports where it does.
 //!
 //! # One import of the headers
@@ -42,7 +42,7 @@ pub const console = @import("console.zig");
 pub const chat = @import("chat.zig");
 
 /// `LLM_KV_SPLIT_NO`, `LLM_KV_SPLIT_COUNT`, `LLM_KV_SPLIT_TENSORS_COUNT`
-/// (common/common.h:1269, 1270, 1271 @b1b770d90).
+/// (common/common.h:1283, 1284, 1285 @171527522).
 pub const kv_split_no = "split.no";
 pub const kv_split_count = "split.count";
 pub const kv_split_tensors_count = "split.tensors.count";

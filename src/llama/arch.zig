@@ -10,7 +10,7 @@
 //!   predicates and `llama_arch_supports_save`
 //! - `llama.cpp/src/llama-arch.h` -- `LLM_KV`, `LLM_TN_IMPL`
 //!
-//! All at v1.0.0 (`b1b770d90`). The four tables those functions read are
+//! All at v1.1.0 (`171527522`). The four tables those functions read are
 //! generated into `arch_table.zig`.
 //!
 //! # Formatting
@@ -54,8 +54,8 @@ pub const Name = struct {
     }
 };
 
-/// Ports `LLM_KV` (llama-arch.h:902 @b1b770d90) and its call operator,
-/// `LLM_KV::operator()` (llama-arch.cpp:1279 @b1b770d90): the key's format
+/// Ports `LLM_KV` (llama-arch.h:981 @171527522) and its call operator,
+/// `LLM_KV::operator()` (llama-arch.cpp:1413 @171527522): the key's format
 /// with the architecture name for its `%s`, then `.suffix` if there is one.
 ///
 /// Every `llm_arch` and every `llm_kv` is in its map, so the two `at`
@@ -86,7 +86,7 @@ pub fn kvName(arch: mod.arch_table.Arch, kv: mod.arch_table.Kv, suffix: ?[]const
     return out;
 }
 
-/// Ports `LLM_TN_IMPL`'s `str` (llama-arch.cpp:1293 @b1b770d90): the tensor's
+/// Ports `LLM_TN_IMPL`'s `str` (llama-arch.cpp:1427 @171527522): the tensor's
 /// format with `bid` for its first `%d` and `xid` for its second, then
 /// `.suffix` if there is one. A tensor with no name aborts, as the C++ does.
 ///
@@ -99,7 +99,7 @@ pub fn kvName(arch: mod.arch_table.Arch, kv: mod.arch_table.Kv, suffix: ?[]const
 /// Return: the tensor's name.
 pub fn tensorName(tensor: mod.arch_table.Tensor, suffix: ?[]const u8, bid: i32, xid: i32) Name {
     const f = mod.arch_table.tensor_names[@intCast(@backingInt(tensor))] orelse
-        mod.impl.llama_c.ggml_abort("llama-arch.cpp", 1295, "unknown tensor name for tensor id %d", @as(c_int, @backingInt(tensor)));
+        mod.impl.llama_c.ggml_abort("llama-arch.cpp", 1429, "unknown tensor name for tensor id %d", @as(c_int, @backingInt(tensor)));
     var out: Name = .{};
     const args = [2]i32{ bid, xid };
     var next: usize = 0;
@@ -123,7 +123,7 @@ pub fn tensorName(tensor: mod.arch_table.Tensor, suffix: ?[]const u8, bid: i32, 
     return out;
 }
 
-/// Ports `llm_arch_all` (llama-arch.cpp:1307 @b1b770d90): every
+/// Ports `llm_arch_all` (llama-arch.cpp:1441 @171527522): every
 /// architecture, in the map's key order.
 ///
 /// Return: the list, static.
@@ -131,14 +131,14 @@ pub fn archAll() []const mod.arch_table.Arch {
     return comptime std.enums.values(mod.arch_table.Arch);
 }
 
-/// Ports `llm_arch_name` (llama-arch.cpp:1316 @b1b770d90).
+/// Ports `llm_arch_name` (llama-arch.cpp:1450 @171527522).
 ///
 /// Return: the architecture's name, static.
 pub fn archName(arch: mod.arch_table.Arch) [:0]const u8 {
     return mod.arch_table.arch_names[@intCast(@backingInt(arch))] orelse "unknown";
 }
 
-/// Ports `llm_arch_from_string` (llama-arch.cpp:1324 @b1b770d90): the first
+/// Ports `llm_arch_from_string` (llama-arch.cpp:1458 @171527522): the first
 /// architecture in key order whose name is `name`.
 ///
 /// Return: the architecture, or `.unknown`.
@@ -149,7 +149,7 @@ pub fn archFromString(name: []const u8) mod.arch_table.Arch {
     return .unknown;
 }
 
-/// Ports `llm_tensor_info_for` (llama-arch.cpp:1334 @b1b770d90).
+/// Ports `llm_tensor_info_for` (llama-arch.cpp:1468 @171527522).
 ///
 /// Parameters:
 /// - `tensor`: the tensor.
@@ -162,7 +162,7 @@ pub fn tensorInfoFor(tensor: mod.arch_table.Tensor, exc: *mod.impl.Exception) mo
         exc.throw(.out_of_range, "map::at:  key not found", .{});
 }
 
-/// Ports `llm_arch_is_recurrent` (llama-arch.cpp:1338 @b1b770d90).
+/// Ports `llm_arch_is_recurrent` (llama-arch.cpp:1472 @171527522).
 pub fn isRecurrent(arch: mod.arch_table.Arch) bool {
     return switch (arch) {
         .mamba, .mamba2, .rwkv6, .rwkv6qwen2, .rwkv7, .arwkv7 => true,
@@ -170,7 +170,7 @@ pub fn isRecurrent(arch: mod.arch_table.Arch) bool {
     };
 }
 
-/// Ports `llm_arch_is_hybrid` (llama-arch.cpp:1352 @b1b770d90).
+/// Ports `llm_arch_is_hybrid` (llama-arch.cpp:1486 @171527522).
 pub fn isHybrid(arch: mod.arch_table.Arch) bool {
     return switch (arch) {
         .jamba,
@@ -180,6 +180,7 @@ pub fn isHybrid(arch: mod.arch_table.Arch) bool {
         .lfm2,
         .lfm2moe,
         .lfm3,
+        .zaya1,
         .nemotron_h,
         .nemotron_h_moe,
         .metis16,
@@ -188,6 +189,7 @@ pub fn isHybrid(arch: mod.arch_table.Arch) bool {
         .bailingmoe3,
         .kimi_k3,
         .kimi_k31,
+        .raon1_mini,
         .glm5_next,
         .qwen35,
         .qwen35moe,
@@ -196,12 +198,15 @@ pub fn isHybrid(arch: mod.arch_table.Arch) bool {
         .deepseek4,
         .deepseek41,
         .minimax_01,
+        .zonos3,
+        .inkling2,
+        .inkling2_loop,
         => true,
         else => false,
     };
 }
 
-/// Ports `llm_arch_is_diffusion` (llama-arch.cpp:1383 @b1b770d90).
+/// Ports `llm_arch_is_diffusion` (llama-arch.cpp:1522 @171527522).
 pub fn isDiffusion(arch: mod.arch_table.Arch) bool {
     return switch (arch) {
         .dream, .llada, .llada_moe, .rnd1 => true,
@@ -209,29 +214,30 @@ pub fn isDiffusion(arch: mod.arch_table.Arch) bool {
     };
 }
 
-/// Ports `llm_arch_supports_rs_rollback` (llama-arch.cpp:1395 @b1b770d90).
+/// Ports `llm_arch_supports_rs_rollback` (llama-arch.cpp:1534 @171527522).
 pub fn supportsRsRollback(arch: mod.arch_table.Arch) bool {
     return switch (arch) {
-        .kimi_k3, .kimi_k31, .qwen35, .qwen35moe, .clover_moe, .qwen4exp, .deepseek4, .deepseek41, .glm5_next, .nemotron_h, .nemotron_h_moe, .lfm2, .lfm2moe, .lfm3, .bailingmoe3 => true,
+        .kimi_k3, .kimi_k31, .raon1_mini, .qwen35, .qwen35moe, .clover_moe, .qwen4exp, .deepseek4, .deepseek41, .glm5_next, .nemotron_h, .nemotron_h_moe, .lfm2, .lfm2moe, .lfm3, .bailingmoe3, .inkling2, .inkling2_loop => true,
         else => false,
     };
 }
 
-/// Ports `llm_arch_supports_mixed_batch` (llama-arch.cpp:1419 @b1b770d90):
+/// Ports `llm_arch_supports_mixed_batch` (llama-arch.cpp:1561 @171527522):
 /// whether a batch may mix token and embedding entries. The architectures
 /// it refuses pick weights, routing or the input's meaning per ubatch from
 /// whether the input is tokens or embeddings.
 pub fn supportsMixedBatch(arch: mod.arch_table.Arch) bool {
     return switch (arch) {
-        .cogvlm, .deepseek4, .deepseek41, .granite_switch, .eagle3, .dflash, .gemma4_assistant, .limite => false,
+        .cogvlm, .deepseek4, .deepseek41, .granite_switch, .eagle3, .dflash, .gemma4_assistant, .limite, .inkling2, .inkling2_loop => false,
         else => true,
     };
 }
 
-/// Ports `llm_arch_supports_sm_tensor` (llama-arch.cpp:1435 @b1b770d90).
+/// Ports `llm_arch_supports_sm_tensor` (llama-arch.cpp:1579 @171527522).
 pub fn supportsSmTensor(arch: mod.arch_table.Arch) bool {
     return switch (arch) {
         .clover_moe,
+        .zaya1,
         .grok,
         .mpt,
         .plamo2,
@@ -241,11 +247,14 @@ pub fn supportsSmTensor(arch: mod.arch_table.Arch) bool {
         .mamba2,
         .jamba,
         .falcon_h1,
+        .inkling2,
+        .inkling2_loop,
         .olmo2,
         .olmoe,
         .deepseek2,
         .deepseek32,
         .hy_v4,
+        .hy_v4_flash,
         .dots3note,
         .xing4_0,
         .glm_dsa,
@@ -266,6 +275,7 @@ pub fn supportsSmTensor(arch: mod.arch_table.Arch) bool {
         .bailingmoe3,
         .kimi_k3,
         .kimi_k31,
+        .raon1_mini,
         .qwen3tts,
         .limite,
         => false,
@@ -273,14 +283,30 @@ pub fn supportsSmTensor(arch: mod.arch_table.Arch) bool {
     };
 }
 
-/// Ports `llama_arch_supports_save` (llama-arch.cpp:1480 @b1b770d90), the
+/// Ports `llm_arch_mmid_down_bf16` (llama-arch.cpp:1629 @171527522): the
+/// architectures whose expert down projection takes BF16 activations once
+/// `LLAMA_MOE_AMAX_SKIP` turns the MoE amax rescaling off.
+///
+/// Parameters:
+/// - `arch`: the model's architecture.
+///
+/// Return: whether `load_prec_policy` sets BF16 on `ffn_down_exps`.
+pub fn mmidDownBf16(arch: mod.arch_table.Arch) bool {
+    return switch (arch) {
+        .mistral4, .mellum, .flint, .laguna => true,
+        else => false,
+    };
+}
+
+/// Ports `llama_arch_supports_save` (llama-arch.cpp:1641 @171527522), the
 /// C++'s temporary function for better error messages. Clef's and
-/// vllm-decision2's head tensors are not saved.
+/// vllm-decision2's head tensors are not saved, nor inkling2-loop's loop
+/// tensors (its cache slots are expanded at load).
 ///
 /// Return: whether the saver can write a model of `arch`.
 pub fn supportsSave(arch: mod.arch_table.Arch) bool {
     return switch (arch) {
-        .sensenova_u1, .gemma3n, .bitnet, .t5, .apertus, .step35, .clef, .vllm_decision2 => false,
+        .sensenova_u1, .gemma3n, .bitnet, .t5, .apertus, .step35, .clef, .inkling2_loop, .vllm_decision2 => false,
         else => true,
     };
 }

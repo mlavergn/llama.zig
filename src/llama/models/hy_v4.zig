@@ -9,7 +9,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/hy-v4.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/hy-v4.cpp` at v1.1.0 (`171527522`):
 //! the view helpers, `llama_model_hy_v4`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, `hy_v4_hc_reduce`, and its
 //! `graph` with the hyper-connection, attention and indexer builders. The
@@ -25,18 +25,18 @@ const src = "models/hy-v4.cpp";
 // -----------------------------------------------------------------------------
 // Views
 
-/// Ports `hy_v4_elem_offset` (models/hy-v4.cpp:12 @b1b770d90).
+/// Ports `hy_v4_elem_offset` (src/models/hy-v4.cpp:12 @171527522).
 fn elemOffset(t: *const llama.impl.llama_c.ggml_tensor, i: i64) usize {
     return llama.impl.llama_c.ggml_row_size(t.type, i);
 }
 
-/// Ports `hy_v4_view_1d` (models/hy-v4.cpp:16 @b1b770d90): `ne0`
+/// Ports `hy_v4_view_1d` (src/models/hy-v4.cpp:16 @171527522): `ne0`
 /// elements from element `j0`.
 fn view1d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_1d(ctx, t, ne0, elemOffset(t, j0));
 }
 
-/// Ports `hy_v4_view_2d` (models/hy-v4.cpp:20 @b1b770d90): `ne0` by
+/// Ports `hy_v4_view_2d` (src/models/hy-v4.cpp:20 @171527522): `ne0` by
 /// `ne1` from element `j0` of each row.
 fn view2d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, ne1: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_2d(ctx, t, ne0, ne1, t.nb[1], elemOffset(t, j0));
@@ -45,7 +45,7 @@ fn view2d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_ten
 // -----------------------------------------------------------------------------
 // Loading
 
-/// Ports `llama_model_hy_v4`'s `load_arch_hparams` (models/hy-v4.cpp:24 @b1b770d90).
+/// Ports `llama_model_hy_v4`'s `load_arch_hparams` (src/models/hy-v4.cpp:24 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -96,7 +96,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_hy_v4`'s `load_arch_tensors` (models/hy-v4.cpp:70 @b1b770d90).
+/// Ports `llama_model_hy_v4`'s `load_arch_tensors` (src/models/hy-v4.cpp:70 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -189,7 +189,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_hy_v4`'s `get_rope_params_indexer` (models/hy-v4.cpp:157 @b1b770d90):
+/// Ports `llama_model_hy_v4`'s `get_rope_params_indexer` (src/models/hy-v4.cpp:157 @171527522):
 /// the RoPE of the lightning indexer's keys, for the graph and the K-shift alike.
 ///
 /// Parameters:
@@ -208,7 +208,7 @@ pub fn getRopeParamsIndexer(model: *const llama.model.Model, cparams: *const lla
     return res;
 }
 
-/// Ports `llama_model_hy_v4`'s `build_arch_graph` (models/hy-v4.cpp:167 @b1b770d90).
+/// Ports `llama_model_hy_v4`'s `build_arch_graph` (src/models/hy-v4.cpp:167 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
@@ -216,7 +216,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 // -----------------------------------------------------------------------------
 // Hyper-connections
 
-/// Ports `hy_v4_hc_reduce` (models/hy-v4.cpp:173 @b1b770d90): the streams
+/// Ports `hy_v4_hc_reduce` (src/models/hy-v4.cpp:173 @171527522): the streams
 /// `x[:, i, :]` weighted by `w[i, :]` and summed, `[n_embd, n_tokens]`, in
 /// f32 as the reference runs it.
 fn hcReduce(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor, w: *llama.impl.llama_c.ggml_tensor, hc: i64, n_embd: i64, nt: i64, out_type: llama.impl.llama_c.ggml_type) *llama.impl.llama_c.ggml_tensor {
@@ -233,7 +233,7 @@ fn hcReduce(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_t
     return llama.impl.llama_c.ggml_cast(ctx, result.?, out_type);
 }
 
-/// Mirrors the graph's `hc_pre` (src/models/models.h:2234 @b1b770d90).
+/// Mirrors the graph's `hc_pre` (src/models/models.h:2427 @171527522).
 const HcPre = struct {
     /// The collapsed stream.
     cur: *llama.impl.llama_c.ggml_tensor,
@@ -242,7 +242,7 @@ const HcPre = struct {
 };
 
 /// Ports `llama_model_hy_v4`'s graph's `build_hc_pre`
-/// (models/hy-v4.cpp:186 @b1b770d90): an iHC's mixes -- the pre weights it
+/// (src/models/hy-v4.cpp:186 @171527522): an iHC's mixes -- the pre weights it
 /// reduces the streams with, here, and the post weights, scaled by
 /// `hc_magnitude`, for `build_hc_post`.
 fn buildHcPre(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, hc_fn: *llama.impl.llama_c.ggml_tensor, hc_scale: *llama.impl.llama_c.ggml_tensor, hc_base: *llama.impl.llama_c.ggml_tensor, il: c_int) HcPre {
@@ -284,7 +284,7 @@ fn buildHcPre(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor,
 }
 
 /// Ports `llama_model_hy_v4`'s graph's `build_hc_post`
-/// (models/hy-v4.cpp:226 @b1b770d90): the block's output spread over the
+/// (src/models/hy-v4.cpp:226 @171527522): the block's output spread over the
 /// streams by `post` and added to the residual streams, in f32 so the
 /// rounding does not accumulate across the layers.
 ///
@@ -318,7 +318,7 @@ fn buildHcPost(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor
 }
 
 /// Ports `llama_model_hy_v4`'s graph's `build_hc_head`
-/// (models/hy-v4.cpp:257 @b1b770d90): the streams reduced to one for the
+/// (src/models/hy-v4.cpp:257 @171527522): the streams reduced to one for the
 /// output head.
 fn buildHcHead(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, hc_fn: *llama.impl.llama_c.ggml_tensor, hc_scale: *llama.impl.llama_c.ggml_tensor, hc_base: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -406,7 +406,7 @@ fn buildGatedOut(b: *const llama.graph.Builder, layer: *const llama.model.Layer,
 }
 
 /// Ports `llama_model_hy_v4`'s graph's `build_attention`
-/// (models/hy-v4.cpp:279 @b1b770d90): MLA as MQA over a K-only cache, the
+/// (src/models/hy-v4.cpp:279 @171527522): MLA as MQA over a K-only cache, the
 /// gate before `wo`.
 fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.Model, inp_attn: *llama.graph.InpAttnK, cur: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, kq_scale: f32, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -427,7 +427,7 @@ fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.Model
 }
 
 /// Ports `llama_model_hy_v4`'s graph's `build_indexer_top_k`
-/// (models/hy-v4.cpp:348 @b1b770d90): the lightning indexer -- scores
+/// (src/models/hy-v4.cpp:348 @171527522): the lightning indexer -- scores
 /// every cached indexer key for each query, stores this ubatch's keys,
 /// and picks the top-k positions attention may see.
 ///
@@ -479,31 +479,15 @@ fn buildIndexerTopK(b: *const llama.graph.Builder, model: *const llama.model.Mod
     // before the big score tensor.
     iw = llama.impl.llama_c.ggml_scale(ctx, iw, 1.0 / stdlib.libm.sqrtfInt(n_embd_indexer * n_indexer_head));
 
-    var score: *llama.impl.llama_c.ggml_tensor = undefined;
-    if (b.cparams.fused_lid) {
-        score = llama.impl.llama_c.ggml_lightning_indexer(ctx, iq, ik, iw, inp_attn_dsa.self_attn_mask_lid.raw);
-        b.cb(score, "indexer_score", il);
-        b.res.addFusedNode(.{ .op = .lightning_indexer, .tensor = score, .il = il });
-    } else {
-        iq = llama.impl.llama_c.ggml_permute(ctx, iq, 0, 2, 1, 3);
-        ik = llama.impl.llama_c.ggml_permute(ctx, ik, 0, 2, 1, 3);
-
-        score = llama.impl.llama_c.ggml_mul_mat(ctx, ik, iq);
-        score = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, score, 2, 1, 0, 3));
-        score = llama.impl.llama_c.ggml_relu(ctx, score);
-        score = llama.impl.llama_c.ggml_mul(ctx, score, iw);
-        score = llama.impl.llama_c.ggml_sum_rows(ctx, score);
-        score = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, score, 2, 1, 0, 3));
-        score = llama.impl.llama_c.ggml_add(ctx, score, inp_attn_dsa.self_attn_mask_lid.raw);
-        b.cb(score, "indexer_score", il);
-    }
+    const score: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_lightning_indexer(ctx, iq, ik, iw, inp_attn_dsa.self_attn_mask_lid.raw);
+    b.cb(score, "indexer_score", il);
 
     const n_top_k: u32 = if (score.ne[0] < @as(i64, hp.indexer_top_k)) @intCast(score.ne[0]) else hp.indexer_top_k;
 
     return llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_top_k(ctx, score, @intCast(n_top_k)));
 }
 
-/// Mirrors the graph's `attn_dsa` (src/models/models.h:2275 @b1b770d90): the
+/// Mirrors the graph's `attn_dsa` (src/models/models.h:2468 @171527522): the
 /// attention output and the top-k to carry to the
 /// following "shared" layers.
 const AttnDsa = struct {
@@ -512,7 +496,7 @@ const AttnDsa = struct {
 };
 
 /// Ports `llama_model_hy_v4`'s graph's `build_attention_dsa`
-/// (models/hy-v4.cpp:421 @b1b770d90): `build_attention` over the DSA
+/// (src/models/hy-v4.cpp:405 @171527522): `build_attention` over the DSA
 /// cache, attending only to the top-k keys -- this layer's own when it
 /// owns an indexer, else the last full layer's, `last_top_k`.
 fn buildAttentionDsa(b: *const llama.graph.Builder, model: *const llama.model.Model, inp_attn_dsa: *llama.graph.InpAttnKDsa, cur: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, last_top_k: ?*llama.impl.llama_c.ggml_tensor, kq_scale: f32, il: c_int) AttnDsa {
@@ -528,7 +512,7 @@ fn buildAttentionDsa(b: *const llama.graph.Builder, model: *const llama.model.Mo
         top_k_opt = buildIndexerTopK(b, model, inp_attn_dsa, cur, qr, inp_pos, il);
         b.cb(top_k_opt.?, "top_k", il);
     }
-    llama.impl.assert(top_k_opt != null, src, 443, "top_k != nullptr");
+    llama.impl.assert(top_k_opt != null, src, 427, "top_k != nullptr");
     const top_k = top_k_opt.?;
 
     const q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_b, qr);
@@ -545,7 +529,7 @@ fn buildAttentionDsa(b: *const llama.graph.Builder, model: *const llama.model.Mo
 // The graph
 
 /// Ports the constructor of `llama_model_hy_v4`'s `graph`
-/// (models/hy-v4.cpp:495 @b1b770d90).
+/// (src/models/hy-v4.cpp:479 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -648,6 +632,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     cur = llama.impl.llama_c.ggml_mul_mat(ctx, model.output, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_hy_v4`'s `graph_nodes_per_tensor` (src/models/models.h:2419
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
 }
 
 // -----------------------------------------------------------------------------

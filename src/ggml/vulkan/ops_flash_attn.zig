@@ -6,8 +6,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.0.0
-//! (`b1b770d90`).
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
+//! (`171527522`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -17,7 +17,7 @@ const vendor_id_amd = 0x1002;
 const vendor_id_intel = 0x8086;
 const vendor_id_nvidia = 0x10de;
 
-/// Ports `vk_fa_tuning_params` (ggml-vulkan-types.h:1409 @b1b770d90).
+/// Ports `vk_fa_tuning_params` (ggml-vulkan-types.h:1439 @171527522).
 pub const FaTuningParams = struct {
     path: ggml.vulkan.device.FaCodePath = .scalar,
     workgroup_size: u32 = 0,
@@ -28,10 +28,13 @@ pub const FaTuningParams = struct {
     row_split: u32 = 0,
     shmem_staging: bool = false,
     disable_subgroups: bool = false,
+    q_in_regs: bool = false,
+    flip: bool = false,
+    flip_direct: bool = false,
     limit_occupancy_shmem: u32 = 0,
 };
 
-/// Ports `get_xe_fa_tuning_params` (ggml-vulkan.cpp:1437 @b1b770d90): the
+/// Ports `get_xe_fa_tuning_params` (ggml-vulkan.cpp:1490 @171527522): the
 /// tile shape, workgroup and subgroup sizes, specialization values and
 /// shared-memory footprint of the Intel Xe flash-attention kernels -- the
 /// prefill kernel when `use_prefill`, the two decode phases otherwise.
@@ -188,12 +191,17 @@ pub fn xeFaTuningParams(device: *const ggml.vulkan.device.Device, pipeline_state
     return params;
 }
 
+/// `CEIL_DIV` on `uint32_t`.
+fn ceilDivU32(a: u32, b: u32) u32 {
+    return (a + b - 1) / b;
+}
+
 /// `D ^ (D & (D-1))`: the lowest set bit.
 fn lowestBit(d: u32) u32 {
     return d ^ (d & (d -% 1));
 }
 
-/// Ports `get_fa_tuning_params_scalar` (ggml-vulkan.cpp:1209 @b1b770d90).
+/// Ports `get_fa_tuning_params_scalar` (ggml-vulkan.cpp:1209 @171527522).
 fn tuningScalar(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n_rows: u32, n_kv: u32, k_type: ggml.impl.ggml_c.ggml_type, v_type: ggml.impl.ggml_c.ggml_type, f32acc: bool) FaTuningParams {
     var r: FaTuningParams = .{ .path = .scalar };
 
@@ -239,7 +247,9 @@ fn tuningScalar(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n_row
     r.d_split = @min(@min(r.subgroup_size, 8), lowestBit(D) / 4);
     r.shmem_staging = dev.vendor_id == vendor_id_nvidia and hsk < 256 and hsv < 256;
 
-    if (!reduce_block_rows and !scalarShmemSupport(dev, &r, hsk, hsv, f32acc, k_type, v_type)) r.block_rows /= 2;
+    if (!reduce_block_rows and r.block_rows > 1 and !scalarShmemSupport(dev, &r, hsk, hsv, f32acc, k_type, v_type)) r.block_rows /= 2;
+
+    if (r.shmem_staging and !scalarShmemSupport(dev, &r, hsk, hsv, f32acc, k_type, v_type)) r.shmem_staging = false;
 
     // With head sizes above 128, 16 rows per workgroup spill registers on
     // Qualcomm and run about 40x slower; at large KV a single dispatch can
@@ -262,25 +272,101 @@ fn tuningScalar(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n_row
     return r;
 }
 
-/// Ports `get_fa_tuning_params_coopmat1` (ggml-vulkan.cpp:1290 @b1b770d90).
-fn tuningCoopmat1(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32) FaTuningParams {
+/// The function-statics `disable_flip` and `force_flip`
+/// (ggml-vulkan.cpp:1332, 1333 @171527522): `GGML_VK_DISABLE_FA_FLIP` and
+/// `GGML_VK_FORCE_FA_FLIP`, read once, on first use. `force_flip` matters only
+/// as unset, `kvsep`, `direct` or anything else.
+const FaFlipEnv = struct {
+    const Force = enum(u8) { unread, unset, other, kvsep, direct };
+    var disable: std.atomic.Value(u8) = .init(0);
+    var force: std.atomic.Value(u8) = .init(0);
+
+    fn disableFlip() bool {
+        const v = disable.load(.acquire);
+        if (v != 0) return v == 2;
+        const set = ggml.vulkan.common.envSet("GGML_VK_DISABLE_FA_FLIP");
+        disable.store(if (set) 2 else 1, .release);
+        return set;
+    }
+
+    fn forceFlip() Force {
+        const v: Force = @fromBackingInt(@intCast(force.load(.acquire)));
+        if (v != .unread) return v;
+        const f: Force = if (stdlib.env.getenv("GGML_VK_FORCE_FA_FLIP")) |e| blk: {
+            const sv = std.mem.span(e);
+            break :blk if (std.mem.eql(u8, sv, "kvsep")) .kvsep else if (std.mem.eql(u8, sv, "direct")) .direct else .other;
+        } else .unset;
+        force.store(@backingInt(f), .release);
+        return f;
+    }
+};
+
+/// Ports `get_fa_tuning_params_coopmat1` (ggml-vulkan.cpp:1294 @171527522).
+fn tuningCoopmat1(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n_rows: u32, k_type: ggml.impl.ggml_c.ggml_type, v_type: ggml.impl.ggml_c.ggml_type, f32acc: bool, qk_ratio: u32, allow_flip: bool) FaTuningParams {
     var r: FaTuningParams = .{ .path = .coopmat1 };
     const D = hsk | hsv;
     const coopmat_block_rows: u32 = 16;
     const coopmat_block_cols: u32 = 16;
     const num_subgroups: u32 = 4;
 
-    r.block_rows = coopmat_block_rows;
+    // Halves K/V re-reads; only wins on UMA, regresses on discrete RDNA4
+    const double_block_rows = dev.uma and
+        (dev.architecture == .amd_rdna3 or dev.architecture == .amd_rdna4) and n_rows >= 64;
+    r.block_rows = if (double_block_rows) 2 * coopmat_block_rows else coopmat_block_rows;
     r.block_cols = coopmat_block_cols * num_subgroups;
     r.row_split = num_subgroups;
     r.subgroup_size = dev.subgroup_size;
     r.workgroup_size = num_subgroups * r.subgroup_size;
     r.d_split = @min(@min(r.subgroup_size, 8), lowestBit(D) / 4);
     r.shmem_staging = dev.vendor_id == vendor_id_nvidia and hsk < 256 and hsv < 256;
+
+    if (double_block_rows and !coopmatShmemSupport(dev, &r, hsk, hsv, f32acc, k_type)) {
+        r.block_rows = coopmat_block_rows;
+    }
+
+    // Br=32 spills registers, only prefill benefits
+    // AMD proprietary driver crashes compiling the loop-indexed Qreg array
+    r.q_in_regs = r.block_rows == coopmat_block_rows and dev.vendor_id == vendor_id_amd and n_rows >= 64 and
+        dev.driver_id != ggml.vulkan.common.vulkan_c.VK_DRIVER_ID_AMD_PROPRIETARY;
+
+    // Flipped ownership: each subgroup owns 16 Q rows.
+    // uma, nvidia: K/V tiles staged in separate LDS buffers; discrete AMD GQA: K/V loaded directly from global memory.
+    const disable_flip = FaFlipEnv.disableFlip();
+    const force_flip = FaFlipEnv.forceFlip();
+    const flip_arch = force_flip != .unset or dev.vendor_id == vendor_id_nvidia or
+        (dev.vendor_id == vendor_id_amd and (dev.architecture == .amd_rdna3 or dev.architecture == .amd_rdna4) and
+            // AMD proprietary driver crashes compiling the flip shader
+            dev.driver_id != ggml.vulkan.common.vulkan_c.VK_DRIVER_ID_AMD_PROPRIETARY);
+    if (allow_flip and !disable_flip and flip_arch and n_rows >= 64 and
+        (r.subgroup_size == 32 or r.subgroup_size == 64) and
+        hsk % 16 == 0 and hsv % 16 == 0 and hsk <= 256 and hsv <= 256 and
+        k_type == v_type and (k_type == ggml.impl.ggml_c.GGML_TYPE_F16 or k_type == ggml.impl.ggml_c.GGML_TYPE_BF16))
+    {
+        r.flip = true;
+        r.flip_direct = !dev.uma and qk_ratio > 1 and dev.vendor_id != vendor_id_nvidia;
+        if (force_flip == .kvsep) {
+            r.flip_direct = false;
+        } else if (force_flip == .direct) {
+            r.flip_direct = true;
+        }
+        r.block_rows = num_subgroups * coopmat_block_rows;
+        r.block_cols = if (dev.uma and (hsk >= 256 or hsv >= 256)) 16 else 32;
+        r.q_in_regs = false;
+        r.shmem_staging = false;
+    }
+
+    // q_in_regs LDS lands in the 12-wave band, ACO caps VGPRs at 128 and serializes K loads; pad into the 8-wave band
+    if (dev.architecture == .amd_rdna4 and r.q_in_regs and hsk > 256) {
+        r.limit_occupancy_shmem = 14 * 1024 / 16;
+    }
+
+    // non-flip shader handles at most two row tiles
+    ggml.impl.assert(r.flip or r.block_rows <= 2 * coopmat_block_rows, "result.flip || result.block_rows <= 2 * coopmat_block_rows");
+
     return r;
 }
 
-/// Ports `get_fa_tuning_params_coopmat2` (ggml-vulkan.cpp:1321 @b1b770d90).
+/// Ports `get_fa_tuning_params_coopmat2` (ggml-vulkan.cpp:1366 @171527522).
 fn tuningCoopmat2(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n_rows: u32, k_type: ggml.impl.ggml_c.ggml_type, v_type: ggml.impl.ggml_c.ggml_type) FaTuningParams {
     var r: FaTuningParams = .{ .path = .coopmat2 };
     const D = hsk | hsv;
@@ -300,8 +386,10 @@ fn tuningCoopmat2(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n_r
     return r;
 }
 
-/// Ports `get_fa_tuning_params` (ggml-vulkan.cpp:1349 @b1b770d90).
-pub fn tuningParams(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n_rows: u32, n_kv: u32, k_type: ggml.impl.ggml_c.ggml_type, v_type: ggml.impl.ggml_c.ggml_type, f32acc: bool) FaTuningParams {
+/// Ports `get_fa_tuning_params` (ggml-vulkan.cpp:1394 @171527522). The C++
+/// defaults `allow_flip` to true.
+pub fn tuningParams(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n_rows: u32, n_kv: u32, k_type: ggml.impl.ggml_c.ggml_type, v_type: ggml.impl.ggml_c.ggml_type, f32acc: bool, qk_ratio: u32, allow_flip_in: bool) FaTuningParams {
+    var allow_flip = allow_flip_in;
     var path: ggml.vulkan.device.FaCodePath = if (dev.coopmat2) .coopmat2 else if (dev.coopmat1_fa_support) .coopmat1 else .scalar;
 
     if (path == .coopmat2 and k_type == ggml.impl.ggml_c.GGML_TYPE_BF16 and !dev.coopmat2_bf16_support) path = .coopmat1;
@@ -312,8 +400,13 @@ pub fn tuningParams(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n
     if (path == .coopmat1) {
         const shape_ok = (f32acc and dev.coopmat_support_16x16x16_f32acc) or
             (!f32acc and dev.coopmat_support_16x16x16_f16acc);
-        const params = tuningCoopmat1(dev, hsk, hsv);
-        const shmem_ok = coopmatShmemSupport(dev, &params, hsk, hsv, f32acc, k_type);
+        var params = tuningCoopmat1(dev, hsk, hsv, n_rows, k_type, v_type, f32acc, qk_ratio, allow_flip);
+        var shmem_ok = coopmatShmemSupport(dev, &params, hsk, hsv, f32acc, k_type);
+        if (!shmem_ok and params.flip) {
+            allow_flip = false;
+            params = tuningCoopmat1(dev, hsk, hsv, n_rows, k_type, v_type, f32acc, qk_ratio, allow_flip);
+            shmem_ok = coopmatShmemSupport(dev, &params, hsk, hsv, f32acc, k_type);
+        }
         if (!shape_ok or !shmem_ok) path = .scalar;
     }
 
@@ -322,12 +415,12 @@ pub fn tuningParams(dev: *const ggml.vulkan.device.Device, hsk: u32, hsv: u32, n
 
     return switch (path) {
         .scalar => tuningScalar(dev, hsk, hsv, n_rows, n_kv, k_type, v_type, f32acc),
-        .coopmat1 => tuningCoopmat1(dev, hsk, hsv),
+        .coopmat1 => tuningCoopmat1(dev, hsk, hsv, n_rows, k_type, v_type, f32acc, qk_ratio, allow_flip),
         .coopmat2 => tuningCoopmat2(dev, hsk, hsv, n_rows, k_type, v_type),
     };
 }
 
-/// Ports `get_fa_pipeline_state` (ggml-vulkan.cpp:1393 @b1b770d90).
+/// Ports `get_fa_pipeline_state` (ggml-vulkan.cpp:1443 @171527522).
 pub fn pipelineState(dev: *const ggml.vulkan.device.Device, params: *const FaTuningParams, hsk: u32, hsv: u32, aligned: bool, f32acc: bool, use_mask: bool, use_mask_opt: bool, use_logit_softcap: bool, use_sparse: bool, k_type: ggml.impl.ggml_c.ggml_type, v_type: ggml.impl.ggml_c.ggml_type) ggml.vulkan.device.FaPipelineState {
     const old_amd_windows = dev.vendor_id == vendor_id_amd and dev.driver_id == ggml.vulkan.common.vulkan_c.VK_DRIVER_ID_AMD_PROPRIETARY and
         (dev.architecture == .amd_gcn or dev.architecture == .amd_rdna1 or dev.architecture == .amd_rdna2);
@@ -335,7 +428,10 @@ pub fn pipelineState(dev: *const ggml.vulkan.device.Device, params: *const FaTun
         @as(u32, if (use_mask) 2 else 0) |
         @as(u32, if (use_logit_softcap) 4 else 0) |
         @as(u32, if (old_amd_windows) 8 else 0) |
-        @as(u32, if (use_sparse) 16 else 0);
+        @as(u32, if (use_sparse) 16 else 0) |
+        @as(u32, if (params.q_in_regs) 32 else 0) |
+        @as(u32, if (params.flip) 64 else 0) |
+        @as(u32, if (params.flip_direct) 128 else 0);
     const subgroup_size: u32 = if (params.disable_subgroups) 0 else params.subgroup_size;
     return .{
         .HSK = hsk,
@@ -357,7 +453,7 @@ pub fn pipelineState(dev: *const ggml.vulkan.device.Device, params: *const FaTun
     };
 }
 
-/// Ports `ggml_vk_flash_attn_scalar_shmem_support` (ggml-vulkan.cpp:8313 @b1b770d90).
+/// Ports `ggml_vk_flash_attn_scalar_shmem_support` (ggml-vulkan.cpp:8903 @171527522).
 /// Must track the shader; it overestimates `tmpsh` slightly.
 pub fn scalarShmemSupport(dev: *const ggml.vulkan.device.Device, params: *const FaTuningParams, hsk: u32, hsv: u32, f32acc: bool, k_type: ggml.impl.ggml_c.ggml_type, v_type: ggml.impl.ggml_c.ggml_type) bool {
     _ = f32acc;
@@ -394,11 +490,14 @@ pub fn scalarShmemSupport(dev: *const ggml.vulkan.device.Device, params: *const 
         kblocksh_size = 0;
     }
 
-    const total_size = tmpsh + tmpshv4 + masksh + iq_shmem + Qf + kvsh + kblocksh_size;
+    const occupancy_limiter = @max(params.limit_occupancy_shmem, 1) * 4 * @sizeOf(f32);
+
+    const total_size = tmpsh + tmpshv4 + masksh + iq_shmem + Qf + kvsh + kblocksh_size + occupancy_limiter;
     return total_size <= dev.properties.limits.maxComputeSharedMemorySize;
 }
 
-/// Ports `ggml_vk_flash_attn_coopmat_shmem_support` (ggml-vulkan.cpp:8364 @b1b770d90).
+/// Ports `ggml_vk_flash_attn_coopmat_shmem_support` (ggml-vulkan.cpp:8956 @171527522).
+/// The C++ also takes `v_type`, which it does not read.
 pub fn coopmatShmemSupport(dev: *const ggml.vulkan.device.Device, params: *const FaTuningParams, hsk: u32, hsv: u32, f32acc: bool, k_type: ggml.impl.ggml_c.ggml_type) bool {
     const Br = params.block_rows;
     const Bc = params.block_cols;
@@ -415,9 +514,10 @@ pub fn coopmatShmemSupport(dev: *const ggml.vulkan.device.Device, params: *const
     const iq_shmem = 16 * @sizeOf(ggml.impl.ggml_c.ggml_fp16_t);
 
     const qstride = hsk_pad / 4 + 2;
-    const Qf = Br * qstride * f16vec4;
+    const Qf = (if (params.q_in_regs) 1 else Br * qstride) * f16vec4;
     const psh_stride = Br / 4 + 2;
-    const Psh = Bc * psh_stride * f16vec4;
+    const qchunk_stride: u32 = 4 * 16 / 4 + 2;
+    const Psh = @max(Bc * psh_stride, if (params.q_in_regs) Br * qchunk_stride else 0) * f16vec4;
     const sfshstride = if (hsk <= 128) Br + 8 else Br;
     const sfsh = Bc * sfshstride * acctype;
 
@@ -425,13 +525,30 @@ pub fn coopmatShmemSupport(dev: *const ggml.vulkan.device.Device, params: *const
     const vsh_stride = MatBc / 4 * row_split;
     const ksh = (if (kvshstride >= vsh_stride) Bc * kvshstride else Bc * vsh_stride) * f16vec4;
 
-    // BF16's PVMat accumulator is f32, so pvsh is vec4 (16 bytes)
-    const pvsh_elem_size: u32 = if (k_type == ggml.impl.ggml_c.GGML_TYPE_BF16) 16 else f16vec4;
-    const osh_stride = params.row_split * MatBr / 4;
-    const pvsh = MatBc * osh_stride * pvsh_elem_size;
     const slope = Br * acctype;
 
-    const total_size = tmpsh + iq_shmem + Qf + Psh + sfsh + ksh + pvsh + slope;
+    var pvsh: u32 = 0;
+    if (Br <= MatBr) {
+        const pvsh_elem_size: u32 = if (k_type == ggml.impl.ggml_c.GGML_TYPE_BF16) 16 else f16vec4;
+        const osh_stride = params.row_split * MatBr / 4;
+        pvsh = Br * osh_stride * pvsh_elem_size;
+    }
+
+    var total_size = tmpsh + iq_shmem + Qf + Psh + sfsh + ksh + pvsh + slope + params.limit_occupancy_shmem * 16;
+
+    if (params.flip) {
+        const d_pad = @max(hsk_pad, hsv_pad);
+        const wg = params.workgroup_size;
+        const vld = ceilDivU32(Bc * hsv_pad / 8, wg);
+        const vt = vld % 4 == 0 and wg % (hsv_pad / 8) == 0 and vld * (wg / (hsv_pad / 8)) == Bc;
+        const kvbuf = @max(Bc * (d_pad / 4 + 2), if (vt) hsv_pad * (Bc / 4 + 2) else 0) * 8;
+        const kvshf: u32 = if (params.flip_direct) 16 else 2 * kvbuf;
+        const sshf = params.row_split * 16 * (Bc / 4 + @as(u32, if (f32acc) 1 else 2)) * 4 * acctype;
+        // f16/quant K/V stage P and Q through the S slab; only bf16 keeps a separate pshf.
+        const p_in_sshf = k_type != ggml.impl.ggml_c.GGML_TYPE_BF16;
+        const pshf: u32 = if (p_in_sshf) 0 else params.row_split * 16 * (Bc / 4 + 2) * f16vec4;
+        total_size = kvshf + sshf + pshf;
+    }
     return total_size <= dev.properties.limits.maxComputeSharedMemorySize;
 }
 
@@ -455,7 +572,7 @@ fn isDenseKvCache(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
         (t.ne[3] == 1 or t.nb[3] == t.nb[1] * @as(usize, @intCast(t.ne[1])));
 }
 
-/// Ports `ggml_vk_flash_attn` (ggml-vulkan.cpp:8412 @b1b770d90).
+/// Ports `ggml_vk_flash_attn` (ggml-vulkan.cpp:9021 @171527522).
 pub fn flashAttn(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, q: *const ggml.impl.ggml_c.ggml_tensor, k: *const ggml.impl.ggml_c.ggml_tensor, v: *const ggml.impl.ggml_c.ggml_tensor, mask: ?*const ggml.impl.ggml_c.ggml_tensor, sinks: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const dev = ctx.device;
     const limits = &dev.properties.limits;
@@ -535,9 +652,8 @@ pub fn flashAttn(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.subm
     const k_type_eff: ggml.impl.ggml_c.ggml_type = if (use_dequant_kv and !kv_raw_strided) ggml.impl.ggml_c.GGML_TYPE_F16 else k.type;
     const v_type_eff: ggml.impl.ggml_c.ggml_type = if (use_dequant_kv and !kv_raw_strided) ggml.impl.ggml_c.GGML_TYPE_F16 else v.type;
 
-    // Scalar and coopmat1 FA can use the "large" size to accommodate gqa;
-    // coopmat2 always uses the small one (still large enough for gqa).
-    var tuning = tuningParams(dev, HSK, HSV, 512, KV, k_type_eff, v_type_eff, f32acc);
+    // N=32 avoids the cm1 prefill block_rows doubling
+    var tuning = tuningParams(dev, HSK, HSV, 32, KV, k_type_eff, v_type_eff, f32acc, qk_ratio, true);
     const max_gqa = @min(tuning.block_rows, 32);
 
     if (N <= 8 and qk_ratio > 1 and qk_ratio <= max_gqa and
@@ -550,7 +666,7 @@ pub fn flashAttn(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.subm
         workgroups_y /= gqa_ratio;
     }
 
-    tuning = tuningParams(dev, HSK, HSV, N, KV, k_type_eff, v_type_eff, f32acc);
+    tuning = tuningParams(dev, HSK, HSV, N, KV, k_type_eff, v_type_eff, f32acc, qk_ratio, true);
 
     var scale: f32 = @bitCast(dst.op_params[0]);
     const max_bias: f32 = @bitCast(dst.op_params[1]);
@@ -600,14 +716,39 @@ pub fn flashAttn(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.subm
         nbv3_eff = @truncate(@as(u64, HSV) * KV * @as(u64, @intCast(v.ne[2])) * fp16sz);
     }
 
-    const alignment = tuning.block_cols;
-    // CM2 decoded K/V strides count whole blocks and do not need to be multiples of eight blocks.
-    const cm2_decode_k = tuning.path == .coopmat2 and
-        k_type_eff != ggml.impl.ggml_c.GGML_TYPE_F16 and k_type_eff != ggml.impl.ggml_c.GGML_TYPE_BF16;
-    const cm2_decode_v = tuning.path == .coopmat2 and
-        v_type_eff != ggml.impl.ggml_c.GGML_TYPE_F16 and v_type_eff != ggml.impl.ggml_c.GGML_TYPE_BF16;
-    var aligned = (KV % alignment) == 0 and (q_stride_eff & 7) == 0 and
-        (cm2_decode_k or (k_stride & 7) == 0) and (cm2_decode_v or (v_stride & 7) == 0);
+    // The C++'s `fa_aligned` lambda.
+    const FaAligned = struct {
+        kv: u32,
+        q_stride_eff: u32,
+        k_stride: u32,
+        v_stride: u32,
+        k_type_eff: ggml.impl.ggml_c.ggml_type,
+        v_type_eff: ggml.impl.ggml_c.ggml_type,
+
+        fn of(self: @This(), tp: *const FaTuningParams) bool {
+            // CM2 decoded K/V strides count whole blocks and do not need to be multiples of eight blocks.
+            const cm2_decode_k = tp.path == .coopmat2 and
+                self.k_type_eff != ggml.impl.ggml_c.GGML_TYPE_F16 and self.k_type_eff != ggml.impl.ggml_c.GGML_TYPE_BF16;
+            const cm2_decode_v = tp.path == .coopmat2 and
+                self.v_type_eff != ggml.impl.ggml_c.GGML_TYPE_F16 and self.v_type_eff != ggml.impl.ggml_c.GGML_TYPE_BF16;
+            return (self.kv % tp.block_cols) == 0 and (self.q_stride_eff & 7) == 0 and
+                (cm2_decode_k or (self.k_stride & 7) == 0) and (cm2_decode_v or (self.v_stride & 7) == 0);
+        }
+    };
+    const fa_aligned: FaAligned = .{ .kv = KV, .q_stride_eff = q_stride_eff, .k_stride = k_stride, .v_stride = v_stride, .k_type_eff = k_type_eff, .v_type_eff = v_type_eff };
+    var alignment = tuning.block_cols;
+    var aligned = fa_aligned.of(&tuning);
+
+    if (tuning.flip) {
+        // flipped coopmat1 path reads K/V rows with 16-byte loads
+        const kv_16b = use_dequant_kv or
+            ((@intFromPtr(k.data) | @intFromPtr(v.data) | nbk2_eff | nbk3_eff | nbv2_eff | nbv3_eff) % 16) == 0;
+        if (!aligned or use_sparse or gqa_ratio != 1 or !kv_16b) {
+            tuning = tuningParams(dev, HSK, HSV, N, KV, k_type_eff, v_type_eff, f32acc, qk_ratio, false);
+            alignment = tuning.block_cols;
+            aligned = fa_aligned.of(&tuning);
+        }
+    }
     // coopmat2 needs the variant that clamps loads when HSK/HSV aren't sufficiently aligned.
     if (((HSK | HSV) % 16) != 0 and tuning.path == .coopmat2) aligned = false;
 
@@ -1024,7 +1165,7 @@ pub fn flashAttn(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.subm
     if (use_mask_opt or use_sparse) ctx.prealloc_y_need_sync = true;
 }
 
-/// The function-static `disable_sparse` (ggml-vulkan.cpp:8543 @b1b770d90):
+/// The function-static `disable_sparse` (ggml-vulkan.cpp:9151 @171527522):
 /// whether `GGML_VK_FA_SPARSE_DISABLE` is set, read once, on first use.
 const DisableSparse = struct {
     /// 0 unread, 1 false, 2 true.
@@ -1064,7 +1205,7 @@ const XeFaArgs = struct {
     dst_buf: ggml.vulkan.buffer.Subbuffer,
 };
 
-/// The `upper_power_of_2` lambda (ggml-vulkan.cpp:1540 @b1b770d90) of
+/// The `upper_power_of_2` lambda (ggml-vulkan.cpp:1593 @171527522) of
 /// `get_xe_fa_tuning_params`: the next power of two at or above `in`.
 pub fn upperPowerOf2(in: u32) u32 {
     ggml.impl.assert(in != 0, "in != 0");
@@ -1078,7 +1219,7 @@ pub fn upperPowerOf2(in: u32) u32 {
     return ret +% 1;
 }
 
-/// The `xe_fa_opt` arm (ggml-vulkan.cpp:8946 @b1b770d90) of
+/// The `xe_fa_opt` arm (ggml-vulkan.cpp:9568 @171527522) of
 /// `ggml_vk_flash_attn`: Intel Xe's flash attention. Prefill is one
 /// dispatch; decode copies Q to contiguous fp16 in `prealloc_x`, then phase
 /// 1 writes P and each group's max beside it and phase 2 reduces them

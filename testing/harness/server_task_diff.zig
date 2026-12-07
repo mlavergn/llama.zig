@@ -1137,9 +1137,9 @@ fn fmtTok(t: llama.impl.llama_c.llama_token) !void {
 }
 
 fn opPC(j: *json.Value) !void {
-    var cache = server_data.task.PromptCache.init(gpa, try j.value("limit_mib", i32, 0), try j.value("limit_tokens", usize, 0));
+    var cache = server_data.slot_sched.PromptCache.init(gpa, try j.value("limit_mib", i32, 0), try j.value("limit_tokens", usize, 0));
     defer cache.deinit();
-    var cur: server_data.task.ServerPrompt = .{ .tokens = .{ .gpa = gpa } };
+    var cur: server_data.slot_sched.ServerPrompt = .{ .tokens = .{ .gpa = gpa } };
     defer cur.deinit();
     var it = (try j.at("ops")).items();
     while (it.next()) |o| {
@@ -1147,10 +1147,10 @@ fn opPC(j: *json.Value) !void {
     }
 }
 
-fn pcOp(cache: *server_data.task.PromptCache, cur: *server_data.task.ServerPrompt, o: *json.Value) !void {
+fn pcOp(cache: *server_data.slot_sched.PromptCache, cur: *server_data.slot_sched.ServerPrompt, o: *json.Value) !void {
     const k = try (try o.atIndex(0)).get([]const u8);
     if (std.mem.eql(u8, k, "alloc")) {
-        var p: server_data.task.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+        var p: server_data.slot_sched.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
         defer p.deinit();
         if (o.size() > 4) {
             var sit = (try o.atIndex(4)).items();
@@ -1180,7 +1180,7 @@ fn pcOp(cache: *server_data.task.PromptCache, cur: *server_data.task.ServerPromp
     } else if (std.mem.eql(u8, k, "load")) {
         var nt = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token), false);
         defer nt.deinit();
-        const ok = try cache.load(cur, &nt, text_ctx, null, 0);
+        const ok = try cache.load(cur, &nt, &.{}, text_ctx, null, 0);
         const tt = try cur.tokens.getTextTokens(ra());
         try linef("load {d} {s}", .{ @intFromBool(ok), try toksStr(tt) });
     }
@@ -1437,7 +1437,10 @@ fn opD(j: *json.Value) !void {
     if (dc.type == .none) return;
 
     const body = try j.at("body");
-    const questions = try dc.parseQuestions(a, body);
+    // the server's audio encoder, which spoken questions need
+    const questions = try dc.parseQuestions(a, body, try j.value("audio", bool, true));
+    const set_size = dc.setSize(questions);
+    try linef("set_size {d}", .{set_size});
     for (questions) |*q| {
         var s: std.ArrayList(u8) = .empty;
         try s.print(a, "q {s} {d} {s}", .{ q.id, @backingInt(q.type), try dumpV(&q.instructions) });
@@ -1460,6 +1463,8 @@ fn opD(j: *json.Value) !void {
     }
     var id: c_int = 100;
     const no_files: []const []const u8 = &.{};
+    // the tasks as server-context.cpp's decision handler posts them: one for
+    // all the questions, one per packed set, or one per variant of each question
     if (dc.isJoint()) {
         var t = server_data.task.Task.initType(.decision);
         errdefer t.deinit(gpa);
@@ -1468,6 +1473,18 @@ fn opD(j: *json.Value) !void {
         try dc.fillTaskJoint(a, gpa, &state, questions, no_files, null, init_opt, &t);
         try showDecisionTask(&t);
         try tasks.append(gpa, t);
+    } else if (set_size > 0) {
+        var first: usize = 0;
+        while (first < questions.len) : (first += set_size) {
+            const set = questions[first..@min(questions.len, first + set_size)];
+            var t = server_data.task.Task.initType(.decision);
+            errdefer t.deinit(gpa);
+            t.id = id;
+            id += 1;
+            try dc.fillTaskSet(a, gpa, &state, set, no_files, null, init_opt, &t);
+            try showDecisionTask(&t);
+            try tasks.append(gpa, t);
+        }
     } else {
         for (questions) |*q| {
             for (0..dc.nVariants(q)) |v| {
@@ -1504,6 +1521,7 @@ fn opD(j: *json.Value) !void {
     var i_task: usize = 0;
     var i_score: usize = 0;
     var n_answer: c_int = 0;
+    var set_scores: []f32 = &.{}; // the packed set being read
     for (questions) |*q| {
         var scores: std.ArrayList([]f32) = .empty;
         if (dc.isJoint()) {
@@ -1512,6 +1530,17 @@ fn opD(j: *json.Value) !void {
             const hi = @min(all.len, i_score + q.options.len);
             try scores.append(a, all[lo..hi]);
             i_score += q.options.len;
+        } else if (set_size > 0) {
+            // a set's scores, its questions' options in order, as the handler slices them
+            if (i_score == 0) set_scores = try Take.run(a, pool, &i_pool, if (i_task < n_out.items.len) n_out.items[i_task] else 0);
+            const lo = @min(set_scores.len, i_score);
+            const hi = @min(set_scores.len, i_score + q.options.len);
+            try scores.append(a, try a.dupe(f32, set_scores[lo..hi]));
+            i_score += q.options.len;
+            if (i_score >= set_scores.len) {
+                i_task += 1;
+                i_score = 0;
+            }
         } else {
             for (0..dc.nVariants(q)) |_| {
                 try scores.append(a, try Take.run(a, pool, &i_pool, n_out.items[i_task]));

@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.0.0
-//! (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.0
+//! (`171527522`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -38,7 +38,7 @@ fn yStagedDst(src1: *const ggml.impl.ggml_c.ggml_tensor, f16_type: ggml.impl.ggm
     return t;
 }
 
-/// Ports `ggml_vk_mul_mat_id_q_f16` (ggml-vulkan.cpp:7700 @b1b770d90). The
+/// Ports `ggml_vk_mul_mat_id_q_f16` (ggml-vulkan.cpp:8290 @171527522). The
 /// `count_experts` prepass writes a row map -- a tile count, each tile's
 /// expert and start, then `bn` packed row ids per tile -- and the matmul
 /// runs one workgroup row per tile, so an expert used by many tokens is
@@ -102,13 +102,13 @@ pub fn mulMatIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.s
     const quantize_y = y_kernel_type == ggml.impl.ggml_c.GGML_TYPE_Q8_1;
     const y_f32_kernel = y_kernel_type == ggml.impl.ggml_c.GGML_TYPE_F32;
 
-    var mmp_map: ?[]const ggml.vulkan.pipeline.MatmulPipelinePair = ggml.vulkan.ops_matmul.getMulMatMatPipelineMap(ctx, src0.type, y_kernel_type, prec, true);
+    var mmp_map: ?[]const ggml.vulkan.pipeline.MatmulPipelinePair = ggml.vulkan.ops_matmul.getMulMatMatPipelineMap(ctx, src0.type, y_kernel_type, prec, true, false);
 
     const qx_needs_dequant = mmp_map == null or x_non_contig;
 
     if (qx_needs_dequant) {
         // dequant src0 to f16
-        mmp_map = ggml.vulkan.ops_matmul.getMulMatMatPipelineMap(ctx, f16_type, y_kernel_type, prec, true);
+        mmp_map = ggml.vulkan.ops_matmul.getMulMatMatPipelineMap(ctx, f16_type, y_kernel_type, prec, true, false);
     }
 
     ggml.impl.assert(mmp_map != null, "mmp_map != nullptr");
@@ -342,7 +342,7 @@ pub fn mulMatIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.s
     ctx.prealloc_split_k_need_sync = true;
 }
 
-/// Ports `ggml_vk_mul_mat_vec_id_q_f16` (ggml-vulkan.cpp:8053 @b1b770d90):
+/// Ports `ggml_vk_mul_mat_vec_id_q_f16` (ggml-vulkan.cpp:8643 @171527522):
 /// one matrix-vector dispatch per token row, the expert read from `ids`,
 /// with a fused ADD_ID bias or MUL scale and a second scale.
 pub fn mulMatVecIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, cgraph: *const ggml.impl.CGraph, node_idx: c_int) void {
@@ -372,7 +372,7 @@ pub fn mulMatVecIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulka
     const y_non_contig = !dim01(src1);
 
     const f16_f32_kernel = src1.type == ggml.impl.ggml_c.GGML_TYPE_F32;
-    var quantize_y = dev.integer_dot_product and src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(src1) and !y_non_contig and (ne11 *% ne10) % 4 == 0 and
+    var quantize_y = dev.integer_dot_signed and src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(src1) and !y_non_contig and (ne11 *% ne10) % 4 == 0 and
         ggml.vulkan.ops_matmul.src1PrecAllowsQ8(dst) and ggml.vulkan.ops_matmul.shouldUseMmvq(dev, @truncate(ne01), @truncate(ne12), @truncate(ne10), src0.type);
 
     const to_fp16_vk_0: ?*ggml.vulkan.pipeline.Pipeline = if (x_non_contig) ggml.vulkan.op_pipeline.getCpyPipeline(ctx, src0, null, src0.type) else null;
@@ -522,7 +522,7 @@ pub fn mulMatVecIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulka
     if (y_non_contig or quantize_y) ctx.prealloc_y_need_sync = true;
 }
 
-/// Ports `ggml_vk_mul_mat_id` (ggml-vulkan.cpp:8300 @b1b770d90).
+/// Ports `ggml_vk_mul_mat_id` (ggml-vulkan.cpp:8890 @171527522).
 pub fn mulMatId(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, cgraph: *const ggml.impl.CGraph, node_idx: c_int) void {
     const dst = at(cgraph, node_idx);
     if (ggml.vulkan.ops.useMulMatVecId(cgraph, node_idx)) {

@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # These are byte moves, typed only by width
@@ -25,8 +25,8 @@ const std = @import("std");
 const ggml = @import("../../module.zig");
 
 /// Byte offset `i*nb`; see `common.byteOff`.
-/// Ports `ggml_compute_forward_repeat_f32` (ops.cpp:1728 @b1b770d90) and
-/// `ggml_compute_forward_repeat_f16` (ops.cpp:1772 @b1b770d90).
+/// Ports `ggml_compute_forward_repeat_f32` (ops.cpp:1728 @171527522) and
+/// `ggml_compute_forward_repeat_f16` (ops.cpp:1772 @171527522).
 ///
 /// The two are the same loop nest over a different element width; the `f16`
 /// one inlines the row copy where the `f32` one calls `ggml_vec_cpy_f32`. Both
@@ -86,7 +86,7 @@ fn repeatT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *g
     }
 }
 
-/// Ports `ggml_compute_forward_repeat` (ops.cpp:1819 @b1b770d90).
+/// Ports `ggml_compute_forward_repeat` (ops.cpp:1819 @171527522).
 pub fn ggml_compute_forward_repeat(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -97,7 +97,7 @@ pub fn ggml_compute_forward_repeat(params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_repeat_back_f32` (ops.cpp:1852 @b1b770d90).
+/// Ports `ggml_compute_forward_repeat_back_f32` (ops.cpp:1852 @171527522).
 fn repeatBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -164,7 +164,7 @@ fn repeatBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggm
     }
 }
 
-/// Ports `ggml_compute_forward_repeat_back` (ops.cpp:1910 @b1b770d90).
+/// Ports `ggml_compute_forward_repeat_back` (ops.cpp:1910 @171527522).
 pub fn ggml_compute_forward_repeat_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -174,11 +174,11 @@ pub fn ggml_compute_forward_repeat_back(params: *const ggml.cpu.defs.ComputePara
     }
 }
 
-/// Ports `GGML_CONCAT_TILE` (ops.cpp:1931 @b1b770d90): rows of `dst` copied
+/// Ports `GGML_CONCAT_TILE` (ops.cpp:1931 @171527522): rows of `dst` copied
 /// together, so that a strided source is read along neighboring rows.
 const concat_tile: i64 = 32;
 
-/// Ports `ggml_concat_copy_strided` (ops.cpp:1935 @b1b770d90): `n_rows` rows
+/// Ports `ggml_concat_copy_strided` (ops.cpp:1935 @171527522): `n_rows` rows
 /// of `n` elements of `es` bytes from a source with element stride `nb0`,
 /// element by element.
 fn concatCopyStrided(comptime es: usize, y: [*]u8, nby: usize, x: [*]const u8, nbx: usize, nb0: usize, n: i64, n_rows: i64) void {
@@ -193,7 +193,7 @@ fn concatCopyStrided(comptime es: usize, y: [*]u8, nby: usize, x: [*]const u8, n
     }
 }
 
-/// Ports `ggml_concat_copy_rows` (ops.cpp:1944 @b1b770d90): `n_rows` rows of
+/// Ports `ggml_concat_copy_rows` (ops.cpp:1944 @171527522): `n_rows` rows of
 /// `n` elements of `src` into `dst`, rows `nbx` bytes apart in `src` and
 /// `nby` bytes apart in `dst`.
 fn concatCopyRows(y: [*]u8, nby: usize, src: *const ggml.impl.ggml_c.ggml_tensor, x: [*]const u8, nbx: usize, n: i64, n_rows: i64) void {
@@ -219,7 +219,7 @@ fn concatCopyRows(y: [*]u8, nby: usize, src: *const ggml.impl.ggml_c.ggml_tensor
     }
 }
 
-/// Ports `ggml_compute_forward_concat` (ops.cpp:1965 @b1b770d90).
+/// Ports `ggml_compute_forward_concat` (ops.cpp:1965 @171527522).
 ///
 /// Each `dst` row comes from `src0` or `src1`, or for dim 0 from the row of
 /// `src0` followed by the row of `src1`. The rows of `dst` are split evenly

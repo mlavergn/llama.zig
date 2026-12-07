@@ -4,12 +4,14 @@
 //!
 //! Ported from, in the reference checkout:
 //!
-//! - `llama.cpp/src/llama-moe-cache.h` -- `llama_moe_cache`
+//! - `llama.cpp/src/llama-moe-cache.h` -- `llama_moe_cache`, and the
+//!   `llama_moe_cache_layer` and `llama_moe_cache_lookup` the graph builds
+//!   a MoE layer's experts through
 //! - `llama.cpp/src/llama-moe-cache.cpp` -- `moe_cache_lru`, the three
 //!   layer helpers and `llama_moe_cache::impl`, whose members `MoeCache`
 //!   holds directly (the C++'s pimpl is only a compile firewall)
 //!
-//! Both at v1.0.0 (`b1b770d90`).
+//! Both at v1.1.0 (`171527522`).
 //!
 //! # How it works
 //!
@@ -35,7 +37,7 @@ fn oom() noreturn {
     mod.impl.abort("llama-moe-cache.cpp", 0, "out of memory");
 }
 
-/// Ports `moe_cache_lru` (llama-moe-cache.cpp:25 @b1b770d90): ClassLRU, one
+/// Ports `moe_cache_lru` (llama-moe-cache.cpp:26 @171527522): ClassLRU, one
 /// LRU list per frequency class, over the experts of a group of layers.
 ///
 /// `slot_map[il][e]` is the slot of expert `e` of layer `il`, `n_slots` or
@@ -112,9 +114,9 @@ pub const Lru = struct {
         self.token_zero.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `moe_cache_lru`'s `init` (llama-moe-cache.cpp:56 @b1b770d90).
+    /// Ports `moe_cache_lru`'s `init` (llama-moe-cache.cpp:57 @171527522).
     pub fn init(self: *Lru, n_layer: usize, n_expert: i32, n_slots: i32) void {
-        mod.impl.assert(n_class == @as(c_int, @intFromFloat(stdlib.libm.log2f(1.0 / (1.0 - stdlib.libm.exp2f(-1.0 / crf_half_life))))) + 1, "llama-moe-cache.cpp", 57, "n_class == (int) std::log2(1.0f/(1.0f - std::exp2(-1.0f/crf_half_life))) + 1");
+        mod.impl.assert(n_class == @as(c_int, @intFromFloat(stdlib.libm.log2f(1.0 / (1.0 - stdlib.libm.exp2f(-1.0 / crf_half_life))))) + 1, "llama-moe-cache.cpp", 58, "n_class == (int) std::log2(1.0f/(1.0f - std::exp2(-1.0f/crf_half_life))) + 1");
         self.n_expert = n_expert;
         self.n_slots = n_slots;
         self.empty = n_slots;
@@ -147,7 +149,7 @@ pub const Lru = struct {
         @memset(self.seen, 0);
     }
 
-    /// Ports `moe_cache_lru`'s `move` (llama-moe-cache.cpp:83 @b1b770d90):
+    /// Ports `moe_cache_lru`'s `move` (llama-moe-cache.cpp:84 @171527522):
     /// moves slot `s` to the most recently used end of list `cl`.
     fn move(self: *Lru, s: i32, cl: usize) void {
         const su: usize = @intCast(s);
@@ -178,7 +180,7 @@ pub const Lru = struct {
     }
 
     /// Ports `moe_cache_lru`'s `make_key`, `key_layer` and `key_expert`
-    /// (llama-moe-cache.cpp:111, 112, 113 @b1b770d90): a key indexes an
+    /// (llama-moe-cache.cpp:112, 113, 114 @171527522): a key indexes an
     /// expert of a layer in `crf` and `last_use`.
     fn makeKey(self: *const Lru, il: i32, e: i32) i32 {
         return il * self.n_expert + e;
@@ -190,30 +192,30 @@ pub const Lru = struct {
         return @rem(key, self.n_expert);
     }
 
-    /// Ports `moe_cache_lru`'s `class_of` (llama-moe-cache.cpp:116
-    /// @b1b770d90): for a key after `use`, its CRF is at least 1, so the
+    /// Ports `moe_cache_lru`'s `class_of` (llama-moe-cache.cpp:117
+    /// @171527522): for a key after `use`, its CRF is at least 1, so the
     /// log2 is non-negative and the cast is the floor.
     fn classOf(self: *const Lru, key: i32) usize {
         const cl: c_int = @intFromFloat(stdlib.libm.log2f(self.crf[@intCast(key)]));
         return @intCast(@min(n_class - 1, cl));
     }
 
-    /// Ports `moe_cache_lru`'s `decayed_crf` (llama-moe-cache.cpp:121
-    /// @b1b770d90): the CRF of a key, decayed by the time since its last use.
+    /// Ports `moe_cache_lru`'s `decayed_crf` (llama-moe-cache.cpp:122
+    /// @171527522): the CRF of a key, decayed by the time since its last use.
     fn decayedCrf(self: *const Lru, il: i32, key: i32) f32 {
         const age: i64 = self.clock[@intCast(il)] - self.last_use[@intCast(key)];
         return self.crf[@intCast(key)] * stdlib.libm.exp2f(@as(f32, @floatFromInt(-age)) / crf_half_life);
     }
 
-    /// Ports `moe_cache_lru`'s `use` (llama-moe-cache.cpp:126 @b1b770d90):
+    /// Ports `moe_cache_lru`'s `use` (llama-moe-cache.cpp:127 @171527522):
     /// an unused key gets 1, its CRF being 0 before its first use.
     fn use(self: *Lru, il: i32, key: i32) void {
         self.crf[@intCast(key)] = self.decayedCrf(il, key) + 1.0;
         self.last_use[@intCast(key)] = self.clock[@intCast(il)];
     }
 
-    /// Ports `moe_cache_lru`'s `is_selected` (llama-moe-cache.cpp:132
-    /// @b1b770d90): the experts this `plan` selects must not be evicted,
+    /// Ports `moe_cache_lru`'s `is_selected` (llama-moe-cache.cpp:133
+    /// @171527522): the experts this `plan` selects must not be evicted,
     /// nor the slots it filled already.
     fn isSelected(self: *const Lru, il: i32, key: i32) bool {
         if (key < 0) {
@@ -225,8 +227,8 @@ pub const Lru = struct {
         return self.seen[@intCast(self.keyExpert(key))] == self.seen_gen;
     }
 
-    /// Ports `moe_cache_lru`'s `candidate` (llama-moe-cache.cpp:143
-    /// @b1b770d90): the least recently used slot of list `cl` that this
+    /// Ports `moe_cache_lru`'s `candidate` (llama-moe-cache.cpp:144
+    /// @171527522): the least recently used slot of list `cl` that this
     /// `plan` does not select, -1 if none.
     fn candidate(self: *const Lru, cl: usize, il: i32) i32 {
         var s = self.head[cl];
@@ -238,7 +240,7 @@ pub const Lru = struct {
         return -1;
     }
 
-    /// Ports `moe_cache_lru`'s `victim` (llama-moe-cache.cpp:152 @b1b770d90).
+    /// Ports `moe_cache_lru`'s `victim` (llama-moe-cache.cpp:153 @171527522).
     fn victim(self: *const Lru, il: i32) i32 {
         var res: i32 = -1;
         var res_score: f64 = -1.0;
@@ -259,12 +261,12 @@ pub const Lru = struct {
             }
         }
         if (res < 0) {
-            mod.impl.abort("llama-moe-cache.cpp", 172, "no MoE cache victim");
+            mod.impl.abort("llama-moe-cache.cpp", 173, "no MoE cache victim");
         }
         return res;
     }
 
-    /// Ports `moe_cache_lru`'s `plan` (llama-moe-cache.cpp:187 @b1b770d90):
+    /// Ports `moe_cache_lru`'s `plan` (llama-moe-cache.cpp:188 @171527522):
     /// gives a slot to each expert `ids` (`n_tokens` tokens, `n_used`
     /// each) selects in layer `il`. `n_cpu.nCpu(n)` of the `n` misses are
     /// left to the CPU and read a zero slot on the device, uncached; a zero
@@ -285,7 +287,7 @@ pub const Lru = struct {
         }
         self.uniq.clearRetainingCapacity();
         for (ids) |id| {
-            mod.impl.assert(id >= 0 and id < self.n_expert, "llama-moe-cache.cpp", 199, "ids[i] >= 0 && ids[i] < n_expert");
+            mod.impl.assert(id >= 0 and id < self.n_expert, "llama-moe-cache.cpp", 200, "ids[i] >= 0 && ids[i] < n_expert");
             if (self.seen[@intCast(id)] != self.seen_gen) {
                 self.seen[@intCast(id)] = self.seen_gen;
                 self.uniq.append(std.heap.c_allocator, id) catch oom();
@@ -326,7 +328,7 @@ pub const Lru = struct {
                 }
             };
             std.mem.sort(i32, self.misses.items, ByCrf{ .lru = self, .il = il }, ByCrf.lt);
-            mod.impl.assert(@as(usize, @intCast(n_tokens * n_used)) == ids.len, "llama-moe-cache.cpp", 233, "(size_t) n_tokens*n_used == n_ids");
+            mod.impl.assert(@as(usize, @intCast(n_tokens * n_used)) == ids.len, "llama-moe-cache.cpp", 234, "(size_t) n_tokens*n_used == n_ids");
             const nt: usize = @intCast(n_tokens);
             const nu: usize = @intCast(n_used);
             self.token_zero.resize(std.heap.c_allocator, nt) catch oom();
@@ -391,7 +393,7 @@ pub const Lru = struct {
     }
 };
 
-/// The `n_cpu` lambda of `impl::copy` (llama-moe-cache.cpp:808 @b1b770d90):
+/// The `n_cpu` lambda of `impl::copy` (llama-moe-cache.cpp:814 @171527522):
 /// part of the misses is computed on the CPU once the cache is full, and
 /// the carry keeps the share right on average.
 pub const CpuShare = struct {
@@ -407,8 +409,8 @@ pub const CpuShare = struct {
     }
 };
 
-/// Ports `llama_moe_cache_layer_experts` (llama-moe-cache.cpp:290
-/// @b1b770d90): gate, up, down, or gate_up, down.
+/// Ports `llama_moe_cache_layer_experts` (llama-moe-cache.cpp:291
+/// @171527522): gate, up, down, or gate_up, down.
 ///
 /// Return: the tensors, at most four, in `out`'s first slots.
 fn layerExperts(layer: *const mod.model.Layer, out: *[4]*mod.impl.llama_c.ggml_tensor) usize {
@@ -422,7 +424,7 @@ fn layerExperts(layer: *const mod.model.Layer, out: *[4]*mod.impl.llama_c.ggml_t
     return n;
 }
 
-/// Ports `llama_moe_cache_same_layout` (llama-moe-cache.cpp:300 @b1b770d90).
+/// Ports `llama_moe_cache_same_layout` (llama-moe-cache.cpp:301 @171527522).
 fn sameLayout(a: []const *mod.impl.llama_c.ggml_tensor, b: []const *mod.impl.llama_c.ggml_tensor) bool {
     if (a.len != b.len) {
         return false;
@@ -435,15 +437,48 @@ fn sameLayout(a: []const *mod.impl.llama_c.ggml_tensor, b: []const *mod.impl.lla
     return true;
 }
 
-/// Ports `llama_moe_cache_is_host_weight` (llama-moe-cache.cpp:312 @b1b770d90).
+/// Ports `llama_moe_cache_is_host_weight` (llama-moe-cache.cpp:313 @171527522).
 fn isHostWeight(t: *const mod.impl.llama_c.ggml_tensor) bool {
     return t.buffer != null and
         mod.impl.llama_c.ggml_backend_buffer_get_usage(t.buffer) == mod.impl.llama_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS and
         mod.impl.llama_c.ggml_backend_buffer_is_host(t.buffer);
 }
 
-/// Ports `llama_moe_cache` (llama-moe-cache.h:13 @b1b770d90) and its `impl`
-/// (llama-moe-cache.cpp:320 @b1b770d90): keeps recently and repeatedly used
+/// Mirrors `llama_moe_cache_layer` (llama-moe-cache.h:13 @171527522): the
+/// experts of a MoE layer, as `Builder.buildMoeFfn` passes them to the MoE
+/// cache.
+pub const CacheLayer = struct {
+    il: i32,
+    up_exps: ?*mod.impl.llama_c.ggml_tensor,
+    gate_exps: ?*mod.impl.llama_c.ggml_tensor,
+    down_exps: ?*mod.impl.llama_c.ggml_tensor,
+    gate_up_exps: ?*mod.impl.llama_c.ggml_tensor,
+    /// The router weights scale the expert input.
+    weight_before_ffn: bool,
+};
+
+/// Mirrors `llama_moe_cache_lookup` (llama-moe-cache.h:23 @171527522): the
+/// lookup of the selected experts of a layer in the MoE cache, see
+/// `MoeCache.buildLookup`.
+pub const Lookup = struct {
+    il: i32 = -1,
+    /// `[n_expert_used, n_tokens]` slots of the selected experts in the MoE
+    /// cache, null if the layer does not read the cache.
+    slots: ?*mod.impl.llama_c.ggml_tensor = null,
+    /// `[n_expert_used, n_tokens]` misses computed from the host experts, -1
+    /// for the other experts, or null.
+    cpu_ids: ?*mod.impl.llama_c.ggml_tensor = null,
+};
+
+/// `llama_moe_cache_build_experts_t` (llama-moe-cache.h:31 @171527522):
+/// builds the experts selected by `mm_ids` up to the down projection, from
+/// the MoE cache if `cached`, `[n_embd, n_expert_used, n_tokens]`; `cur` is
+/// the expert input and `ids` the selected experts, for the biases and
+/// scales.
+pub const BuildExpertsFn = *const fn (cur: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor, mm_ids: ?*mod.impl.llama_c.ggml_tensor, cached: bool, user_data: ?*anyopaque) *mod.impl.llama_c.ggml_tensor;
+
+/// Ports `llama_moe_cache` (llama-moe-cache.h:35 @171527522) and its `impl`
+/// (llama-moe-cache.cpp:321 @171527522): keeps recently and repeatedly used
 /// experts of host-resident MoE layers in a device buffer.
 pub const MoeCache = struct {
     /// A GPU with its own budget and banks; it caches the layers assigned
@@ -557,8 +592,8 @@ pub const MoeCache = struct {
     /// The views `copyExperts` makes.
     ctx_views: ?*mod.impl.llama_c.ggml_context = null,
 
-    /// Ports the constructor of `llama_moe_cache` (llama-moe-cache.cpp:875
-    /// @b1b770d90) and of its `impl` (llama-moe-cache.cpp:401 @b1b770d90).
+    /// Ports the constructor of `llama_moe_cache` (llama-moe-cache.cpp:881
+    /// @171527522) and of its `impl` (llama-moe-cache.cpp:402 @171527522).
     ///
     /// Parameters:
     /// - `model`: the model; borrowed for the cache's lifetime.
@@ -672,7 +707,7 @@ pub const MoeCache = struct {
                         break;
                     }
                 }
-                mod.impl.assert(at != null, "llama-moe-cache.cpp", 479, "it != model.devices.end()");
+                mod.impl.assert(at != null, "llama-moe-cache.cpp", 480, "it != model.devices.end()");
                 d.split = tensor_split[at.?];
             }
             split_sum += d.split;
@@ -740,7 +775,7 @@ pub const MoeCache = struct {
             const ctx = self.devices.items[@intCast(g.id)].ctx;
             for (g.ref.items) |t| {
                 const bank: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_3d(ctx, t.type, t.ne[0], t.ne[1], g.n_slots + self.n_zero + 1);
-                mod.impl.assert(bank.nb[2] == t.nb[2], "llama-moe-cache.cpp", 555, "bank->nb[2] == t->nb[2]");
+                mod.impl.assert(bank.nb[2] == t.nb[2], "llama-moe-cache.cpp", 556, "bank->nb[2] == t->nb[2]");
                 _ = mod.impl.llama_c.ggml_format_name(bank, "moe_cache.%zu.%s", ig, mod.impl.llama_c.ggml_get_name(t));
                 g.banks.append(std.heap.c_allocator, bank) catch oom();
             }
@@ -838,8 +873,8 @@ pub const MoeCache = struct {
         return self;
     }
 
-    /// The `init_ctx` lambda of the constructor (llama-moe-cache.cpp:524
-    /// @b1b770d90).
+    /// The `init_ctx` lambda of the constructor (llama-moe-cache.cpp:525
+    /// @171527522).
     fn initCtx(n_tensors: usize, exc: *mod.impl.Exception) mod.impl.Thrown!*mod.impl.llama_c.ggml_context {
         return mod.impl.llama_c.ggml_init(.{
             .mem_size = n_tensors * mod.impl.llama_c.ggml_tensor_overhead(),
@@ -848,8 +883,8 @@ pub const MoeCache = struct {
         }) orelse return exc.throw(.runtime_error, "failed to create the MoE cache context", .{});
     }
 
-    /// The `alloc_size` lambda of the constructor (llama-moe-cache.cpp:453
-    /// @b1b770d90): the `n_zero` zero slots after the cached ones, and one
+    /// The `alloc_size` lambda of the constructor (llama-moe-cache.cpp:454
+    /// @171527522): the `n_zero` zero slots after the cached ones, and one
     /// extra slot at the end, as CUDA's MMQ can read past the last expert.
     fn allocSize(self: *const MoeCache, g: *const Group, n_slots: i32) usize {
         const alignment = mod.impl.llama_c.ggml_backend_buft_get_alignment(self.devices.items[@intCast(g.id)].buft);
@@ -864,8 +899,8 @@ pub const MoeCache = struct {
         _ = std.c.fwrite(bytes.ptr, 1, bytes.len, self.trace.?);
     }
 
-    /// Ports `impl`'s `write_trace_header` (llama-moe-cache.cpp:646
-    /// @b1b770d90). The format, little endian: "MCT1", then u32 n_layer,
+    /// Ports `impl`'s `write_trace_header` (llama-moe-cache.cpp:648
+    /// @171527522). The format, little endian: "MCT1", then u32 n_layer,
     /// n_expert_used, n_group; per group u32 device, n_expert, n_layers,
     /// the layers (u32), f64 split, split_sum, u64 group host bytes, device
     /// host bytes, alignment, u32 n_tensors and the bytes of one expert of
@@ -906,7 +941,7 @@ pub const MoeCache = struct {
         }
     }
 
-    /// Ports `impl`'s `write_trace` (llama-moe-cache.cpp:674 @b1b770d90):
+    /// Ports `impl`'s `write_trace` (llama-moe-cache.cpp:676 @171527522):
     /// i32 layer, experts per token, n_ids, then the ids (i32).
     fn writeTrace(self: *const MoeCache, il: i32, n_used: i32) void {
         const rec = [3]i32{ il, n_used, @truncate(@as(i64, @intCast(self.ids.items.len))) };
@@ -915,7 +950,7 @@ pub const MoeCache = struct {
     }
 
     /// Ports the destructor of `llama_moe_cache`'s `impl`
-    /// (llama-moe-cache.cpp:680 @b1b770d90): logs the statistics, closes the
+    /// (llama-moe-cache.cpp:682 @171527522): logs the statistics, closes the
     /// trace, then frees the members.
     ///
     /// Return: nothing.
@@ -948,24 +983,21 @@ pub const MoeCache = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_moe_cache`'s `backend` (llama-moe-cache.cpp:881
-    /// @b1b770d90).
+    /// Ports `impl`'s `backend` (llama-moe-cache.cpp:640 @171527522).
     ///
     /// Return: the device that caches layer `il`.
-    pub fn backend(self: *const MoeCache, il: i32) mod.impl.llama_c.ggml_backend_t {
+    fn backend(self: *const MoeCache, il: i32) mod.impl.llama_c.ggml_backend_t {
         return self.devices.items[@intCast(self.groups.items[@intCast(self.layers[@intCast(il)].ig)].id)].backend;
     }
 
-    /// Ports `llama_moe_cache`'s `get_slot_map` (llama-moe-cache.cpp:885
-    /// @b1b770d90), through the impl's `get_slot_map` (llama-moe-cache.cpp:687
-    /// @b1b770d90).
+    /// Ports `impl`'s `get_slot_map` (llama-moe-cache.cpp:691 @171527522).
     /// Large batches use most experts of a layer, so they gain little from
     /// the cache and would evict the experts used in generation. With
     /// `cpu_part`, the graph computes the misses in the layer's CPU map.
     ///
     /// Return: the slot map of layer `il`, when its experts can be read from
     /// the cache for `n_tokens` tokens, else null.
-    pub fn getSlotMap(self: *const MoeCache, il: i32, n_tokens: i64, n_expert_used: i64, cpu_part: bool) ?*mod.impl.llama_c.ggml_tensor {
+    fn getSlotMap(self: *const MoeCache, il: i32, n_tokens: i64, n_expert_used: i64, cpu_part: bool) ?*mod.impl.llama_c.ggml_tensor {
         if (il < 0 or il >= @as(i32, @intCast(self.layers.len)) or self.layers[@intCast(il)].ig < 0) {
             return null;
         }
@@ -974,19 +1006,17 @@ pub const MoeCache = struct {
         if (n_tokens == 0 or n_tokens > max_batch or @min(n_tokens * n_expert_used, l.slot_map.?.ne[1]) > self.groups.items[@intCast(l.ig)].n_slots) {
             return null;
         }
-        mod.impl.assert(!cpu_part or l.slot_map_cpu != null, "llama-moe-cache.cpp", 697, "!cpu_part || l.slot_map_cpu != nullptr");
+        mod.impl.assert(!cpu_part or l.slot_map_cpu != null, "llama-moe-cache.cpp", 701, "!cpu_part || l.slot_map_cpu != nullptr");
         return if (cpu_part) l.slot_map_cpu else l.slot_map;
     }
 
-    /// Ports `llama_moe_cache`'s `get_cpu_map` (llama-moe-cache.cpp:893
-    /// @b1b770d90), through the impl's `get_cpu_map` (llama-moe-cache.cpp:701
-    /// @b1b770d90).
+    /// Ports `impl`'s `get_cpu_map` (llama-moe-cache.cpp:707 @171527522).
     ///
     /// Return: the experts of layer `il` computed on the CPU, I32
     /// `[1, n_expert]` in host memory, `e` for these experts and -1 for the
     /// others; null if no misses of the layer are computed on the CPU for
     /// ubatches of `n_tokens` tokens.
-    pub fn getCpuMap(self: *const MoeCache, il: i32, n_tokens: i64) ?*mod.impl.llama_c.ggml_tensor {
+    fn getCpuMap(self: *const MoeCache, il: i32, n_tokens: i64) ?*mod.impl.llama_c.ggml_tensor {
         if (il < 0 or il >= @as(i32, @intCast(self.layers.len))) {
             return null;
         }
@@ -1008,8 +1038,9 @@ pub const MoeCache = struct {
         return cpu_map;
     }
 
-    /// Ports `llama_moe_cache`'s `get_experts` (llama-moe-cache.cpp:889
-    /// @b1b770d90).
+    /// Ports `llama_moe_cache`'s `get_experts` (llama-moe-cache.cpp:887
+    /// @171527522), through the impl's `get_experts` (llama-moe-cache.cpp:727
+    /// @171527522).
     ///
     /// Return: the experts of `w` in the cache, or null when `w` is not
     /// cached.
@@ -1018,9 +1049,106 @@ pub const MoeCache = struct {
         return b.cached;
     }
 
-    /// Ports `llama_moe_cache`'s `copy_experts` (llama-moe-cache.cpp:901
-    /// @b1b770d90), through the impl's `copy_experts` (llama-moe-cache.cpp:726
-    /// @b1b770d90):
+    /// Ports `llama_moe_cache`'s `build_lookup` (llama-moe-cache.cpp:891
+    /// @171527522): the first of the two steps of a MoE layer's graph, the
+    /// lookup of the selected experts in the cache, built after the expert
+    /// input and before the expert matmuls. Part of the misses may be
+    /// computed from the host experts, but not with weights before the FFN,
+    /// LoRAs or rotated experts.
+    ///
+    /// Parameters:
+    /// - `g`: the graph being built.
+    /// - `layer`: the layer's experts.
+    /// - `selected_experts`: `[n_expert_used, n_tokens]`.
+    ///
+    /// Return: no slots if the layer does not read its experts from the
+    /// cache for this ubatch.
+    pub fn buildLookup(self: *const MoeCache, g: *const mod.graph.Builder, layer: CacheLayer, selected_experts: *mod.impl.llama_c.ggml_tensor) Lookup {
+        const il = layer.il;
+        const ctx0 = g.ctx0;
+
+        const exps = [_]?*mod.impl.llama_c.ggml_tensor{ layer.up_exps, layer.gate_exps, layer.down_exps, layer.gate_up_exps };
+
+        var cpu_part = !layer.weight_before_ffn and (g.loras == null or g.loras.?.items.items.len == 0);
+        for (exps) |w| {
+            cpu_part = cpu_part and !(w != null and g.hdmd != null and g.hdmd.?.rot.get(w.?) != null);
+        }
+
+        const cpu_map = if (cpu_part) self.getCpuMap(il, selected_experts.ne[1]) else null;
+        const slot_map = self.getSlotMap(il, selected_experts.ne[1], selected_experts.ne[0], cpu_map != null) orelse return .{};
+        for (exps) |w_| {
+            const w = w_ orelse continue;
+            const experts = self.getExperts(w) orelse return .{};
+            // the device of the cache must compute the matmul, else the
+            // scheduler copies the cache to another backend
+            const b = mod.impl.llama_c.ggml_new_tensor_3d(ctx0, mod.impl.llama_c.GGML_TYPE_F32, experts.ne[0], if (w == layer.down_exps) selected_experts.ne[0] else 1, selected_experts.ne[1]);
+            if (!mod.impl.llama_c.ggml_backend_supports_op(self.backend(il), mod.impl.llama_c.ggml_mul_mat_id(ctx0, experts, b, selected_experts))) {
+                return .{};
+            }
+        }
+
+        var ids = selected_experts;
+        if (!mod.impl.llama_c.ggml_is_contiguous(ids)) {
+            ids = mod.impl.llama_c.ggml_cont(ctx0, ids);
+        }
+        ids = mod.impl.llama_c.ggml_reshape_1d(ctx0, ids, mod.impl.llama_c.ggml_nelements(ids));
+
+        // the slot map is a host weight, so the scheduler starts a new split
+        // here and copies it with the copy callback, which reads the
+        // selected experts, uploads the missing ones and updates the slot map
+        const slots: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_get_rows(ctx0, slot_map, ids); // [1, n_expert_used*n_tokens]
+        if (!mod.impl.llama_c.ggml_backend_supports_op(self.backend(il), slots)) {
+            return .{};
+        }
+        mod.impl.llama_c.ggml_backend_sched_set_tensor_backend(g.sched, slots, self.backend(il));
+        g.cb(slots, "ffn_moe_slots", il);
+
+        // add the lookup now: the transform of a Hadamard-folded expert reads
+        // host weights and would start its split first
+        mod.impl.llama_c.ggml_build_forward_expand(g.gf, slots);
+
+        // the misses computed from the host experts, read after the lookup
+        // has picked them
+        var cpu_ids: ?*mod.impl.llama_c.ggml_tensor = null;
+        if (cpu_map) |cm| {
+            const r = mod.impl.llama_c.ggml_get_rows(ctx0, cm, ids); // [1, n_expert_used*n_tokens]
+            cpu_ids = mod.impl.llama_c.ggml_reshape_2d(ctx0, r, selected_experts.ne[0], selected_experts.ne[1]);
+        }
+
+        return .{ .il = il, .slots = mod.impl.llama_c.ggml_reshape_2d(ctx0, slots, selected_experts.ne[0], selected_experts.ne[1]), .cpu_ids = cpu_ids };
+    }
+
+    /// Ports `llama_moe_cache`'s `build_experts` (llama-moe-cache.cpp:949
+    /// @171527522): the second step, the experts of a layer with slots,
+    /// from the cache and from the host experts. Calls `build`
+    /// synchronously; does not retain `user_data`.
+    ///
+    /// Parameters:
+    /// - `lookup`: `buildLookup`'s answer, with slots.
+    /// - `cur`, `selected_experts`: passed through to `build`.
+    ///
+    /// Return: `[n_embd, n_expert_used, n_tokens]`.
+    pub fn buildExperts(self: *const MoeCache, g: *const mod.graph.Builder, lookup: Lookup, cur: *mod.impl.llama_c.ggml_tensor, selected_experts: *mod.impl.llama_c.ggml_tensor, build: BuildExpertsFn, user_data: ?*anyopaque) *mod.impl.llama_c.ggml_tensor {
+        _ = self;
+        mod.impl.assert(lookup.slots != null, "llama-moe-cache.cpp", 951, "lookup.slots != nullptr");
+
+        var experts = build(cur, selected_experts, lookup.slots, true, user_data);
+        if (lookup.cpu_ids) |cpu_ids| {
+            // the cached experts and the misses computed from the host
+            // experts, each reads the others as zero; the cached experts come
+            // first in the graph, so that they are computed while the misses
+            // are
+            mod.impl.llama_c.ggml_build_forward_expand(g.gf, experts);
+            experts = mod.impl.llama_c.ggml_add(g.ctx0, experts, build(cur, selected_experts, cpu_ids, false, user_data));
+            g.cb(experts, "ffn_moe_down_merged", lookup.il);
+        }
+
+        return experts;
+    }
+
+    /// Ports `llama_moe_cache`'s `copy_experts` (llama-moe-cache.cpp:969
+    /// @171527522), through the impl's `copy_experts` (llama-moe-cache.cpp:732
+    /// @171527522):
     /// for large batches, copies the experts of `w` that are in the cache,
     /// from expert `e` up to `last`, to `dst`, the copy of `w`. Large
     /// batches only read the cache, so the experts used in generation stay.
@@ -1057,8 +1185,8 @@ pub const MoeCache = struct {
         return n;
     }
 
-    /// Ports `llama_moe_cache`'s `copy` (llama-moe-cache.cpp:897 @b1b770d90),
-    /// through the impl's `copy` (llama-moe-cache.cpp:761 @b1b770d90): the
+    /// Ports `llama_moe_cache`'s `copy` (llama-moe-cache.cpp:965 @171527522),
+    /// through the impl's `copy` (llama-moe-cache.cpp:767 @171527522): the
     /// scheduler's copy callback for a slot map.
     ///
     /// Return: false when `src` is not a slot map.
@@ -1069,7 +1197,7 @@ pub const MoeCache = struct {
         const l = &self.layers[@intCast(il)];
         const g = &self.groups.items[@intCast(l.ig)];
 
-        mod.impl.assert(backend_ == self.devices.items[@intCast(g.id)].backend, "llama-moe-cache.cpp", 771, "backend == devices[g.id].backend");
+        mod.impl.assert(backend_ == self.devices.items[@intCast(g.id)].backend, "llama-moe-cache.cpp", 777, "backend == devices[g.id].backend");
 
         // the get_rows that looks up the slots of the selected experts
         const n_nodes = mod.impl.llama_c.ggml_graph_n_nodes(graph);
@@ -1081,21 +1209,21 @@ pub const MoeCache = struct {
                 lookup = node;
             }
         }
-        mod.impl.assert(lookup != null, "llama-moe-cache.cpp", 782, "lookup != nullptr");
+        mod.impl.assert(lookup != null, "llama-moe-cache.cpp", 788, "lookup != nullptr");
 
         // the selected experts must be computed in an earlier split: the
         // scheduler starts a new split at the lookup because it reads a host
-        // weight, but only when the split already has inputs
+        // weight, unless the lookup is the first node of its split
         const sel: *const mod.impl.llama_c.ggml_tensor = lookup.?.src[1];
         i = 0;
         while (i < n_nodes) : (i += 1) {
             const node: *const mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_graph_node(graph, i);
             if (node == sel or node == @as(?*const mod.impl.llama_c.ggml_tensor, sel.view_src)) {
-                mod.impl.llama_c.ggml_abort("llama-moe-cache.cpp", 790, "the experts of layer %d are selected in the same split as their MoE cache lookup", il);
+                mod.impl.llama_c.ggml_abort("llama-moe-cache.cpp", 796, "the experts of layer %d are selected in the same split as their MoE cache lookup", il);
             }
         }
-        mod.impl.assert(mod.impl.llama_c.ggml_is_contiguous(sel), "llama-moe-cache.cpp", 793, "ggml_is_contiguous(sel)");
-        mod.impl.assert(sel.op == mod.impl.llama_c.GGML_OP_RESHAPE, "llama-moe-cache.cpp", 794, "sel->op == GGML_OP_RESHAPE"); // of the [n_expert_used, n_tokens] ids, see build_moe_cache_slots
+        mod.impl.assert(mod.impl.llama_c.ggml_is_contiguous(sel), "llama-moe-cache.cpp", 799, "ggml_is_contiguous(sel)");
+        mod.impl.assert(sel.op == mod.impl.llama_c.GGML_OP_RESHAPE, "llama-moe-cache.cpp", 800, "sel->op == GGML_OP_RESHAPE"); // of the [n_expert_used, n_tokens] ids, see build_lookup
 
         const sel_src: *const mod.impl.llama_c.ggml_tensor = sel.src[0].?;
         const n_used: i32 = @truncate(sel_src.ne[0]);
@@ -1113,7 +1241,7 @@ pub const MoeCache = struct {
         const share_q: u32 = if (has_cpu and g.lru.n_filled == g.lru.n_slots) self.cpu_share_q else 0;
         var n_hit: usize = 0;
         if (!g.lru.plan(il, self.ids.items, sel_src.ne[1], n_used, self.n_zero, CpuShare{ .share_q = share_q, .acc = &l.cpu_acc }, &self.fills, &self.cpu, &n_hit)) {
-            mod.impl.llama_c.ggml_abort("llama-moe-cache.cpp", 815, "the MoE cache is too small for the experts selected in layer %d", il);
+            mod.impl.llama_c.ggml_abort("llama-moe-cache.cpp", 821, "the MoE cache is too small for the experts selected in layer %d", il);
         }
         if (has_cpu) {
             const cpu_map: [*]i32 = @ptrCast(@alignCast(l.cpu_map.?.data));
@@ -1159,7 +1287,7 @@ pub const MoeCache = struct {
         return true;
     }
 
-    /// Ports `impl`'s `log_stats` (llama-moe-cache.cpp:858 @b1b770d90).
+    /// Ports `impl`'s `log_stats` (llama-moe-cache.cpp:864 @171527522).
     fn logStats(self: *const MoeCache) void {
         logOne("ubatch <= 8", &self.stats_small);
         logOne("ubatch  > 8", &self.stats_large);
@@ -1184,8 +1312,8 @@ pub const MoeCache = struct {
         });
     }
 
-    /// Ports `llama_moe_cache`'s `memory_breakdown` (llama-moe-cache.cpp:905
-    /// @b1b770d90): bytes per buffer type, in the `std::map`'s pointer order.
+    /// Ports `llama_moe_cache`'s `memory_breakdown` (llama-moe-cache.cpp:973
+    /// @171527522): bytes per buffer type, in the `std::map`'s pointer order.
     ///
     /// Return: the entries, the caller's to free with `impl.allocator`.
     pub fn memoryBreakdown(self: *const MoeCache) []mod.model.BuftSize {

@@ -19,8 +19,8 @@ const mod = @import("module.zig");
 // Regenerate only from a C build: `testing/scripts/types-golden` prints the traits and
 // four name checksums from the stock ggml `llama.cpp.zmake` builds.
 const golden_traits: u64 = 0xbbdffe39ac19e897;
-const golden_op_name: u64 = 0x0fc0e52932954250;
-const golden_op_symbol: u64 = 0x889b46b6e2bd5c8e;
+const golden_op_name: u64 = 0xce0924e0ab7a80dd;
+const golden_op_symbol: u64 = 0x3fb4d2d2c1f3f35c;
 const golden_unary_name: u64 = 0x78d971e2f43bd703;
 const golden_glu_name: u64 = 0xbcc1426328c349eb;
 

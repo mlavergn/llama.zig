@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.0.0, `b1b770d90`), lines
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), lines
 //! 5330-5700. Each function names the C function it replaces and the line it
 //! began at.
 //!
@@ -37,7 +37,7 @@ fn warn(comptime fmt: [*:0]const u8, args: anytype) void {
     _ = @call(.auto, stdlib.libc.fprintf, .{ stdlib.stdio.cStream(.stderr), fmt } ++ args);
 }
 
-/// Ports `validate_float` (ggml-quants.c:5318 @b1b770d90).
+/// Ports `validate_float` (ggml-quants.c:5425 @171527522).
 fn validateFloat(f: f32, i: usize) bool {
     if (std.math.isInf(f)) {
         warn("ggml_validate_row_data: found inf value at block %zu\n", .{i});
@@ -50,8 +50,8 @@ fn validateFloat(f: f32, i: usize) bool {
     return true;
 }
 
-/// Ports `isinf_fp16` and `isnan_fp16` (ggml-quants.c:5332, 5336 @b1b770d90), plus
-/// `validate_fp16` (ggml-quants.c:5340 @b1b770d90).
+/// Ports `isinf_fp16` and `isnan_fp16` (ggml-quants.c:5439, 5443 @171527522), plus
+/// `validate_fp16` (ggml-quants.c:5447 @171527522).
 ///
 /// Tests the bit pattern rather than widening to f32 first: exponent all ones
 /// with a zero mantissa is infinity, with a non-zero mantissa a NaN.
@@ -68,7 +68,7 @@ fn validateFp16(f: ggml.quants.blocks.Half, i: usize) bool {
     return true;
 }
 
-/// Ports `validate_e_e8m0` (ggml-quants.c:5354 @b1b770d90).
+/// Ports `validate_e_e8m0` (ggml-quants.c:5461 @171527522).
 ///
 /// An E8M0 exponent has no mantissa, so 0xFF is its only invalid encoding --
 /// the equivalent of a NaN.
@@ -80,7 +80,7 @@ fn validateE8m0(e: u8, i: usize) bool {
     return true;
 }
 
-/// Ports `VALIDATE_ROW_DATA_D_F16_IMPL` (ggml-quants.c:5363 @b1b770d90): one f16 scale
+/// Ports `VALIDATE_ROW_DATA_D_F16_IMPL` (ggml-quants.c:5470 @171527522): one f16 scale
 /// per block.
 fn checkD(comptime Block: type, data: [*]const u8, nb: usize) bool {
     const q: [*]const Block = @ptrCast(@alignCast(data));
@@ -90,7 +90,7 @@ fn checkD(comptime Block: type, data: [*]const u8, nb: usize) bool {
     return true;
 }
 
-/// Ports `VALIDATE_ROW_DATA_DM_F16_IMPL` (ggml-quants.c:5371 @b1b770d90): a scale and a
+/// Ports `VALIDATE_ROW_DATA_DM_F16_IMPL` (ggml-quants.c:5478 @171527522): a scale and a
 /// second f16, named `m` on the legacy formats and `dmin` on the K-quants.
 fn checkDM(comptime Block: type, comptime second: []const u8, data: [*]const u8, nb: usize) bool {
     const q: [*]const Block = @ptrCast(@alignCast(data));
@@ -101,7 +101,7 @@ fn checkDM(comptime Block: type, comptime second: []const u8, data: [*]const u8,
     return true;
 }
 
-/// Ports `VALIDATE_ROW_DATA_E_E8M0_IMPL` (ggml-quants.c:5379 @b1b770d90).
+/// Ports `VALIDATE_ROW_DATA_E_E8M0_IMPL` (ggml-quants.c:5486 @171527522).
 fn checkE(comptime Block: type, data: [*]const u8, nb: usize) bool {
     const q: [*]const Block = @ptrCast(@alignCast(data));
     for (0..nb) |i| {
@@ -110,7 +110,7 @@ fn checkE(comptime Block: type, data: [*]const u8, nb: usize) bool {
     return true;
 }
 
-/// Ports `VALIDATE_ROW_DATA_DVEC_F16_IMPL` (ggml-quants.c:5387 @b1b770d90): a vector of
+/// Ports `VALIDATE_ROW_DATA_DVEC_F16_IMPL` (ggml-quants.c:5494 @171527522): a vector of
 /// scales per block, which only `nvfp4` has.
 fn checkDVec(comptime Block: type, comptime nr: usize, data: [*]const u8, nb: usize) bool {
     const q: [*]const Block = @ptrCast(@alignCast(data));
@@ -122,7 +122,7 @@ fn checkDVec(comptime Block: type, comptime nr: usize, data: [*]const u8, nb: us
     return true;
 }
 
-/// Ports `ggml_validate_row_data` (ggml-quants.c:5397 @b1b770d90).
+/// Ports `ggml_validate_row_data` (ggml-quants.c:5504 @171527522).
 ///
 /// Parameters:
 /// - `t`: the format `data` is in.

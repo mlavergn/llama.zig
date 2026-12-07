@@ -30,9 +30,20 @@ trap 'rm -rf "$tmp"' EXIT
 
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 
-zig cc -mcpu=baseline testing/harness/abi_structs.c -o "$tmp/abi" -std=c11 -O2 \
-    -I llama.cpp/ggml/include -I llama.cpp/include \
-    zig-out/lib/libllama.a zig-out/lib/libggml.a \
+# libmtmd's port as one object at its library root (as testing/scripts/mtmd-exports
+# builds it): only the mtmd_* symbols, libllama's left to libllama.a.
+zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
+    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/err" \
+    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/err" >&2; exit 1; }
+zig build-obj -mcpu baseline -femit-bin="$tmp/mtmd.o" -OReleaseFast -lc \
+    --dep llama --dep stdlib -Mroot=src/mtmd/module.zig \
+    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig \
+    -Mllama_c="$tmp/llama_c.zig" 2>"$tmp/err" \
+    || { echo "FAIL: could not build libmtmd's port" >&2; head -20 "$tmp/err" >&2; exit 1; }
+
+zig cc -mcpu=baseline -DABI_MTMD testing/harness/abi_structs.c -o "$tmp/abi" -std=c11 -O2 \
+    -I llama.cpp/ggml/include -I llama.cpp/include -I llama.cpp/tools/mtmd \
+    "$tmp/mtmd.o" zig-out/lib/libllama.a zig-out/lib/libggml.a \
     -lc++ \
     -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
     -F "$SDK/System/Library/Frameworks" 2>"$tmp/err" \

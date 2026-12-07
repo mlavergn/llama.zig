@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/metis16.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/metis16.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_metis16`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` with the helpers it declares.
 
@@ -16,7 +16,7 @@ const stdlib = @import("stdlib");
 
 /// Mirrors `llama_model_metis16`'s members, with their defaults: `n_pass`,
 /// `n_stream`, `n_mem`, `n_route`, `n_layer_phys` and `cont_limit`
-/// (src/models/models.h:1715, 1716, 1717, 1718, 1719, 1720 @b1b770d90).
+/// (src/models/models.h:1905, 1906, 1907, 1908, 1909, 1910 @171527522).
 pub const State = struct {
     n_pass: u32 = 1,
     n_stream: u32 = 1,
@@ -26,7 +26,7 @@ pub const State = struct {
     cont_limit: f32 = 0.0,
 };
 
-/// Ports `llama_model_metis16`'s `load_arch_hparams` (models/metis16.cpp:5 @b1b770d90).
+/// Ports `llama_model_metis16`'s `load_arch_hparams` (models/metis16.cpp:5 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -82,7 +82,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_metis16`'s `load_arch_tensors` (models/metis16.cpp:56 @b1b770d90).
+/// Ports `llama_model_metis16`'s `load_arch_tensors` (models/metis16.cpp:56 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     _ = ml;
     const hp = &self.hparams;
@@ -210,7 +210,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // -----------------------------------------------------------------------------
 // The graph
 
-/// Ports `llama_model_metis16`'s `build_arch_graph` (models/metis16.cpp:168 @b1b770d90).
+/// Ports `llama_model_metis16`'s `build_arch_graph` (models/metis16.cpp:168 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
     var g: Graph = .{ .b = b, .model = model };
@@ -228,7 +228,7 @@ const Graph = struct {
     bank_vt: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llama_model_metis16::graph`'s `stream_mean` (models/metis16.cpp:173
-    /// @b1b770d90). Streams are kept stream-innermost: `[n_stream, n_embd, n_tokens]`.
+    /// @171527522). Streams are kept stream-innermost: `[n_stream, n_embd, n_tokens]`.
     fn streamMean(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         const mean = llama.impl.llama_c.ggml_mean(ctx, llama.impl.llama_c.ggml_reshape_2d(ctx, x, x.ne[0], x.ne[1] * x.ne[2]));
@@ -236,7 +236,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_metis16::graph`'s `hc_read` (models/metis16.cpp:179
-    /// @b1b770d90): the normalized sublayer input.
+    /// @171527522): the normalized sublayer input.
     fn hcRead(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor, mix: *llama.impl.llama_c.ggml_tensor, read: *llama.impl.llama_c.ggml_tensor, norm: ?*llama.impl.llama_c.ggml_tensor, p: c_int, mixed: **llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         const pu: usize = @intCast(p);
@@ -251,7 +251,7 @@ const Graph = struct {
         return self.b.buildNorm(src, norm, null, .rms, il);
     }
 
-    /// Ports `llama_model_metis16::graph`'s `hc_write` (models/metis16.cpp:192 @b1b770d90).
+    /// Ports `llama_model_metis16::graph`'s `hc_write` (models/metis16.cpp:192 @171527522).
     fn hcWrite(self: *const Graph, mixed: *llama.impl.llama_c.ggml_tensor, write: *llama.impl.llama_c.ggml_tensor, update: *llama.impl.llama_c.ggml_tensor, p: c_int) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         const pu: usize = @intCast(p);
@@ -263,7 +263,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_metis16::graph`'s `mem_read` (models/metis16.cpp:201
-    /// @b1b770d90): blends the retrieved entries into the streams and returns
+    /// @171527522): blends the retrieved entries into the streams and returns
     /// their summary.
     fn memRead(self: *const Graph, x: **llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -295,7 +295,7 @@ const Graph = struct {
         return self.streamMean(proj_s);
     }
 
-    /// Ports `llama_model_metis16::graph`'s `mem_write` (models/metis16.cpp:226 @b1b770d90).
+    /// Ports `llama_model_metis16::graph`'s `mem_write` (models/metis16.cpp:226 @171527522).
     fn memWrite(self: *Graph, x: *llama.impl.llama_c.ggml_tensor, summary: ?*llama.impl.llama_c.ggml_tensor, entropy: ?*llama.impl.llama_c.ggml_tensor, confidence: ?*llama.impl.llama_c.ggml_tensor, cont_: ?*llama.impl.llama_c.ggml_tensor, entry: c_int) void {
         const b = self.b;
         const ctx = b.ctx0;
@@ -319,7 +319,7 @@ const Graph = struct {
         self.bank_vt = if (self.bank_vt) |bv| llama.impl.llama_c.ggml_concat(ctx, bv, v, 0) else v;
     }
 
-    /// Ports `llama_model_metis16::graph`'s `route_features` (models/metis16.cpp:246 @b1b770d90).
+    /// Ports `llama_model_metis16::graph`'s `route_features` (models/metis16.cpp:246 @171527522).
     fn routeFeatures(self: *const Graph, state: *llama.impl.llama_c.ggml_tensor, summary: ?*llama.impl.llama_c.ggml_tensor, diff: ?*llama.impl.llama_c.ggml_tensor, history: ?*llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         const model = self.model;
@@ -336,7 +336,7 @@ const Graph = struct {
         return llama.impl.llama_c.ggml_tanh(ctx, llama.impl.llama_c.ggml_add(ctx, f, model.depth_mem_route_b));
     }
 
-    /// Ports the constructor of `llama_model_metis16`'s `graph` (models/metis16.cpp:261 @b1b770d90).
+    /// Ports the constructor of `llama_model_metis16`'s `graph` (models/metis16.cpp:261 @171527522).
     fn build(self: *Graph) void {
         const b = self.b;
         const ctx = b.ctx0;
@@ -496,6 +496,14 @@ const Graph = struct {
         b.res.t_logits = cur;
     }
 };
+
+/// Ports `llama_model_metis16`'s `graph_nodes_per_tensor` (src/models/models.h:1903
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
+}
 
 // -----------------------------------------------------------------------------
 // Unit Tests

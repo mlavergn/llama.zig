@@ -13,13 +13,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/deepseek4v.cpp` at v1.0.0 (`b1b770d90`).
+//! Ports `llama.cpp/tools/mtmd/models/deepseek4v.cpp` at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// The `add_pos` lambda (deepseek4v.cpp:30 @b1b770d90): a two-section
+/// The `add_pos` lambda (deepseek4v.cpp:30 @171527522): a two-section
 /// vision M-RoPE over the `positions` input, rows then columns.
 const Rope = struct {
     positions: mtmd.graph.T,
@@ -33,12 +33,12 @@ const Rope = struct {
     }
 };
 
-/// `MTMD_ALIGN` (mtmd-impl.h:493 @b1b770d90), over `int`.
+/// `MTMD_ALIGN` (mtmd-impl.h:537 @171527522), over `int`.
 fn mtmdAlign(x: c_int, n: c_int) c_int {
     return @divTrunc(x + n - 1, n) * n;
 }
 
-/// Ports `build` (deepseek4v.cpp:21 @b1b770d90), a member of
+/// Ports `build` (deepseek4v.cpp:21 @171527522), a member of
 /// `mtmd_graph_deepseek4v`. DeepSeek-V4.1-Flash (deepseek41v) shares the encoder
 /// and aligner; its block is plain reading order [START] ([IMAGE]*n_llm_w
 /// [NEWLINE])*n_llm_h [END], no lead pads, no pad row, no IMAGE_PAD tensor.

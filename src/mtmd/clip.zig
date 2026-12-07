@@ -8,7 +8,7 @@
 //! `mtmd_model_load`, `mtmd_model_get_caps`, `mtmd_model`'s methods) and
 //! `llama.cpp/tools/mtmd/mtmd-subcontext.cpp` (`mtmd_backends`,
 //! `mtmd_subcontext`, the encoder and generator states), with the types of
-//! `llama.cpp/tools/mtmd/mtmd-subcontext.h`, at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/tools/mtmd/mtmd-subcontext.h`, at v1.1.0 (`171527522`). The
 //! backends and the scheduler are one object shared by the subcontexts
 //! (a591cbe17). The per-model graphs under `models/` import this file, so it
 //! keeps the name `clip.zig`. The four per-projector switches live beside it:
@@ -58,10 +58,10 @@ pub fn what() [:0]const u8 {
     return what_buf[0..what_len :0];
 }
 
-/// Ports `mtmd_model_caps` (mtmd-model.h:1326 @b1b770d90).
+/// Ports `mtmd_model_caps` (mtmd-model.h:1617 @171527522).
 pub const ModelCaps = struct { has_vision: bool, has_audio: bool, has_gen_audio: bool };
 
-/// Ports `mtmd_subctx_enc_state` (mtmd-subcontext.h:76 @b1b770d90): the
+/// Ports `mtmd_subctx_enc_state` (mtmd-subcontext.h:81 @171527522): the
 /// persistent state of a causal audio encoder, for streaming input (one per
 /// stream); see `Ctx.encStateInit`.
 pub const EncState = struct {
@@ -102,7 +102,7 @@ pub const EncState = struct {
     }
 };
 
-/// Ports `mtmd_subctx_gen_state` (mtmd-subcontext.h:98 @b1b770d90): the
+/// Ports `mtmd_subctx_gen_state` (mtmd-subcontext.h:103 @171527522): the
 /// per-sequence state of audio generation, the RNG and the slots kept
 /// between GEN_WAV calls; see `Ctx.genStateInit`.
 pub const GenState = struct {
@@ -112,7 +112,7 @@ pub const GenState = struct {
     buf: llama.impl.llama_c.ggml_backend_buffer_t = null,
     slots: std.ArrayList(*llama.impl.llama_c.ggml_tensor) = .empty, // same order as list_gen_state_slots(), F32 [ne0, ne1]
 
-    /// Ports `reset` (mtmd-subcontext.h:106 @b1b770d90), a member of
+    /// Ports `reset` (mtmd-subcontext.h:111 @171527522), a member of
     /// `mtmd_subctx_gen_state`: clears the slots and keeps the RNG stream.
     pub fn reset(self: *GenState) void {
         if (self.buf != null) llama.impl.llama_c.ggml_backend_buffer_clear(self.buf, 0);
@@ -127,7 +127,24 @@ pub const GenState = struct {
     }
 };
 
-/// Ports `mtmd_subctx_encode_params` (mtmd-subcontext.h:113 @b1b770d90).
+/// Ports `mtmd_subctx_kokoro_io` (mtmd-subcontext.h:119 @171527522): the
+/// inputs and outputs of one kokoro graph stage, see `models/kokoro.zig`.
+pub const KokoroIo = struct {
+    stage: c_int = 0,
+    n_tok: c_int = 0,
+    n_frames: c_int = 0,
+    n_har: c_int = 0,
+    tokens: ?*const std.ArrayList(i32) = null, // STAGE_TEXT
+    x: ?*const std.ArrayList(f32) = null, // STAGE_F0N: shared LSTM output, STAGE_DEC: aligned text features
+    style: ?*const std.ArrayList(f32) = null, // predictor or decoder half of the voice row
+    f0: ?*const std.ArrayList(f32) = null, // STAGE_DEC
+    en: ?*const std.ArrayList(f32) = null,
+    har: ?*const std.ArrayList(f32) = null,
+    out0: ?*std.ArrayList(f32) = null, // text features, F0, or STFT coefficients
+    out1: ?*std.ArrayList(f32) = null, // STAGE_F0N: energy
+};
+
+/// Ports `mtmd_subctx_encode_params` (mtmd-subcontext.h:134 @171527522).
 pub const EncodeParams = struct {
     n_threads: c_int = 1,
     imgs: ?*const mod.impl.ImageF32Batch = null,
@@ -143,6 +160,9 @@ pub const EncodeParams = struct {
     out_codes: ?*std.ArrayList(i32) = null, // this frame's 16 sampled codes
     out_feats: ?*std.ArrayList(f32) = null, // continuous counterpart of out_codes
     temp: f32 = 0.0, // sampling temperature, noise scale for flow-matching decoders
+    cfg_scale: f32 = 1.0, // classifier-free guidance, 1.0 = off
+    flow_t: f32 = 0.0, // FLOW_STEP: flow-matching time, 0 = noise
+    n_steps: c_int = 0, // steps of the flow-matching ODE solver (voxcpm2)
     out_is_eos: ?*bool = null,
 
     // TOKENIZE: speech embedding rows of the produced codes
@@ -160,6 +180,10 @@ pub const EncodeParams = struct {
     vocode_n_stft: c_int = 0,
     out_spec: ?*std.ArrayList(f32) = null,
 
+    // kokoro: set by encode_kokoro() for each of its graph stages
+    kokoro: ?*const KokoroIo = null,
+    speed: f32 = 1.0, // kokoro: the predicted durations are divided by it
+
     // audio gen: state of one sequence, encode() updates it in place
     gen_state: ?*GenState = null,
 
@@ -167,7 +191,7 @@ pub const EncodeParams = struct {
     enc_state: ?*EncState = null,
 };
 
-/// Ports `mtmd_subctx_params` (mtmd-subcontext.h:27 @b1b770d90).
+/// Ports `mtmd_subctx_params` (mtmd-subcontext.h:27 @171527522).
 pub const SubctxParams = struct {
     flash_attn_type: mod.impl.FlashAttnType,
     warmup: bool,
@@ -177,7 +201,7 @@ pub const SubctxParams = struct {
 // mtmd_backends
 
 /// Ports `mtmd_backend_cpu_set_n_threads` (mtmd-subcontext.cpp:24
-/// @b1b770d90): `ggml_backend_cpu_set_n_threads(backend_cpu, n_threads)`
+/// @171527522): `ggml_backend_cpu_set_n_threads(backend_cpu, n_threads)`
 /// through the registry.
 pub fn backendCpuSetNThreads(backend_cpu: llama.impl.llama_c.ggml_backend_t, n_threads: c_int) void {
     const dev = llama.impl.llama_c.ggml_backend_get_device(backend_cpu);
@@ -191,7 +215,7 @@ pub fn backendCpuSetNThreads(backend_cpu: llama.impl.llama_c.ggml_backend_t, n_t
     }
 }
 
-/// Ports `mtmd_threadpool_init` (mtmd-subcontext.cpp:35 @b1b770d90): a CPU
+/// Ports `mtmd_threadpool_init` (mtmd-subcontext.cpp:35 @171527522): a CPU
 /// threadpool for two threads or more, through the registry; null if the
 /// CPU backend has none to give. The `shared_ptr`'s deleter is `free_fn`,
 /// kept beside the pool.
@@ -212,7 +236,7 @@ fn threadpoolInit(n_threads: c_int, free_out: *?*const fn (llama.impl.llama_c.gg
     return threadpool;
 }
 
-/// Ports `mtmd_select_device` (mtmd-subcontext.cpp:55 @b1b770d90): the
+/// Ports `mtmd_select_device` (mtmd-subcontext.cpp:55 @171527522): the
 /// device the weights and the graphs are placed on, null for the CPU.
 pub fn selectDevice(use_gpu: bool, device: llama.impl.llama_c.ggml_backend_dev_t) llama.impl.llama_c.ggml_backend_dev_t {
     if (!use_gpu) return null;
@@ -221,7 +245,7 @@ pub fn selectDevice(use_gpu: bool, device: llama.impl.llama_c.ggml_backend_dev_t
     return if (dev != null) dev else llama.impl.llama_c.ggml_backend_dev_by_type(llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_IGPU);
 }
 
-/// Ports `mtmd_backends` (mtmd-subcontext.h:36 @b1b770d90): the backends and
+/// Ports `mtmd_backends` (mtmd-subcontext.h:36 @171527522): the backends and
 /// the scheduler every subcontext of one `mtmd_context` shares (a591cbe17), so its compute buffers fit the largest graph any of them
 /// reserved. Not thread-safe.
 pub const Backends = struct {
@@ -238,7 +262,7 @@ pub const Backends = struct {
     // its buffers fit the largest graph reserved by the subcontexts
     sched: llama.impl.llama_c.ggml_backend_sched_t = null,
 
-    /// Ports `mtmd_backends` (mtmd-subcontext.cpp:66 @b1b770d90), its
+    /// Ports `mtmd_backends` (mtmd-subcontext.cpp:66 @171527522), its
     /// constructor; `device` null means the CPU.
     pub fn create(device: llama.impl.llama_c.ggml_backend_dev_t, n_threads: c_int, max_nodes: c_int, cb_eval: llama.impl.llama_c.ggml_backend_sched_eval_callback, cb_eval_user_data: ?*anyopaque) Error!*Backends {
         const func = "mtmd_backends";
@@ -292,7 +316,7 @@ pub const Backends = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `mtmd_backends` (mtmd-subcontext.cpp:108 @b1b770d90), its destructor: the
+    /// Ports `mtmd_backends` (mtmd-subcontext.cpp:108 @171527522), its destructor: the
     /// scheduler before the backends it uses, then the members in reverse
     /// order (the threadpool after the CPU backend that ran on it).
     pub fn destroy(self: *Backends) void {
@@ -304,7 +328,7 @@ pub const Backends = struct {
         self.destroyMembers();
     }
 
-    /// Ports `get_mem_compute` (mtmd-subcontext.cpp:117 @b1b770d90), a member
+    /// Ports `get_mem_compute` (mtmd-subcontext.cpp:117 @171527522), a member
     /// of `mtmd_backends`. The caller owns the map.
     pub fn getMemCompute(self: *const Backends) Error!mod.model.DevSizeMap {
         var res: mod.model.DevSizeMap = .{};
@@ -317,7 +341,40 @@ pub const Backends = struct {
 // -----------------------------------------------------------------------------
 // mtmd_subcontext
 
-/// Ports `mtmd_subcontext` (mtmd-subcontext.h:152 @b1b770d90): runs the graphs
+/// Ports `encode`'s `read_ref_codes` lambda (mtmd-subcontext.cpp:2669
+/// @171527522): the reference clip codes, one `out_ref_code_<g>` tensor
+/// per codebook, read back frame-major (the layout of GEN_WAV's input).
+///
+/// Parameters: `gf` the computed graph; `out` replaced with the codes.
+/// Return: the frame count.
+pub fn readRefCodes(gf: ?*llama.impl.llama_c.ggml_cgraph, out: *std.ArrayList(i32)) Error!usize {
+    var groups: std.ArrayList(std.ArrayList(i32)) = .empty;
+    defer {
+        for (groups.items) |*gr| gr.deinit(std.heap.c_allocator);
+        groups.deinit(std.heap.c_allocator);
+    }
+    var g: usize = 0;
+    while (true) : (g += 1) {
+        var nbuf: [64]u8 = undefined;
+        const name = std.fmt.bufPrintSentinel(&nbuf, "out_ref_code_{d}", .{g}, 0) catch unreachable;
+        const t = llama.impl.llama_c.ggml_graph_get_tensor(gf, name.ptr);
+        if (t == null) break;
+        var gr: std.ArrayList(i32) = .empty;
+        errdefer gr.deinit(std.heap.c_allocator);
+        try gr.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
+        llama.impl.llama_c.ggml_backend_tensor_get(t, gr.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(t));
+        try groups.append(std.heap.c_allocator, gr);
+    }
+    mod.impl.ggmlAssert(groups.items.len != 0, "mtmd-subcontext.cpp", 2679, "!groups.empty()");
+    const n_frames = groups.items[0].items.len;
+    try out.resize(std.heap.c_allocator, n_frames * groups.items.len);
+    for (0..n_frames) |f| {
+        for (groups.items, 0..) |gr, gi| out.items[f * groups.items.len + gi] = gr.items[f];
+    }
+    return n_frames;
+}
+
+/// Ports `mtmd_subcontext` (mtmd-subcontext.h:180 @171527522): runs the graphs
 /// of one `mtmd_model` on the shared backends and scheduler.
 pub const Ctx = struct {
     model: *const mod.model.Model,
@@ -333,7 +390,7 @@ pub const Ctx = struct {
 
     support_batch: bool = false,
 
-    /// Ports `mtmd_subcontext` (mtmd-subcontext.cpp:125 @b1b770d90), its
+    /// Ports `mtmd_subcontext` (mtmd-subcontext.cpp:125 @171527522), its
     /// constructor. `model` and `backends` must outlive the subcontext.
     pub fn create(model: *const mod.model.Model, backends: *Backends, params: SubctxParams) Error!*Ctx {
         const self = try std.heap.c_allocator.create(Ctx);
@@ -352,7 +409,7 @@ pub const Ctx = struct {
         if (model.modality != .gen_audio) {
             // check batching support: the C++ constructs a builder for the
             // dummy batch and asks it, without building
-            self.support_batch = mod.models.dispatch.supportBatch(self.projType()) orelse mod.impl.abort("mtmd-graph.cpp", 1056, "missing cgraph builder");
+            self.support_batch = mod.models.dispatch.supportBatch(self.projType()) orelse mod.impl.abort("mtmd-graph.cpp", 1183, "missing cgraph builder");
         }
         if (params.warmup) {
             try self.warmup(&batch);
@@ -381,7 +438,7 @@ pub const Ctx = struct {
         };
     }
 
-    /// Ports `get_dummy_batch` (mtmd-subcontext.cpp:148 @b1b770d90), a member
+    /// Ports `get_dummy_batch` (mtmd-subcontext.cpp:148 @171527522), a member
     /// of `mtmd_subcontext`: a fake batch.
     pub fn getDummyBatch(self: *const Ctx) Error!mod.impl.ImageF32Batch {
         const func = "get_dummy_batch";
@@ -431,7 +488,7 @@ pub const Ctx = struct {
         }
     };
 
-    /// Ports `warmup` (mtmd-subcontext.cpp:176 @b1b770d90), a member of
+    /// Ports `warmup` (mtmd-subcontext.cpp:176 @171527522), a member of
     /// `mtmd_subcontext`: reserve the compute buffers for `batch`.
     pub fn warmup(self: *Ctx, batch: *const mod.impl.ImageF32Batch) Error!void {
         const func = "warmup";
@@ -500,7 +557,7 @@ pub const Ctx = struct {
     }
 
     /// The `print_shape` lambda of `warmup` (mtmd-subcontext.cpp:176
-    /// @b1b770d90): `%d` over `int64_t` and `size_t`, which the C++ passes as
+    /// @171527522): `%d` over `int64_t` and `size_t`, which the C++ passes as
     /// 64-bit values and `printf` reads as their low 32 bits on this ABI.
     fn printShape(func: [*:0]const u8, name: [*:0]const u8, t: mod.graph.T) void {
         const x = t.?;
@@ -512,7 +569,7 @@ pub const Ctx = struct {
         });
     }
 
-    /// Ports `reserve_compute_meta` (mtmd-subcontext.cpp:243 @b1b770d90), a
+    /// Ports `reserve_compute_meta` (mtmd-subcontext.cpp:243 @171527522), a
     /// member of `mtmd_subcontext`: initialize the backend buffers, without
     /// allocating them. The scheduler is shared, so the compute
     /// buffer sizes are logged once, by `mtmd_context`, not per reservation.
@@ -548,7 +605,7 @@ pub const Ctx = struct {
         return res;
     }
 
-    /// Ports `encode_image` (mtmd-subcontext.cpp:368 @b1b770d90), a member of
+    /// Ports `encode_image` (mtmd-subcontext.cpp:368 @171527522), a member of
     /// `mtmd_subcontext`.
     pub fn encodeImage(self: *Ctx, n_threads: c_int, img: *const mod.impl.ImageF32, out_vec: *std.ArrayList(f32)) Error!bool {
         var imgs: mod.impl.ImageF32Batch = .{};
@@ -557,7 +614,7 @@ pub const Ctx = struct {
         return self.encodeBatch(n_threads, &imgs, out_vec);
     }
 
-    /// Ports `encode_batch` (mtmd-subcontext.cpp:376 @b1b770d90), a member of
+    /// Ports `encode_batch` (mtmd-subcontext.cpp:376 @171527522), a member of
     /// `mtmd_subcontext`.
     pub fn encodeBatch(self: *Ctx, n_threads: c_int, imgs: *const mod.impl.ImageF32Batch, out_batch_embd: *std.ArrayList(f32)) Error!bool {
         var params: EncodeParams = .{ .imgs = imgs, .n_threads = n_threads, .out_embd = out_batch_embd };
@@ -571,7 +628,7 @@ pub const Ctx = struct {
 // -----------------------------------------------------------------------------
 // mtmd_model_loader
 
-/// Ports `mtmd_model_loader` (mtmd-model.cpp:32 @b1b770d90).
+/// Ports `mtmd_model_loader` (mtmd-model.cpp:32 @171527522).
 pub const Loader = struct {
     ctx_meta: ?*llama.impl.llama_c.ggml_context = null,
     ctx_gguf: ?*llama.impl.llama_c.gguf_context = null,
@@ -587,7 +644,7 @@ pub const Loader = struct {
     progress_callback: ?*const fn (f32, ?*anyopaque) callconv(.c) bool = null,
     progress_callback_user_data: ?*anyopaque = null,
 
-    /// Ports `mtmd_model_loader` (mtmd-model.cpp:47 @b1b770d90), the constructor of `mtmd_model_loader`.
+    /// Ports `mtmd_model_loader` (mtmd-model.cpp:47 @171527522), the constructor of `mtmd_model_loader`.
     pub fn init(fname: [:0]const u8, skip_tensors: bool, progress_cb: ?*const fn (f32, ?*anyopaque) callconv(.c) bool, progress_user_data: ?*anyopaque) Error!Loader {
         const func = "mtmd_model_loader";
         var self: Loader = .{ .fname = fname, .progress_callback = progress_cb, .progress_callback_user_data = progress_user_data };
@@ -657,7 +714,7 @@ pub const Loader = struct {
         return llama.impl.llama_c.gguf_find_key(self.ctx_gguf, key);
     }
 
-    /// Ports `get_bool` (mtmd-model.cpp:3572 @b1b770d90), a member of `mtmd_model_loader`.
+    /// Ports `get_bool` (mtmd-model.cpp:4486 @171527522), a member of `mtmd_model_loader`.
     pub fn getBool(self: *const Loader, key: [*:0]const u8, output: *bool, required: bool) Error!void {
         const i = self.findKey(key);
         if (i < 0) {
@@ -667,7 +724,7 @@ pub const Loader = struct {
         output.* = llama.impl.llama_c.gguf_get_val_bool(self.ctx_gguf, i);
     }
 
-    /// Ports `get_i32` (mtmd-model.cpp:3583 @b1b770d90), a member of `mtmd_model_loader`.
+    /// Ports `get_i32` (mtmd-model.cpp:4497 @171527522), a member of `mtmd_model_loader`.
     pub fn getI32(self: *const Loader, key: [*:0]const u8, output: *i32, required: bool) Error!void {
         const i = self.findKey(key);
         if (i < 0) {
@@ -677,7 +734,7 @@ pub const Loader = struct {
         output.* = llama.impl.llama_c.gguf_get_val_i32(self.ctx_gguf, i);
     }
 
-    /// Ports `get_u32` (mtmd-model.cpp:3594 @b1b770d90), a member of `mtmd_model_loader`.
+    /// Ports `get_u32` (mtmd-model.cpp:4508 @171527522), a member of `mtmd_model_loader`.
     pub fn getU32(self: *const Loader, key: [*:0]const u8, output: *i32, required: bool) Error!void {
         const i = self.findKey(key);
         if (i < 0) {
@@ -692,7 +749,7 @@ pub const Loader = struct {
         output.* = @intCast(val);
     }
 
-    /// Ports `get_f32` (mtmd-model.cpp:3611 @b1b770d90), a member of `mtmd_model_loader`.
+    /// Ports `get_f32` (mtmd-model.cpp:4525 @171527522), a member of `mtmd_model_loader`.
     pub fn getF32(self: *const Loader, key: [*:0]const u8, output: *f32, required: bool) Error!void {
         const i = self.findKey(key);
         if (i < 0) {
@@ -702,7 +759,7 @@ pub const Loader = struct {
         output.* = llama.impl.llama_c.gguf_get_val_f32(self.ctx_gguf, i);
     }
 
-    /// Ports `get_arr_f32` (mtmd-model.cpp:3622 @b1b770d90), a member of `mtmd_model_loader`.
+    /// Ports `get_arr_f32` (mtmd-model.cpp:4536 @171527522), a member of `mtmd_model_loader`.
     pub fn getArrF32(self: *const Loader, key: [*:0]const u8, output: *std.ArrayList(f32), required: bool) Error!void {
         const func = "get_arr_f32";
         const i = self.findKey(key);
@@ -720,7 +777,7 @@ pub const Loader = struct {
         for (0..n) |j| output.items[j] = values[j];
     }
 
-    /// Ports `get_string` (mtmd-model.cpp:3648 @b1b770d90), a member of `mtmd_model_loader`:
+    /// Ports `get_string` (mtmd-model.cpp:4562 @171527522), a member of `mtmd_model_loader`:
     /// the value, borrowed from the GGUF context, or `output` left alone.
     pub fn getStringPtr(self: *const Loader, key: [*:0]const u8, output: *?[*:0]const u8, required: bool) Error!void {
         const i = self.findKey(key);
@@ -739,7 +796,7 @@ pub const Loader = struct {
         if (p) |s| output.* = try std.heap.c_allocator.dupeSentinel(u8, std.mem.span(s), 0);
     }
 
-    /// Ports `get_arr_int` (mtmd-model.cpp:3659 @b1b770d90), a member of `mtmd_model_loader`.
+    /// Ports `get_arr_int` (mtmd-model.cpp:4573 @171527522), a member of `mtmd_model_loader`.
     pub fn getArrInt(self: *const Loader, key: [*:0]const u8, output: *std.ArrayList(i32), required: bool) Error!void {
         const func = "get_arr_int";
         const i = self.findKey(key);
@@ -761,7 +818,7 @@ pub const Loader = struct {
         return throwErr("Key not found: %s", .{key});
     }
 
-    /// Ports `set_llava_uhd_res_candidates` (mtmd-model.cpp:3685 @b1b770d90), a member of `mtmd_model_loader`.
+    /// Ports `set_llava_uhd_res_candidates` (mtmd-model.cpp:4599 @171527522), a member of `mtmd_model_loader`.
     pub fn setLlavaUhdResCandidates(model: *mod.model.Model, max_patches_per_side: c_int) Error!void {
         const hparams = &model.hparams;
         var x: c_int = 1;
@@ -774,7 +831,7 @@ pub const Loader = struct {
         }
     }
 
-    /// Ports `set_internvl_dhr_res_candidates` (mtmd-model.cpp:3700 @b1b770d90), a member of `mtmd_model_loader`.
+    /// Ports `set_internvl_dhr_res_candidates` (mtmd-model.cpp:4614 @171527522), a member of `mtmd_model_loader`.
     pub fn setInternvlDhrResCandidates(model: *mod.model.Model) Error!void {
         const hparams = &model.hparams;
         const min_num = hparams.preproc_min_tiles;
@@ -793,7 +850,7 @@ pub const Loader = struct {
         }
     }
 
-    /// Ports `load_hparams` (mtmd-model.cpp:117 @b1b770d90), a member of `mtmd_model_loader`;
+    /// Ports `load_hparams` (mtmd-model.cpp:117 @171527522), a member of `mtmd_model_loader`;
     /// the model-specific switch is `arms_hparams.load`.
     pub fn loadHparams(self: *Loader, model: *mod.model.Model, modality: mod.impl.Modality) Error!void {
         const func = "load_hparams";
@@ -877,8 +934,9 @@ pub const Loader = struct {
                 hparams.image_size = 0;
                 hparams.patch_size = 1;
                 try self.getString(mod.names.KEY_GEN_AUDIO_VARIANT, &hparams.gen_model_variant, false);
+                try self.getString(mod.names.KEY_GEN_AUDIO_DEFAULT_VOICE, &hparams.gen_default_voice, false);
             } else {
-                mod.impl.ggmlAssert(false, "mtmd-model.cpp", 219, "false && \"unknown modality\"");
+                mod.impl.ggmlAssert(false, "mtmd-model.cpp", 220, "false && \"unknown modality\"");
             }
 
             // for pinpoints, we need to convert it into a list of resolution candidates
@@ -1023,7 +1081,7 @@ pub const Loader = struct {
 
                 // GEMMA4UA and pocket-tts are encoder-free: no FFT/filterbank
                 // Muse Spark is encoder-free in the same sense: its conv pyramid reads the raw waveform, one channel takes the place of the mel bins
-                const fft_based = model.proj_type != .gemma4ua and model.proj_type != .muse_spark_audio and model.proj_type != .pockettts_spkenc;
+                const fft_based = model.proj_type != .gemma4ua and model.proj_type != .muse_spark_audio and model.proj_type != .vibevoice_asr and model.proj_type != .pockettts_spkenc and model.proj_type != .moshi and model.proj_type != .fish_s2_spkenc and model.proj_type != .voxcpm2_spkenc;
 
                 // Validate audio hparams loaded from GGUF metadata
                 if (hparams.n_mel_bins <= 0 or (fft_based and hparams.n_mel_bins > 256)) {
@@ -1039,7 +1097,7 @@ pub const Loader = struct {
         }
     }
 
-    /// Ports `load_tensors` (mtmd-model.cpp:1321 @b1b770d90), a member of `mtmd_model_loader`;
+    /// Ports `load_tensors` (mtmd-model.cpp:1482 @171527522), a member of `mtmd_model_loader`;
     /// the model-specific switch is `arms_tensors.load`.
     pub fn loadTensors(self: *Loader, model: *mod.model.Model, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, no_alloc: bool) Error!void {
         const func = "load_tensors";
@@ -1099,8 +1157,8 @@ pub const Loader = struct {
         // lfm3vl
         model.lfm3vl_embedding_norm_w = try tl.getTensor(fmtKey2(&nb, mod.names.TN_LFM3VL_EMBEDDING_NORM, prefix, "weight"), false);
 
-        const has_standard_layers = model.proj_type != .gemma3nv and model.proj_type != .qwen3tts_spkenc and model.proj_type != .pockettts_gen and model.proj_type != .soprano and model.proj_type != .muse_spark_audio and
-            model.proj_type != .chatterbox and model.proj_type != .chatterbox_spkenc;
+        const has_standard_layers = model.proj_type != .gemma3nv and model.proj_type != .qwen3tts_spkenc and model.proj_type != .zonos3_spkenc and model.proj_type != .pockettts_gen and model.proj_type != .soprano and model.proj_type != .kokoro and model.proj_type != .tiny_voca and model.proj_type != .muse_spark_audio and
+            model.proj_type != .vibevoice_asr and model.proj_type != .chatterbox and model.proj_type != .chatterbox_spkenc and model.proj_type != .yue2_gen;
 
         // layers
         const n_layers_to_load: usize = if (has_standard_layers) @intCast(hparams.n_layer) else 0;
@@ -1206,9 +1264,9 @@ pub const Loader = struct {
                 for (tl.tensors_to_load.items) |t| {
                     const tname: [*:0]const u8 = @ptrCast(&t.?.name);
                     const cur = llama.impl.llama_c.ggml_get_tensor(model.ctx_data, tname);
-                    mod.impl.ggmlAssert(cur != null, "mtmd-model.cpp", 3537, "cur && \"tensor not found in ctx_data\"");
+                    mod.impl.ggmlAssert(cur != null, "mtmd-model.cpp", 4451, "cur && \"tensor not found in ctx_data\"");
                     const off = tl.tensor_offset.get(std.mem.span(tname));
-                    mod.impl.ggmlAssert(off != null, "mtmd-model.cpp", 3539, "it_off != tensor_offset.end() && \"no offset for tensor\"");
+                    mod.impl.ggmlAssert(off != null, "mtmd-model.cpp", 4453, "it_off != tensor_offset.end() && \"no offset for tensor\"");
                     if (stdlib.libc.fseeko(tl.fin, @intCast(off.?), 0) != 0) {
                         return throwErr("%s: failed to seek for tensor %s\n", .{ func, tname });
                     }
@@ -1260,7 +1318,7 @@ pub const TensorLoader = struct {
         self.loaded_tensor_names.deinit(std.heap.c_allocator);
     }
 
-    /// The `get_tensor` lambda (mtmd-model.cpp:1355 @b1b770d90).
+    /// The `get_tensor` lambda (mtmd-model.cpp:1516 @171527522).
     pub fn getTensor(self: *TensorLoader, name: [*:0]const u8, required: bool) Error!mod.graph.T {
         // `__func__` inside a lambda is the closure's call operator's name
         const func = "operator()";
@@ -1281,7 +1339,7 @@ pub const TensorLoader = struct {
         return cur;
     }
 
-    /// The `get_vector` lambda (mtmd-model.cpp:1401 @b1b770d90). The caller owns
+    /// The `get_vector` lambda (mtmd-model.cpp:1585 @171527522). The caller owns
     /// the list.
     pub fn getVector(self: *TensorLoader, name: [*:0]const u8) Error!std.ArrayList(f32) {
         const func = "load_tensors";
@@ -1313,7 +1371,7 @@ pub const TensorLoader = struct {
         return std.c.fread(dst.ptr, 1, dst.len, self.fin.?) == dst.len;
     }
 
-    /// The `get_scalar` lambda (mtmd-model.cpp:1430 @b1b770d90).
+    /// The `get_scalar` lambda (mtmd-model.cpp:1614 @171527522).
     pub fn getScalar(self: *TensorLoader, name: [*:0]const u8, default_val: f32) Error!f32 {
         var v = try self.getVector(name);
         defer v.deinit(std.heap.c_allocator);
@@ -1322,7 +1380,7 @@ pub const TensorLoader = struct {
         return v.items[0];
     }
 
-    /// The `load_seanet` lambda (mtmd-model.cpp:1377 @b1b770d90): pocket-tts's
+    /// The `load_seanet` lambda (mtmd-model.cpp:1538 @171527522): pocket-tts's
     /// encoder and decoder share a layout under different prefixes.
     pub fn loadSeanet(self: *TensorLoader, seanet: *mod.model.Seanet, is_decoder: bool) Error!void {
         const hparams = &self.model.hparams;
@@ -1393,7 +1451,7 @@ pub fn fmtRt(buf: *[256]u8, fmt: [*:0]const u8, args: anytype) [*:0]const u8 {
 // -----------------------------------------------------------------------------
 // loading
 
-/// Ports `mtmd_model_params` (mtmd-model.h:1307 @b1b770d90).
+/// Ports `mtmd_model_params` (mtmd-model.h:1598 @171527522).
 pub const ModelParams = struct {
     // custom value provided by user, -1 if not set
     image_min_tokens: i32 = -1,
@@ -1403,7 +1461,7 @@ pub const ModelParams = struct {
     progress_callback_user_data: ?*anyopaque = null,
 };
 
-/// Ports `mtmd_models` (mtmd-model.h:1317 @b1b770d90): the modalities of an
+/// Ports `mtmd_models` (mtmd-model.h:1608 @171527522): the modalities of an
 /// mmproj file, a missing one is null.
 pub const Models = struct {
     v: ?*mod.model.Model = null,
@@ -1425,7 +1483,7 @@ pub fn destroyModel(m: *mod.model.Model) void {
     std.heap.c_allocator.destroy(m);
 }
 
-/// Ports `mtmd_model_load` (mtmd-model.cpp:3726 @b1b770d90): every modality
+/// Ports `mtmd_model_load` (mtmd-model.cpp:4640 @171527522): every modality
 /// of `fname`, the weights allocated in `buft`. Throws on error.
 pub fn modelLoad(fname: [:0]const u8, params: *const ModelParams, buft: llama.impl.llama_c.ggml_backend_buffer_type_t) Error!Models {
     var loader = try Loader.init(fname, false, params.progress_callback, params.progress_callback_user_data);
@@ -1451,7 +1509,7 @@ pub fn modelLoad(fname: [:0]const u8, params: *const ModelParams, buft: llama.im
     return res;
 }
 
-/// Ports the `load` lambda (mtmd-model.cpp:3732 @b1b770d90) of `mtmd_model_load`.
+/// Ports the `load` lambda (mtmd-model.cpp:4646 @171527522) of `mtmd_model_load`.
 fn loadModality(loader: *Loader, params: *const ModelParams, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, modality: mod.impl.Modality) Error!*mod.model.Model {
     const model = try std.heap.c_allocator.create(mod.model.Model);
     model.* = .{};
@@ -1460,10 +1518,17 @@ fn loadModality(loader: *Loader, params: *const ModelParams, buft: llama.impl.ll
     model.hparams.custom_image_max_tokens = params.image_max_tokens;
     try loader.loadHparams(model, modality);
     try loader.loadTensors(model, buft, params.no_alloc);
+    const def = model.hparams.gen_default_voice;
+    const found = for (model.gen_voices.entries.items) |e| {
+        if (std.mem.eql(u8, e.name, def)) break true;
+    } else false;
+    if (def.len != 0 and !found) {
+        return throwErr("%s: default voice \"%.*s\" is not a predefined voice\n", .{ "operator()", @as(c_int, @intCast(def.len)), def.ptr });
+    }
     return model;
 }
 
-/// Ports `mtmd_model_get_caps` (mtmd-model.cpp:3760 @b1b770d90): the
+/// Ports `mtmd_model_get_caps` (mtmd-model.cpp:4678 @171527522): the
 /// modalities of an mmproj file, without loading its tensors. A load failure
 /// is the C++'s escaping exception, which `mtmd_get_cap_from_file` catches.
 pub fn modelGetCaps(fname: [:0]const u8) Error!ModelCaps {
@@ -1475,7 +1540,7 @@ pub fn modelGetCaps(fname: [:0]const u8) Error!ModelCaps {
 // -----------------------------------------------------------------------------
 // mtmd_model's methods
 
-/// Ports `image_max_tokens` (mtmd-model.cpp:3773 @b1b770d90), a member of
+/// Ports `image_max_tokens` (mtmd-model.cpp:4691 @171527522), a member of
 /// `mtmd_model`: the most output tokens one image can take, -1 where the size
 /// is not dynamic.
 pub fn imageMaxTokens(model: *const mod.model.Model) c_int {
@@ -1490,39 +1555,41 @@ pub fn imageMaxTokens(model: *const mod.model.Model) c_int {
     return @divTrunc(hparams.image_max_pixels, patch_area);
 }
 
-/// Ports `n_output_tokens_x` (mtmd-model.cpp:3784 @b1b770d90), a member of
+/// Ports `n_output_tokens_x` (mtmd-model.cpp:4702 @171527522), a member of
 /// `mtmd_model`: for M-RoPE, the token positions in X; otherwise every token.
 pub fn nOutputTokensX(model: *const mod.model.Model, img: *const mod.impl.ImageF32) c_int {
     const params = &model.hparams;
     const n_total = nOutputTokens(model, img);
     switch (model.proj_type) {
         .qwen2vl, .qwen25vl, .qwen3vl, .magevl, .sensenova_u1, .ling3vl, .exaone4_5, .mimovl, .glm4v, .glm5v, .paddleocr, .hunyuanvl, .youtuvl, .muse_glimmer, .lfm3vl => return @divTrunc(@divTrunc(img.nx(), params.patch_size), 2),
-        .step3vl, .minicpmv4_6, .minicpmv4_7, .minicpm_ocr_1_0 => return @divTrunc(img.nx(), params.patch_size * params.n_merge),
+        .hy_v4_flash => return @divTrunc(@divTrunc(img.nx(), params.patch_size), params.n_merge) + 1, // +1 for newline
+        .step3vl, .minicpmv4_6, .minicpmv4_7, .minicpm_ocr_1_0, .inkling2v => return @divTrunc(img.nx(), params.patch_size * params.n_merge),
         .deepseekocr, .deepseekocr2 => return @divTrunc(@divTrunc(img.nx(), params.patch_size), 4),
         else => {},
     }
     return n_total;
 }
 
-/// Ports `n_output_tokens_y` (mtmd-model.cpp:3819 @b1b770d90), a member of
+/// Ports `n_output_tokens_y` (mtmd-model.cpp:4740 @171527522), a member of
 /// `mtmd_model`.
 pub fn nOutputTokensY(model: *const mod.model.Model, img: *const mod.impl.ImageF32) c_int {
     const params = &model.hparams;
     switch (model.proj_type) {
         .qwen2vl, .qwen25vl, .qwen3vl, .magevl, .sensenova_u1, .ling3vl, .exaone4_5, .mimovl, .glm4v, .glm5v, .paddleocr, .hunyuanvl, .youtuvl, .muse_glimmer, .lfm3vl => return @divTrunc(@divTrunc(img.ny(), params.patch_size), 2),
-        .step3vl, .minicpmv4_6, .minicpmv4_7, .minicpm_ocr_1_0 => return @divTrunc(img.ny(), params.patch_size * params.n_merge),
+        .hy_v4_flash => return @divTrunc(@divTrunc(img.ny(), params.patch_size), params.n_merge),
+        .step3vl, .minicpmv4_6, .minicpmv4_7, .minicpm_ocr_1_0, .inkling2v => return @divTrunc(img.ny(), params.patch_size * params.n_merge),
         else => {},
     }
     return 1;
 }
 
-/// Ports `n_output_tokens` (mtmd-model.cpp:3850 @b1b770d90), a member of
+/// Ports `n_output_tokens` (mtmd-model.cpp:4784 @171527522), a member of
 /// `mtmd_model`: the per-projector body is `arms_inputs.nOutputTokens`.
 pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF32) c_int {
     return mod.arms_inputs.nOutputTokens(model, img);
 }
 
-/// Ports `cbx_read_tensor` (mtmd-model.cpp:4197 @b1b770d90), a member of
+/// Ports `cbx_read_tensor` (mtmd-model.cpp:5169 @171527522), a member of
 /// `mtmd_model`: reads a chatterbox tensor by name as F32, returns the
 /// element count (0 if not found); `out` may be null to query the size.
 pub fn cbxReadTensor(model: *const mod.model.Model, name: []const u8, out: ?[*]f32, n_max: usize) usize {
@@ -1543,14 +1610,14 @@ pub fn cbxReadTensor(model: *const mod.model.Model, name: []const u8, out: ?[*]f
     return n;
 }
 
-/// Ports `n_mmproj_embd` (mtmd-model.cpp:4223 @b1b770d90), a member of
+/// Ports `n_mmproj_embd` (mtmd-model.cpp:5195 @171527522), a member of
 /// `mtmd_model`: the embedding size of the projector's output, which must
 /// be the text model's; the per-projector body is `arms_tensors.nMmprojEmbd`.
 pub fn nMmprojEmbd(model: *const mod.model.Model) c_int {
     return mod.arms_tensors.nMmprojEmbd(model);
 }
 
-/// Ports `n_temporal_merge` (mtmd-model.cpp:4360 @b1b770d90), a member of
+/// Ports `n_temporal_merge` (mtmd-model.cpp:5358 @171527522), a member of
 /// `mtmd_model`: the qwen-vl models and Nemotron Omni fuse two frames into one.
 pub fn nTemporalMerge(model: *const mod.model.Model) c_int {
     return switch (model.proj_type) {
@@ -1559,7 +1626,7 @@ pub fn nTemporalMerge(model: *const mod.model.Model) c_int {
     };
 }
 
-/// What the input arms of `encode` (mtmd-subcontext.cpp:521 @b1b770d90), a
+/// What the input arms of `encode` (mtmd-subcontext.cpp:609 @171527522), a
 /// member of `mtmd_subcontext`, read and the helpers they call.
 pub const EncodeState = struct {
     ctx: *Ctx,
@@ -1575,48 +1642,48 @@ pub const EncodeState = struct {
     pos_w: c_int,
     pos_h: c_int,
 
-    /// The `get_inp_tensor` lambda (mtmd-subcontext.cpp:578 @b1b770d90).
+    /// The `get_inp_tensor` lambda (mtmd-subcontext.cpp:670 @171527522).
     pub fn getInpTensor(self: *const EncodeState, name: [*:0]const u8) mod.graph.T {
         const inp = llama.impl.llama_c.ggml_graph_get_tensor(self.gf, name);
-        if (inp == null) _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 581, "Failed to get tensor %s", name);
-        if (inp.*.flags & llama.impl.llama_c.GGML_TENSOR_FLAG_INPUT == 0) _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 584, "Tensor %s is not an input tensor", name);
+        if (inp == null) _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 673, "Failed to get tensor %s", name);
+        if (inp.*.flags & llama.impl.llama_c.GGML_TENSOR_FLAG_INPUT == 0) _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 676, "Tensor %s is not an input tensor", name);
         return inp;
     }
 
-    /// The `set_input_f32` lambda (mtmd-subcontext.cpp:589 @b1b770d90).
+    /// The `set_input_f32` lambda (mtmd-subcontext.cpp:681 @171527522).
     pub fn setInputF32(self: *const EncodeState, name: [*:0]const u8, values: []const f32) void {
         const cur = self.getInpTensor(name);
-        mod.impl.ggmlAssert(cur.?.type == llama.impl.llama_c.GGML_TYPE_F32, "mtmd-subcontext.cpp", 591, "cur->type == GGML_TYPE_F32");
-        mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nelements(cur) == @as(i64, @intCast(values.len)), "mtmd-subcontext.cpp", 592, "ggml_nelements(cur) == (int64_t)values.size()");
+        mod.impl.ggmlAssert(cur.?.type == llama.impl.llama_c.GGML_TYPE_F32, "mtmd-subcontext.cpp", 683, "cur->type == GGML_TYPE_F32");
+        mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nelements(cur) == @as(i64, @intCast(values.len)), "mtmd-subcontext.cpp", 684, "ggml_nelements(cur) == (int64_t)values.size()");
         llama.impl.llama_c.ggml_backend_tensor_set(cur, values.ptr, 0, llama.impl.llama_c.ggml_nbytes(cur));
     }
 
-    /// The `set_input_attn_mask` lambda (mtmd-subcontext.cpp:597 @b1b770d90): a
+    /// The `set_input_attn_mask` lambda (mtmd-subcontext.cpp:689 @171527522): a
     /// mask from `build_inp_attn_mask`, f16 if flash attn is enabled.
     pub fn setInputAttnMask(self: *const EncodeState, values: []const f32, idx: c_int) Error!void {
         var buf: [32]u8 = undefined;
         const cur = self.getInpTensor(mod.graph.attnMaskName(&buf, idx));
-        mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nelements(cur) == @as(i64, @intCast(values.len)), "mtmd-subcontext.cpp", 599, "ggml_nelements(cur) == (int64_t)values.size()");
+        mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nelements(cur) == @as(i64, @intCast(values.len)), "mtmd-subcontext.cpp", 691, "ggml_nelements(cur) == (int64_t)values.size()");
         if (cur.?.type == llama.impl.llama_c.GGML_TYPE_F16) {
             const values_f16 = try std.heap.c_allocator.alloc(llama.impl.llama_c.ggml_fp16_t, values.len);
             defer std.heap.c_allocator.free(values_f16);
             llama.impl.llama_c.ggml_fp32_to_fp16_row(values.ptr, values_f16.ptr, @intCast(values.len));
             llama.impl.llama_c.ggml_backend_tensor_set(cur, values_f16.ptr, 0, llama.impl.llama_c.ggml_nbytes(cur));
         } else {
-            mod.impl.ggmlAssert(cur.?.type == llama.impl.llama_c.GGML_TYPE_F32, "mtmd-subcontext.cpp", 605, "cur->type == GGML_TYPE_F32");
+            mod.impl.ggmlAssert(cur.?.type == llama.impl.llama_c.GGML_TYPE_F32, "mtmd-subcontext.cpp", 697, "cur->type == GGML_TYPE_F32");
             llama.impl.llama_c.ggml_backend_tensor_set(cur, values.ptr, 0, llama.impl.llama_c.ggml_nbytes(cur));
         }
     }
 
-    /// The `set_input_i32` lambda (mtmd-subcontext.cpp:610 @b1b770d90).
+    /// The `set_input_i32` lambda (mtmd-subcontext.cpp:702 @171527522).
     pub fn setInputI32(self: *const EncodeState, name: [*:0]const u8, values: []const i32) void {
         const cur = self.getInpTensor(name);
-        mod.impl.ggmlAssert(cur.?.type == llama.impl.llama_c.GGML_TYPE_I32, "mtmd-subcontext.cpp", 612, "cur->type == GGML_TYPE_I32");
-        mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nelements(cur) == @as(i64, @intCast(values.len)), "mtmd-subcontext.cpp", 613, "ggml_nelements(cur) == (int64_t)values.size()");
+        mod.impl.ggmlAssert(cur.?.type == llama.impl.llama_c.GGML_TYPE_I32, "mtmd-subcontext.cpp", 704, "cur->type == GGML_TYPE_I32");
+        mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nelements(cur) == @as(i64, @intCast(values.len)), "mtmd-subcontext.cpp", 705, "ggml_nelements(cur) == (int64_t)values.size()");
         llama.impl.llama_c.ggml_backend_tensor_set(cur, values.ptr, 0, llama.impl.llama_c.ggml_nbytes(cur));
     }
 
-    /// The `set_gen_state_in` lambda (mtmd-subcontext.cpp:618 @b1b770d90): the
+    /// The `set_gen_state_in` lambda (mtmd-subcontext.cpp:710 @171527522): the
     /// state of the previous call, zero on a cold start; an in-place slot is
     /// the graph's to read.
     pub fn setGenStateIn(self: *const EncodeState) Error!void {
@@ -1625,7 +1692,7 @@ pub const EncodeState = struct {
         defer mod.models.dispatch.freeSlots(slots);
         var i: usize = 0;
         for (slots) |slot| {
-            mod.impl.ggmlAssert(i < state_slots.len, "mtmd-subcontext.cpp", 622, "i < slots.size()");
+            mod.impl.ggmlAssert(i < state_slots.len, "mtmd-subcontext.cpp", 714, "i < slots.size()");
             if (slot.in_place) {
                 i += 1;
                 continue;
@@ -1637,13 +1704,13 @@ pub const EncodeState = struct {
         }
     }
 
-    /// The `set_enc_state_in` lambda (mtmd-subcontext.cpp:632 @b1b770d90):
+    /// The `set_enc_state_in` lambda (mtmd-subcontext.cpp:724 @171527522):
     /// the streaming encoder's state in, and its "pos" slot returned; without
     /// a stream the state is zero.
     pub fn setEncStateIn(self: *const EncodeState) Error!c_int {
         const state_slots = try mod.models.dispatch.encStateSlots(&self.ctx.model.hparams, self.ctx.model);
         defer mod.models.dispatch.freeSlots(state_slots);
-        mod.impl.ggmlAssert(state_slots.len != 0 and std.mem.eql(u8, state_slots[0].name, "pos"), "mtmd-subcontext.cpp", 634, "!state_slots.empty() && state_slots[0].name == \"pos\"");
+        mod.impl.ggmlAssert(state_slots.len != 0 and std.mem.eql(u8, state_slots[0].name, "pos"), "mtmd-subcontext.cpp", 726, "!state_slots.empty() && state_slots[0].name == \"pos\"");
         var nb: [256]u8 = undefined;
         if (self.params.enc_state == null) {
             for (state_slots) |slot| {
@@ -1654,7 +1721,7 @@ pub const EncodeState = struct {
             return 0;
         }
         const slots = self.params.enc_state.?.slots.items;
-        mod.impl.ggmlAssert(slots.len == state_slots.len, "mtmd-subcontext.cpp", 643, "slots.size() == state_slots.size()");
+        mod.impl.ggmlAssert(slots.len == state_slots.len, "mtmd-subcontext.cpp", 735, "slots.size() == state_slots.size()");
         var base_f: f32 = 0.0;
         llama.impl.llama_c.ggml_backend_tensor_get(slots[0], &base_f, 0, @sizeOf(f32));
         for (state_slots, 0..) |slot, i| {
@@ -1664,7 +1731,7 @@ pub const EncodeState = struct {
         return @intFromFloat(base_f);
     }
 
-    /// The `set_lfm3a_window_inputs` lambda (mtmd-subcontext.cpp:654 @b1b770d90): the lfm3a
+    /// The `set_lfm3a_window_inputs` lambda (mtmd-subcontext.cpp:746 @171527522): the lfm3a
     /// encoder's and codec's causal sliding window over [cached window | this call].
     pub fn setLfm3aWindowInputs(self: *const EncodeState, base: c_int, n_pos: c_int, window: c_int) Error!void {
         const positions = try std.heap.c_allocator.alloc(i32, @intCast(n_pos));
@@ -1688,20 +1755,24 @@ pub const EncodeState = struct {
         try self.setInputAttnMask(mask, 0);
     }
 
-    /// The `set_pockettts_tfm_inputs` lambda (mtmd-subcontext.cpp:677 @b1b770d90): rope
-    /// positions and the causal sliding-window mask of the mimi transformers.
-    pub fn setPocketttsTfmInputs(self: *const EncodeState) Error!void {
+    /// The `set_mimi_tfm_inputs` lambda (mtmd-subcontext.cpp:769 @171527522):
+    /// rope positions and the causal sliding-window mask of the mimi encoder
+    /// transformer (pocket-tts, qwen3tts reference encoder); the caller
+    /// truncates the waveform to `max_samples` to keep the mask bounded.
+    pub fn setMimiTfmInputs(self: *const EncodeState, max_samples: i64) Error!void {
         const hparams = &self.ctx.model.hparams;
         const n_pos = llama.impl.llama_c.ggml_nelements(self.getInpTensor("inp_pos"));
-        mod.impl.ggmlAssert(n_pos > 0, "mtmd-subcontext.cpp", 679, "n_pos > 0");
+        mod.impl.ggmlAssert(n_pos > 0, "mtmd-subcontext.cpp", 771, "n_pos > 0");
         const positions = try std.heap.c_allocator.alloc(i32, @intCast(n_pos));
         defer std.heap.c_allocator.free(positions);
         for (positions, 0..) |*p, i| p.* = @intCast(i);
         self.setInputI32("inp_pos", positions);
 
-        // the preprocessor truncates the waveform to keep this mask bounded
-        const max_pos: i64 = @divTrunc(@as(i64, mod.model.Hparams.pockettts_max_spk_seconds) * hparams.audio_sample_rate, 120);
-        mod.impl.ggmlAssert(n_pos <= max_pos, "mtmd-subcontext.cpp", 688, "n_pos <= max_pos && \"pocket-tts speaker reference too long for a dense mask\"");
+        // the caller truncates the waveform to keep this mask bounded
+        var hop: i64 = 1;
+        for (hparams.seanet_ratios.items) |ratio| hop *= ratio;
+        const max_pos: i64 = @divTrunc(max_samples + hop - 1, hop);
+        mod.impl.ggmlAssert(n_pos <= max_pos, "mtmd-subcontext.cpp", 784, "n_pos <= max_pos && \"speaker reference too long for a dense mask\"");
 
         const context: i64 = hparams.mimi_tfm_context;
         const mask = try std.heap.c_allocator.alloc(f32, @intCast(n_pos * n_pos));
@@ -1719,10 +1790,10 @@ pub const EncodeState = struct {
     }
 };
 
-/// Ports `copy_gen_state_out` (mtmd-subcontext.cpp:409 @b1b770d90): state_out can have another
+/// Ports `copy_gen_state_out` (mtmd-subcontext.cpp:415 @171527522): state_out can have another
 /// shape than its slot, only the byte size must match.
 fn copyGenStateOut(src: *llama.impl.llama_c.ggml_tensor, dst: *llama.impl.llama_c.ggml_tensor) Error!void {
-    mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nbytes(src) == llama.impl.llama_c.ggml_nbytes(dst), "mtmd-subcontext.cpp", 410, "ggml_nbytes(src) == ggml_nbytes(dst)");
+    mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nbytes(src) == llama.impl.llama_c.ggml_nbytes(dst), "mtmd-subcontext.cpp", 416, "ggml_nbytes(src) == ggml_nbytes(dst)");
     if (src.type == dst.type and llama.impl.llama_c.ggml_are_same_shape(src, dst) and llama.impl.llama_c.ggml_is_contiguous(src)) {
         llama.impl.llama_c.ggml_backend_tensor_copy(src, dst);
         return;
@@ -1756,7 +1827,7 @@ fn allocStateSlots(ctx: *Ctx, slots: []const mod.models.dispatch.StateSlot, comp
     return true;
 }
 
-/// Ports `gen_state_init` (mtmd-subcontext.cpp:420 @b1b770d90), a member of
+/// Ports `gen_state_init` (mtmd-subcontext.cpp:426 @171527522), a member of
 /// `mtmd_subcontext`: the RNG and the slots kept between GEN_WAV calls. A
 /// seed of `UINT32_MAX` means random; free the result with `destroy`.
 pub fn genStateInit(ctx: *Ctx, seed: u32) Error!?*GenState {
@@ -1777,14 +1848,14 @@ pub fn genStateInit(ctx: *Ctx, seed: u32) Error!?*GenState {
     return st;
 }
 
-/// Ports `enc_state_init` (mtmd-subcontext.cpp:451 @b1b770d90), a member of
+/// Ports `enc_state_init` (mtmd-subcontext.cpp:457 @171527522), a member of
 /// `mtmd_subcontext`: the persistent state of a causal audio encoder, one
 /// per stream. `n_frames_max` is the maximum number of encoder frames per
 /// call; free the result with `destroy`.
 pub fn encStateInit(ctx: *Ctx, n_frames_max: i32) Error!?*EncState {
     const func = "enc_state_init";
     const hparams = &ctx.model.hparams;
-    if (ctx.projType() == .lfm3a or ctx.projType() == .gemma4a) {
+    if (ctx.projType() == .lfm3a or ctx.projType() == .gemma4a or ctx.projType() == .vibevoice_asr or ctx.projType() == .moshi) {
         // see list_enc_state_slots()
         const slots = try mod.models.dispatch.encStateSlots(hparams, ctx.model);
         defer mod.models.dispatch.freeSlots(slots);
@@ -1846,7 +1917,7 @@ pub fn encStateInit(ctx: *Ctx, n_frames_max: i32) Error!?*EncState {
     return st;
 }
 
-/// Ports `encode` (mtmd-subcontext.cpp:521 @b1b770d90), a member of
+/// Ports `encode` (mtmd-subcontext.cpp:609 @171527522), a member of
 /// `mtmd_subcontext`; the per-projector input switch is
 /// `arms_inputs.setInputs`.
 pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
@@ -1862,6 +1933,9 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
 
     // if buffers are not allocated, we need to do a warmup run to allocate them
     if (!ctx.is_allocated) try ctx.warmup(imgs);
+
+    // encode_kokoro runs its three stages back through encode: `PROJECTOR_TYPE_KOKORO` (mtmd-subcontext.cpp:624 @171527522)
+    if (ctx.projType() == .kokoro and params.kokoro == null) return mod.models.kokoro.encode(ctx, params);
 
     const needs_gen_state = params.gen_process == .gen_code or
         params.gen_process == .gen_wav or
@@ -1955,13 +2029,13 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
     {
         // audio input. GEN_WAV and the chatterbox TTS stages are not here: they take codes or feats, set in the switch below.
         // a GEN_CODE graph may have no hidden-state input (lfm3a_gen feedback embedding)
-        mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 752, "imgs.entries.size() == 1");
+        mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 848, "imgs.entries.size() == 1");
 
         const mel_inp = &imgs.entries.items[0];
         const buf = mel_inp.roBuf();
         const n_step = mel_inp.nx();
         const n_mel = mel_inp.ny();
-        mod.impl.ggmlAssert(@as(usize, @intCast(n_step)) * @as(usize, @intCast(n_mel)) == buf.len, "mtmd-subcontext.cpp", 758, "(size_t)n_step * n_mel == buf.size()");
+        mod.impl.ggmlAssert(@as(usize, @intCast(n_step)) * @as(usize, @intCast(n_mel)) == buf.len, "mtmd-subcontext.cpp", 854, "(size_t)n_step * n_mel == buf.size()");
 
         st.setInputF32("inp_raw", buf);
     }
@@ -1978,13 +2052,19 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
         return false;
     }
 
+    // the kokoro stages return their outputs here: `PROJECTOR_TYPE_KOKORO` (mtmd-subcontext.cpp:2622 @171527522)
+    if (ctx.projType() == .kokoro) {
+        try mod.models.kokoro.readOutputs(params, gf);
+        return true;
+    }
+
     if (embeddings != null) {
         // sanity check (assuming that all images in batch have the same number of tokens, so we only check the first one)
         const n_tokens_out: c_int = @intCast(embeddings.?.ne[1]);
         const expected_n_tokens_out = nOutputTokens(model, &imgs.entries.items[0]);
         if (n_tokens_out != expected_n_tokens_out) {
             mod.impl.logErr("%s: expected output %d tokens, got %d\n", .{ func, expected_n_tokens_out, n_tokens_out });
-            _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 2288, "Invalid number of output tokens");
+            _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 2644, "Invalid number of output tokens");
         }
 
         mod.impl.logDbg("%s: output embedding shape [%d, %d, %d]\n", .{ func, @as(c_int, @intCast(embeddings.?.ne[0])), @as(c_int, @intCast(embeddings.?.ne[1])), @as(c_int, @intCast(embeddings.?.ne[2])) });
@@ -1995,7 +2075,7 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
         if (out_batch_embd.items.len != 0) {
             if (out_batch_embd.items.len != @as(usize, @intCast(llama.impl.llama_c.ggml_nelements(embeddings)))) {
                 mod.impl.logErr("%s: output buffer has %zu elements but expected %zu\n", .{ func, out_batch_embd.items.len, @as(usize, @intCast(llama.impl.llama_c.ggml_nelements(embeddings))) });
-                _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 2300, "Output buffer size mismatch");
+                _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 2656, "Output buffer size mismatch");
             }
             llama.impl.llama_c.ggml_backend_tensor_get(embeddings, out_batch_embd.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(embeddings));
         } else {
@@ -2007,9 +2087,27 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
     // for audio gen models
     //
 
+    // `PROJECTOR_TYPE_FISH_S2_SPKENC` with out_codes (mtmd-subcontext.cpp:2690 @171527522)
+    if (ctx.projType() == .fish_s2_spkenc and params.out_codes != null) {
+        _ = try readRefCodes(gf, params.out_codes.?);
+        return true;
+    }
+
+    // `PROJECTOR_TYPE_QWEN3TTS_GEN` TOKENIZE: the reference codes and their talker input rows (mtmd-subcontext.cpp:2695 @171527522)
+    if (ctx.projType() == .qwen3tts_gen and params.gen_process == .tokenize) {
+        mod.impl.ggmlAssert(params.out_codes != null and params.out_code_embd != null, "mtmd-subcontext.cpp", 2696, "params->out_codes && params->out_code_embd");
+        const n_frames = try readRefCodes(gf, params.out_codes.?);
+
+        const rows = llama.impl.llama_c.ggml_graph_get_tensor(gf, "out_ref_rows");
+        mod.impl.ggmlAssert(rows != null and rows.*.type == llama.impl.llama_c.GGML_TYPE_F32 and @as(usize, @intCast(rows.*.ne[1])) == n_frames, "mtmd-subcontext.cpp", 2700, "rows && rows->type == GGML_TYPE_F32 && (size_t) rows->ne[1] == n_frames");
+        try params.out_code_embd.?.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(rows)));
+        llama.impl.llama_c.ggml_backend_tensor_get(rows, params.out_code_embd.?.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(rows));
+        return true;
+    }
+
     // chatterbox's stages, each returns here: `MTMD_SUBCTX_GEN_PROCESS_TOKENIZE`,
     // `MTMD_SUBCTX_GEN_PROCESS_TTS_VOCODE`, `MTMD_SUBCTX_GEN_PROCESS_TTS`
-    // (mtmd-subcontext.cpp:2312, 2374, 2382 @b1b770d90)
+    // (mtmd-subcontext.cpp:2706, 2768, 2776 @171527522)
     if (ctx.projType() == .chatterbox and params.gen_process == .tokenize) return mod.models.chatterbox_gen.encodeTokenizeOut(ctx, params, gf);
     if (ctx.projType() == .chatterbox and params.gen_process == .tts_vocode) return mod.models.chatterbox_gen.encodeVocodeOut(params, gf);
     if (ctx.projType() == .chatterbox and params.gen_process == .tts) return mod.models.chatterbox_gen.encodeTtsOut(ctx, params, gf);
@@ -2032,7 +2130,7 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
     if (params.out_is_eos) |out_is_eos| {
         const eos = llama.impl.llama_c.ggml_graph_get_tensor(gf, "out_eos_score");
         if (eos != null) {
-            mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nelements(eos) == 1, "mtmd-subcontext.cpp", 2536, "ggml_nelements(eos) == 1");
+            mod.impl.ggmlAssert(llama.impl.llama_c.ggml_nelements(eos) == 1, "mtmd-subcontext.cpp", 2930, "ggml_nelements(eos) == 1");
             var score: f32 = 0.0;
             llama.impl.llama_c.ggml_backend_tensor_get(eos, &score, 0, @sizeOf(f32));
             out_is_eos.* = score > hparams.gen_eos_threshold;
@@ -2040,7 +2138,7 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
     }
     if (params.out_audio) |out_audio| {
         const audio = llama.impl.llama_c.ggml_graph_get_tensor(gf, "out_audio");
-        if (audio == null) _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 2545, "out_audio requested but graph has no \"out_audio\" tensor");
+        if (audio == null) _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 2939, "out_audio requested but graph has no \"out_audio\" tensor");
         try out_audio.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(audio)));
         llama.impl.llama_c.ggml_backend_tensor_get(audio, out_audio.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(audio));
 
@@ -2050,8 +2148,10 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
             try mod.models.soprano.decodeSpectrum(model, spectrum, out_audio);
         }
 
-        // drop the tail audio that comes from the code-0 rear padding, drama3 has no padding
-        if (model.proj_type != .drama3_gen) {
+        // drop the tail audio that comes from the code-0 rear padding, drama3, fish_s2, yue2 and minimax_music3 have no padding
+        if (model.proj_type != .drama3_gen and model.proj_type != .fish_s2_gen and model.proj_type != .yue2_gen and
+            model.proj_type != .minimax_music3_gen)
+        {
             const n_codes: i64 = if (params.codes != null) mod.graph.ne(model.gen_code_head_w, 2) + 1 else 0;
             const n_frames_w: i64 = hparams.wav_tfm_swa;
             const n_frames: i64 = if (params.codes) |cd| @divTrunc(@as(i64, @intCast(cd.items.len)), n_codes) else n_frames_w;
@@ -2061,7 +2161,7 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
             }
         }
     }
-    if (params.enc_state != null and (model.proj_type == .lfm3a or model.proj_type == .gemma4a)) {
+    if (params.enc_state != null and (model.proj_type == .lfm3a or model.proj_type == .gemma4a or model.proj_type == .vibevoice_asr or model.proj_type == .moshi)) {
         const state_slots = params.enc_state.?.slots.items;
         const slots = try mod.models.dispatch.encStateSlots(hparams, model);
         defer mod.models.dispatch.freeSlots(slots);
@@ -2069,21 +2169,21 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
             var nb: [256]u8 = undefined;
             _ = stdlib.libc.snprintf(&nb, nb.len, "state_out_%s", slot.name.ptr);
             const t = llama.impl.llama_c.ggml_graph_get_tensor(gf, @ptrCast(&nb));
-            mod.impl.ggmlAssert(t != null, "mtmd-subcontext.cpp", 2572, "t != nullptr");
+            mod.impl.ggmlAssert(t != null, "mtmd-subcontext.cpp", 2968, "t != nullptr");
             try copyGenStateOut(t, state_slots[i]);
         }
     } else if (params.enc_state != null and model.proj_type == .nemotron_transcribe) {
         const es = params.enc_state.?;
         const chunk = llama.impl.llama_c.ggml_graph_get_tensor(gf, "spk_chunk");
         const preds = llama.impl.llama_c.ggml_graph_get_tensor(gf, "spk_preds");
-        mod.impl.ggmlAssert(chunk != null and preds != null, "mtmd-subcontext.cpp", 2579, "chunk != nullptr && preds != nullptr");
+        mod.impl.ggmlAssert(chunk != null and preds != null, "mtmd-subcontext.cpp", 2975, "chunk != nullptr && preds != nullptr");
         try es.spk_chunk.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(chunk)));
         try es.spk_preds.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(preds)));
         llama.impl.llama_c.ggml_backend_tensor_get(chunk, es.spk_chunk.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(chunk));
         llama.impl.llama_c.ggml_backend_tensor_get(preds, es.spk_preds.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(preds));
     } else if (params.enc_state) |es| {
         const tail = llama.impl.llama_c.ggml_graph_get_tensor(gf, "out_stem_tail");
-        mod.impl.ggmlAssert(tail != null, "mtmd-subcontext.cpp", 2587, "tail != nullptr");
+        mod.impl.ggmlAssert(tail != null, "mtmd-subcontext.cpp", 2983, "tail != nullptr");
         try es.stem_tail.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(tail)));
         llama.impl.llama_c.ggml_backend_tensor_get(tail, es.stem_tail.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(tail));
 
@@ -2106,8 +2206,8 @@ pub fn encode(ctx: *Ctx, params: *EncodeParams) Error!bool {
             var nb: [256]u8 = undefined;
             _ = stdlib.libc.snprintf(&nb, nb.len, "state_out_%s", slot.name.ptr);
             const t = llama.impl.llama_c.ggml_graph_get_tensor(gf, @ptrCast(&nb));
-            if (t == null) _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 2608, "graph has no \"state_out_%s\" tensor", slot.name.ptr);
-            mod.impl.ggmlAssert(i < state_slots.len, "mtmd-subcontext.cpp", 2610, "i < slots.size()");
+            if (t == null) _ = llama.impl.llama_c.ggml_abort("mtmd-subcontext.cpp", 3004, "graph has no \"state_out_%s\" tensor", slot.name.ptr);
+            mod.impl.ggmlAssert(i < state_slots.len, "mtmd-subcontext.cpp", 3006, "i < slots.size()");
             try copyGenStateOut(t, state_slots[i]);
             i += 1;
         }

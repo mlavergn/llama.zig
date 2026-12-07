@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/concat.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/concat.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/concat.cuh` at v1.1.0 (`171527522`). The
 //! kernels, `concat_cont` and `concat_non_cont`, stay CUDA.
 //!
 //! # Launches
@@ -13,7 +13,7 @@
 //! one use `<<<>>>`. That asymmetry is upstream's and is kept.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_CONCAT_BLOCK_SIZE` (concat.cuh:3 @b1b770d90).
+/// Ports `CUDA_CONCAT_BLOCK_SIZE` (concat.cuh:3 @171527522).
 const block_size = 256;
 
 /// A `dim3` member from an `int64_t`: C++ converts modulo 2^32.
@@ -21,7 +21,7 @@ fn dimOf(v: i64) u32 {
     return @truncate(@as(u64, @bitCast(v)));
 }
 
-/// Ports `concat_cont_cuda` (concat.cu:56 @b1b770d90).
+/// Ports `concat_cont_cuda` (concat.cu:56 @171527522).
 fn concatContCuda(comptime T: type, x: ?*const anyopaque, y: ?*const anyopaque, dst: ?*anyopaque, ne00: i64, ne01: i64, ne02: i64, ne0: i64, ne1: i64, ne2: i64, dim: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const n: i64 = ne0 * ne1 * ne2;
     const num_blocks: c_int = @truncate(@divTrunc(n + block_size - 1, block_size));
@@ -51,7 +51,7 @@ fn plane(comptime T: type, p: ?*const anyopaque, j3: i64, nb3: usize) usize {
     return @intFromPtr(p) +% elems *% @sizeOf(T);
 }
 
-/// Ports `concat_cuda` (concat.cu:143 @b1b770d90) with its
+/// Ports `concat_cuda` (concat.cu:143 @171527522) with its
 /// `launch_kernel` lambda.
 fn concatCuda(comptime T: type, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, dim: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (dim != 3 and ggml.types.ggml_is_contiguous_to_3(src0) and ggml.types.ggml_is_contiguous_to_3(src1)) {
@@ -105,7 +105,7 @@ fn concatCuda(comptime T: type, src0: *const ggml.impl.ggml_c.ggml_tensor, src1:
     }
 }
 
-/// Ports `ggml_cuda_op_concat` (concat.cu:196 @b1b770d90).
+/// Ports `ggml_cuda_op_concat` (concat.cu:196 @171527522).
 pub fn opConcat(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

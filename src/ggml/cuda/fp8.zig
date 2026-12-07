@@ -5,14 +5,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/fp8.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/fp8.cuh` at v1.0.0 (`b1b770d90`), new in
+//! `llama.cpp/ggml/src/ggml-cuda/fp8.cuh` at v1.1.0 (`171527522`), new in
 //! that release (#28413), the host half. The kernels, `fp8_amax_partials`,
 //! `fp8_amax_final` and `quantize_fp8_e4m3`, stay CUDA. The arm compiled is
 //! the CUDA one (`CUDART_VERSION >= 11080`); the HIP/MUSA stub that returns
 //! false is not.
 
 const ggml = @import("../module.zig");
-/// Ports `fp8_abs_src` (fp8.cu:5 @b1b770d90), passed to `fp8_amax_partials`
+/// Ports `fp8_abs_src` (fp8.cu:5 @171527522), passed to `fp8_amax_partials`
 /// by value: the source and its shape and strides, in elements.
 const AbsSrc = extern struct {
     x: ?*const f32,
@@ -24,7 +24,7 @@ const AbsSrc = extern struct {
     s3: i64,
 };
 
-/// Ports `fp8_set_batch` (fp8.cu:74 @b1b770d90).
+/// Ports `fp8_set_batch` (fp8.cu:74 @171527522).
 fn setBatch(desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t, count: i32, stride: i64) void {
     var n = count;
     var s = stride;
@@ -32,7 +32,7 @@ fn setBatch(desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t, count: i32, st
     ggml.cuda.common.cublasCheck(ggml.cuda.common.cuda_c.cublasLtMatrixLayoutSetAttribute(desc, ggml.cuda.common.cuda_c.CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET, &s, @sizeOf(i64)), "cublasLtMatrixLayoutSetAttribute(desc, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET, &stride, sizeof(stride))", @src());
 }
 
-/// Ports `fp8_destroy_matmul` (fp8.cu:79 @b1b770d90).
+/// Ports `fp8_destroy_matmul` (fp8.cu:79 @171527522).
 fn destroyMatmul(op_desc: ggml.cuda.common.cuda_c.cublasLtMatmulDesc_t, a_desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t, b_desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t, d_desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t) void {
     ggml.cuda.common.cublasCheck(ggml.cuda.common.cuda_c.cublasLtMatrixLayoutDestroy(d_desc), "cublasLtMatrixLayoutDestroy(d_desc)", @src());
     ggml.cuda.common.cublasCheck(ggml.cuda.common.cuda_c.cublasLtMatrixLayoutDestroy(b_desc), "cublasLtMatrixLayoutDestroy(b_desc)", @src());
@@ -44,7 +44,7 @@ fn u32Of(x: i64) u32 {
     return @truncate(@as(u64, @bitCast(x)));
 }
 
-/// Ports `ggml_cuda_mul_mat_fp8` (fp8.cu:88 @b1b770d90): false, having done
+/// Ports `ggml_cuda_mul_mat_fp8` (fp8.cu:88 @171527522): false, having done
 /// nothing, where the hardware, the types or the layout do not fit, or
 /// cuBLASLt offers no algorithm. `weight_scale` (one `F32`) is the
 /// per-tensor weight scale a fused `MUL` applies.

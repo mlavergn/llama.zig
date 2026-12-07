@@ -20,6 +20,7 @@
 #define PEG_REC_NO_RENAME
 #include "peg_rec.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -298,16 +299,46 @@ struct interp {
                 if (exec) put(self, pb.gbnf(get(a), g));
                 break;
             }
-            case PEG_AC: {
+            case PEG_THROUGH: {
                 uint32_t a = r.u32();
-                auto v = r.strs();
-                if (exec) put(self, pb.ac(get(a), v));
+                uint32_t k = r.u32();
+                std::vector<std::pair<uint32_t, uint32_t>> bs(k);
+                for (auto & [d, rest] : bs) {
+                    d = r.u32();
+                    rest = r.u32();
+                }
+                bool opt = r.u8();
+                if (!exec) break;
+                std::vector<common_peg_until_branch> branches;
+                for (const auto & [d, rest] : bs) {
+                    branches.push_back(common_peg_until_branch{ get(d).id(), rest == PEG_NO_SLOT ? COMMON_PEG_INVALID_PARSER_ID : get(rest).id() });
+                }
+                put(self, pb.through(get(a), branches, opt));
                 break;
             }
-            case PEG_AC_ONE: {
+            case PEG_THROUGH_ONE: {
+                uint32_t a = r.u32(), d = r.u32();
+                if (exec) put(self, pb.through(get(a), get(d)));
+                break;
+            }
+            case PEG_THROUGH_LIT: {
                 uint32_t a = r.u32();
                 auto d = r.str();
-                if (exec) put(self, pb.ac(get(a), d));
+                if (exec) put(self, pb.through(get(a), d));
+                break;
+            }
+            case PEG_UNTIL_P: unary([&](const common_peg_parser & p) { return pb.until(p); }); break;
+            case PEG_TRIGGER_RULE_SR: {
+                auto name = r.str();
+                uint32_t a = r.u32(), b = r.u32();
+                if (exec) put(self, pb.trigger_rule(name, get(a), get(b)));
+                break;
+            }
+            case PEG_TOKEN: { auto s = r.str(); nullary([&] { return pb.token(s); }); break; }
+            case PEG_TOKEN_SET: {
+                auto v = r.strs();
+                bool neg = r.u8();
+                nullary([&] { return pb.token(v, neg); });
                 break;
             }
             case PEG_OP_PLUS: case PEG_OP_SHL: case PEG_OP_OR: case PEG_OP_PLUS_ASSIGN: case PEG_OP_OR_ASSIGN: {
@@ -383,7 +414,10 @@ struct interp {
                 auto ck = r.str(), gk = r.str();
                 auto order = r.strs();
                 bool oai = r.u8();
-                if (exec) put(self, pb.standard_json_tools(ss, se, common_json::parse(tools), par, force, nk, ak, aw, fik, ck, gk, order, oai));
+                common_chat_tool_choice tc;
+                tc.mode    = (common_chat_tool_choice_mode) r.u8();
+                tc.allowed = r.strs();
+                if (exec) put(self, pb.standard_json_tools(ss, se, common_json::parse(tools), par, force, nk, ak, aw, fik, ck, gk, order, oai, tc));
                 break;
             }
             case PEG_STD_CONSTRUCTED_TOOLS: {
@@ -401,8 +435,8 @@ struct interp {
             }
             case PEG_PY_STYLE_TOOLS: {
                 auto tools = r.str();
-                bool par = r.u8(), lit = r.u8();
-                if (exec) put(self, pb.python_style_tool_calls(common_json::parse(tools), par, lit));
+                bool par = r.u8(), lit = r.u8(), undeclared = r.u8();
+                if (exec) put(self, pb.python_style_tool_calls(common_json::parse(tools), par, lit, undeclared));
                 break;
             }
             case PEG_SET_ROOT: {
@@ -416,12 +450,29 @@ struct interp {
     }
 };
 
+// The special tokens a description opens with (PEG_TOKENS), if any.
+common_peg_tokens tokens_from(reader & r, const uint8_t * end) {
+    common_peg_tokens t;
+    if (r.p >= end || *r.p != PEG_TOKENS) return t;
+    r.u8();
+    for (uint32_t i = 0, k = r.u32(); i < k; i++) {
+        auto text = r.str();
+        t.ids.emplace(text, r.i32());
+    }
+    for (uint32_t i = 0, k = r.u32(); i < k; i++) {
+        llama_token id = r.i32();
+        auto text = r.str();
+        t.tokens.emplace(id, common_peg_token{ text, (llama_token_attr) r.i32() });
+    }
+    return t;
+}
+
 // Every call of a description, through upstream's builder, then built.
 common_peg_arena build_from(const std::string & ops) {
-    common_chat_peg_builder pb;
-    interp it(pb);
     reader r { (const uint8_t *) ops.data() };
     const uint8_t * end = r.p + ops.size();
+    common_chat_peg_builder pb(tokens_from(r, end));
+    interp it(pb);
     while (r.p < end) it.step(r, true);
     return pb.build();
 }
@@ -457,8 +508,9 @@ std::string grammar(const common_peg_arena & a, bool lazy) {
 }
 
 // One parse and everything read off it.
-void parse_records(const common_peg_arena & arena, const std::string & input, common_peg_parse_flags flags, const std::string & tag, writer & w) {
-    common_peg_parse_context ctx(input, flags);
+void parse_records(const common_peg_arena & arena, const std::string & input, const std::vector<llama_token> & tokens,
+                   common_peg_parse_flags flags, const std::string & tag, writer & w) {
+    common_peg_parse_context ctx(input, tokens, flags);
     common_peg_parse_result result;
     try {
         result = arena.parse(ctx);
@@ -494,11 +546,21 @@ void run_case(reader & r, writer & w) {
     const uint8_t kind = r.u8();
     const std::string text = r.str();
     const uint32_t n_inputs = r.u32();
-    std::vector<std::pair<std::string, uint8_t>> inputs;
+    struct input_rec {
+        std::string              text;
+        uint8_t                  modes;
+        std::vector<llama_token> tokens;  // with mode 32: one per byte
+    };
+    std::vector<input_rec> inputs;
     for (uint32_t i = 0; i < n_inputs; i++) {
-        auto s = r.str();
-        uint8_t modes = r.u8();
-        inputs.emplace_back(s, modes);
+        input_rec in;
+        in.text  = r.str();
+        in.modes = r.u8();
+        if (in.modes & 32) {
+            in.tokens.resize(r.u32());
+            for (auto & t : in.tokens) t = r.i32();
+        }
+        inputs.push_back(std::move(in));
     }
 
     writer cw;
@@ -517,22 +579,23 @@ void run_case(reader & r, writer & w) {
         cw.rec("S:" + guard([&] { return harness_peg_save(a); }));
         cw.rec("G:" + guard([&] { return grammar(a, false); }));
         cw.rec("L:" + guard([&] { return grammar(a, true); }));
-        for (const auto & [input, modes] : inputs) {
+        for (const auto & [input, modes, tokens] : inputs) {
             cw.rec("I:" + input);
-            if (modes & 1) parse_records(a, input, COMMON_PEG_PARSE_FLAG_NONE, "P0:", cw);
-            if (modes & 2) parse_records(a, input, COMMON_PEG_PARSE_FLAG_LENIENT, "P1:", cw);
-            if (modes & 2) parse_records(a, input, COMMON_PEG_PARSE_FLAG_LENIENT | COMMON_PEG_PARSE_FLAG_COMPLETE, "P2:", cw);
+            if (modes & 1) parse_records(a, input, tokens, COMMON_PEG_PARSE_FLAG_NONE, "P0:", cw);
+            if (modes & 2) parse_records(a, input, tokens, COMMON_PEG_PARSE_FLAG_LENIENT, "P1:", cw);
+            if (modes & 2) parse_records(a, input, tokens, COMMON_PEG_PARSE_FLAG_LENIENT | COMMON_PEG_PARSE_FLAG_COMPLETE, "P2:", cw);
             if (modes & 4) {
                 size_t stride = input.size() <= 160 ? 1 : input.size() / 120;
                 for (size_t k = 0; k < input.size(); k += stride) {
-                    parse_records(a, input.substr(0, k), COMMON_PEG_PARSE_FLAG_LENIENT, "Q" + std::to_string(k) + ":", cw);
+                    std::vector<llama_token> prefix(tokens.begin(), tokens.begin() + std::min(k, tokens.size()));
+                    parse_records(a, input.substr(0, k), prefix, COMMON_PEG_PARSE_FLAG_LENIENT, "Q" + std::to_string(k) + ":", cw);
                 }
             }
             if (modes & 8) {
                 cap.begin();
                 std::string res;
                 try {
-                    common_peg_parse_context ctx(input, COMMON_PEG_PARSE_FLAG_LENIENT | COMMON_PEG_PARSE_FLAG_DEBUG);
+                    common_peg_parse_context ctx(input, tokens, COMMON_PEG_PARSE_FLAG_LENIENT | COMMON_PEG_PARSE_FLAG_DEBUG);
                     res = result_text(a.parse(ctx));
                 } catch (...) {
                     res = "E:" + err(std::current_exception());
@@ -598,7 +661,9 @@ extern "C" uint8_t * ref_peg_upstream(size_t * out_len) {
         } catch (...) {
             replay = "E:" + err(std::current_exception());
         }
-        if (replay != c.saved && mismatch.empty()) mismatch = "case " + std::to_string(i) + ": " + replay.substr(0, 200) + " vs " + c.saved.substr(0, 200);
+        // a builder the test made itself and never built (it threw first): the replay must throw
+        const bool unbuilt = c.saved.empty() && replay.rfind("E:", 0) == 0;
+        if (replay != c.saved && !unbuilt && mismatch.empty()) mismatch = "case " + std::to_string(i) + ": " + replay.substr(0, 200) + " vs " + c.saved.substr(0, 200);
     }
     w.rec(mismatch);
     w.u32((uint32_t) g_peg_rec.cases.size());

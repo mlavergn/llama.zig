@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! The C places `unary` and `glu` between `win_unpart` and `get_rel_pos`; those
@@ -25,7 +25,7 @@
 const std = @import("std");
 const ggml = @import("../../module.zig");
 
-/// Ports `ggml_compute_forward_win_part_f32` (ops.cpp:10121 @b1b770d90).
+/// Ports `ggml_compute_forward_win_part_f32` (ops.cpp:10388 @171527522).
 fn winPartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     _ = params;
 
@@ -74,7 +74,7 @@ fn winPartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_compute_forward_win_part` (ops.cpp:10164 @b1b770d90).
+/// Ports `ggml_compute_forward_win_part` (ops.cpp:10431 @171527522).
 pub fn ggml_compute_forward_win_part(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -84,7 +84,7 @@ pub fn ggml_compute_forward_win_part(params: *const ggml.cpu.defs.ComputeParams,
     }
 }
 
-/// Ports `ggml_compute_forward_win_unpart_f32` (ops.cpp:10184 @b1b770d90).
+/// Ports `ggml_compute_forward_win_unpart_f32` (ops.cpp:10451 @171527522).
 fn winUnpartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     _ = params;
 
@@ -129,7 +129,7 @@ fn winUnpartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
     }
 }
 
-/// Ports `ggml_compute_forward_win_unpart` (ops.cpp:10225 @b1b770d90).
+/// Ports `ggml_compute_forward_win_unpart` (ops.cpp:10492 @171527522).
 pub fn ggml_compute_forward_win_unpart(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -139,7 +139,7 @@ pub fn ggml_compute_forward_win_unpart(params: *const ggml.cpu.defs.ComputeParam
     }
 }
 
-/// Ports `ggml_compute_forward_get_rel_pos_f16` (ops.cpp:10393 @b1b770d90).
+/// Ports `ggml_compute_forward_get_rel_pos_f16` (ops.cpp:10660 @171527522).
 ///
 /// A pure copy of 16-bit elements, which is why the dispatcher sends `BF16`
 /// here too: the bits move unchanged whatever they encode.
@@ -170,7 +170,7 @@ fn getRelPosF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
     }
 }
 
-/// Ports `ggml_compute_forward_get_rel_pos` (ops.cpp:10419 @b1b770d90).
+/// Ports `ggml_compute_forward_get_rel_pos` (ops.cpp:10686 @171527522).
 pub fn ggml_compute_forward_get_rel_pos(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -180,7 +180,7 @@ pub fn ggml_compute_forward_get_rel_pos(params: *const ggml.cpu.defs.ComputePara
     }
 }
 
-/// Ports `ggml_compute_forward_add_rel_pos_f32` (ops.cpp:10440 @b1b770d90).
+/// Ports `ggml_compute_forward_add_rel_pos_f32` (ops.cpp:10707 @171527522).
 fn addRelPosF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -247,7 +247,7 @@ fn addRelPosF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
     }
 }
 
-/// Ports `ggml_compute_forward_add_rel_pos` (ops.cpp:10501 @b1b770d90).
+/// Ports `ggml_compute_forward_add_rel_pos` (ops.cpp:10768 @171527522).
 pub fn ggml_compute_forward_add_rel_pos(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

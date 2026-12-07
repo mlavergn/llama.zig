@@ -5,19 +5,19 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/topk-moe.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/topk-moe.cuh` at v1.0.0 (`b1b770d90`), the
+//! `llama.cpp/ggml/src/ggml-cuda/topk-moe.cuh` at v1.1.0 (`171527522`), the
 //! host half. The kernel, `topk_moe_cuda`, stays CUDA.
 
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `TOPK_MOE_ROWS_PER_BLOCK` (topk-moe.cuh:7 @b1b770d90): rows that one
+/// Ports `TOPK_MOE_ROWS_PER_BLOCK` (topk-moe.cuh:7 @171527522): rows that one
 /// CUDA block handles. `fusion.zig`'s memory-range check reads it too: one
 /// block reads all its logits before it writes, so up to this many rows the
 /// logits may alias the outputs.
 pub const rows_per_block = 8;
 
-/// Ports `ggml_cuda_topk_moe_args` (topk-moe.cuh:9 @b1b770d90).
+/// Ports `ggml_cuda_topk_moe_args` (topk-moe.cuh:9 @171527522).
 pub const Args = struct {
     sigmoid: bool = false,
     sqrt_softplus: bool = false,
@@ -31,7 +31,7 @@ pub const Args = struct {
     n_group_used: c_int = 0,
 };
 
-/// Ports `topk_moe_config` (topk-moe.cu:9 @b1b770d90); passed to the kernel
+/// Ports `topk_moe_config` (topk-moe.cu:9 @171527522); passed to the kernel
 /// by value: four `bool`s and two `int`s, 12 bytes in all.
 const Config = extern struct {
     use_sigmoid: bool,
@@ -42,12 +42,14 @@ const Config = extern struct {
     n_group_used: c_int,
 };
 
-/// Ports `launch_topk_moe_cuda` (topk-moe.cu:344 @b1b770d90).
+/// Ports `launch_topk_moe_cuda` (topk-moe.cu:359 @171527522). The block is
+/// one warp of the device's physical width per row.
 fn launchTopkMoe(comptime has_bias: bool, ctx: *ggml.cuda.common.Context, logits: ?*const f32, weights: ?*f32, ids: ?*i32, bias: ?*f32, n_rows: c_int, n_expert: c_int, n_expert_used: c_int, clamp_val: f32, scale_val: f32, config: Config) void {
     ggml.impl.assert(!(config.with_norm and config.delayed_softmax), "!(config.with_norm && config.delayed_softmax) && \"delayed softmax is not supported with weight normalization\"");
+    const warp_size: c_int = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].warp_size;
     const p: ggml.cuda.kernels.LaunchParams = .{
         .grid = .{ .x = @bitCast(@divTrunc(n_rows + rows_per_block - 1, rows_per_block)) },
-        .block = .{ .x = ggml.cuda.common.warp_size, .y = rows_per_block },
+        .block = .{ .x = @bitCast(warp_size), .y = rows_per_block },
         .stream = ctx.stream(),
     };
     const args = .{ logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config };
@@ -61,7 +63,7 @@ fn launchTopkMoe(comptime has_bias: bool, ctx: *ggml.cuda.common.Context, logits
     }
 }
 
-/// Ports `ggml_cuda_op_topk_moe` (topk-moe.cu:425 @b1b770d90).
+/// Ports `ggml_cuda_op_topk_moe` (topk-moe.cu:437 @171527522).
 pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c.ggml_tensor, weights: *ggml.impl.ggml_c.ggml_tensor, ids: *ggml.impl.ggml_c.ggml_tensor, clamp: ?*const ggml.impl.ggml_c.ggml_tensor, scale: ?*const ggml.impl.ggml_c.ggml_tensor, bias: ?*const ggml.impl.ggml_c.ggml_tensor, args: *const Args) void {
     ggml.impl.assert(logits.type == ggml.impl.ggml_c.GGML_TYPE_F32, "logits->type == GGML_TYPE_F32");
     ggml.impl.assert(weights.type == ggml.impl.ggml_c.GGML_TYPE_F32, "weights->type == GGML_TYPE_F32");
@@ -102,7 +104,7 @@ pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_cuda_should_use_topk_moe` (topk-moe.cu:475 @b1b770d90).
+/// Ports `ggml_cuda_should_use_topk_moe` (topk-moe.cu:487 @171527522).
 pub fn shouldUseTopkMoe(gating_op: *const ggml.impl.ggml_c.ggml_tensor, weights: *const ggml.impl.ggml_c.ggml_tensor, logits: *const ggml.impl.ggml_c.ggml_tensor, ids: *const ggml.impl.ggml_c.ggml_tensor) bool {
     // must match an instantiation of launch_topk_moe_cuda: a power of 2 up
     // to 512, or one of the non-power-of-2 expert counts of supported models

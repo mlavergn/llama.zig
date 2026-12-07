@@ -2,11 +2,11 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/argmax.cu` at v1.0.0
-//! (`b1b770d90`). The kernel, `argmax_f32`, stays CUDA.
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/argmax.cu` at v1.1.0
+//! (`171527522`). The kernel, `argmax_f32`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `ggml_cuda_argmax` (argmax.cu:69 @b1b770d90), which launches with
+/// Ports `ggml_cuda_argmax` (argmax.cu:69 @171527522), which launches with
 /// `<<<>>>`.
 pub fn opArgmax(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);

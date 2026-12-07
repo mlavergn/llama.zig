@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-blas/ggml-blas.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-blas/ggml-blas.cpp` at v1.1.0
+//! (`171527522`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # Accelerate only
@@ -61,7 +61,7 @@ const cblas_sgemm = @extern(*const fn (
     ldc: c_long,
 ) callconv(.c) void, .{ .name = "cblas_sgemm$NEWLAPACK$ILP64" });
 
-/// Ports `struct ggml_backend_blas_context` (ggml-blas.cpp:22 @b1b770d90).
+/// Ports `struct ggml_backend_blas_context` (ggml-blas.cpp:22 @171527522).
 ///
 /// `tasks` is not kept here: the C++ empties its vector after every
 /// multiply, so the port holds the spawned threads for the length of one
@@ -81,7 +81,7 @@ fn convertRows(to_float: mod.impl.ggml_c.ggml_to_float_t, x: [*]const u8, nb01: 
     }
 }
 
-/// Ports `ggml_backend_blas_mul_mat` (ggml-blas.cpp:31 @b1b770d90).
+/// Ports `ggml_backend_blas_mul_mat` (ggml-blas.cpp:31 @171527522).
 fn mulMat(ctx: *Context, dst: *mod.impl.ggml_c.ggml_tensor) void {
     const src0 = mod.impl.one(mod.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = mod.impl.one(mod.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -202,7 +202,7 @@ fn mulMat(ctx: *Context, dst: *mod.impl.ggml_c.ggml_tensor) void {
     }
 }
 
-/// Ports `ggml_backend_blas_out_prod` (ggml-blas.cpp:151 @b1b770d90).
+/// Ports `ggml_backend_blas_out_prod` (ggml-blas.cpp:151 @171527522).
 fn outProd(ctx: *Context, dst: *mod.impl.ggml_c.ggml_tensor) void {
     _ = ctx;
     const src0 = mod.impl.one(mod.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -249,13 +249,13 @@ fn outProd(ctx: *Context, dst: *mod.impl.ggml_c.ggml_tensor) void {
 // -----------------------------------------------------------------------------
 // The backend
 
-/// Ports `ggml_backend_blas_get_name` (ggml-blas.cpp:214 @b1b770d90).
+/// Ports `ggml_backend_blas_get_name` (ggml-blas.cpp:214 @171527522).
 fn getName(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) [*c]const u8 {
     _ = backend;
     return "BLAS";
 }
 
-/// Ports `ggml_backend_blas_free` (ggml-blas.cpp:220 @b1b770d90).
+/// Ports `ggml_backend_blas_free` (ggml-blas.cpp:220 @171527522).
 fn backendFree(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) void {
     const b = mod.impl.one(mod.impl.ggml_c.struct_ggml_backend, backend);
     const ctx: *Context = @ptrCast(@alignCast(b.context.?));
@@ -264,7 +264,7 @@ fn backendFree(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) void {
     std.heap.c_allocator.destroy(b);
 }
 
-/// Ports `ggml_backend_blas_graph_compute` (ggml-blas.cpp:226 @b1b770d90).
+/// Ports `ggml_backend_blas_graph_compute` (ggml-blas.cpp:226 @171527522).
 fn graphCompute(backend: mod.impl.ggml_c.ggml_backend_t, cgraph: *mod.impl.CGraph) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
     const ctx: *Context = @ptrCast(@alignCast(mod.impl.one(mod.impl.ggml_c.struct_ggml_backend, backend).context.?));
 
@@ -285,7 +285,7 @@ fn graphCompute(backend: mod.impl.ggml_c.ggml_backend_t, cgraph: *mod.impl.CGrap
     return mod.impl.ggml_c.GGML_STATUS_SUCCESS;
 }
 
-/// Ports `blas_backend_i` (ggml-blas.cpp:262 @b1b770d90).
+/// Ports `blas_backend_i` (ggml-blas.cpp:262 @171527522).
 const backend_i = mod.impl.ggml_c.struct_ggml_backend_i{
     .get_name = getName,
     .free = backendFree,
@@ -305,14 +305,14 @@ const backend_i = mod.impl.ggml_c.struct_ggml_backend_i{
     .graph_optimize = null,
 };
 
-/// Ports `ggml_backend_blas_guid` (ggml-blas.cpp:281 @b1b770d90).
+/// Ports `ggml_backend_blas_guid` (ggml-blas.cpp:281 @171527522).
 var blas_guid: mod.impl.ggml_c.ggml_guid = .{ 0x12, 0xa8, 0xae, 0xf4, 0xc0, 0x1e, 0x61, 0x97, 0x8f, 0xeb, 0x33, 0x04, 0xa1, 0x33, 0x51, 0x2d };
 
 fn guid() mod.impl.ggml_c.ggml_guid_t {
     return &blas_guid;
 }
 
-/// Ports `ggml_backend_blas_init` (ggml-blas.cpp:286 @b1b770d90).
+/// Ports `ggml_backend_blas_init` (ggml-blas.cpp:286 @171527522).
 ///
 /// Return: a new BLAS backend, owned by the caller and freed with
 /// `ggml_backend_free`; null if allocation failed, where the C++'s `new`
@@ -334,12 +334,12 @@ pub fn ggml_backend_blas_init() callconv(.c) mod.impl.ggml_c.ggml_backend_t {
     return backend;
 }
 
-/// Ports `ggml_backend_is_blas` (ggml-blas.cpp:309 @b1b770d90).
+/// Ports `ggml_backend_is_blas` (ggml-blas.cpp:309 @171527522).
 pub fn ggml_backend_is_blas(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) bool {
     return backend != null and mod.impl.ggml_c.ggml_guid_matches(mod.impl.one(mod.impl.ggml_c.struct_ggml_backend, backend).guid, guid());
 }
 
-/// Ports `ggml_backend_blas_set_n_threads` (ggml-blas.cpp:313 @b1b770d90).
+/// Ports `ggml_backend_blas_set_n_threads` (ggml-blas.cpp:313 @171527522).
 pub fn ggml_backend_blas_set_n_threads(backend_blas: mod.impl.ggml_c.ggml_backend_t, n_threads: c_int) callconv(.c) void {
     mod.impl.assert(ggml_backend_is_blas(backend_blas), "ggml_backend_is_blas(backend_blas)");
 
@@ -350,21 +350,21 @@ pub fn ggml_backend_blas_set_n_threads(backend_blas: mod.impl.ggml_c.ggml_backen
 // -----------------------------------------------------------------------------
 // The device
 
-/// Ports `ggml_backend_blas_device_get_name` (ggml-blas.cpp:322 @b1b770d90).
+/// Ports `ggml_backend_blas_device_get_name` (ggml-blas.cpp:322 @171527522).
 fn deviceGetName(dev: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     _ = dev;
     return "BLAS";
 }
 
 /// Ports `ggml_backend_blas_device_get_description` (ggml-blas.cpp:328
-/// @b1b770d90): the `GGML_BLAS_USE_ACCELERATE` arm. v0.6.0's new
+/// @171527522): the `GGML_BLAS_USE_ACCELERATE` arm. v0.6.0's new
 /// `GGML_BLAS_USE_AOCL` arm (`AOCL-BLAS`) is a vendor library's and not built.
 fn deviceGetDescription(dev: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     _ = dev;
     return "Accelerate";
 }
 
-/// Ports `ggml_backend_blas_device_get_memory` (ggml-blas.cpp:348 @b1b770d90).
+/// Ports `ggml_backend_blas_device_get_memory` (ggml-blas.cpp:348 @171527522).
 fn deviceGetMemory(dev: mod.impl.ggml_c.ggml_backend_dev_t, free: *usize, total: *usize) callconv(.c) void {
     _ = dev;
     // no memory to report
@@ -372,13 +372,13 @@ fn deviceGetMemory(dev: mod.impl.ggml_c.ggml_backend_dev_t, free: *usize, total:
     total.* = 0;
 }
 
-/// Ports `ggml_backend_blas_device_get_type` (ggml-blas.cpp:356 @b1b770d90).
+/// Ports `ggml_backend_blas_device_get_type` (ggml-blas.cpp:356 @171527522).
 fn deviceGetType(dev: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) mod.impl.ggml_c.enum_ggml_backend_dev_type {
     _ = dev;
     return mod.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_ACCEL;
 }
 
-/// Ports `ggml_backend_blas_device_get_props` (ggml-blas.cpp:362 @b1b770d90).
+/// Ports `ggml_backend_blas_device_get_props` (ggml-blas.cpp:362 @171527522).
 fn deviceGetProps(dev: mod.impl.ggml_c.ggml_backend_dev_t, props: *mod.impl.ggml_c.struct_ggml_backend_dev_props) callconv(.c) void {
     props.name = deviceGetName(dev);
     props.description = deviceGetDescription(dev);
@@ -390,34 +390,35 @@ fn deviceGetProps(dev: mod.impl.ggml_c.ggml_backend_dev_t, props: *mod.impl.ggml
         .buffer_from_host_ptr = true,
         .events = false,
         .mmap_support = true,
+        .fast_async_host_input = false,
     };
 }
 
-/// Ports `ggml_backend_blas_device_init_backend` (ggml-blas.cpp:376
-/// @b1b770d90).
+/// Ports `ggml_backend_blas_device_init_backend` (ggml-blas.cpp:377
+/// @171527522).
 fn deviceInitBackend(dev: mod.impl.ggml_c.ggml_backend_dev_t, params: [*c]const u8) callconv(.c) mod.impl.ggml_c.ggml_backend_t {
     _ = dev;
     _ = params;
     return ggml_backend_blas_init();
 }
 
-/// Ports `ggml_backend_blas_device_get_buffer_type` (ggml-blas.cpp:383
-/// @b1b770d90).
+/// Ports `ggml_backend_blas_device_get_buffer_type` (ggml-blas.cpp:384
+/// @171527522).
 fn deviceGetBufferType(dev: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_type_t {
     _ = dev;
     return mod.impl.ggml_c.ggml_backend_cpu_buffer_type();
 }
 
-/// Ports `ggml_backend_blas_device_buffer_from_host_ptr` (ggml-blas.cpp:389
-/// @b1b770d90).
+/// Ports `ggml_backend_blas_device_buffer_from_host_ptr` (ggml-blas.cpp:390
+/// @171527522).
 fn deviceBufferFromHostPtr(dev: mod.impl.ggml_c.ggml_backend_dev_t, ptr: ?*anyopaque, size: usize, max_tensor_size: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
     _ = dev;
     _ = max_tensor_size;
     return mod.impl.ggml_c.ggml_backend_cpu_buffer_from_ptr(ptr, size);
 }
 
-/// Ports `ggml_backend_blas_device_supports_op` (ggml-blas.cpp:396
-/// @b1b770d90).
+/// Ports `ggml_backend_blas_device_supports_op` (ggml-blas.cpp:397
+/// @171527522).
 fn deviceSupportsOp(dev: mod.impl.ggml_c.ggml_backend_dev_t, op: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     _ = dev;
     switch (op.op) {
@@ -470,14 +471,14 @@ fn opParamI32(op: *const mod.impl.ggml_c.ggml_tensor, i: usize) i32 {
     return op.op_params[i];
 }
 
-/// Ports `ggml_backend_blas_device_supports_buft` (ggml-blas.cpp:452
-/// @b1b770d90).
+/// Ports `ggml_backend_blas_device_supports_buft` (ggml-blas.cpp:453
+/// @171527522).
 fn deviceSupportsBuft(dev: mod.impl.ggml_c.ggml_backend_dev_t, buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
     _ = dev;
     return mod.impl.ggml_c.ggml_backend_buft_is_host(buft);
 }
 
-/// Ports `ggml_backend_blas_device_i` (ggml-blas.cpp:458 @b1b770d90).
+/// Ports `ggml_backend_blas_device_i` (ggml-blas.cpp:459 @171527522).
 const device_i = mod.impl.ggml_c.struct_ggml_backend_device_i{
     .get_name = deviceGetName,
     .get_description = deviceGetDescription,
@@ -499,14 +500,14 @@ const device_i = mod.impl.ggml_c.struct_ggml_backend_device_i{
 // -----------------------------------------------------------------------------
 // The registration
 
-/// Ports `ggml_backend_blas_reg_get_name` (ggml-blas.cpp:478 @b1b770d90).
+/// Ports `ggml_backend_blas_reg_get_name` (ggml-blas.cpp:479 @171527522).
 fn regGetName(reg: mod.impl.ggml_c.ggml_backend_reg_t) callconv(.c) [*c]const u8 {
     _ = reg;
     return "BLAS";
 }
 
-/// Ports `ggml_backend_blas_reg_get_device_count` (ggml-blas.cpp:484
-/// @b1b770d90).
+/// Ports `ggml_backend_blas_reg_get_device_count` (ggml-blas.cpp:485
+/// @171527522).
 fn regGetDeviceCount(reg: mod.impl.ggml_c.ggml_backend_reg_t) callconv(.c) usize {
     _ = reg;
     return 1;
@@ -517,14 +518,14 @@ fn regGetDeviceCount(reg: mod.impl.ggml_c.ggml_backend_reg_t) callconv(.c) usize
 /// one -- so it is initialised statically here.
 var blas_device: mod.impl.ggml_c.struct_ggml_backend_device = .{ .iface = device_i, .reg = &blas_reg, .context = null };
 
-/// Ports `ggml_backend_blas_reg_get_device` (ggml-blas.cpp:490 @b1b770d90).
+/// Ports `ggml_backend_blas_reg_get_device` (ggml-blas.cpp:491 @171527522).
 fn regGetDevice(reg: mod.impl.ggml_c.ggml_backend_reg_t, index: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_dev_t {
     _ = reg;
     mod.impl.assert(index == 0, "index == 0");
     return &blas_device;
 }
 
-/// Ports `ggml_backend_blas_get_proc_address` (ggml-blas.cpp:505 @b1b770d90).
+/// Ports `ggml_backend_blas_get_proc_address` (ggml-blas.cpp:506 @171527522).
 fn regGetProcAddress(reg: mod.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque {
     _ = reg;
     if (std.mem.eql(u8, std.mem.span(@as([*:0]const u8, @ptrCast(name))), "ggml_backend_set_n_threads")) {
@@ -533,7 +534,7 @@ fn regGetProcAddress(reg: mod.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u8
     return null;
 }
 
-/// Ports `ggml_backend_blas_reg_i` (ggml-blas.cpp:515 @b1b770d90).
+/// Ports `ggml_backend_blas_reg_i` (ggml-blas.cpp:516 @171527522).
 const reg_i = mod.impl.ggml_c.struct_ggml_backend_reg_i{
     .get_name = regGetName,
     .get_device_count = regGetDeviceCount,
@@ -547,7 +548,7 @@ var blas_reg = mod.impl.ggml_c.struct_ggml_backend_reg{
     .context = null,
 };
 
-/// Ports `ggml_backend_blas_reg` (ggml-blas.cpp:522 @b1b770d90).
+/// Ports `ggml_backend_blas_reg` (ggml-blas.cpp:523 @171527522).
 ///
 /// Return: the BLAS registration, a process-lifetime singleton.
 pub fn ggml_backend_blas_reg() callconv(.c) mod.impl.ggml_c.ggml_backend_reg_t {

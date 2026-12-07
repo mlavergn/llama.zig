@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/muse-glimmer.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/muse-glimmer.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -27,29 +27,35 @@ const Build = struct {
     name: []const u8 = "",
     tool_index: usize = 0,
     arg_rules: std.ArrayList(peg.ParserId) = .empty,
+    start_token: peg.ParserId = undefined,
+    message: peg.ParserId = undefined,
 
     fn parser(self: *Build, p: *common_chat.chat_peg.ChatBuilder) peg.Error!peg.ParserId {
         self.cb = p;
         const b = &p.b;
-        const start = try b.rule("start", try b.literal("<|start|>assistant"), false);
+        self.start_token = try b.token("<|start|>");
+        self.message = try b.token("<|message|>");
+        const eom = try b.token("<|eom|>");
+        const start = try b.rule("start", try b.plus(self.start_token, try b.literal("assistant")), false);
+        const message = self.message;
 
         if (!self.extract_reasoning and !self.include_grammar) {
             return b.plus(start, try p.content(try b.rest()));
         }
 
         if (self.extract_reasoning) {
-            _ = try b.rule("analysis", try b.plus(try b.plus(try b.literal(" to=self<|message|>"), try p.reasoning(try b.until("<|eom|>"))), try b.literal("<|eom|>")), false);
+            _ = try b.rule("analysis", try b.plus(try b.plus(try b.plus(try b.literal(" to=self"), message), try p.reasoning(try b.untilParser(eom))), eom), false);
         } else {
-            _ = try b.rule("analysis", try b.plus(try b.plus(try b.literal(" to=self<|message|>"), try p.content(try b.until("<|eom|>"))), try b.literal("<|eom|>")), false);
+            _ = try b.rule("analysis", try b.plus(try b.plus(try b.plus(try b.literal(" to=self"), message), try p.content(try b.untilParser(eom))), eom), false);
         }
         const analysis = try b.ref("analysis");
 
         const recipient = try b.optional(try b.literal(" to=user"));
-        const final_msg = try b.rule("final", try b.plus(try b.plus(recipient, try b.literal("<|message|>")), try p.content(try b.untilOneOf(&.{ "<|eot|>", "<|eom|>" }))), false);
+        const final_msg = try b.rule("final", try b.plus(try b.plus(recipient, message), try p.content(try b.untilParser(eom))), false);
 
         if (self.has_response_format) {
             const response_json = try p.content(try b.schemaJson(try b.json(), "response-format-schema", &self.inputs.json_schema, false));
-            const head = try b.plus(recipient, try b.literal("<|message|>"));
+            const head = try b.plus(recipient, message);
             var fenced = try b.plus(try b.literal("```json"), try b.space());
             fenced = try b.plus(fenced, response_json);
             fenced = try b.plus(fenced, try b.space());
@@ -59,23 +65,20 @@ const Build = struct {
             return b.plus(try b.plus(try b.zeroOrMore(try b.plus(start, analysis)), start), response_format);
         }
 
-        if (self.has_tools and self.inputs.tool_choice != .none) {
-            self.string_value = try b.acOne(try b.plus(try p.toolArgStringValue(try b.until("</atem:parameter>")), try p.toolArgClose(try b.literal("</atem:parameter>"))), "</atem:parameter>");
+        if (self.has_tools and self.inputs.tool_choice.mode != .none) {
+            self.string_value = try b.throughOne(try p.toolArgStringValue(try b.until("</atem:parameter>")), try p.toolArgClose(try b.literal("</atem:parameter>")));
 
             self.tool_choice = try b.choiceEmpty();
             common_chat.parsers.foreachFunction(&self.inputs.tools, self, tool) catch |e| return common_chat.util.toPeg(e);
 
-            const tool_calls = if (self.inputs.parallel_tool_calls)
-                try b.triggerRule("tool-call", try b.plus(self.tool_choice, try b.zeroOrMore(try b.plus(try b.plus(try b.literal("<|eom|>"), start), self.tool_choice))))
-            else
-                try b.triggerRule("tool-call", self.tool_choice);
+            const more = if (self.inputs.parallel_tool_calls) try b.zeroOrMore(try b.plus(eom, self.tool_choice)) else try b.eps();
+            const tool_calls = try b.rule("tool-calls", try b.plus(self.tool_choice, more), false);
 
-            if (self.inputs.tool_choice == .required) {
-                return b.plus(try b.plus(try b.zeroOrMore(try b.plus(start, analysis)), start), tool_calls);
+            if (self.inputs.tool_choice.mode == .required) {
+                return b.plus(try b.zeroOrMore(try b.plus(start, analysis)), tool_calls);
             }
-            const trailing_calls = try b.optional(try b.plus(try b.plus(try b.literal("<|eom|>"), start), tool_calls));
-            const head = try b.plus(try b.zeroOrMore(try b.plus(start, analysis)), start);
-            return b.plus(head, try b.orr(tool_calls, try b.plus(final_msg, trailing_calls)));
+            const trailing_calls = try b.optional(try b.plus(eom, tool_calls));
+            return b.plus(try b.zeroOrMore(try b.plus(start, analysis)), try b.orr(tool_calls, try b.plus(try b.plus(start, final_msg), trailing_calls)));
         }
 
         return b.plus(try b.plus(try b.zeroOrMore(try b.plus(start, analysis)), start), final_msg);
@@ -88,11 +91,11 @@ const Build = struct {
         self.arg_rules = .empty;
         try common_chat.parsers.foreachParameter(self.a, function, self, param);
         const tool_parser = self.buildTool() catch |e| return common_chat.util.fromPeg(e);
-        const b = &self.cb.b;
-        const rule = b.rule(try common_chat.parsers.indexName(self.a, "tool-", self.tool_index, ""), tool_parser, false) catch |e| return common_chat.util.fromPeg(e);
-        b.orAssign(&self.tool_choice, rule) catch |e| return common_chat.util.fromPeg(e);
+        self.cb.b.orAssign(&self.tool_choice, tool_parser) catch |e| return common_chat.util.fromPeg(e);
     }
 
+    /// `open + body` of the tool lambda: the header naming the tool as the
+    /// recipient, then the rule of its ATEM call.
     fn buildTool(self: *Build) peg.Error!peg.ParserId {
         const p = self.cb;
         const b = &p.b;
@@ -100,16 +103,14 @@ const Build = struct {
         if (self.arg_rules.items.len != 0) {
             args = try b.zeroOrMore(try b.plus(try b.choice(self.arg_rules.items), try b.space()));
         }
-        var open = try b.plus(try b.literal(" to="), try b.until("<|message|>"));
-        open = try b.plus(open, try b.literal("<|message|><atem:function_calls>"));
-        open = try b.plus(open, try b.space());
-        open = try b.plus(open, try b.literal("<atem:invoke name=\""));
-        open = try b.plus(open, try p.toolName(try b.literal(self.name)));
-        open = try b.plus(open, try b.literal("\">"));
-        open = try b.plus(open, try b.space());
-        const head = try b.shl(try p.toolOpen(open), try p.toolArgs(args));
+        const open = try p.toolOpen(try b.plus(try b.plus(try b.plus(self.start_token, try b.literal("assistant to=")), try p.toolName(try b.literal(self.name))), self.message));
+        var head = try b.plus(try b.literal("<atem:function_calls>"), try b.space());
+        head = try b.plus(head, try b.literal(try std.mem.concat(self.a, u8, &.{ "<atem:invoke name=\"", self.name, "\">" })));
+        head = try b.plus(head, try b.space());
+        head = try b.shl(head, try p.toolArgs(args));
         const close = try b.plus(try b.plus(try b.literal("</atem:invoke>"), try b.space()), try b.literal("</atem:function_calls>"));
-        return p.tool(try b.shl(head, try p.toolClose(close)));
+        const body = try b.rule(try common_chat.parsers.indexName(self.a, "tool-", self.tool_index, ""), try b.shl(head, try p.toolClose(close)), false);
+        return b.plus(open, body);
     }
 
     fn param(self: *Build, param_index: usize, prop: *const json.schema.Property, doc: *peg.SharedDoc) common_chat.exception.Error!void {
@@ -133,7 +134,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_muse_glimmer` (parsers/muse-glimmer.cpp:10 @b1b770d90).
+/// Ports `common_chat_params_init_muse_glimmer` (parsers/muse-glimmer.cpp:10 @171527522).
 /// The generation prompt is just `<|start|>assistant`; the model emits its
 /// own ` to=...<|message|>`.
 ///
@@ -147,10 +148,10 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     data.supports_thinking = true;
 
     try data.preserved_tokens.appendSlice(a, &.{
-        "<|start|>",             "<|message|>",            "<|eom|>",         "<|eot|>",
+        "<|start|>",             "<|message|>",    "<|eom|>",
         // ATEM tool-call markup emitted on " to=<tool>" turns.
-        "<atem:function_calls>", "<atem:invoke",           "<atem:parameter", "</atem:parameter>",
-        "</atem:invoke>",        "</atem:function_calls>",
+        "<atem:function_calls>", "<atem:invoke",   "<atem:parameter",
+        "</atem:parameter>",     "</atem:invoke>", "</atem:function_calls>",
     });
 
     try data.message_delimiters.add(a, .assistant, "<|start|>assistant");
@@ -176,7 +177,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = !inputs.json_schema.isNull() and inputs.json_schema.isObject();
     // Constrained grammar whenever tools are offered or a response format is requested.
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
     var build: Build = .{
         .a = a,
@@ -186,16 +187,14 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
         .extract_reasoning = extract_reasoning,
         .include_grammar = include_grammar,
     };
-    data.parser = common_chat.chat_peg.buildChatPegParser(a, &build, Build.parser) catch |e| return common_chat.util.fromPeg(e);
+    data.parser = common_chat.chat_peg.buildChatPegParserTokens(a, inputs.specials, &build, Build.parser) catch |e| return common_chat.util.fromPeg(e);
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice == .required));
-        data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
-        try data.grammar_triggers.append(a, .{
-            .type = .pattern,
-            .value = "(?:^|<\\|start\\|>assistant)( to=(?!self<\\|message\\|>)(?!user<\\|message\\|>)[^<]*?<\\|message\\|>)",
-        });
+        // Every message starts with a recipient header, so the grammar is not lazy.
+        // The model cannot generate a recipient that is not self, user, or a tool.
+        data.grammar_lazy = false;
+        data.grammar = try common_chat.parsers.grammar(a, arena, false);
     }
 
     return data;
@@ -218,6 +217,8 @@ test "Muse Glimmer builds a tool parser" {
     p.messages = try json.parse(a, "[{\"role\":\"user\",\"content\":\"hi\"}]");
     p.tools = try json.parse(a, "[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"parameters\":{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"string\"}}}}}]");
     const data = try init(a, &t, &p);
-    try std.testing.expectEqual(common_chat.params.TriggerType.pattern, data.grammar_triggers.items[0].type);
+    // every message starts with a recipient header: no triggers, not lazy
+    try std.testing.expectEqual(@as(usize, 0), data.grammar_triggers.items.len);
+    try std.testing.expect(!data.grammar_lazy);
     try std.testing.expect(data.grammar.len != 0);
 }

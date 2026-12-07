@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.0.0
-//! (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.0
+//! (`171527522`).
 //!
 //! # Why this one is assembly
 //!
@@ -38,7 +38,7 @@ const ggml = @import("../../../module.zig");
 // without `__ARM_FEATURE_DOTPROD` -- the C's trailing call after its `#if`.
 // Zig's `aarch64-linux` baseline, `generic`, takes them; no Apple core does.
 
-/// Ports `ggml_gemm_q4_0_4x4_q8_0` (arch/arm/repack.cpp:2089 @b1b770d90).
+/// Ports `ggml_gemm_q4_0_4x4_q8_0` (arch/arm/repack.cpp:2230 @171527522).
 ///
 /// Parameters:
 /// - `n`: the reduction length; `nb = n / 32` blocks.

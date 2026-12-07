@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`).
 //!
 //! The C++ keeps each node's children in a `std::map<char, naive_trie>` and
 //! never iterates it, so the order of children is unobservable. Here every
@@ -16,7 +16,7 @@ fn oom() noreturn {
     llama.impl.abort("llama-vocab.cpp", 0, "out of memory");
 }
 
-/// Ports `naive_trie` (llama-vocab.cpp:29 @b1b770d90). Walking iteratively is
+/// Ports `naive_trie` (llama-vocab.cpp:34 @171527522). Walking iteratively is
 /// what upstream's `insert` and `get_longest_prefix` do too.
 pub const Trie = struct {
     pub const Node = struct {

@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/nemotron-h.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_nemotron_h`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/nemotron-h.cpp` at v1.1.0
+//! (`171527522`): `llama_model_nemotron_h`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` with
 //! `build_attention_layer` and `build_ffn_layer`, which Nemotron-H MoE
 //! shares.
@@ -23,7 +23,7 @@ fn divI64(a: i64, b: i64) i64 {
 }
 
 /// Ports `llama_model_nemotron_h`'s `load_arch_hparams`
-/// (models/nemotron-h.cpp:5 @b1b770d90).
+/// (models/nemotron-h.cpp:5 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -74,7 +74,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_nemotron_h`'s `load_arch_tensors`
-/// (models/nemotron-h.cpp:49 @b1b770d90).
+/// (models/nemotron-h.cpp:49 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -232,13 +232,13 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_nemotron_h`'s `build_arch_graph`
-/// (models/nemotron-h.cpp:198 @b1b770d90).
+/// (models/nemotron-h.cpp:198 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_nemotron_h`'s `graph`
-/// (models/nemotron-h.cpp:202 @b1b770d90).
+/// (models/nemotron-h.cpp:202 @171527522).
 pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -319,7 +319,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
 }
 
 /// Ports `llama_model_nemotron_h::graph`'s `build_attention_layer`
-/// (models/nemotron-h.cpp:278 @b1b770d90): attention without RoPE.
+/// (models/nemotron-h.cpp:278 @171527522): attention without RoPE.
 fn buildAttentionLayer(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, inp_attn: *llama.graph.InpAttnKv, n_embd_head: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const hp = b.hparams;
     const layer = &model.layers[@intCast(il)];
@@ -332,7 +332,7 @@ fn buildAttentionLayer(model: *const llama.model.Model, b: *const llama.graph.Bu
 }
 
 /// Ports `llama_model_nemotron_h::graph`'s `build_ffn_layer`
-/// (models/nemotron-h.cpp:293 @b1b770d90): a squared-ReLU FFN, or the
+/// (models/nemotron-h.cpp:293 @171527522): a squared-ReLU FFN, or the
 /// mixture of experts beside a shared expert.
 fn buildFfnLayer(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -369,9 +369,6 @@ fn buildFfnLayer(model: *const llama.model.Model, b: *const llama.graph.Builder,
             .gating_op = .sigmoid,
             .probs_in = router_logits,
             .gate_up_exps = null,
-            .up_exps_s = layer.ffn_up_exps_s,
-            .gate_exps_s = null, // no gate
-            .down_exps_s = layer.ffn_down_exps_s,
         }, il);
         b.cb(moe_out, "ffn_moe_out", il);
 

@@ -99,20 +99,25 @@ const common_sources = [_][]const u8{
     "common/parsers/minimax-m3.cpp",       "common/parsers/ministral3.cpp",
     "common/parsers/muse-glimmer.cpp",     "common/parsers/muse-spark.cpp",
     "common/parsers/qwen3-coder.cpp",      "common/parsers/translate-gemma.cpp",
+    "common/parsers/inkling.cpp",
 };
 
 /// `llama.cpp.zmake`'s `server_context_sources`, `server_impl_sources` and
-/// the executable's `main.cpp`: upstream's `llama-server`.
+/// the executable's `main.cpp`: upstream's `llama-server`
+/// (`tools/server/CMakeLists.txt`). `server-context` also links
+/// `vendor::hash` (for `server-common.cpp`'s `hash_sha256`); its objects are
+/// already in `mtmd_ref` (`addMtmdRef`), which the server links, so they are
+/// not compiled a second time here.
 const server_sources = [_][]const u8{
-    "tools/server/server-chat.cpp",     "tools/server/server-task.cpp",
-    "tools/server/server-queue.cpp",    "tools/server/server-common.cpp",
-    "tools/server/server-context.cpp",  "tools/server/server-realtime.cpp",
-    "tools/server/server-stream.cpp",   "tools/server/server-tools.cpp",
-    "tools/server/server-mcp.cpp",      "tools/server/server-schema.cpp",
-    "tools/server/server-decision.cpp", "tools/server/server.cpp",
-    "tools/server/server-connect.cpp",  "tools/server/server-http.cpp",
-    "tools/server/server-models.cpp",   "tools/server/server-models-sched.cpp",
-    "tools/server/main.cpp",
+    "tools/server/server-chat.cpp",         "tools/server/server-task.cpp",
+    "tools/server/server-queue.cpp",        "tools/server/server-common.cpp",
+    "tools/server/server-context.cpp",      "tools/server/server-realtime.cpp",
+    "tools/server/server-stream.cpp",       "tools/server/server-tools.cpp",
+    "tools/server/server-mcp.cpp",          "tools/server/server-schema.cpp",
+    "tools/server/server-decision.cpp",     "tools/server/server-slot-sched.cpp",
+    "tools/server/server.cpp",              "tools/server/server-connect.cpp",
+    "tools/server/server-http.cpp",         "tools/server/server-models.cpp",
+    "tools/server/server-models-sched.cpp", "tools/server/main.cpp",
 };
 
 /// `llama.cpp.zmake`'s `httplib_defines`.
@@ -417,7 +422,8 @@ fn addCommonRef(b: *std.Build, opts: Options) *std.Build.Step.Compile {
 
 /// Upstream's `mtmd` with `vendor::hash`, as `llama.cpp.zmake` builds them
 /// (its `addCli`): stb_image and miniaudio are header-only and compiled into
-/// `mtmd-helper.cpp`; no `MTMD_VIDEO`, as zmake defines none.
+/// `mtmd-helper.cpp`; no `MTMD_VIDEO`, as the port's libmtmd is built without
+/// it (zmake's own build defines it by default).
 pub fn addMtmdRef(b: *std.Build, opts: anytype) *std.Build.Step.Compile {
     const mod = refModule(b, opts);
     mod.addIncludePath(b.path(root ++ "/vendor/hash"));

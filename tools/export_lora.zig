@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/export-lora/export-lora.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names the C++ it replaces and the line it
+//! Ported from `llama.cpp/tools/export-lora/export-lora.cpp` at v1.1.0
+//! (`171527522`). Each declaration names the C++ it replaces and the line it
 //! began at.
 //!
 //! # Order
@@ -23,7 +23,7 @@ const llama = @import("llama");
 const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
 
-/// Ports `g_verbose` (export-lora.cpp:14 @b1b770d90).
+/// Ports `g_verbose` (export-lora.cpp:14 @171527522).
 var g_verbose = false;
 
 /// A thrown `std::exception`: `main` prints `what()` and exits 1.
@@ -34,20 +34,20 @@ fn throw(comptime fmt: []const u8, args: anytype) Throw {
     return tools_common.arg.throwStr(std.fmt.bufPrint(&buf, fmt, args) catch "error");
 }
 
-/// Mirrors `tensor_transformation` (export-lora.cpp:16 @b1b770d90).
+/// Mirrors `tensor_transformation` (export-lora.cpp:16 @171527522).
 const TensorTransformation = struct {
     in: *llama.impl.llama_c.ggml_tensor,
     out: *llama.impl.llama_c.ggml_tensor,
     is_copy: bool,
 };
 
-/// Ports `get_kv_str` (export-lora.cpp:22 @b1b770d90).
+/// Ports `get_kv_str` (export-lora.cpp:22 @171527522).
 fn getKvStr(ctx_gguf: ?*llama.impl.llama_c.gguf_context, key: [*:0]const u8) []const u8 {
     const id = llama.impl.llama_c.gguf_find_key(ctx_gguf, key);
     return if (id < 0) "" else std.mem.span(llama.impl.llama_c.gguf_get_val_str(ctx_gguf, id));
 }
 
-/// Ports `get_kv_f32` (export-lora.cpp:27 @b1b770d90).
+/// Ports `get_kv_f32` (export-lora.cpp:27 @171527522).
 fn getKvF32(ctx_gguf: ?*llama.impl.llama_c.gguf_context, key: [*:0]const u8) f32 {
     const id: c_int = @truncate(llama.impl.llama_c.gguf_find_key(ctx_gguf, key));
     return if (id < 0) 0.0 else llama.impl.llama_c.gguf_get_val_f32(ctx_gguf, id);
@@ -59,12 +59,12 @@ fn writeFailed() Throw {
     return throw("ios_base::clear: unspecified iostream_category error", .{});
 }
 
-/// Ports `zeros` (export-lora.cpp:32 @b1b770d90).
+/// Ports `zeros` (export-lora.cpp:32 @171527522).
 fn zeros(f: *stdlib.file.Out, n: usize) !void {
     f.zeros(n) catch return writeFailed();
 }
 
-/// Ports `ggml_ne_string` (export-lora.cpp:39 @b1b770d90).
+/// Ports `ggml_ne_string` (export-lora.cpp:39 @171527522).
 fn neString(a: std.mem.Allocator, t: *const llama.impl.llama_c.ggml_tensor) ![:0]u8 {
     var s: std.ArrayList(u8) = .empty;
     for (0..llama.impl.llama_c.GGML_MAX_DIMS) |i| {
@@ -79,13 +79,13 @@ fn pad(x: usize) usize {
     return stdlib.num.pad(usize, x, llama.impl.llama_c.GGUF_DEFAULT_ALIGNMENT);
 }
 
-/// Ports `load_gguf` (export-lora.cpp:50 @b1b770d90).
+/// Ports `load_gguf` (export-lora.cpp:50 @171527522).
 fn loadGguf(fname: [:0]const u8, ctx_ggml: *?*llama.impl.llama_c.ggml_context) !*llama.impl.llama_c.gguf_context {
     const params: llama.impl.llama_c.gguf_init_params = .{ .no_alloc = true, .ctx = ctx_ggml };
     return llama.impl.llama_c.gguf_init_from_file(fname.ptr, params) orelse throw("failed to load input GGUF from {s}", .{fname});
 }
 
-/// Ports `file_input` (export-lora.cpp:62 @b1b770d90).
+/// Ports `file_input` (export-lora.cpp:62 @171527522).
 const Input = struct {
     ctx_meta: ?*llama.impl.llama_c.ggml_context = null,
     ctx_gguf: ?*llama.impl.llama_c.gguf_context = null,
@@ -121,12 +121,12 @@ const Input = struct {
         return self;
     }
 
-    /// Ports `get_tensor` (export-lora.cpp:88 @b1b770d90), a member of `file_input`.
+    /// Ports `get_tensor` (export-lora.cpp:88 @171527522), a member of `file_input`.
     fn getTensor(self: *const Input, name: []const u8) ?*llama.impl.llama_c.ggml_tensor {
         return self.tensors.get(name);
     }
 
-    /// Ports `read_tensor_data` (export-lora.cpp:95 @b1b770d90), a member of `file_input`.
+    /// Ports `read_tensor_data` (export-lora.cpp:95 @171527522), a member of `file_input`.
     fn readTensorData(self: *Input, a: std.mem.Allocator, name: []const u8, buf: *std.ArrayList(u8)) !void {
         const t = self.tensors.get(name) orelse return throw("cannot find tensor with name: {s}", .{name});
         const len = llama.impl.llama_c.ggml_nbytes(t);
@@ -145,7 +145,7 @@ const Input = struct {
     }
 };
 
-/// Ports `lora_merge_ctx` (export-lora.cpp:118 @b1b770d90).
+/// Ports `lora_merge_ctx` (export-lora.cpp:118 @171527522).
 const MergeCtx = struct {
     a: std.mem.Allocator,
     // input base model + adapters
@@ -193,7 +193,7 @@ const MergeCtx = struct {
         return self;
     }
 
-    /// Ports `check_metadata_lora` (export-lora.cpp:164 @b1b770d90), a member of `lora_merge_ctx`.
+    /// Ports `check_metadata_lora` (export-lora.cpp:164 @171527522), a member of `lora_merge_ctx`.
     fn checkMetadataLora(self: *MergeCtx, adapter: *Input) !void {
         const general_type = getKvStr(adapter.ctx_gguf, "general.type");
         if (!std.mem.eql(u8, general_type, "adapter")) return throw("expect general.type to be 'adapter', but got: {s}", .{general_type});
@@ -206,7 +206,7 @@ const MergeCtx = struct {
         if (!std.mem.eql(u8, general_arch_base, general_arch_lora)) return throw("model arch and LoRA arch mismatch", .{});
     }
 
-    /// Ports `get_out_tensor_type` (export-lora.cpp:182 @b1b770d90), a member of `lora_merge_ctx`.
+    /// Ports `get_out_tensor_type` (export-lora.cpp:182 @171527522), a member of `lora_merge_ctx`.
     fn getOutTensorType(t: *const llama.impl.llama_c.ggml_tensor) llama.impl.llama_c.ggml_type {
         if (t.type == llama.impl.llama_c.GGML_TYPE_F32) {
             return llama.impl.llama_c.GGML_TYPE_F32;
@@ -217,7 +217,7 @@ const MergeCtx = struct {
         }
     }
 
-    /// Ports `run_merge` (export-lora.cpp:192 @b1b770d90), a member of `lora_merge_ctx`.
+    /// Ports `run_merge` (export-lora.cpp:192 @171527522), a member of `lora_merge_ctx`.
     fn runMerge(self: *MergeCtx) !void {
         const a = self.a;
         // prepare metadata
@@ -289,7 +289,7 @@ const MergeCtx = struct {
         tools_common.io.printf("%s : wrote %zu tensors to output file\n", .{ "run_merge", trans.items.len });
     }
 
-    /// Ports `copy_tensor` (export-lora.cpp:279 @b1b770d90), a member of `lora_merge_ctx`.
+    /// Ports `copy_tensor` (export-lora.cpp:279 @171527522), a member of `lora_merge_ctx`.
     fn copyTensor(self: *MergeCtx, base: *llama.impl.llama_c.ggml_tensor) !void {
         tools_common.io.printf("%s :  %s [%s]\n", .{ "copy_tensor", @as([*:0]const u8, @ptrCast(&base.name)), (try neString(self.a, base)).ptr });
         const len = llama.impl.llama_c.ggml_nbytes(base);
@@ -298,7 +298,7 @@ const MergeCtx = struct {
         try zeros(&self.fout, pad(len) - len);
     }
 
-    /// Ports `merge_tensor` (export-lora.cpp:287 @b1b770d90), a member of `lora_merge_ctx`.
+    /// Ports `merge_tensor` (export-lora.cpp:287 @171527522), a member of `lora_merge_ctx`.
     fn mergeTensor(self: *MergeCtx, base: *llama.impl.llama_c.ggml_tensor, out: *llama.impl.llama_c.ggml_tensor) !void {
         const a = self.a;
         const func = "merge_tensor";
@@ -415,14 +415,14 @@ const MergeCtx = struct {
 /// The `static std::vector<uint8_t> buf` the graph is built in.
 var graph_buf: ?[]u8 = null;
 
-/// Ports `print_usage` (export-lora.cpp:412 @b1b770d90).
+/// Ports `print_usage` (export-lora.cpp:412 @171527522).
 fn printUsage(argv: []const [:0]const u8) void {
     tools_common.io.printf("\nexample usage:\n", .{});
     tools_common.io.printf("\n  %s -m base-model.gguf --lora lora-file.gguf -o merged-model.gguf\n", .{argv[0].ptr});
     tools_common.io.printf("\n", .{});
 }
 
-/// Ports `main` (export-lora.cpp:418 @b1b770d90).
+/// Ports `main` (export-lora.cpp:418 @171527522).
 fn run(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u8 {
     var params = try tools_common.params.Params.init(a);
 

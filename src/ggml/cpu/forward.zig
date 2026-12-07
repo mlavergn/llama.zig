@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.0.0, `b1b770d90`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
 //! `ggml_compute_forward` at line 1711.
 //!
 //! # The kernels
@@ -26,7 +26,7 @@ const ggml = @import("../module.zig");
 ///
 /// Returns true when the tensor carries an extra-buffer accelerator that has
 /// already computed the result, in which case the switch is skipped entirely.
-/// Ports `ggml_compute_forward` (ggml-cpu.c:1760 @b1b770d90).
+/// Ports `ggml_compute_forward` (ggml-cpu.c:1786 @171527522).
 ///
 /// Parameters:
 /// - `params`: this thread's index, count, and slice of the work buffer.
@@ -60,6 +60,7 @@ pub fn computeForward(params: *const ggml.cpu.defs.ComputeParams, tensor: *ggml.
         ggml.impl.ggml_c.GGML_OP_REPEAT_BACK => ggml.cpu.ops.repeat.ggml_compute_forward_repeat_back(params, tensor),
         ggml.impl.ggml_c.GGML_OP_CONCAT => ggml.cpu.ops.repeat.ggml_compute_forward_concat(params, tensor),
         ggml.impl.ggml_c.GGML_OP_SILU_BACK => ggml.cpu.ops.activation.ggml_compute_forward_silu_back(params, tensor),
+        ggml.impl.ggml_c.GGML_OP_SIGMOID_BACK => ggml.cpu.ops.activation.ggml_compute_forward_sigmoid_back(params, tensor),
         ggml.impl.ggml_c.GGML_OP_NORM => ggml.cpu.ops.norm.ggml_compute_forward_norm(params, tensor),
         ggml.impl.ggml_c.GGML_OP_RMS_NORM => ggml.cpu.ops.norm.ggml_compute_forward_rms_norm(params, tensor),
         ggml.impl.ggml_c.GGML_OP_RMS_NORM_BACK => ggml.cpu.ops.norm.ggml_compute_forward_rms_norm_back(params, tensor),
@@ -104,6 +105,7 @@ pub fn computeForward(params: *const ggml.cpu.defs.ComputeParams, tensor: *ggml.
         ggml.impl.ggml_c.GGML_OP_LEAKY_RELU => ggml.cpu.ops.activation.ggml_compute_forward_leaky_relu(params, tensor),
         ggml.impl.ggml_c.GGML_OP_TRI => ggml.cpu.ops.sort.ggml_compute_forward_tri(params, tensor),
         ggml.impl.ggml_c.GGML_OP_FILL => ggml.cpu.ops.sort.ggml_compute_forward_fill(params, tensor),
+        ggml.impl.ggml_c.GGML_OP_SLEEP => ggml.cpu.ops.sort.ggml_compute_forward_sleep(params, tensor),
         ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT => ggml.cpu.ops.attention.ggml_compute_forward_flash_attn_ext(params, tensor),
         ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_BACK => {
             const t = ggml.impl.getOpParamsI32(tensor, 0);

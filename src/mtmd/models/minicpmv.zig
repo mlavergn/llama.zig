@@ -4,14 +4,14 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/minicpmv.cpp` at v1.0.0 (`b1b770d90`).
+//! Ports `llama.cpp/tools/mtmd/models/minicpmv.cpp` at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `build` (minicpmv.cpp:3 @b1b770d90), a member of `mtmd_graph_minicpmv`.
+/// Ports `build` (minicpmv.cpp:3 @171527522), a member of `mtmd_graph_minicpmv`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
@@ -103,7 +103,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     return g.gf;
 }
 
-/// The `add_i32_input` lambda (minicpmv.cpp:124 @b1b770d90): a named I32 input.
+/// The `add_i32_input` lambda (minicpmv.cpp:124 @171527522): a named I32 input.
 fn addI32Input(g: *mtmd.graph.Graph, name: [*:0]const u8, n: c_int) mtmd.graph.T {
     const t = llama.impl.llama_c.ggml_new_tensor_1d(g.ctx0, llama.impl.llama_c.GGML_TYPE_I32, n);
     _ = llama.impl.llama_c.ggml_set_name(t, name);
@@ -111,7 +111,7 @@ fn addI32Input(g: *mtmd.graph.Graph, name: [*:0]const u8, n: c_int) mtmd.graph.T
     return t;
 }
 
-/// The `build_vit_layers` lambda (minicpmv.cpp:175 @b1b770d90): layers
+/// The `build_vit_layers` lambda (minicpmv.cpp:175 @171527522): layers
 /// `[il_begin, il_end)` of the ViT over `n_pos_layer` tokens, with optional
 /// layer scales.
 fn buildVitLayers(g: *mtmd.graph.Graph, input_in: mtmd.graph.T, il_begin: c_int, il_end: c_int, n_pos_layer: i64) mtmd.graph.T {
@@ -170,7 +170,7 @@ fn buildVitLayers(g: *mtmd.graph.Graph, input_in: mtmd.graph.T, il_begin: c_int,
     return input;
 }
 
-/// Ports `build` (minicpmv.cpp:116 @b1b770d90), a member of `mtmd_graph_minicpmv4_6`.
+/// Ports `build` (minicpmv.cpp:116 @171527522), a member of `mtmd_graph_minicpmv4_6`.
 pub fn build4_6(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

@@ -6,8 +6,8 @@
 //! # Provenance
 //!
 //! Ports parts of `llama.cpp/vendor/cpp-httplib/httplib.cpp` and
-//! `llama.cpp/vendor/cpp-httplib/httplib.h` (cpp-httplib 0.66.0, vendored
-//! at v1.0.0, `b1b770d90`). Each declaration names what it ports and the
+//! `llama.cpp/vendor/cpp-httplib/httplib.h` (cpp-httplib 0.67.0, vendored
+//! at v1.1.0, `171527522`). Each declaration names what it ports and the
 //! line it began at.
 //!
 //! # Memory
@@ -20,7 +20,7 @@ const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `FormData` (httplib.h:1523 @b1b770d90): one file part.
+/// Ports `FormData` (httplib.h:1523 @171527522): one file part.
 pub const FormData = struct {
     name: []const u8 = "",
     content: std.ArrayList(u8) = .empty,
@@ -29,21 +29,21 @@ pub const FormData = struct {
     headers: mod.detail.Headers = .{},
 };
 
-/// Ports `FormField` (httplib.h:1531 @b1b770d90): one text part.
+/// Ports `FormField` (httplib.h:1531 @171527522): one text part.
 pub const FormField = struct {
     name: []const u8 = "",
     content: std.ArrayList(u8) = .empty,
     headers: mod.detail.Headers = .{},
 };
 
-/// Ports `MultipartFormData` (httplib.h:1547 @b1b770d90): the parts of a
+/// Ports `MultipartFormData` (httplib.h:1547 @171527522): the parts of a
 /// `multipart/form-data` body, in the order sent.
 pub const MultipartFormData = struct {
     fields: mod.detail.OrderedMultimap(FormField, false) = .{},
     files: mod.detail.OrderedMultimap(FormData, false) = .{},
 };
 
-/// Ports `Request` (httplib.h:1820 @b1b770d90): the members the server
+/// Ports `Request` (httplib.h:1820 @171527522): the members the server
 /// fills and reads.
 pub const Request = struct {
     a: std.mem.Allocator,
@@ -75,13 +75,13 @@ pub const Request = struct {
     /// it when the body is actually read.
     expect_100_continue_pending: bool = false,
 
-    /// Ports `has_header` (httplib.cpp:7188 @b1b770d90), a member of
+    /// Ports `has_header` (httplib.cpp:7231 @171527522), a member of
     /// `Request`.
     pub fn hasHeader(self: *const Request, key: []const u8) bool {
         return mod.detail.hasHeader(&self.headers, key);
     }
 
-    /// Ports `get_header_value` (httplib.cpp:7192 @b1b770d90), a member of
+    /// Ports `get_header_value` (httplib.cpp:7235 @171527522), a member of
     /// `Request`.
     pub fn getHeaderValue(self: *const Request, key: []const u8) []const u8 {
         return mod.detail.getHeaderValue(&self.headers, key);
@@ -93,7 +93,7 @@ pub const Request = struct {
         return mod.detail.getHeaderValueU64(&self.headers, key, 0, &invalid);
     }
 
-    /// Ports `is_multipart_form_data` (httplib.cpp:7243 @b1b770d90), a
+    /// Ports `is_multipart_form_data` (httplib.cpp:7286 @171527522), a
     /// member of `Request`.
     pub fn isMultipartFormData(self: *const Request) error{OutOfMemory}!bool {
         const content_type = self.getHeaderValue("Content-Type");
@@ -108,7 +108,7 @@ pub const Request = struct {
     }
 };
 
-/// `DataSink` (httplib.h:1572 @b1b770d90): where a content provider writes,
+/// `DataSink` (httplib.h:1572 @171527522): where a content provider writes,
 /// bound by the writer that runs it.
 pub const DataSink = struct {
     ctx: *anyopaque,
@@ -125,7 +125,7 @@ pub const DataSink = struct {
 };
 
 /// `ContentProviderWithoutLength`, behind `ContentProviderAdapter`
-/// (httplib.cpp:5669 @b1b770d90): called with the offset written so far
+/// (httplib.cpp:5710 @171527522): called with the offset written so far
 /// and a sink. An error is an exception thrown out of the provider.
 pub const ContentProvider = struct {
     ctx: ?*anyopaque,
@@ -139,7 +139,7 @@ pub const Releaser = struct {
     func: *const fn (ctx: ?*anyopaque, success: bool) void,
 };
 
-/// Ports `Response` (httplib.h:1896 @b1b770d90): the members the server
+/// Ports `Response` (httplib.h:1896 @171527522): the members the server
 /// fills. `content_length_` stays 0 and the content coding `None`: the
 /// server's handlers set neither a known-length provider nor a file.
 pub const Response = struct {
@@ -161,7 +161,7 @@ pub const Response = struct {
         }
     }
 
-    /// Ports `clear_content_provider` (httplib.cpp:7346 @b1b770d90): a
+    /// Ports `clear_content_provider` (httplib.cpp:7389 @171527522): a
     /// response has one content source, so each content setter calls this
     /// and the one called last wins. No file content is ever set here.
     pub fn clearContentProvider(self: *Response) void {
@@ -175,39 +175,39 @@ pub const Response = struct {
         if (releaser) |r| r.func(r.ctx, success);
     }
 
-    /// Ports `clear_content` (httplib.cpp:7363 @b1b770d90).
+    /// Ports `clear_content` (httplib.cpp:7406 @171527522).
     pub fn clearContent(self: *Response) void {
         self.body.clearRetainingCapacity();
         self.clearContentProvider();
     }
 
-    /// Ports `set_content_type` (httplib.cpp:7369 @b1b770d90): the
+    /// Ports `set_content_type` (httplib.cpp:7412 @171527522): the
     /// Content-Type of the old content goes with it.
     fn setContentType(self: *Response, content_type: []const u8) error{OutOfMemory}!void {
         _ = self.headers.eraseKey("Content-Type");
         try self.setHeader("Content-Type", content_type);
     }
 
-    /// Ports `prefer_assigned_body` (httplib.cpp:7376 @b1b770d90): `body`
+    /// Ports `prefer_assigned_body` (httplib.cpp:7419 @171527522): `body`
     /// is public, so it can be assigned directly after a provider was set.
     /// It came last, so it wins.
     pub fn preferAssignedBody(self: *Response) void {
         if (self.body.items.len != 0 and self.content_provider != null) self.clearContentProvider();
     }
 
-    /// Ports `has_header` (httplib.cpp:7449 @b1b770d90), a member of
+    /// Ports `has_header` (httplib.cpp:7492 @171527522), a member of
     /// `Response`: unlike `Request`'s, no name is prohibited.
     pub fn hasHeader(self: *const Response, key: []const u8) bool {
         return self.headers.find(key) != null;
     }
 
-    /// Ports `get_header_value` (httplib.cpp:7453 @b1b770d90), a member of
+    /// Ports `get_header_value` (httplib.cpp:7496 @171527522), a member of
     /// `Response`.
     pub fn getHeaderValue(self: *const Response, key: []const u8) []const u8 {
         return mod.detail.getHeaderValue(&self.headers, key);
     }
 
-    /// Ports `set_header` (httplib.cpp:7463 @b1b770d90), a member of
+    /// Ports `set_header` (httplib.cpp:7506 @171527522), a member of
     /// `Response`: appends, so a name set twice is sent twice; an invalid
     /// name or value is dropped. Both strings are copied.
     pub fn setHeader(self: *Response, key: []const u8, val: []const u8) error{OutOfMemory}!void {
@@ -215,9 +215,9 @@ pub const Response = struct {
         _ = try self.headers.emplace(self.a, try self.a.dupe(u8, key), try self.a.dupe(u8, val));
     }
 
-    /// Ports `set_content` (httplib.cpp:7491 @b1b770d90), a member of
-    /// `Response`, and the overload over a string (httplib.cpp:7498
-    /// @b1b770d90): replaces the body and every `Content-Type`.
+    /// Ports `set_content` (httplib.cpp:7534 @171527522), a member of
+    /// `Response`, and the overload over a string (httplib.cpp:7541
+    /// @171527522): replaces the body and every `Content-Type`.
     pub fn setContent(self: *Response, s: []const u8, content_type: []const u8) error{OutOfMemory}!void {
         self.body.clearRetainingCapacity();
         try self.body.appendSlice(self.a, s); // Before the releaser runs; it may own `s`.
@@ -225,7 +225,7 @@ pub const Response = struct {
         try self.setContentType(content_type);
     }
 
-    /// Ports `set_chunked_content_provider` (httplib.cpp:7531 @b1b770d90),
+    /// Ports `set_chunked_content_provider` (httplib.cpp:7574 @171527522),
     /// a member of `Response`.
     pub fn setChunkedContentProvider(self: *Response, content_type: []const u8, provider: ContentProvider, releaser: ?Releaser) error{OutOfMemory}!void {
         self.clearContent();
@@ -239,7 +239,7 @@ pub const Response = struct {
 // -----------------------------------------------------------------------------
 // Header lines
 
-/// Ports `parse_header` (httplib.cpp:1250 @b1b770d90): `name: value`, the
+/// Ports `parse_header` (httplib.cpp:1274 @171527522): `name: value`, the
 /// value's surrounding spaces and tabs dropped.
 ///
 /// Return: the two, borrowed from `line`, or null where the C returns false.
@@ -260,7 +260,7 @@ pub fn parseHeader(line: []const u8) ?struct { key: []const u8, val: []const u8 
     return .{ .key = line[0..key_end], .val = val };
 }
 
-/// Ports `read_headers` (httplib.cpp:3595 @b1b770d90): field lines up to
+/// Ports `read_headers` (httplib.cpp:3636 @171527522): field lines up to
 /// the blank one, each at most `CPPHTTPLIB_HEADER_MAX_LENGTH`, at most
 /// `CPPHTTPLIB_HEADER_MAX_COUNT` of them, and no two `Content-Length`s that
 /// differ.
@@ -303,7 +303,7 @@ const prohibited_trailers = [_][]const u8{
     "content-range",     "trailer",
 };
 
-/// Ports `parse_trailers` (httplib.cpp:1295 @b1b770d90): field lines after
+/// Ports `parse_trailers` (httplib.cpp:1319 @171527522): field lines after
 /// the last chunk, until the blank one, kept in `dest` only where
 /// `Trailer` declared them. At most `CPPHTTPLIB_HEADER_MAX_COUNT` names are
 /// declared, and every field received counts toward the same limit.
@@ -351,10 +351,10 @@ fn parseTrailers(a: std.mem.Allocator, lr: *mod.socket.LineReader, dest: *mod.de
 // -----------------------------------------------------------------------------
 // Request bodies
 
-/// Ports `ReadContentResult` (httplib.cpp:3771 @b1b770d90).
+/// Ports `ReadContentResult` (httplib.cpp:3812 @171527522).
 const ReadContentResult = enum { success, payload_too_large, err };
 
-/// Ports `ChunkedDecoder` (httplib.h:4074 @b1b770d90): a chunked body's
+/// Ports `ChunkedDecoder` (httplib.h:4087 @171527522): a chunked body's
 /// payload, one chunk-size line and its data at a time.
 const ChunkedDecoder = struct {
     strm: *mod.socket.SocketStream,
@@ -363,7 +363,7 @@ const ChunkedDecoder = struct {
     line_buf: [64]u8 = undefined,
     overhead: usize = 0,
 
-    /// Ports `read_payload` (httplib.cpp:11298 @b1b770d90), a member of
+    /// Ports `read_payload` (httplib.cpp:11372 @171527522), a member of
     /// `ChunkedDecoder`. The chunk-size line is read up to its terminator,
     /// never past it: only a chunk extension of visible characters, spaces
     /// and tabs may follow the size. The bytes around the data are counted
@@ -438,7 +438,7 @@ const ChunkedDecoder = struct {
         return n;
     }
 
-    /// Ports `parse_trailers_into` (httplib.cpp:11389 @b1b770d90), a member
+    /// Ports `parse_trailers_into` (httplib.cpp:11463 @171527522), a member
     /// of `ChunkedDecoder`.
     fn parseTrailersInto(self: *ChunkedDecoder, a: std.mem.Allocator, dest: *mod.detail.Headers, src_headers: *const mod.detail.Headers) error{OutOfMemory}!bool {
         var lr = mod.socket.LineReader.init(a, self.strm, &self.line_buf);
@@ -448,9 +448,9 @@ const ChunkedDecoder = struct {
     }
 };
 
-/// Ports `read_content_with_length` (httplib.cpp:3777 @b1b770d90), with
-/// the `BodyReader` it reads through (`BodyReader::read`, httplib.cpp:7584
-/// @b1b770d90): `len` bytes, failing past `payload_max_length`.
+/// Ports `read_content_with_length` (httplib.cpp:3818 @171527522), with
+/// the `BodyReader` it reads through (`BodyReader::read`, httplib.cpp:7627
+/// @171527522): `len` bytes, failing past `payload_max_length`.
 fn readContentWithLength(strm: *mod.socket.SocketStream, len: usize, out: anytype, payload_max_length: usize) !ReadContentResult {
     var buf: [mod.detail.recv_bufsiz]u8 = undefined;
     var bytes_read: usize = 0;
@@ -469,7 +469,7 @@ fn readContentWithLength(strm: *mod.socket.SocketStream, len: usize, out: anytyp
     return .success;
 }
 
-/// Ports `read_content_without_length` (httplib.cpp:3819 @b1b770d90): to
+/// Ports `read_content_without_length` (httplib.cpp:3860 @171527522): to
 /// end of stream. A `payload_max_length` of 0 is no limit, since 0.60.0.
 fn readContentWithoutLength(strm: *mod.socket.SocketStream, payload_max_length: usize, out: anytype) !ReadContentResult {
     var buf: [mod.detail.recv_bufsiz]u8 = undefined;
@@ -486,7 +486,7 @@ fn readContentWithoutLength(strm: *mod.socket.SocketStream, payload_max_length: 
     }
 }
 
-/// Ports `read_content_chunked` (httplib.cpp:3845 @b1b770d90): the chunks,
+/// Ports `read_content_chunked` (httplib.cpp:3886 @171527522): the chunks,
 /// then the trailers into `req.trailers`. A `payload_max_length` of 0 is
 /// no limit, since 0.60.0.
 fn readContentChunked(strm: *mod.socket.SocketStream, req: anytype, payload_max_length: usize, out: anytype) !ReadContentResult {
@@ -508,12 +508,12 @@ fn readContentChunked(strm: *mod.socket.SocketStream, req: anytype, payload_max_
     }
 }
 
-/// Ports `read_content` (httplib.cpp:3986 @b1b770d90) over a request, with
-/// `prepare_content_receiver` (httplib.cpp:3931 @b1b770d90): a body framed
+/// Ports `read_content` (httplib.cpp:4027 @171527522) over a request, with
+/// `prepare_content_receiver` (httplib.cpp:3972 @171527522): a body framed
 /// by chunks, by `Content-Length`, or by the end of the stream. With
 /// `decompress`, a coding this build cannot decode answers 415 -- no
-/// decompressor is compiled in (`create_decompressor`, httplib.cpp:3459
-/// @b1b770d90), so every one it knows is such a coding.
+/// decompressor is compiled in (`create_decompressor`, httplib.cpp:3500
+/// @171527522), so every one it knows is such a coding.
 ///
 /// `out` has `receive([]const u8) !bool`. `req` is any message with `a`,
 /// `headers` and `trailers`: a server's request, or a client's response
@@ -561,19 +561,19 @@ pub fn readContent(strm: *mod.socket.SocketStream, req: anytype, payload_max_len
     return ret;
 }
 
-/// Ports `has_framed_body` (httplib.cpp:5543 @b1b770d90).
+/// Ports `has_framed_body` (httplib.cpp:5584 @171527522).
 pub fn hasFramedBody(req: *const Request) bool {
     return mod.detail.isChunkedTransferEncoding(&req.headers) or req.getHeaderValueU64("Content-Length") > 0;
 }
 
-/// Ports `expect_content` (httplib.cpp:5548 @b1b770d90).
+/// Ports `expect_content` (httplib.cpp:5589 @171527522).
 pub fn expectContent(req: *const Request) bool {
     const m = req.method;
     if (std.mem.eql(u8, m, "POST") or std.mem.eql(u8, m, "PUT") or std.mem.eql(u8, m, "PATCH") or std.mem.eql(u8, m, "DELETE")) return true;
     return hasFramedBody(req);
 }
 
-/// Ports `FormDataParser` (httplib.cpp:4768 @b1b770d90): a
+/// Ports `FormDataParser` (httplib.cpp:4809 @171527522): a
 /// `multipart/form-data` body, fed in pieces, as a state machine over its
 /// own buffer.
 pub const FormDataParser = struct {
@@ -788,7 +788,7 @@ pub const FormDataParser = struct {
 // -----------------------------------------------------------------------------
 // Ranges
 
-/// Ports `coalesce_ranges` (httplib.cpp:5294 @b1b770d90): ranges sorted by
+/// Ports `coalesce_ranges` (httplib.cpp:5335 @171527522): ranges sorted by
 /// start with libc++'s `std::sort`, normalized, overlapping or adjacent ones
 /// merged -- identical ones kept.
 fn coalesceRanges(a: std.mem.Allocator, ranges: *std.ArrayList(mod.detail.Range), content_length: usize) error{OutOfMemory}!void {
@@ -826,7 +826,7 @@ fn coalesceRanges(a: std.mem.Allocator, ranges: *std.ArrayList(mod.detail.Range)
     ranges.* = coalesced;
 }
 
-/// Ports `range_error` (httplib.cpp:5350 @b1b770d90): whether a 2xx
+/// Ports `range_error` (httplib.cpp:5391 @171527522): whether a 2xx
 /// response's requested ranges cannot be served -- out of bounds, more than
 /// `CPPHTTPLIB_RANGE_MAX_COUNT`, or overlapping more than twice. Normalizes
 /// and coalesces them otherwise; a streamed body drops them.
@@ -869,7 +869,7 @@ pub fn rangeError(req: *Request, res: *Response) error{OutOfMemory}!bool {
     return false;
 }
 
-/// Ports `has_faulty_transfer_encoding` (httplib.cpp:3914 @b1b770d90): RFC
+/// Ports `has_faulty_transfer_encoding` (httplib.cpp:3955 @171527522): RFC
 /// 9112 6.1: a message framed by Transfer-Encoding next to a Content-Length,
 /// or in HTTP/1.0, leaves the connection unfit to carry another one.
 pub fn hasFaultyTransferEncoding(msg: anytype) bool {
@@ -877,13 +877,13 @@ pub fn hasFaultyTransferEncoding(msg: anytype) bool {
         (mod.detail.hasHeader(&msg.headers, "Content-Length") or std.mem.eql(u8, msg.version, "HTTP/1.0"));
 }
 
-/// Ports `body_allowed_for_status` (httplib.cpp:7384 @b1b770d90): RFC 9112
+/// Ports `body_allowed_for_status` (httplib.cpp:7427 @171527522): RFC 9112
 /// 6.3: a 1xx, 204 or 304 response ends with its header section.
 pub fn bodyAllowedForStatus(status: c_int) bool {
     return status >= 200 and status != 204 and status != 304;
 }
 
-/// Ports `set_framing_headers` (httplib.cpp:7400 @b1b770d90): the
+/// Ports `set_framing_headers` (httplib.cpp:7443 @171527522): the
 /// Content-Length or Transfer-Encoding framing the body `write_response_core`
 /// writes, or a closed connection after a body that has neither. Only the
 /// library sets them: one from a handler would go out next to it, or describe
@@ -918,20 +918,20 @@ pub fn setFramingHeaders(req: *const Request, res: *Response) error{OutOfMemory}
     }
 }
 
-/// Ports `get_range_offset_and_length` (httplib.cpp:5432 @b1b770d90).
+/// Ports `get_range_offset_and_length` (httplib.cpp:5473 @171527522).
 pub fn getRangeOffsetAndLength(r: mod.detail.Range) struct { offset: usize, length: usize } {
     return .{ .offset = @intCast(r.first), .length = @as(usize, @intCast(r.second - r.first)) + 1 };
 }
 
-/// Ports `make_content_range_header_field` (httplib.cpp:5442 @b1b770d90).
+/// Ports `make_content_range_header_field` (httplib.cpp:5483 @171527522).
 ///
 /// Return: allocated by `a`.
 pub fn makeContentRangeHeaderField(a: std.mem.Allocator, offset: usize, length: usize, content_length: usize) error{OutOfMemory}![]u8 {
     return std.fmt.allocPrint(a, "bytes {d}-{d}/{d}", .{ offset, offset + length - 1, content_length });
 }
 
-/// Ports `make_multipart_data_boundary` (httplib.cpp:5100 @b1b770d90), with
-/// `random_string` (httplib.cpp:5088 @b1b770d90): 16 random alphanumerics
+/// Ports `make_multipart_data_boundary` (httplib.cpp:5141 @171527522), with
+/// `random_string` (httplib.cpp:5129 @171527522): 16 random alphanumerics
 /// from `fill_random_bytes`, so no two runs agree on it.
 pub fn makeMultipartDataBoundary(a: std.mem.Allocator) error{OutOfMemory}![]u8 {
     const data = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -941,8 +941,8 @@ pub fn makeMultipartDataBoundary(a: std.mem.Allocator) error{OutOfMemory}![]u8 {
     return std.mem.concat(a, u8, &.{ "--cpp-httplib-multipart-data-", &out });
 }
 
-/// Ports `process_multipart_ranges_data` (httplib.cpp:5457 @b1b770d90) as
-/// `make_multipart_ranges_data` (httplib.cpp:5493 @b1b770d90) runs it: each
+/// Ports `process_multipart_ranges_data` (httplib.cpp:5498 @171527522) as
+/// `make_multipart_ranges_data` (httplib.cpp:5534 @171527522) runs it: each
 /// range of `body` as its own part.
 ///
 /// Return: the multipart body, allocated by `a`.
@@ -974,7 +974,7 @@ pub fn makeMultipartRangesData(a: std.mem.Allocator, ranges: []const mod.detail.
 // -----------------------------------------------------------------------------
 // Writing
 
-/// Ports `write_response_line` (httplib.cpp:4060 @b1b770d90).
+/// Ports `write_response_line` (httplib.cpp:4101 @171527522).
 pub fn writeResponseLine(strm: anytype, status: c_int) isize {
     var buf: [128]u8 = undefined;
     const s = std.fmt.bufPrint(&buf, "HTTP/1.1 {d} {s}\r\n", .{ status, mod.detail.statusMessage(status) }) catch |err| switch (err) {
@@ -983,7 +983,7 @@ pub fn writeResponseLine(strm: anytype, status: c_int) isize {
     return strm.write(s);
 }
 
-/// Ports `write_headers` (httplib.cpp:4069 @b1b770d90): each field as its
+/// Ports `write_headers` (httplib.cpp:4110 @171527522): each field as its
 /// own write, then the blank line. Since 0.64.0 it writes what it is given:
 /// the server drops invalid fields first (`erase_invalid_fields`), and a
 /// client checks its own before writing.
@@ -1002,7 +1002,7 @@ pub fn writeHeaders(a: std.mem.Allocator, strm: anytype, headers: *const mod.det
     return write_len;
 }
 
-/// Ports `write_data` (httplib.cpp:4088 @b1b770d90): until all of `d` is
+/// Ports `write_data` (httplib.cpp:4129 @171527522): until all of `d` is
 /// out.
 pub fn writeData(strm: anytype, d: []const u8) bool {
     var offset: usize = 0;
@@ -1014,8 +1014,8 @@ pub fn writeData(strm: anytype, d: []const u8) bool {
     return true;
 }
 
-/// Ports `write_content_chunked` (httplib.cpp:4298 @b1b770d90) with the
-/// identity coder (`nocompressor::compress`, httplib.cpp:3175 @b1b770d90):
+/// Ports `write_content_chunked` (httplib.cpp:4339 @171527522) with the
+/// identity coder (`nocompressor::compress`, httplib.cpp:3216 @171527522):
 /// calls the provider until it says `done`, each non-empty write as one
 /// chunk, then `0\r\n\r\n`. Before each call the peer must still be there.
 ///
@@ -1068,11 +1068,11 @@ pub fn writeContentChunked(a: std.mem.Allocator, strm: *mod.socket.SocketStream,
     return true;
 }
 
-/// Ports `write_content_with_progress` (httplib.cpp:4099 @b1b770d90), as
-/// `write_content` (httplib.cpp:4185 @b1b770d90) calls it with no progress: a
+/// Ports `write_content_with_progress` (httplib.cpp:4140 @171527522), as
+/// `write_content` (httplib.cpp:4226 @171527522) calls it with no progress: a
 /// body framed by `length`, written raw. The server reaches it with a
-/// chunked provider (through `ContentProviderAdapter`, httplib.cpp:5669
-/// @b1b770d90, which drops the length) once its error handler gave a
+/// chunked provider (through `ContentProviderAdapter`, httplib.cpp:5710
+/// @171527522, which drops the length) once its error handler gave a
 /// streamed response a body, and so a `Content-Length` (a 404 through the CORS proxy).
 ///
 /// Return: false when the provider stops, ends early or makes no

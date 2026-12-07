@@ -11,6 +11,33 @@ The detail behind any line is in that commit's diff and message.
 
 ---
 
+## 1.1.0 -- 2026-12-07 -- upstream v1.1.0 (`171527522`, `b12774`)
+
+Driven from the Mac: every Mac gate ran before the commit; the GB10's and the Windows machines' run as their pickups.
+
+- **Changed:**
+  - 1,115 touched citations, 917 unmapped hunks, 129 uncited files; 10,518 citation sites repinned, 777 line literals moved
+  - ggml 99 -> 101 ops (`SLEEP`, `SIGMOID_BACK`), `ggml_gated_delta_net_ext`, flash-attention indexed bias; the scheduler's async host input and backend scratch
+  - 10 architectures (`hy_v4_flash`, `zaya1`, `raon1`, `moshi`, `zonos3`, `kokoro`, `tiny-voca`, `inkling2`, `inkling2_loop`, `domynedge`: 181) and the DFlash split (`dflash2`, `dspark`, `lilicorr`)
+  - 16 projector types (TTS generators, speaker encoders, `snake_vae`, `hy_v4_flash`, `inkling2v`, ...); `mtmd_*` 112 -> 120; stb_image 2.32 with its NEON IDCT
+  - `llama.h` +3 (`llama_model_meta_arr_n/_str`, `llama_model_dflash_variant`), `llama-ext.h` +2; the quantizer's target-bpw search (`quant_bpw.zig`)
+  - the server's slot scheduler (`slot_sched.zig`), the inkling chat parser, cpp-httplib 0.67
+  - Metal implicit-GEMM `CONV_2D` and `mul_mm_tensor`; CUDA and Vulkan host changes (ported, compiled on the GB10 at the pickup)
+  - zigjinja `06d1111` (v3.1.12): `tojson(sort_keys)`, floor division, byte-order string compares
+  - Windows arm64 (LAPTOP-7VRPJ0S9, `oryon_1`) builds and gates: `make arm-win-gates`, `arm-win-host-diffs`
+  - the strict-loop table moved to `stdlib/strict.zig` (ggml and libmtmd share it); generators fixed to emit the post-v1.0.0+13 import style
+- **Found:**
+  - qwen4exp lacked its FP8 PLE scale and the conv-state replay branch (`loader-diff`, `arch-model-diff`); the slot scheduler logged `get_reuse` for upstream's lambda `operator()` (`server-diff`)
+  - zonos3's resampler summed in another order; two video inits read a NULL context (libmtmd's new gates)
+  - `sched-diff` passed with both sides segfaulting (fake devices had no `get_props`): it now fails on a crash or an empty run
+  - `ops-diff` could not tell an f8 tail group of 2 from 4 (lengths 18, 22, 39 added); `metal-diff`'s harness no longer compiled
+  - the BLAS reference arm and the xcframework's x86_64 simulator slices did not build, and the xcframework exported no `llama.h` symbol (since `v1.0.0+13`)
+- **Open:**
+  - fault injection of the cases the porting agents added, and Metal coverage (CONV_2D GEMM, gated-delta-net replay, `prec_f32`/`bf16`, NVFP4, NORM+MUL as src1)
+  - `server-diff` `tools` (unmasked ports, stops at 261) and `realtime` (hangs on both sides): harness defects from before this sync
+  - x86's SSE2 `stbi__idct_simd` is not ported; `audio.zig`'s `strictSquareSum` hard-codes a group of 4; `CLAUDE.md`'s "278" CUDA file count has no recorded derivation
+  - GB10, DESKTOP-BR7J5S9, LAPTOP-7VRPJ0S9 and zigggml pickups (`SYNC.md`)
+
 ## 1.0.0 -- 2026-11-17 -- upstream v1.0.0 (`b1b770d90`, `b12359`) -- `e5205e4`
 
 Driven from the GB10: every Linux gate ran before the commit; the Mac's run as its pickup.

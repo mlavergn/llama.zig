@@ -60,7 +60,12 @@ def literals(line):
         i += 1
         s = []
         while line[i] != '"':
-            if line[i] == "\\":
+            if line[i] == "\\" and line[i + 1] in "uU":
+                # a universal character name: the code point, UTF-8 in a narrow literal
+                k = 4 if line[i + 1] == "u" else 8
+                s.append(chr(int(line[i + 2:i + 2 + k], 16)))
+                i += 2 + k
+            elif line[i] == "\\":
                 c = line[i + 1]
                 if c not in ESC:
                     sys.exit(f"unknown escape \\{c} in: {line.strip()}")

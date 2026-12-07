@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ports the per-projector `switch` inside `mtmd_model_loader::load_hparams`
-//! of `llama.cpp/tools/mtmd/mtmd-model.cpp` at v1.0.0 (`b1b770d90`). The code before and after the switch is `clip.zig`'s
+//! of `llama.cpp/tools/mtmd/mtmd-model.cpp` at v1.1.0 (`171527522`). The code before and after the switch is `clip.zig`'s
 //! `Loader.loadHparams`, which calls `load` here. Each arm keeps upstream's
 //! keys, required flags, defaults, log lines and messages verbatim; a comment
 //! names the `case` labels it covers.
@@ -42,7 +42,7 @@ var wa_ordered: std.ArrayList(i32) = .empty;
 const func = "load_hparams";
 
 /// Ports the model-specific switch of `load_hparams` (mtmd-model.cpp:117
-/// @b1b770d90), a member of `mtmd_model_loader`.
+/// @171527522), a member of `mtmd_model_loader`.
 pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.Error!void {
     const hparams = &model.hparams;
     var kb: [256]u8 = undefined;
@@ -80,7 +80,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             // ViT merger 2x2 + final merger 2x2 = 4x spatial merge per dimension
             hparams.n_merge = 4;
             try ld.getU32(mod.names.KEY_PROJ_SCALE_FACTOR, &hparams.n_merge, false);
-            mod.impl.ggmlAssert(hparams.n_merge == 2 or hparams.n_merge == 4, "mtmd-model.cpp", 334, "hparams.n_merge == 2 || hparams.n_merge == 4");
+            mod.impl.ggmlAssert(hparams.n_merge == 2 or hparams.n_merge == 4, "mtmd-model.cpp", 335, "hparams.n_merge == 2 || hparams.n_merge == 4");
 
             // no padding: the reference stretches the refined image to the target size
             hparams.image_pad_ov = .none;
@@ -106,7 +106,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             try ld.getU32(mod.names.KEY_PROJ_SCALE_FACTOR, &hparams.n_merge, false);
             try ld.getU32(mod.names.KEY_PREPROC_MIN_TILES, &hparams.preproc_min_tiles, false);
             try ld.getU32(mod.names.KEY_PREPROC_MAX_TILES, &hparams.preproc_max_tiles, false);
-            mod.impl.ggmlAssert(hparams.preproc_min_tiles <= hparams.preproc_max_tiles and hparams.preproc_max_tiles < std.math.maxInt(i32), "mtmd-model.cpp", 361, "hparams.preproc_min_tiles <= hparams.preproc_max_tiles && hparams.preproc_max_tiles < INT32_MAX");
+            mod.impl.ggmlAssert(hparams.preproc_min_tiles <= hparams.preproc_max_tiles and hparams.preproc_max_tiles < std.math.maxInt(i32), "mtmd-model.cpp", 362, "hparams.preproc_min_tiles <= hparams.preproc_max_tiles && hparams.preproc_max_tiles < INT32_MAX");
             try mod.clip.Loader.setInternvlDhrResCandidates(model);
         },
         // PROJECTOR_TYPE_NEMOTRON_V2_VL
@@ -126,9 +126,9 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
         // PROJECTOR_TYPE_PARAKEET
         .parakeet => {
             try ld.getU32(mod.names.KEY_AUDIO_SUBSMPL_FACTOR, &hparams.subsampling_factor, true);
-            mod.impl.ggmlAssert(hparams.subsampling_factor == 8, "mtmd-model.cpp", 382, "hparams.subsampling_factor == 8 && \"subsampling_factor must match the conv strides in mtmd_graph_parakeet::build()\"");
+            mod.impl.ggmlAssert(hparams.subsampling_factor == 8, "mtmd-model.cpp", 383, "hparams.subsampling_factor == 8 && \"subsampling_factor must match the conv strides in mtmd_graph_parakeet::build()\"");
             try ld.getU32(mod.names.KEY_A_CONV_KERNEL_SIZE, &hparams.audio_conv_kernel_size, true);
-            mod.impl.ggmlAssert(hparams.audio_conv_kernel_size > 0 and @rem(hparams.audio_conv_kernel_size, 2) == 1, "mtmd-model.cpp", 385, "hparams.audio_conv_kernel_size > 0 && hparams.audio_conv_kernel_size % 2 == 1 && \"audio_conv_kernel_size must be a positive odd integer\"");
+            mod.impl.ggmlAssert(hparams.audio_conv_kernel_size > 0 and @rem(hparams.audio_conv_kernel_size, 2) == 1, "mtmd-model.cpp", 386, "hparams.audio_conv_kernel_size > 0 && hparams.audio_conv_kernel_size % 2 == 1 && \"audio_conv_kernel_size must be a positive odd integer\"");
             hparams.audio_chunk_len = 0;
             hparams.audio_sample_rate = 16000;
             hparams.audio_n_fft = 512;
@@ -203,7 +203,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             try ld.getU32(mod.names.KEY_PREPROC_MAX_TILES, &hparams.preproc_max_tiles, false);
             try ld.getU32(mod.names.KEY_PREPROC_TILE_SIZE, &hparams.preproc_tile_size, false);
             try ld.getF32(mod.names.KEY_PREPROC_MAX_PIXELS_TOLERANCE, &hparams.preproc_max_pixels_tolerance, false);
-            mod.impl.ggmlAssert(hparams.preproc_min_tiles >= 1 and hparams.preproc_min_tiles <= hparams.preproc_max_tiles, "mtmd-model.cpp", 461, "hparams.preproc_min_tiles >= 1 && hparams.preproc_min_tiles <= hparams.preproc_max_tiles");
+            mod.impl.ggmlAssert(hparams.preproc_min_tiles >= 1 and hparams.preproc_min_tiles <= hparams.preproc_max_tiles, "mtmd-model.cpp", 462, "hparams.preproc_min_tiles >= 1 && hparams.preproc_min_tiles <= hparams.preproc_max_tiles");
             hparams.setLimitImageTokens(64, 256);
         },
         // PROJECTOR_TYPE_PHI4
@@ -485,7 +485,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             hparams.image_resize_pad = .none;
             try ld.getU32(mod.names.KEY_SPATIAL_MERGE_SIZE, &hparams.n_merge, false);
             // n_merge is used as a divisor; reject 0 to avoid int div-by-zero
-            mod.impl.ggmlAssert(hparams.n_merge > 0, "mtmd-model.cpp", 754, "hparams.n_merge > 0");
+            mod.impl.ggmlAssert(hparams.n_merge > 0, "mtmd-model.cpp", 755, "hparams.n_merge > 0");
             hparams.rope_theta = 10000.0; // vision_config.rope_theta
             // MiniMax-M3: max_pixels 451584 (=672^2) -> 576 merged tokens (image_seq_length)
             hparams.setLimitImageTokens(8, 576);
@@ -501,22 +501,73 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
 
             // the graph indexes the three arrays by stage and model.layers by the running depth sum
             const n_stage = hparams.audio_patch_sizes.items.len;
-            mod.impl.ggmlAssert(n_stage > 0, "mtmd-model.cpp", 770, "n_stage > 0");
-            mod.impl.ggmlAssert(hparams.audio_hidden_sizes.items.len == n_stage, "mtmd-model.cpp", 771, "hparams.audio_hidden_sizes.size() == n_stage");
-            mod.impl.ggmlAssert(hparams.audio_depths.items.len == n_stage, "mtmd-model.cpp", 772, "hparams.audio_depths.size() == n_stage");
-            mod.impl.ggmlAssert(hparams.n_mel_bins == 1, "mtmd-model.cpp", 773, "hparams.n_mel_bins == 1");
-            mod.impl.ggmlAssert(hparams.audio_conv_kernel_size >= 1, "mtmd-model.cpp", 774, "hparams.audio_conv_kernel_size >= 1");
+            mod.impl.ggmlAssert(n_stage > 0, "mtmd-model.cpp", 771, "n_stage > 0");
+            mod.impl.ggmlAssert(hparams.audio_hidden_sizes.items.len == n_stage, "mtmd-model.cpp", 772, "hparams.audio_hidden_sizes.size() == n_stage");
+            mod.impl.ggmlAssert(hparams.audio_depths.items.len == n_stage, "mtmd-model.cpp", 773, "hparams.audio_depths.size() == n_stage");
+            mod.impl.ggmlAssert(hparams.n_mel_bins == 1, "mtmd-model.cpp", 774, "hparams.n_mel_bins == 1");
+            mod.impl.ggmlAssert(hparams.audio_conv_kernel_size >= 1, "mtmd-model.cpp", 775, "hparams.audio_conv_kernel_size >= 1");
 
             var n_blocks: i64 = 0;
             for (0..n_stage) |i| {
-                mod.impl.ggmlAssert(hparams.audio_hidden_sizes.items[i] >= 1, "mtmd-model.cpp", 778, "hparams.audio_hidden_sizes[i] >= 1");
-                mod.impl.ggmlAssert(hparams.audio_depths.items[i] >= 0, "mtmd-model.cpp", 779, "hparams.audio_depths[i] >= 0");
+                mod.impl.ggmlAssert(hparams.audio_hidden_sizes.items[i] >= 1, "mtmd-model.cpp", 779, "hparams.audio_hidden_sizes[i] >= 1");
+                mod.impl.ggmlAssert(hparams.audio_depths.items[i] >= 0, "mtmd-model.cpp", 780, "hparams.audio_depths[i] >= 0");
                 n_blocks += hparams.audio_depths.items[i];
             }
             if (n_blocks != hparams.n_layer) {
                 return mod.clip.throwErr("%s: sum of audio depths (%lld) does not match n_layer (%d)\n", .{ func, @as(c_longlong, n_blocks), hparams.n_layer });
             }
             hparams.warmup_audio_size = hparams.audioSamplesPerToken();
+        },
+        // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd-model.cpp:788 @171527522)
+        .vibevoice_asr => {
+            hparams.audio_sample_rate = 24000; // mono waveform, no frontend
+            hparams.audio_chunk_len = 30; // in seconds, any length works as the convs are causal
+            try ld.getU32(mod.names.KEY_A_CONV_KERNEL_SIZE, &hparams.audio_conv_kernel_size, true);
+            try ld.getArrInt(mod.names.KEY_A_PATCH_SIZES, &hparams.audio_patch_sizes, true);
+            try ld.getArrInt(mod.names.KEY_A_DEPTHS, &hparams.audio_depths, true);
+
+            // bounds keep the receptive field below from overflowing
+            const n_stage = hparams.audio_patch_sizes.items.len;
+            if (n_stage == 0 or n_stage > 16 or hparams.audio_depths.items.len != n_stage or hparams.n_mel_bins != 1 or
+                hparams.audio_conv_kernel_size < 1 or hparams.audio_conv_kernel_size > 64)
+            {
+                return mod.clip.throwErr("%s: invalid vibevoice audio hparams\n", .{func});
+            }
+
+            // receptive field: stem conv (kernel), downsample convs (2 * stride), blocks (kernel), head conv (kernel)
+            const k: i64 = hparams.audio_conv_kernel_size;
+            var hop: i64 = 1;
+            var rf: i64 = 0;
+            var n_blocks: i64 = 0;
+            for (0..n_stage) |i| {
+                const stride: i64 = hparams.audio_patch_sizes.items[i];
+                const depth: i64 = hparams.audio_depths.items[i];
+                if (stride < 1 or stride > 64 or hop * stride > (1 << 20) or depth < 0 or depth > 64) {
+                    return mod.clip.throwErr("%s: invalid vibevoice audio hparams\n", .{func});
+                }
+                rf += ((if (i == 0) k else 2 * stride) - 1) * hop;
+                hop *= stride;
+                rf += depth * (k - 1) * hop;
+                n_blocks += depth;
+            }
+            rf += (k - 1) * hop;
+            if (rf > 60 * @as(i64, hparams.audio_sample_rate)) {
+                return mod.clip.throwErr("%s: vibevoice receptive field of %lld samples is too long\n", .{ func, @as(c_longlong, rf) });
+            }
+            if (n_blocks != hparams.n_layer) {
+                return mod.clip.throwErr("%s: sum of audio depths (%lld) does not match n_layer (%d)\n", .{ func, @as(c_longlong, n_blocks), hparams.n_layer });
+            }
+            hparams.audio_n_ctx = @intCast(@divTrunc(rf + hop - 1, hop) * hop);
+            hparams.warmup_audio_size = @as(i32, @intCast(@divTrunc(@as(i64, hparams.audio_chunk_len) * hparams.audio_sample_rate, hop) * hop)) + hparams.audio_n_ctx;
+        },
+        // `PROJECTOR_TYPE_INKLING2V` (mtmd-model.cpp:828 @171527522)
+        .inkling2v => {
+            hparams.ffn_op = .gelu_erf;
+            info.log_ffn_op.* = "gelu_erf";
+            try ld.getU32(mod.names.KEY_SPATIAL_MERGE_SIZE, &hparams.n_merge, true);
+            hparams.rope_theta = 10000.0;
+            hparams.setLimitImageTokens(1, 4096);
+            hparams.setWarmupNTokens(32 * 32); // avoid OOM on warmup
         },
         // PROJECTOR_TYPE_MUSE_GLIMMER
         .muse_glimmer => {
@@ -542,7 +593,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             var pat: std.ArrayList(i32) = .empty;
             defer pat.deinit(std.heap.c_allocator);
             try ld.getArrInt(mod.names.KEY_WA_PATTERN_MODE, &pat, true);
-            mod.impl.ggmlAssert(@as(i32, @intCast(pat.items.len)) == hparams.n_layer, "mtmd-model.cpp", 810, "(int) pat.size() == hparams.n_layer && \"mimovl wa_pattern_mode length must equal n_layer\"");
+            mod.impl.ggmlAssert(@as(i32, @intCast(pat.items.len)) == hparams.n_layer, "mtmd-model.cpp", 860, "(int) pat.size() == hparams.n_layer && \"mimovl wa_pattern_mode length must equal n_layer\"");
             hparams.wa_pattern_mode.clearRetainingCapacity();
             try hparams.wa_pattern_mode.appendSlice(std.heap.c_allocator, pat.items);
             try ld.getU32(mod.names.KEY_IMAGE_MIN_PIXELS, &hparams.image_min_pixels, true);
@@ -612,8 +663,8 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             try ld.getU32(mod.names.KEY_PROJ_SCALE_FACTOR, &hparams.n_merge, false);
             try mod.clip.Loader.setLlavaUhdResCandidates(model, 3);
         },
-        // PROJECTOR_TYPE_ULTRAVOX, QWEN2A, QWEN3A, GLMA, VOXTRAL, MERALION, MUSIC_FLAMINGO
-        .ultravox, .qwen2a, .qwen3a, .glma, .voxtral, .meralion, .music_flamingo => {
+        // PROJECTOR_TYPE_ULTRAVOX, QWEN2A, HIGGS_AUDIO, QWEN3A, GLMA, VOXTRAL, MERALION, MUSIC_FLAMINGO
+        .ultravox, .qwen2a, .higgs_audio, .qwen3a, .glma, .voxtral, .meralion, .music_flamingo => {
             const require_stack = model.proj_type == .ultravox or model.proj_type == .voxtral or
                 model.proj_type == .meralion or model.proj_type == .glma;
             try ld.getU32(mod.names.KEY_A_PROJ_STACK_FACTOR, &hparams.proj_stack_factor, require_stack);
@@ -626,6 +677,12 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             hparams.audio_n_fft = 400;
             hparams.audio_window_len = 400;
             hparams.audio_hop_len = 160;
+
+            if (model.proj_type == .higgs_audio) {
+                // each 4s chunk is encoded on its own
+                hparams.audio_chunk_len = 4;
+                hparams.warmup_audio_size = 400;
+            }
         },
         // PROJECTOR_TYPE_VOXTRAL_RT
         .voxtral_rt => {
@@ -689,7 +746,16 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             hparams.audio_window_len = 1024;
             hparams.audio_hop_len = 256;
         },
-        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-model.cpp:969 @b1b770d90)
+        // `PROJECTOR_TYPE_ZONOS3_SPKENC` (mtmd-model.cpp:1018 @171527522)
+        .zonos3_spkenc => {
+            // kaldi fbank front-end
+            hparams.audio_sample_rate = 16000;
+            hparams.audio_n_fft = 512;
+            hparams.audio_window_len = 400;
+            hparams.audio_hop_len = 160;
+            hparams.warmup_audio_size = 1000;
+        },
+        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-model.cpp:1035 @171527522)
         .chatterbox_spkenc => {
             // kaldi fbank front-end of CAMPPlus: 25 ms / 10 ms framing, 512-point spectrum
             hparams.audio_sample_rate = 16000;
@@ -746,8 +812,11 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             // matches the reference decoder's sliding_window (speech_tokenizer/config.json)
             hparams.wav_tfm_swa = 72;
         },
-        // PROJECTOR_TYPE_DRAMA3_GEN
-        .drama3_gen => {
+        // `PROJECTOR_TYPE_DRAMA3_GEN`, `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-model.cpp:1118, 1119 @171527522)
+        .drama3_gen, .fish_s2_gen => {
+            // fish_s2 fast AR, drama3 hardcodes its tower RoPE in the graph
+            hparams.rope_theta = 1000000.0;
+
             // Fish DAC decoder, codec.pth has no config
             hparams.audio_sample_rate = 44100;
             hparams.wav_tfm_n_layer = 8;
@@ -778,6 +847,65 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             hparams.flow_n_step = 1;
             hparams.gen_eos_threshold = -4.0;
         },
+        // PROJECTOR_TYPE_MOSHI, MOSHI_GEN
+        .moshi, .moshi_gen => {
+            // mimi of the moshi family, see _seanet_kwargs and _transformer_kwargs of the reference
+            hparams.audio_sample_rate = 24000;
+            // seanet ratios are [8,6,5,4] in the config, the encoder reverses them
+            hparams.seanet_ratios.clearRetainingCapacity();
+            try hparams.seanet_ratios.appendSlice(std.heap.c_allocator, &.{ 4, 5, 6, 8 });
+            hparams.seanet_n_stage = @intCast(hparams.seanet_ratios.items.len);
+            hparams.mimi_downsample = 2;
+            hparams.mimi_tfm_context = 250;
+            hparams.rope_theta = 10000.0;
+            // one step of the audio stream
+            hparams.warmup_audio_size = 4 * mod.models.moshi.n_samples_per_frame;
+        },
+        // PROJECTOR_TYPE_VOXCPM2_SPKENC
+        .voxcpm2_spkenc => {
+            // AudioVAE encoder, one backbone row per patch of latents (checked against the strides at load)
+            hparams.audio_sample_rate = 16000;
+            hparams.audio_patch_sizes.clearRetainingCapacity();
+            try hparams.audio_patch_sizes.appendSlice(std.heap.c_allocator, &.{ 2, 5, 8, 8, mod.models.voxcpm2_gen.n_patch });
+            // whole patches, about 10 s like a typical reference clip
+            hparams.warmup_audio_size = hparams.audioSamplesPerToken() * 63;
+        },
+        // `PROJECTOR_TYPE_FISH_S2_SPKENC` (mtmd-model.cpp:1176 @171527522)
+        .fish_s2_spkenc => {
+            // Fish DAC encoder, codec.pth has no config
+            // one row per 2048 samples: encoder strides, then the quantizer downsample
+            hparams.audio_sample_rate = 44100;
+            hparams.audio_patch_sizes.clearRetainingCapacity();
+            try hparams.audio_patch_sizes.appendSlice(std.heap.c_allocator, &.{ 2, 4, 8, 8, 2, 2 });
+            // whole frames, about 10 s like a typical reference clip
+            hparams.warmup_audio_size = hparams.audioSamplesPerToken() * 215;
+            hparams.wav_tfm_n_head = 16;
+            hparams.wav_tfm_n_head_kv = 16;
+            hparams.wav_tfm_eps = 1e-5;
+            hparams.wav_tfm_rope_theta = 10000.0;
+            // drama3 shares the codec, only the backbone rows of a frame differ
+            var gen_proj: ?[*:0]const u8 = null;
+            try ld.getStringPtr(mod.names.KEY_GEN_AUDIO_PROJ_TYPE, &gen_proj, false);
+            hparams.spkenc_drama3_rows = mod.names.projectorTypeFromString(if (gen_proj) |gp| std.mem.span(gp) else "") == .drama3_gen;
+        },
+        // `PROJECTOR_TYPE_ZONOS3_GEN` (mtmd-model.cpp:1100 @171527522)
+        .zonos3_gen => {
+            hparams.audio_sample_rate = 44100;
+        },
+        // `PROJECTOR_TYPE_YUE2_GEN` (mtmd-model.cpp:1104 @171527522)
+        .yue2_gen => {
+            hparams.audio_sample_rate = 48000;
+        },
+        // `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-model.cpp:1114 @171527522)
+        .minimax_music3_gen => {
+            hparams.audio_sample_rate = 44100;
+        },
+        // PROJECTOR_TYPE_VOXCPM2_GEN
+        .voxcpm2_gen => {
+            hparams.audio_sample_rate = 48000;
+            // the flow graph unrolls up to n_steps_max LocDiT passes
+            model.max_nodes = 65536;
+        },
         // PROJECTOR_TYPE_CHATTERBOX
         .chatterbox => {
             // the classic cfm solver unrolls up to 10 steps x 2 cfg estimator evaluations in one graph
@@ -791,6 +919,10 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             // SopranoDecoder defaults, n_fft comes from the head tensor
             hparams.audio_sample_rate = 32000;
             hparams.audio_hop_len = 512;
+        },
+        // `PROJECTOR_TYPE_KOKORO` (mtmd-model.cpp:1207 @171527522), PROJECTOR_TYPE_TINY_VOCA
+        .kokoro, .tiny_voca => {
+            hparams.audio_sample_rate = 24000;
         },
         // PROJECTOR_TYPE_PADDLEOCR
         .paddleocr => {
@@ -828,7 +960,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             // unlimited-ocr shares the v1 projector but tiles up to 32
             try ld.getU32(mod.names.KEY_PREPROC_MIN_TILES, &hparams.preproc_min_tiles, false);
             try ld.getU32(mod.names.KEY_PREPROC_MAX_TILES, &hparams.preproc_max_tiles, false);
-            mod.impl.ggmlAssert(hparams.preproc_min_tiles >= 0 and hparams.preproc_min_tiles <= hparams.preproc_max_tiles and hparams.preproc_max_tiles <= 256, "mtmd-model.cpp", 1112, "hparams.preproc_min_tiles >= 0 && hparams.preproc_min_tiles <= hparams.preproc_max_tiles && hparams.preproc_max_tiles <= 256");
+            mod.impl.ggmlAssert(hparams.preproc_min_tiles >= 0 and hparams.preproc_min_tiles <= hparams.preproc_max_tiles and hparams.preproc_max_tiles <= 256, "mtmd-model.cpp", 1252, "hparams.preproc_min_tiles >= 0 && hparams.preproc_min_tiles <= hparams.preproc_max_tiles && hparams.preproc_max_tiles <= 256");
         },
         // PROJECTOR_TYPE_HUNYUANVL
         .hunyuanvl => {
@@ -841,6 +973,23 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             try ld.getU32(mod.names.KEY_IMAGE_MIN_PIXELS, &hparams.image_min_pixels, false);
             try ld.getU32(mod.names.KEY_IMAGE_MAX_PIXELS, &hparams.image_max_pixels, false);
             hparams.setWarmupNTokens(32 * 32);
+        },
+        // `PROJECTOR_TYPE_HY_V4_FLASH` (mtmd-model.cpp:1266 @171527522)
+        .hy_v4_flash => {
+            hparams.n_merge = 2;
+            hparams.setImageResizeAlgo(.bicubic, true); // HF processor replaces lanczos with bicubic
+            hparams.image_round_half_even = true;
+            hparams.image_resize_pad = .none;
+            hparams.ffn_op = .gelu; // tanh gelu (bias_activation_fusion)
+            info.log_ffn_op.* = "gelu";
+            try ld.getU32(mod.names.KEY_SPATIAL_MERGE_SIZE, &hparams.n_merge, false);
+            if (hparams.n_merge == 0) {
+                return mod.clip.throwErr("%s: spatial_merge_size must be > 0\n", .{func});
+            }
+            hparams.setLimitImageTokens(4, 4096);
+            try ld.getU32(mod.names.KEY_IMAGE_MIN_PIXELS, &hparams.image_min_pixels, false);
+            try ld.getU32(mod.names.KEY_IMAGE_MAX_PIXELS, &hparams.image_max_pixels, false);
+            hparams.setWarmupNTokens(46 * 46); // avoid OOM on warmup
         },
         // PROJECTOR_TYPE_LFM2A, D1OMNI_A
         .lfm2a, .d1omni_a => {
@@ -907,7 +1056,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             hparams.audio_hop_len = 160;
             try ld.getU32(mod.names.KEY_A_CHUNK_SIZE, &hparams.audio_chunk_size, true);
             // context_size is squared for the attn_dists/mask buffers; cap to prevent int32 overflow
-            mod.impl.ggmlAssert(hparams.audio_chunk_size > 0 and hparams.audio_chunk_size <= 8192, "mtmd-model.cpp", 1196, "hparams.audio_chunk_size > 0 && hparams.audio_chunk_size <= 8192");
+            mod.impl.ggmlAssert(hparams.audio_chunk_size > 0 and hparams.audio_chunk_size <= 8192, "mtmd-model.cpp", 1353, "hparams.audio_chunk_size > 0 && hparams.audio_chunk_size <= 8192");
             try ld.getU32(mod.names.KEY_A_CONV_KERNEL_SIZE, &hparams.audio_conv_kernel_size, true);
             try ld.getU32(mod.names.KEY_A_MAX_POS_EMB, &hparams.audio_max_pos_emb, true);
             try ld.getU32(mod.names.KEY_A_PROJ_WINDOW_SIZE, &hparams.audio_proj_window_size, true);

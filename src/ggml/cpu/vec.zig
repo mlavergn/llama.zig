@@ -13,7 +13,7 @@
 //!                                           `inline static` there and have no
 //!                                           symbols of their own
 //!
-//! Both at v1.0.0 (`b1b770d90`). Each declaration below names the C it
+//! Both at v1.1.0 (`171527522`). Each declaration below names the C it
 //! replaces and the line it began at.
 //!
 //! # Only the NEON arm is ported
@@ -64,7 +64,7 @@ const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 
-/// Mirrors `ggml_float` (vec.h:15 @b1b770d90), the `double` the
+/// Mirrors `ggml_float` (vec.h:15 @171527522), the `double` the
 /// reductions accumulate in. Named rather than written as `f64` so the C's
 /// casts stay readable at each site.
 const GgmlFloat = f64;
@@ -176,25 +176,25 @@ inline fn hsum(v: VF) f32 {
 // The gelu lookup tables
 //
 // Ports `ggml_table_gelu_f16` and `ggml_table_gelu_quick_f16`
-// (vec.cpp:6, 9 @b1b770d90). Definitions, not declarations: `cpu/convert.zig`
+// (vec.cpp:6, 9 @171527522). Definitions, not declarations: `cpu/convert.zig`
 // fills them from `ggml_cpu_init` and until now declared them `extern var`
 // against `vec.o`. 65,536 entries each, one per `f16` bit pattern.
 
-/// Ports `ggml_table_gelu_f16` (vec.cpp:6 @b1b770d90).
+/// Ports `ggml_table_gelu_f16` (vec.cpp:6 @171527522).
 pub export var ggml_table_gelu_f16: [1 << 16]ggml.impl.ggml_c.ggml_fp16_t = undefined;
 
-/// Ports `ggml_table_gelu_quick_f16` (vec.cpp:9 @b1b770d90).
+/// Ports `ggml_table_gelu_quick_f16` (vec.cpp:9 @171527522).
 pub export var ggml_table_gelu_quick_f16: [1 << 16]ggml.impl.ggml_c.ggml_fp16_t = undefined;
 
 // -----------------------------------------------------------------------------
 // Dot products
 
-/// Ports `ggml_vec_dot_f32` (vec.cpp:11 @b1b770d90), the `GGML_SIMD` arm
+/// Ports `ggml_vec_dot_f32` (vec.cpp:11 @171527522), the `GGML_SIMD` arm
 /// without SVE or RVV.
 ///
 /// `GGML_F32_ARR` accumulators over steps of `GGML_F32_STEP`, reduced by
 /// `GGML_F32_VEC_REDUCE`, with a scalar `f32` remainder that the reference
-/// compiler vectorizes (`simd.strictDot`). Every part of that shape is
+/// compiler vectorizes (`stdlib.strict.strictDot`). Every part of that shape is
 /// load-bearing: see the table in the file header.
 ///
 /// Parameters:
@@ -237,12 +237,12 @@ pub fn ggml_vec_dot_f32(
     sumf = ggml.cpu.simd.F32.reduce(&sum);
 
     // leftovers
-    sumf = ggml.cpu.simd.strictDot(x, y, @intCast(np), @intCast(n), sumf);
+    sumf = stdlib.strict.strictDot(x, y, @intCast(np), @intCast(n), sumf);
 
     s.* = sumf;
 }
 
-/// Ports `ggml_vec_dot_bf16` (vec.cpp:139 @b1b770d90), its `__AVX512F__`
+/// Ports `ggml_vec_dot_bf16` (vec.cpp:139 @171527522), its `__AVX512F__`
 /// and `__AVX2__` arms and the scalar loop.
 ///
 /// On ARM **no SIMD arm compiles**, so this is the plain scalar loop the C
@@ -322,7 +322,7 @@ pub fn ggml_vec_dot_bf16(
     s.* = @floatCast(sumf);
 }
 
-/// Ports `ggml_vec_dot_f16` (vec.cpp:264 @b1b770d90), the `GGML_SIMD` arm
+/// Ports `ggml_vec_dot_f16` (vec.cpp:264 @171527522), the `GGML_SIMD` arm
 /// without SVE or RVV.
 ///
 /// The C writes this against `GGML_F16_DOT_*`, which differ
@@ -380,7 +380,7 @@ pub fn ggml_vec_dot_f16(
     s.* = @floatCast(sumf);
 }
 
-/// Ports `ggml_vec_dot_f16_f32` (vec.cpp:380 @b1b770d90)
+/// Ports `ggml_vec_dot_f16_f32` (vec.cpp:380 @171527522)
 /// (#31854): the `F16` row of `type_traits_cpu` dots an `f16` weight row
 /// against an `f32` activation row, without rounding the activations to `f16`
 /// first.
@@ -472,7 +472,7 @@ pub fn ggml_vec_dot_f16_f32(
 // -----------------------------------------------------------------------------
 // The vectorized exponential
 //
-// Ports `ggml_v_expf`, `ggml_v_expf` (vec.h:1190, 1286 @b1b770d90), the `__ARM_NEON &&
+// Ports `ggml_v_expf`, `ggml_v_expf` (vec.h:1184, 1280 @171527522), the `__ARM_NEON &&
 // __aarch64__` arm and the `__AVX2__ && __FMA__` one. `inline static` in the
 // C, so it has no symbol and is private here.
 //
@@ -494,7 +494,7 @@ pub fn ggml_vec_dot_f16_f32(
 // `_mm512_scalef_ps` compiles to: unmasked, current rounding mode (4).
 extern fn @"llvm.x86.avx512.mask.scalef.ps.512"(@Vector(16, f32), @Vector(16, f32), @Vector(16, f32), u16, i32) callconv(.{ .x86_64_sysv = .{} }) @Vector(16, f32);
 
-/// Ports `ggml_v_expf` (vec.h:1236 @b1b770d90), the `__AVX512F__ &&
+/// Ports `ggml_v_expf` (vec.h:1230 @171527522), the `__AVX512F__ &&
 /// __AVX512DQ__` arm.
 ///
 /// Not the NEON and AVX2 routine at sixteen lanes. The polynomial's last
@@ -527,7 +527,7 @@ inline fn vExpf512(x: VF) VF {
     return @select(f32, d, alt, res);
 }
 
-/// Ports `ggml_v_expf`, `ggml_v_expf` (vec.h:1190, 1286 @b1b770d90), the
+/// Ports `ggml_v_expf`, `ggml_v_expf` (vec.h:1184, 1280 @171527522), the
 /// NEON and AVX2 arms; the AVX-512 arm is `vExpf512`.
 inline fn vExpf(x: VF) VF {
     if (comptime lanes == 16) return vExpf512(x);
@@ -582,8 +582,8 @@ inline fn vExpf(x: VF) VF {
     return @select(f32, big, mul_f32(s1, s1), inner);
 }
 
-/// Ports `ggml_v_silu`, `ggml_v_silu`, `ggml_v_silu` (vec.h:1214, 1264,
-/// 1326 @b1b770d90), the NEON, AVX-512 and AVX2 arms: `x / (1 + exp(-x))`.
+/// Ports `ggml_v_silu`, `ggml_v_silu`, `ggml_v_silu` (vec.h:1208, 1258,
+/// 1320 @171527522), the NEON, AVX-512 and AVX2 arms: `x / (1 + exp(-x))`.
 inline fn vSilu(x: VF) VF {
     const one = dup_n_f32(1.0);
     const zero = dup_n_f32(0.0);
@@ -594,7 +594,7 @@ inline fn vSilu(x: VF) VF {
 }
 
 /// Ports `ggml_v_gelu_quick`, `ggml_v_gelu_quick`, `ggml_v_gelu_quick`
-/// (vec.h:1224, 1274, 1336 @b1b770d90), the NEON, AVX-512 and AVX2 arms:
+/// (vec.h:1218, 1268, 1330 @171527522), the NEON, AVX-512 and AVX2 arms:
 /// `x / (1 + exp(-1.702 x))`, with `x` the numerator so it cannot overflow.
 inline fn vGeluQuick(x: VF) VF {
     const one = dup_n_f32(1.0);
@@ -610,7 +610,7 @@ inline fn loadVF(p: [*]const f32) VF {
 // -----------------------------------------------------------------------------
 // The SiLU family
 
-/// Ports `ggml_vec_silu_f32` (vec.cpp:459 @b1b770d90), the
+/// Ports `ggml_vec_silu_f32` (vec.cpp:459 @171527522), the
 /// `__ARM_NEON && __aarch64__` arm, the `__AVX512F__ && __AVX512DQ__` one
 /// and the `__AVX2__ && __FMA__` one.
 pub fn ggml_vec_silu_f32(n: c_int, y: [*]f32, x: [*]const f32) callconv(.c) void {
@@ -626,7 +626,7 @@ pub fn ggml_vec_silu_f32(n: c_int, y: [*]f32, x: [*]const f32) callconv(.c) void
     }
 }
 
-/// Ports `ggml_vec_swiglu_f32` (vec.cpp:500 @b1b770d90), the NEON, AVX2 and
+/// Ports `ggml_vec_swiglu_f32` (vec.cpp:500 @171527522), the NEON, AVX2 and
 /// AVX-512 arms.
 pub fn ggml_vec_swiglu_f32(n: c_int, y: [*]f32, x: [*]const f32, g: [*]const f32) callconv(.c) void {
     var i: c_int = 0;
@@ -641,7 +641,7 @@ pub fn ggml_vec_swiglu_f32(n: c_int, y: [*]f32, x: [*]const f32, g: [*]const f32
     }
 }
 
-/// Ports `ggml_vec_gelu_quick_f32` (vec.cpp:544 @b1b770d90): the NEON,
+/// Ports `ggml_vec_gelu_quick_f32` (vec.cpp:544 @171527522): the NEON,
 /// AVX2 and AVX-512 arms, computed in `f32` since `vec.h` does not define
 /// `GGML_GELU_QUICK_FP16`.
 pub fn ggml_vec_gelu_quick_f32(n: c_int, y: [*]f32, x: [*]const f32) callconv(.c) void {
@@ -657,7 +657,7 @@ pub fn ggml_vec_gelu_quick_f32(n: c_int, y: [*]f32, x: [*]const f32) callconv(.c
     }
 }
 
-/// Ports `ggml_vec_geglu_quick_f32` (vec.cpp:585 @b1b770d90): the NEON, AVX2 and AVX-512 arms.
+/// Ports `ggml_vec_geglu_quick_f32` (vec.cpp:585 @171527522): the NEON, AVX2 and AVX-512 arms.
 pub fn ggml_vec_geglu_quick_f32(n: c_int, y: [*]f32, x: [*]const f32, g: [*]const f32) callconv(.c) void {
     var i: c_int = 0;
     while (i + (lanes - 1) < n) : (i += lanes) {
@@ -678,7 +678,7 @@ pub fn ggml_vec_geglu_quick_f32(n: c_int, y: [*]f32, x: [*]const f32, g: [*]cons
 // one step at a time through `hsum` -- not a single reduction at the end. The
 // order is the C's and is visible in the last bit.
 
-/// Ports `ggml_vec_cvar_f32` (vec.cpp:628 @b1b770d90), the NEON, AVX2 and
+/// Ports `ggml_vec_cvar_f32` (vec.cpp:628 @171527522), the NEON, AVX2 and
 /// AVX-512 arms.
 ///
 /// Writes `x - mean` into `y` and returns the mean of its squares.
@@ -704,7 +704,7 @@ pub fn ggml_vec_cvar_f32(n: c_int, y: [*]f32, x: [*]const f32, mean: f32) callco
     return sum / @as(GgmlFloat, @floatFromInt(n));
 }
 
-/// Ports `ggml_vec_soft_max_f32` (vec.cpp:704 @b1b770d90), the NEON, AVX2 and
+/// Ports `ggml_vec_soft_max_f32` (vec.cpp:704 @171527522), the NEON, AVX2 and
 /// AVX-512 arms.
 ///
 /// Writes `exp(x - max)` into `y` and returns the sum. The vector path uses
@@ -730,7 +730,7 @@ pub fn ggml_vec_soft_max_f32(n: c_int, y: [*]f32, x: [*]const f32, max: f32) cal
     return sum;
 }
 
-/// Ports `ggml_vec_log_soft_max_f32` (vec.cpp:781 @b1b770d90).
+/// Ports `ggml_vec_log_soft_max_f32` (vec.cpp:781 @171527522).
 ///
 /// Scalar throughout — the C has no vector arm for this one on any target.
 pub fn ggml_vec_log_soft_max_f32(n: c_int, y: [*]f32, x: [*]const f32, max: f32) callconv(.c) GgmlFloat {

@@ -62,7 +62,7 @@ const tts_norm_phase = @import("tts_norm_phase.zig");
 
 extern fn jinja_ref_render(tmpl: [*]const u8, tmpl_len: usize, vars: [*]const u8, vars_len: usize, out: *?[*]u8, out_len: *usize, input: *?[*]u8, parts: *?[*]u8) c_int;
 extern fn jinja_ref_free(p: ?*anyopaque) void;
-extern fn jinja_ref_caps(tmpl: [*]const u8, tmpl_len: usize, out: *[9]u8, levels: [*]u8, levels_cap: usize) c_int;
+extern fn jinja_ref_caps(tmpl: [*]const u8, tmpl_len: usize, out: *[9]u8, levels: [*]u8, levels_cap: usize, rejected: [*]u8, rejected_cap: usize) c_int;
 
 const bos = "<s>";
 const eos = "</s>";
@@ -379,7 +379,8 @@ fn runProbes(filter: []const u8) !struct { renders: usize, differ: usize, caps_d
         if (std.mem.indexOf(u8, tmpl.name, filter) == null) continue;
         var ref_caps: [9]u8 = undefined;
         var ref_levels: [128]u8 = undefined;
-        const ref_rc = jinja_ref_caps(tmpl.source.ptr, tmpl.source.len, &ref_caps, &ref_levels, ref_levels.len);
+        var ref_rejected: [128]u8 = undefined;
+        const ref_rc = jinja_ref_caps(tmpl.source.ptr, tmpl.source.len, &ref_caps, &ref_levels, ref_levels.len, &ref_rejected, ref_rejected.len);
         var port = common_chat.template.Template.init(std.heap.c_allocator, tmpl.source, bos, eos) catch |e| {
             if (ref_rc != 0) continue;
             std.debug.print("  {s}: ours fails to load: {s}\n", .{ tmpl.name, @errorName(e) });
@@ -406,6 +407,15 @@ fn runProbes(filter: []const u8) !struct { renders: usize, differ: usize, caps_d
         if (!std.mem.eql(u8, port_levels, ref_levels_s)) {
             caps_differ += 1;
             std.debug.print("  {s}: reasoning_effort_levels: upstream [{s}], ours [{s}]\n", .{ tmpl.name, ref_levels_s, port_levels });
+        }
+        // The levels the template raises on, which the server refuses
+        // (`oaicompat_chat_params_parse`).
+        const port_rejected = try std.mem.join(std.heap.c_allocator, ",", port.caps.reasoning_effort_rejected);
+        defer std.heap.c_allocator.free(port_rejected);
+        const ref_rejected_s = std.mem.sliceTo(&ref_rejected, 0);
+        if (!std.mem.eql(u8, port_rejected, ref_rejected_s)) {
+            caps_differ += 1;
+            std.debug.print("  {s}: reasoning_effort_rejected: upstream [{s}], ours [{s}]\n", .{ tmpl.name, ref_rejected_s, port_rejected });
         }
         var line: [probes.len * 4]u8 = undefined;
         for (probes, 0..) |p, k| {

@@ -13,7 +13,7 @@
 //!   and `llama_adapter_lora_free`
 //! - `llama.cpp/src/llama-model.cpp` -- the LoRA half of `~llama_model`
 //!
-//! All at v1.0.0 (`b1b770d90`). The C entry points are `api/adapter.zig`'s;
+//! All at v1.1.0 (`171527522`). The C entry points are `api/adapter.zig`'s;
 //! the context's setters are `context.zig`'s.
 //!
 //! # The order the C++ leaves to libc++
@@ -75,7 +75,7 @@ const BuftCtxMap = struct {
     }
 };
 
-/// Mirrors `llama_adapter_cvec` (llama-adapter.h:17 @b1b770d90): one
+/// Mirrors `llama_adapter_cvec` (llama-adapter.h:17 @171527522): one
 /// direction per layer, added to that layer's output.
 pub const Cvec = struct {
     layer_start: i32 = -1,
@@ -94,7 +94,7 @@ pub const Cvec = struct {
         self.tensors.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `llama_adapter_cvec`'s `tensor_for` (llama-adapter.cpp:16 @b1b770d90).
+    /// Ports `llama_adapter_cvec`'s `tensor_for` (llama-adapter.cpp:16 @171527522).
     ///
     /// Return: layer `il`'s direction, or null outside the active range.
     pub fn tensorFor(self: *const Cvec, il: c_int) ?*mod.impl.llama_c.ggml_tensor {
@@ -104,7 +104,7 @@ pub const Cvec = struct {
         return self.tensors.items[@intCast(il)];
     }
 
-    /// Ports `llama_adapter_cvec`'s `apply_to` (llama-adapter.cpp:24 @b1b770d90).
+    /// Ports `llama_adapter_cvec`'s `apply_to` (llama-adapter.cpp:24 @171527522).
     ///
     /// Return: `cur` plus layer `il`'s direction, or `cur` when it has none.
     pub fn applyTo(self: *const Cvec, ctx: *mod.impl.llama_c.ggml_context, cur: *mod.impl.llama_c.ggml_tensor, il: c_int) *mod.impl.llama_c.ggml_tensor {
@@ -112,7 +112,7 @@ pub const Cvec = struct {
         return cur;
     }
 
-    /// Ports `llama_adapter_cvec`'s `init` (llama-adapter.cpp:33 @b1b770d90):
+    /// Ports `llama_adapter_cvec`'s `init` (llama-adapter.cpp:33 @171527522):
     /// one `n_embd` vector per layer but the first, each on the buffer type
     /// its layer's device can add it from, zeroed.
     ///
@@ -160,7 +160,7 @@ pub const Cvec = struct {
         return true;
     }
 
-    /// Ports `llama_adapter_cvec`'s `apply` (llama-adapter.cpp:96 @b1b770d90):
+    /// Ports `llama_adapter_cvec`'s `apply` (llama-adapter.cpp:96 @171527522):
     /// set the vector from `data`, which holds layers 1 onward, `n_embd`
     /// floats each, and activate it over `[il_start, il_end]`. A null
     /// `data` deactivates it and keeps the tensors for later.
@@ -211,13 +211,13 @@ pub const Cvec = struct {
     }
 };
 
-/// Mirrors `llama_adapter_lora_weight` (llama-adapter.h:48 @b1b770d90).
+/// Mirrors `llama_adapter_lora_weight` (llama-adapter.h:48 @171527522).
 pub const LoraWeight = struct {
     a: ?*mod.impl.llama_c.ggml_tensor = null,
     b: ?*mod.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llama_adapter_lora_weight`'s `get_scale` (llama-adapter.h:53
-    /// @b1b770d90): the adapter's scale, times `alpha / rank` when the
+    /// @171527522): the adapter's scale, times `alpha / rank` when the
     /// adapter has an alpha.
     pub fn getScale(self: *const LoraWeight, alpha: f32, adapter_scale: f32) f32 {
         const rank: f32 = @floatFromInt(self.b.?.ne[0]);
@@ -225,7 +225,7 @@ pub const LoraWeight = struct {
     }
 };
 
-/// Mirrors `llama_adapter_lora` (llama-adapter.h:63 @b1b770d90).
+/// Mirrors `llama_adapter_lora` (llama-adapter.h:63 @171527522).
 ///
 /// Behind a `llama_adapter_lora *`, so it is always heap-allocated through
 /// `create` and released through `destroy`.
@@ -243,7 +243,7 @@ pub const Lora = struct {
     alora_invocation_tokens: std.ArrayList(mod.impl.llama_c.llama_token) = .empty,
 
     /// Ports the constructor of `llama_adapter_lora` (llama-adapter.h:80
-    /// @b1b770d90).
+    /// @171527522).
     ///
     /// Return: an empty adapter for `model`, the caller's to `destroy`.
     pub fn create(model: ?*mod.model.Model) *Lora {
@@ -273,14 +273,14 @@ pub const Lora = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_adapter_lora`'s `get_weight` (llama-adapter.cpp:140 @b1b770d90).
+    /// Ports `llama_adapter_lora`'s `get_weight` (llama-adapter.cpp:140 @171527522).
     ///
     /// Return: the pair adapting `w`, borrowed from the adapter, or null.
     pub fn getWeight(self: *Lora, w: *const mod.impl.llama_c.ggml_tensor) ?*LoraWeight {
         return self.ab_map.get(std.mem.sliceTo(&w.name, 0));
     }
 
-    /// Ports `llama_adapter_lora`'s `get_n_nodes` (llama-adapter.h:85 @b1b770d90).
+    /// Ports `llama_adapter_lora`'s `get_n_nodes` (llama-adapter.h:85 @171527522).
     pub fn getNNodes(self: *const Lora) u32 {
         return @as(u32, @truncate(self.ab_map.count())) *% 6;
     }
@@ -350,7 +350,7 @@ fn blocksHas(m: ?stdlib.libcxx.StringMap(u32), name: []const u8) bool {
     return map.get(name) != null;
 }
 
-/// Ports `llama_adapter_lora_init_impl` (llama-adapter.cpp:151 @b1b770d90):
+/// Ports `llama_adapter_lora_init_impl` (llama-adapter.cpp:151 @171527522):
 /// read a LoRA file from an open `FILE *`'s current position, check it was
 /// made for this model's architecture, pair its `lora_a` and `lora_b`
 /// tensors, check each pair against the weight it adapts, put each pair on
@@ -613,7 +613,7 @@ fn loraInitImpl(model: *mod.model.Model, file: *mod.impl.llama_c.FILE, adapter: 
     mod.impl.logInfo("%s: loaded %zu tensors from lora file\n", .{ func, adapter.ab_map.count() * 2 });
 }
 
-/// Ports `llama_adapter_lora_init` (llama-adapter.cpp:430 @b1b770d90):
+/// Ports `llama_adapter_lora_init` (llama-adapter.cpp:430 @171527522):
 /// open the file and read it through `loraInitFromFilePtr`.
 ///
 /// Parameters:
@@ -637,7 +637,7 @@ pub fn loraInit(model: *mod.model.Model, path_lora: [*:0]const u8) ?*Lora {
 }
 
 /// Ports `llama_adapter_lora_init_from_file_ptr` (llama-adapter.cpp:445
-/// @b1b770d90): read a LoRA adapter from an open file, starting at its
+/// @171527522): read a LoRA adapter from an open file, starting at its
 /// current position.
 ///
 /// Parameters:
@@ -662,7 +662,7 @@ pub fn loraInitFromFilePtr(model: *mod.model.Model, file: ?*mod.impl.llama_c.FIL
     return adapter;
 }
 
-/// Ports `llama_adapter_lora_free` (llama-adapter.cpp:504 @b1b770d90):
+/// Ports `llama_adapter_lora_free` (llama-adapter.cpp:504 @171527522):
 /// detach the adapter from its model, then free it.
 ///
 /// Return: nothing.
@@ -682,7 +682,7 @@ pub fn loraFree(adapter: ?*Lora) void {
     a.destroy();
 }
 
-/// Ports the destructor of `llama_model` (llama-model.cpp:1451 @b1b770d90):
+/// Ports the destructor of `llama_model` (llama-model.cpp:1538 @171527522):
 /// every adapter still registered with the model is freed with it.
 ///
 /// Return: nothing.
@@ -691,7 +691,7 @@ pub fn freeModelLoras(model: *mod.model.Model) void {
     model.loras.clearRetainingCapacity();
 }
 
-/// `llama_adapter_loras` (llama-adapter.h:90 @b1b770d90): the active
+/// `llama_adapter_loras` (llama-adapter.h:90 @171527522): the active
 /// adapters and their scales, in the order the C++'s
 /// `std::unordered_map<llama_adapter_lora *, float>` iterates them, which
 /// is the order the graph adds their deltas in.

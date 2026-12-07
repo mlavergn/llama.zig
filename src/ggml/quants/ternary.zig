@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.0.0, `b1b770d90`), lines
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), lines
 //! 2314-2485. Each function names the C function it replaces and the line it
 //! began at.
 //!
@@ -41,7 +41,7 @@ inline fn lround(v: f32) i32 {
     return ggml.impl.truncTo(i32, @round(v));
 }
 
-/// Ports `quantize_row_tq1_0_ref` (ggml-quants.c:2332 @b1b770d90).
+/// Ports `quantize_row_tq1_0_ref` (ggml-quants.c:2332 @171527522).
 ///
 /// Three passes over the block because the trit count does not divide evenly:
 /// 32 bytes at a time while a full 5x32 span remains, then 16 at a time, then
@@ -113,7 +113,7 @@ inline fn ceilDiv243(q: u8) u8 {
     return @intCast((@as(u16, q) * 256 + (243 - 1)) / 243);
 }
 
-/// Ports `dequantize_row_tq1_0` (ggml-quants.c:2444 @b1b770d90).
+/// Ports `dequantize_row_tq1_0` (ggml-quants.c:2444 @171527522).
 pub fn dequantize_row_tq1_0(x: [*c]const ggml.quants.blocks.TQ1_0, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -162,7 +162,7 @@ pub fn dequantize_row_tq1_0(x: [*c]const ggml.quants.blocks.TQ1_0, y_in: [*c]f32
     }
 }
 
-/// Ports `quantize_row_tq2_0_ref` (ggml-quants.c:2398 @b1b770d90).
+/// Ports `quantize_row_tq2_0_ref` (ggml-quants.c:2398 @171527522).
 pub fn quantize_row_tq2_0_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.TQ2_0, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -194,7 +194,7 @@ pub fn quantize_row_tq2_0_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.TQ2
     }
 }
 
-/// Ports `dequantize_row_tq2_0` (ggml-quants.c:2483 @b1b770d90).
+/// Ports `dequantize_row_tq2_0` (ggml-quants.c:2483 @171527522).
 pub fn dequantize_row_tq2_0(x: [*c]const ggml.quants.blocks.TQ2_0, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));

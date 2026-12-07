@@ -5,8 +5,8 @@
 //! # Provenance
 //!
 //! Ports parts of `llama.cpp/vendor/cpp-httplib/httplib.cpp` and
-//! `llama.cpp/vendor/cpp-httplib/httplib.h` (cpp-httplib 0.66.0, vendored at
-//! llama.cpp v1.0.0, `b1b770d90`): `ClientImpl` -- `send`, `send_`,
+//! `llama.cpp/vendor/cpp-httplib/httplib.h` (cpp-httplib 0.67.0, vendored at
+//! llama.cpp v1.1.0, `171527522`): `ClientImpl` -- `send`, `send_`,
 //! `handle_request`, `process_request`, `write_request`, the redirect path
 //! -- and the `detail` functions under it: `create_client_socket`,
 //! `wait_until_socket_is_ready`, `parse_url`, `parse_port`,
@@ -43,24 +43,24 @@ const O_NONBLOCK: c_int = if (is_darwin) 0x0004 else 0o4000;
 const EINPROGRESS: c_int = if (is_darwin) 36 else 115;
 const SO_ERROR: c_int = if (is_windows) mod.socket.k.SO_ERROR else if (is_darwin) 0x1007 else 4;
 
-/// Ports `CPPHTTPLIB_VERSION` (httplib.h:11 @b1b770d90).
-pub const cpphttplib_version = "0.66.0";
-/// Ports `CPPHTTPLIB_CONNECTION_TIMEOUT_SECOND` (httplib.h:45 @b1b770d90).
+/// Ports `CPPHTTPLIB_VERSION` (httplib.h:11 @171527522).
+pub const cpphttplib_version = "0.67.0";
+/// Ports `CPPHTTPLIB_CONNECTION_TIMEOUT_SECOND` (httplib.h:45 @171527522).
 const connection_timeout_second: i64 = 300;
-/// Ports `CPPHTTPLIB_CLIENT_READ_TIMEOUT_SECOND` (httplib.h:69 @b1b770d90).
+/// Ports `CPPHTTPLIB_CLIENT_READ_TIMEOUT_SECOND` (httplib.h:69 @171527522).
 const client_read_timeout_second: i64 = 300;
-/// Ports `CPPHTTPLIB_CLIENT_WRITE_TIMEOUT_SECOND` (httplib.h:77 @b1b770d90).
+/// Ports `CPPHTTPLIB_CLIENT_WRITE_TIMEOUT_SECOND` (httplib.h:77 @171527522).
 const client_write_timeout_second: i64 = 5;
-/// Ports `CPPHTTPLIB_EXPECT_100_THRESHOLD` (httplib.h:89 @b1b770d90).
+/// Ports `CPPHTTPLIB_EXPECT_100_THRESHOLD` (httplib.h:89 @171527522).
 const expect_100_threshold: usize = 1024;
-/// Ports `CPPHTTPLIB_EXPECT_100_TIMEOUT_MSECOND` (httplib.h:93 @b1b770d90).
+/// Ports `CPPHTTPLIB_EXPECT_100_TIMEOUT_MSECOND` (httplib.h:93 @171527522).
 const expect_100_timeout_msecond: i64 = 1000;
-/// Ports `CPPHTTPLIB_REDIRECT_MAX_COUNT` (httplib.h:129 @b1b770d90).
+/// Ports `CPPHTTPLIB_REDIRECT_MAX_COUNT` (httplib.h:129 @171527522).
 const redirect_max_count: usize = 20;
-/// Ports `CPPHTTPLIB_INTERIM_RESPONSE_MAX_COUNT` (httplib.h:134 @b1b770d90).
+/// Ports `CPPHTTPLIB_INTERIM_RESPONSE_MAX_COUNT` (httplib.h:134 @171527522).
 const interim_response_max_count: usize = 100;
 
-/// Ports `Error` (httplib.h:1971 @b1b770d90), the members a client reaches.
+/// Ports `Error` (httplib.h:1971 @171527522), the members a client reaches.
 pub const Error = enum {
     success,
     unknown,
@@ -77,7 +77,7 @@ pub const Error = enum {
     unsupported_content_encoding,
     exceed_max_payload_size,
 
-    /// Ports `to_string` (httplib.cpp:6748 @b1b770d90).
+    /// Ports `to_string` (httplib.cpp:6791 @171527522).
     pub fn toString(self: Error) []const u8 {
         return switch (self) {
             .success => "Success (no error)",
@@ -98,7 +98,7 @@ pub const Error = enum {
     }
 };
 
-/// Ports `Response` (httplib.h:1896 @b1b770d90), a client's: what the server
+/// Ports `Response` (httplib.h:1896 @171527522), a client's: what the server
 /// answered. Every string lives in `a`.
 pub const Response = struct {
     a: std.mem.Allocator,
@@ -134,7 +134,7 @@ pub const ContentReceiver = struct {
     func: *const fn (ctx: ?*anyopaque, data: []const u8) bool,
 };
 
-/// Ports `Request` (httplib.h:1820 @b1b770d90), a client's. Strings live in
+/// Ports `Request` (httplib.h:1820 @171527522), a client's. Strings live in
 /// `a`; a copy (`clone`) shares the handlers.
 pub const Request = struct {
     a: std.mem.Allocator,
@@ -172,13 +172,13 @@ pub const Result = struct {
     err: Error,
 };
 
-/// Ports `parse_port` (httplib.h:888 @b1b770d90): over
+/// Ports `parse_port` (httplib.h:888 @171527522): over
 /// `parse_int_in_range`, so the whole string must be the number.
 pub fn parsePort(s: []const u8, port: *c_int) bool {
     return mod.detail.parseIntInRange(s, 1, 65535, port);
 }
 
-/// Ports `UrlComponents` (httplib.h:896 @b1b770d90).
+/// Ports `UrlComponents` (httplib.h:896 @171527522).
 pub const UrlComponents = struct {
     scheme: []const u8 = "",
     host: []const u8 = "",
@@ -196,7 +196,7 @@ fn findFirstOf(s: []const u8, set: []const u8, pos: usize) ?usize {
     return null;
 }
 
-/// Ports `parse_url` (httplib.h:904 @b1b770d90): the components a redirect's
+/// Ports `parse_url` (httplib.h:904 @171527522): the components a redirect's
 /// `Location` names. Slices of `url`.
 pub fn parseUrl(url: []const u8, uc: *UrlComponents) bool {
     uc.* = .{};
@@ -275,7 +275,7 @@ fn firstOfOrLen(s: []const u8, set: []const u8, pos: usize) usize {
     return findFirstOf(s, set, pos) orelse s.len;
 }
 
-/// Ports `remove_dot_segments` (httplib.h:1000 @b1b770d90): the "." and
+/// Ports `remove_dot_segments` (httplib.h:1000 @171527522): the "." and
 /// ".." segments taken out of a path that starts with '/' (RFC 3986
 /// section 5.2.4).
 fn removeDotSegments(a: std.mem.Allocator, path: []const u8) Oom![]const u8 {
@@ -301,7 +301,7 @@ fn removeDotSegments(a: std.mem.Allocator, path: []const u8) Oom![]const u8 {
     return out.items;
 }
 
-/// Ports `resolve_relative_location` (httplib.h:1025 @b1b770d90): a
+/// Ports `resolve_relative_location` (httplib.h:1025 @171527522): a
 /// relative-path or query-only `Location` resolved against the path of the
 /// request being redirected (RFC 3986 section 5.2). An absolute URI and a
 /// reference starting with '/' come back unchanged. Since 0.66.0 a result
@@ -343,7 +343,7 @@ fn onThisHost(a: std.mem.Allocator, path: []const u8) Oom![]const u8 {
     return path;
 }
 
-/// Ports `apply_addr_map` (httplib.cpp:5847 @b1b770d90): where a client
+/// Ports `apply_addr_map` (httplib.cpp:5888 @171527522): where a client
 /// connects for `host`. A mapped IP literal goes to `ip`, which keeps
 /// `create_socket`'s `AI_NUMERICHOST` path; anything else to
 /// `connect_host`, resolved as a name (or used as the socket path under
@@ -360,7 +360,7 @@ fn applyAddrMap(a: std.mem.Allocator, addr_map: []const AddrMapEntry, host: []co
     }
 }
 
-/// Ports `addr_map_target` (httplib.cpp:8173 @b1b770d90): where a client
+/// Ports `addr_map_target` (httplib.cpp:8216 @171527522): where a client
 /// connects for `host`, as one string -- the mapped address or name, or
 /// `host` itself.
 fn addrMapTarget(a: std.mem.Allocator, addr_map: []const AddrMapEntry, host: []const u8) Oom![]const u8 {
@@ -379,7 +379,7 @@ fn addrMapFind(addr_map: []const AddrMapEntry, host: []const u8) ?[]const u8 {
     return null;
 }
 
-/// Ports `encode_path` (httplib.cpp:1201 @b1b770d90): over the C string, so the
+/// Ports `encode_path` (httplib.cpp:1225 @171527522): over the C string, so the
 /// first NUL ends it.
 fn encodePath(a: std.mem.Allocator, s: []const u8) Oom![]u8 {
     var result: std.ArrayList(u8) = .empty;
@@ -405,7 +405,7 @@ fn encodePath(a: std.mem.Allocator, s: []const u8) Oom![]u8 {
     return result.items;
 }
 
-/// Ports `normalize_query_string` (httplib.cpp:4499 @b1b770d90): each pair decoded
+/// Ports `normalize_query_string` (httplib.cpp:4540 @171527522): each pair decoded
 /// and re-encoded, an empty key dropped.
 fn normalizeQueryString(a: std.mem.Allocator, query: []const u8) Oom![]u8 {
     const Ctx = struct {
@@ -429,7 +429,7 @@ fn normalizeQueryString(a: std.mem.Allocator, query: []const u8) Oom![]u8 {
     return ctx.result.items;
 }
 
-/// Ports `query_of` (httplib.cpp:4523 @b1b770d90): the query of a client's
+/// Ports `query_of` (httplib.cpp:4564 @171527522): the query of a client's
 /// path: what follows '?', up to the fragment.
 fn queryOf(path: []const u8) []const u8 {
     const fragment_pos = std.mem.findScalar(u8, path, '#') orelse std.math.maxInt(usize);
@@ -438,7 +438,7 @@ fn queryOf(path: []const u8) []const u8 {
     return "";
 }
 
-/// Ports `encode_request_target` (httplib.cpp:4534 @b1b770d90): the path encoded,
+/// Ports `encode_request_target` (httplib.cpp:4575 @171527522): the path encoded,
 /// the query normalized, the fragment left with the client (RFC 9110 §7.1).
 fn encodeRequestTarget(a: std.mem.Allocator, uri: []const u8, path_encode: bool) Oom![]u8 {
     const target = uri[0 .. std.mem.findScalar(u8, uri, '#') orelse uri.len];
@@ -464,14 +464,14 @@ fn encodeRequestTarget(a: std.mem.Allocator, uri: []const u8, path_encode: bool)
     return result.items;
 }
 
-/// Ports `prepare_host_string` (httplib.cpp:8138 @b1b770d90): an IPv6 address
+/// Ports `prepare_host_string` (httplib.cpp:8181 @171527522): an IPv6 address
 /// bracketed, unless it already is.
 pub fn prepareHostString(a: std.mem.Allocator, host: []const u8) Oom![]const u8 {
     if (std.mem.findScalar(u8, host, ':') == null or (host.len != 0 and host[0] == '[')) return host;
     return std.mem.concat(a, u8, &.{ "[", host, "]" });
 }
 
-/// Ports `make_host_and_port_string` (httplib.cpp:8150 @b1b770d90): the port
+/// Ports `make_host_and_port_string` (httplib.cpp:8193 @171527522): the port
 /// appended unless it is the scheme's default.
 pub fn makeHostAndPortString(a: std.mem.Allocator, host: []const u8, port: c_int, is_ssl: bool) Oom![]const u8 {
     const result = try prepareHostString(a, host);
@@ -479,7 +479,7 @@ pub fn makeHostAndPortString(a: std.mem.Allocator, host: []const u8, port: c_int
     return std.fmt.allocPrint(a, "{s}:{d}", .{ result, port });
 }
 
-/// Ports `parse_status_line` (httplib.cpp:3653 @b1b770d90): by hand, as
+/// Ports `parse_status_line` (httplib.cpp:3694 @171527522): by hand, as
 /// `std::regex_match` recursed once per character of the reason phrase. `line`
 /// is read as the C reads a `const char *`: past its end sits a NUL.
 pub fn parseStatusLine(a: std.mem.Allocator, line: []const u8, version: *[]const u8, status: *c_int, reason: *[]const u8) Oom!bool {
@@ -517,14 +517,14 @@ pub fn parseStatusLine(a: std.mem.Allocator, line: []const u8, version: *[]const
     return true;
 }
 
-/// Ports `has_conflicting_content_length` (httplib.cpp:3919 @b1b770d90): both a
+/// Ports `has_conflicting_content_length` (httplib.cpp:3960 @171527522): both a
 /// `Transfer-Encoding` and a non-zero `Content-Length`.
 fn hasConflictingContentLength(headers: *const mod.detail.Headers) bool {
     var invalid = false;
     return mod.detail.hasHeader(headers, "Transfer-Encoding") and mod.detail.getHeaderValueU64(headers, "Content-Length", 0, &invalid) > 0;
 }
 
-/// Ports `set_nonblocking` (httplib.cpp:2655 @b1b770d90): `ioctlsocket`'s
+/// Ports `set_nonblocking` (httplib.cpp:2691 @171527522): `ioctlsocket`'s
 /// `FIONBIO` on `_WIN32`.
 fn setNonblocking(sock: mod.socket.Socket, nonblocking: bool) void {
     if (comptime is_windows) {
@@ -536,40 +536,39 @@ fn setNonblocking(sock: mod.socket.Socket, nonblocking: bool) void {
     _ = std.c.fcntl(sock, F_SETFL, if (nonblocking) flags | O_NONBLOCK else flags & ~O_NONBLOCK);
 }
 
-/// Ports `wait_until_socket_is_ready` (httplib.cpp:1933 @b1b770d90): a non-blocking
-/// connect's outcome, within the connection timeout.
-fn waitUntilSocketIsReady(sock: mod.socket.Socket, sec: i64, usec: i64) Error {
-    var pfd = [_]mod.socket.PollFd{.{ .fd = sock, .events = mod.socket.k.POLLIN | mod.socket.k.POLLOUT, .revents = 0 }};
-    const timeout: c_int = @intCast(sec * 1000 + @divTrunc(usec, 1000));
-    var poll_res: c_int = undefined;
-    while (true) {
-        poll_res = mod.socket.pollWrapper(&pfd, timeout);
-        if (poll_res < 0 and mod.socket.errno() == mod.socket.k.EINTR) continue;
-        break;
+/// Ports `wait_until_socket_is_ready` (httplib.cpp:1977 @171527522): a
+/// non-blocking connect's outcome, within the connection timeout; it ends
+/// as `canceled` once `interrupted` returns true. A failed connect reports
+/// its error through `SO_ERROR`, whatever events `poll` returned.
+fn waitUntilSocketIsReady(sock: mod.socket.Socket, sec: i64, usec: i64, interrupted: ?mod.socket.ReadInterrupt) Error {
+    const ret = mod.socket.selectInterruptible(sock, mod.socket.k.POLLIN | mod.socket.k.POLLOUT, sec, usec, interrupted);
+    if (ret == 0) {
+        if (interrupted) |it| {
+            if (it.func(it.ctx)) return .canceled;
+        }
+        return .connection_timeout;
     }
-    if (poll_res == 0) return .connection_timeout;
-    if (poll_res > 0 and (pfd[0].revents & (mod.socket.k.POLLIN | mod.socket.k.POLLOUT)) != 0) {
-        var err: c_int = 0;
-        const res = if (comptime is_windows) win: {
-            var len: c_int = @sizeOf(c_int);
-            break :win mod.socket.ws2.getsockopt(sock, mod.socket.k.SOL_SOCKET, SO_ERROR, @ptrCast(&err), &len);
-        } else posix: {
-            var len: u32 = @sizeOf(c_int);
-            break :posix std.c.getsockopt(sock, mod.socket.k.SOL_SOCKET, @intCast(SO_ERROR), &err, &len);
-        };
-        return if (res >= 0 and err == 0) .success else .connection;
-    }
-    return .connection;
+    if (ret < 0) return .connection;
+
+    var err: c_int = 0;
+    const res = if (comptime is_windows) win: {
+        var len: c_int = @sizeOf(c_int);
+        break :win mod.socket.ws2.getsockopt(sock, mod.socket.k.SOL_SOCKET, SO_ERROR, @ptrCast(&err), &len);
+    } else posix: {
+        var len: u32 = @sizeOf(c_int);
+        break :posix std.c.getsockopt(sock, mod.socket.k.SOL_SOCKET, @intCast(SO_ERROR), &err, &len);
+    };
+    return if (res >= 0 and err == 0) .success else .connection;
 }
 
-/// Ports `is_connection_error` (httplib.cpp:2666 @b1b770d90): a connect
+/// Ports `is_connection_error` (httplib.cpp:2702 @171527522): a connect
 /// that failed outright rather than being under way.
 fn isConnectionError() bool {
     if (comptime is_windows) return mod.socket.ws2.WSAGetLastError() != mod.socket.k.WSAEWOULDBLOCK;
     return mod.socket.errno() != EINPROGRESS;
 }
 
-/// Ports `is_redirect` (httplib.cpp:11398 @b1b770d90): only 301, 302, 303,
+/// Ports `is_redirect` (httplib.cpp:11472 @171527522): only 301, 302, 303,
 /// 307 and 308 redirect. Any other 3xx, such as a 304, or a redirect
 /// without a Location, is a final response.
 fn isRedirect(res: *const Response) bool {
@@ -579,7 +578,7 @@ fn isRedirect(res: *const Response) bool {
     };
 }
 
-/// Ports `ClientImpl` (httplib.h:2772 @b1b770d90): one host and port, the
+/// Ports `ClientImpl` (httplib.h:2774 @171527522): one host and port, the
 /// settings the proxy sets, the direct hostname map (`addr_map_`), and the
 /// socket of the request in flight. No tunnel hostname map is ever set, and
 /// nothing TLS is compiled in, so the TLS settings version 0.64.0 keeps
@@ -621,16 +620,21 @@ pub const ClientImpl = struct {
     socket_mutex: stdlib.sync.Mutex = .{},
     socket_requests_in_flight: usize = 0,
     socket_should_be_closed_when_request_is_done: bool = false,
-    /// `stop_requested_`: set by `stop` while a request is in flight. The
-    /// request's reads poll it, because shutting the socket down does not
-    /// wake a read on Windows.
+    /// `stop_requested_`: set by `stop`, cleared as a `send` starts. Its
+    /// waits poll it: `shutdown` does not reach a connection being opened,
+    /// nor wake a read on Windows.
     stop_requested: std.atomic.Value(bool) = .init(false),
+    /// `send_depth_`: how many `send` calls are running on this client; a
+    /// same-origin redirect sends through `send` again. Guarded by the
+    /// request mutex in the C, which is not ported: only one thread drives
+    /// a client.
+    send_depth: usize = 0,
 
     /// `addr_map_`: hostname to connection target, an IP literal or another
     /// name. Strings and the list live in `a`.
     addr_map: std.ArrayList(AddrMapEntry) = .empty,
 
-    /// Ports `ClientImpl`'s constructor `ClientImpl(host, port)` (httplib.cpp:10690 @b1b770d90).
+    /// Ports `ClientImpl`'s constructor `ClientImpl(host, port)` (httplib.cpp:10751 @171527522).
     /// A host naming Linux's abstract socket namespace (a leading NUL,
     /// `escape_abstract_namespace_unix_domain`) is not supported: the proxy
     /// only connects over TCP.
@@ -638,32 +642,32 @@ pub const ClientImpl = struct {
         return .{ .a = a, .host = host, .port = port };
     }
 
-    /// Ports `ClientImpl`'s destructor (httplib.cpp:10696 @b1b770d90): the socket shut down and
+    /// Ports `ClientImpl`'s destructor (httplib.cpp:10757 @171527522): the socket shut down and
     /// closed.
     pub fn deinit(self: *ClientImpl) void {
         if (self.sock != mod.socket.invalid_socket) _ = mod.socket.shutdownSocket(self.sock);
         self.closeSocket();
     }
 
-    /// Ports `set_connection_timeout` (httplib.cpp:13216 @b1b770d90).
+    /// Ports `set_connection_timeout` (httplib.cpp:13295 @171527522).
     pub fn setConnectionTimeout(self: *ClientImpl, sec: i64, usec: i64) void {
         self.connection_timeout_sec = sec;
         self.connection_timeout_usec = usec;
     }
 
-    /// Ports `set_read_timeout` (httplib.cpp:13221 @b1b770d90).
+    /// Ports `set_read_timeout` (httplib.cpp:13300 @171527522).
     pub fn setReadTimeout(self: *ClientImpl, sec: i64, usec: i64) void {
         self.read_timeout_sec = sec;
         self.read_timeout_usec = usec;
     }
 
-    /// Ports `set_write_timeout` (httplib.cpp:13226 @b1b770d90).
+    /// Ports `set_write_timeout` (httplib.cpp:13305 @171527522).
     pub fn setWriteTimeout(self: *ClientImpl, sec: i64, usec: i64) void {
         self.write_timeout_sec = sec;
         self.write_timeout_usec = usec;
     }
 
-    /// Ports `set_direct_hostname_addr_map` (httplib.cpp:13256 @b1b770d90),
+    /// Ports `set_direct_hostname_addr_map` (httplib.cpp:13335 @171527522),
     /// for a map of one entry: requests to `host` connect to `addr` (an IP
     /// literal, or a name to resolve) instead, the `Host` header unchanged.
     /// Replaces any earlier map.
@@ -672,52 +676,52 @@ pub const ClientImpl = struct {
         try self.addr_map.append(self.a, .{ .host = try self.a.dupe(u8, host), .addr = try self.a.dupe(u8, addr) });
     }
 
-    /// Ports `set_follow_location` (httplib.cpp:13247 @b1b770d90).
+    /// Ports `set_follow_location` (httplib.cpp:13326 @171527522).
     pub fn setFollowLocation(self: *ClientImpl, on: bool) void {
         self.follow_location = on;
     }
 
-    /// Ports `set_basic_auth` (httplib.cpp:13235 @b1b770d90).
+    /// Ports `set_basic_auth` (httplib.cpp:13314 @171527522).
     pub fn setBasicAuth(self: *ClientImpl, username: []const u8, password: []const u8) void {
         self.basic_auth_username = username;
         self.basic_auth_password = password;
     }
 
-    /// Ports `set_default_headers` (httplib.cpp:13266 @b1b770d90).
+    /// Ports `set_default_headers` (httplib.cpp:13345 @171527522).
     pub fn setDefaultHeaders(self: *ClientImpl, headers: mod.detail.Headers) void {
         self.default_headers = headers;
     }
 
-    /// Ports `set_proxy` (httplib.cpp:13300 @b1b770d90).
+    /// Ports `set_proxy` (httplib.cpp:13379 @171527522).
     pub fn setProxy(self: *ClientImpl, host: []const u8, port: c_int) void {
         self.proxy_host = host;
         self.proxy_port = port;
     }
 
-    /// Ports `set_proxy_basic_auth` (httplib.cpp:13307 @b1b770d90).
+    /// Ports `set_proxy_basic_auth` (httplib.cpp:13386 @171527522).
     pub fn setProxyBasicAuth(self: *ClientImpl, username: []const u8, password: []const u8) void {
         self.proxy_basic_auth_username = username;
         self.proxy_basic_auth_password = password;
     }
 
-    /// Ports `is_proxy_enabled_for_host` (httplib.cpp:10715 @b1b770d90): no
+    /// Ports `is_proxy_enabled_for_host` (httplib.cpp:10776 @171527522): no
     /// `no_proxy` list is ever set, so any proxy applies.
     fn isProxyEnabledForHost(self: *const ClientImpl) bool {
         return self.proxy_host.len != 0 and self.proxy_port != -1;
     }
 
-    /// Ports `proxy_target_prefix` (httplib.cpp:11423 @b1b770d90): a plain
+    /// Ports `proxy_target_prefix` (httplib.cpp:11497 @171527522): a plain
     /// HTTP proxy reads the target in absolute-form (RFC 9112 3.2.2).
     fn proxyTargetPrefix(self: *const ClientImpl, a: std.mem.Allocator) Oom![]const u8 {
         if (!self.isProxyEnabledForHost()) return "";
         return std.mem.concat(a, u8, &.{ "http://", try makeHostAndPortString(a, self.host, self.port, false) });
     }
 
-    /// Ports `add_credential_headers` (httplib.cpp:11783 @b1b770d90), with
-    /// `add_authorization_header` (httplib.cpp:7165 @b1b770d90): each
+    /// Ports `add_credential_headers` (httplib.cpp:11858 @171527522), with
+    /// `add_authorization_header` (httplib.cpp:7208 @171527522): each
     /// credential goes only to its own hop, unless the request already
-    /// carries the header. `make_basic_authentication_header` (httplib.cpp:7146
-    /// @b1b770d90) writes it.
+    /// carries the header. `make_basic_authentication_header` (httplib.cpp:7189
+    /// @171527522) writes it.
     fn addCredentialHeaders(self: *const ClientImpl, req: *Request) Oom!void {
         const Add = struct {
             fn basic(r: *Request, name: []const u8, username: []const u8, password: []const u8) Oom!void {
@@ -750,40 +754,55 @@ pub const ClientImpl = struct {
         self.sock = mod.socket.invalid_socket;
     }
 
-    /// Ports `disconnect` (httplib.cpp:10805 @b1b770d90).
+    /// Ports `disconnect` (httplib.cpp:10867 @171527522).
     fn disconnect(self: *ClientImpl) void {
         if (self.sock != mod.socket.invalid_socket) _ = mod.socket.shutdownSocket(self.sock);
         self.closeSocket();
     }
 
-    /// Ports `stop` (httplib.cpp:13182 @b1b770d90), a member of `ClientImpl`:
-    /// with a request in flight the only thread-safe thing to do is to shut
-    /// the socket down, so that its thread discovers it cannot read or write
-    /// any more and errors out, set `stop_requested` for its reads to see,
-    /// and flag it closed for when it is done.
+    /// Ports `stop` (httplib.cpp:13262 @171527522), a member of `ClientImpl`:
+    /// sets `stop_requested` for the waits of a request, or of a connection
+    /// being opened, to see; with a request in flight the only thread-safe
+    /// thing to do is to shut the socket down, so that its thread discovers
+    /// it cannot read or write any more and errors out, and flag it closed
+    /// for when it is done.
     pub fn stop(self: *ClientImpl) void {
         self.socket_mutex.lock();
         defer self.socket_mutex.unlock();
+        self.stop_requested.store(true, .seq_cst);
         if (self.socket_requests_in_flight > 0) {
             if (self.sock != mod.socket.invalid_socket) _ = mod.socket.shutdownSocket(self.sock);
-            // shutdown() does not wake a read waiting in WSAPoll on Windows, so the
-            // request's reads also give up once they see this flag.
-            self.stop_requested.store(true, .seq_cst);
             self.socket_should_be_closed_when_request_is_done = true;
             return;
         }
         self.disconnect();
     }
 
-    /// Ports `ClientImpl`'s `create_client_socket` (httplib.cpp:10731 @b1b770d90) over
-    /// `detail`'s `create_client_socket` (httplib.cpp:2773 @b1b770d90): resolved,
+    /// Ports `stop_interrupt` (httplib.h:3084 @171527522), a member of
+    /// `ClientImpl`: whether `stop` was called, for the waits to poll.
+    fn stopInterrupt(self: *ClientImpl) mod.socket.ReadInterrupt {
+        const Interrupt = struct {
+            fn stopRequested(ctx: ?*anyopaque) bool {
+                const c: *ClientImpl = @ptrCast(@alignCast(ctx.?));
+                return c.stop_requested.load(.seq_cst);
+            }
+        };
+        return .{ .ctx = self, .func = Interrupt.stopRequested };
+    }
+
+    /// Ports `ClientImpl`'s `create_client_socket` (httplib.cpp:10792 @171527522) over
+    /// `detail`'s `create_client_socket` (httplib.cpp:2810 @171527522): resolved,
     /// connected without blocking past the connection timeout, then given
     /// the read and write timeouts. Through a proxy the proxy is reached by
-    /// name; otherwise the address map is applied to the host.
-    pub fn createClientSocket(self: *ClientImpl, err: *Error) Oom!mod.socket.Socket {
+    /// name; otherwise the address map is applied to the host. The client
+    /// passes `stopInterrupt`, so a `stop` ends the connect as `canceled`;
+    /// `WebSocketClient`'s `create_and_connect_socket` (httplib.cpp:19400
+    /// @171527522) passes null.
+    pub fn createClientSocket(self: *ClientImpl, err: *Error, interrupted: ?mod.socket.ReadInterrupt) Oom!mod.socket.Socket {
         const Ctx = struct {
             cli: *ClientImpl,
             err: *Error,
+            interrupted: ?mod.socket.ReadInterrupt,
             fn bindOrConnect(ctx: ?*anyopaque, sock2: mod.socket.Socket, addr: ?*const anyopaque, addrlen: u32, quit: *bool) bool {
                 const c: *@This() = @ptrCast(@alignCast(ctx.?));
                 setNonblocking(sock2, true);
@@ -796,9 +815,9 @@ pub const ClientImpl = struct {
                         c.err.* = .connection;
                         return false;
                     }
-                    c.err.* = waitUntilSocketIsReady(sock2, c.cli.connection_timeout_sec, c.cli.connection_timeout_usec);
+                    c.err.* = waitUntilSocketIsReady(sock2, c.cli.connection_timeout_sec, c.cli.connection_timeout_usec, c.interrupted);
                     if (c.err.* != .success) {
-                        if (c.err.* == .connection_timeout) quit.* = true;
+                        if (c.err.* == .connection_timeout or c.err.* == .canceled) quit.* = true;
                         return false;
                     }
                 }
@@ -809,7 +828,7 @@ pub const ClientImpl = struct {
                 return true;
             }
         };
-        var ctx: Ctx = .{ .cli = self, .err = err };
+        var ctx: Ctx = .{ .cli = self, .err = err, .interrupted = interrupted };
         const proxied = self.isProxyEnabledForHost();
         var connect_host: []const u8 = self.proxy_host;
         var ip: []const u8 = "";
@@ -826,7 +845,7 @@ pub const ClientImpl = struct {
         return sock;
     }
 
-    /// Ports `read_response_line` (httplib.cpp:10833 @b1b770d90): the status line,
+    /// Ports `read_response_line` (httplib.cpp:10916 @171527522): the status line,
     /// skipping interim (1xx) responses along with their header fields, except
     /// a 100 Continue the caller handles itself for Expect: 100-continue. 101
     /// ends HTTP on the connection, so it is final. A server sending them
@@ -854,30 +873,67 @@ pub const ClientImpl = struct {
         return true;
     }
 
-    /// Ports `ClientImpl`'s `send` (httplib.cpp:10871 @b1b770d90), the overload taking a
-    /// response and an error: one request, redirects followed. No error logger
-    /// is ever set, so a failure is not reported from here.
+    /// Ports `ClientImpl`'s `send` (httplib.cpp:10954 @171527522), the overload taking a
+    /// response and an error: one request, redirects followed. A same-origin
+    /// redirect sends through here again; only the outermost call clears the
+    /// error and an earlier `stop`. No error logger is ever set, so a
+    /// failure is not reported from here, and the TLS retry has no arm.
     pub fn sendInto(self: *ClientImpl, req: *Request, res: *Response, err: *Error) Oom!bool {
+        const outermost = self.send_depth == 0;
+        self.send_depth += 1;
+        defer self.send_depth -= 1;
+        if (outermost) {
+            err.* = .success;
+            self.stop_requested.store(false, .seq_cst);
+        }
         return self.sendImpl(req, res, err);
     }
 
-    /// Ports `socket_reusable` (httplib.cpp:10811 @b1b770d90), a member of
+    /// Ports `socket_reusable` (httplib.cpp:10873 @171527522), a member of
     /// `ClientImpl`, called under `socket_mutex`: whether the connection
-    /// kept alive can take another request. One the peer seems to have
-    /// closed is closed here, without a graceful shutdown to avoid
-    /// `SIGPIPE`. Nothing TLS is compiled in, so its settings never retire
-    /// the connection.
+    /// kept alive can take another request. One with anything to read is
+    /// closed here, without a graceful shutdown: data with no request
+    /// outstanding is not a response (RFC 9112 9.2). Nothing TLS is
+    /// compiled in, so its settings never retire the connection.
     fn socketReusable(self: *ClientImpl) bool {
         if (self.sock == mod.socket.invalid_socket) return false;
-        if (!mod.socket.isSocketAlive(self.sock)) {
-            // Peer seems gone — non-graceful shutdown to avoid SIGPIPE.
+        if (mod.socket.selectRead(self.sock, 0, 0) != 0) {
             self.disconnect();
             return false;
         }
         return true;
     }
 
-    /// Ports `ClientImpl`'s `send_` (httplib.cpp:10892 @b1b770d90): connects unless
+    /// Ports `prepare_socket` (httplib.cpp:10889 @171527522), a member of
+    /// `ClientImpl`, entered with `socket_mutex` held: makes the socket
+    /// ready for a request. A new connection is opened without the lock,
+    /// so that `stop` can end it; a `stop` seen afterwards drops the
+    /// connection and fails the request as `canceled`. A plain client's
+    /// `setup_proxy_connection` does nothing, so it has no call here.
+    fn prepareSocket(self: *ClientImpl, success: *bool, err: *Error) Oom!bool {
+        var opened = true;
+        if (!self.socketReusable()) {
+            self.socket_mutex.unlock();
+            const sock = self.createClientSocket(err, self.stopInterrupt()) catch |e| {
+                self.socket_mutex.lock();
+                return e;
+            };
+            opened = sock != mod.socket.invalid_socket;
+            if (!opened) success.* = false;
+            self.socket_mutex.lock();
+            self.sock = sock;
+        }
+
+        if (self.stop_requested.load(.seq_cst)) {
+            self.disconnect();
+            err.* = .canceled;
+            success.* = false;
+            return false;
+        }
+        return opened;
+    }
+
+    /// Ports `ClientImpl`'s `send_` (httplib.cpp:10978 @171527522): connects unless
     /// the open socket can be reused, runs the request with its reads
     /// interrupted by `stop`, and closes the connection after it (no
     /// keep-alive here).
@@ -891,14 +947,8 @@ pub const ClientImpl = struct {
             // socket.
             self.socket_should_be_closed_when_request_is_done = false;
 
-            // A redirect or a retry sent inside a request keeps its stop()
-            if (self.socket_requests_in_flight == 0) self.stop_requested.store(false, .seq_cst);
-
-            if (!self.socketReusable()) {
-                const sock = try self.createClientSocket(err);
-                if (sock == mod.socket.invalid_socket) return false;
-                self.sock = sock;
-            }
+            var success = true;
+            if (!try self.prepareSocket(&success, err)) return success;
 
             // Mark the current socket as being in use so that it cannot be closed by
             // anyone else while this request is ongoing, even though we will be
@@ -920,7 +970,7 @@ pub const ClientImpl = struct {
             self.socket_mutex.unlock();
         }
 
-        // `process_socket`, then `process_client_socket` (httplib.cpp:2106 @b1b770d90)
+        // `process_socket`, then `process_client_socket` (httplib.cpp:2142 @171527522)
         var strm: mod.socket.SocketStream = .{
             .sock = self.sock,
             .read_timeout_sec = self.read_timeout_sec,
@@ -928,21 +978,15 @@ pub const ClientImpl = struct {
             .write_timeout_sec = self.write_timeout_sec,
             .write_timeout_usec = self.write_timeout_usec,
         };
-        const Interrupt = struct {
-            fn stopRequested(ctx: ?*anyopaque) bool {
-                const c: *ClientImpl = @ptrCast(@alignCast(ctx.?));
-                return c.stop_requested.load(.seq_cst);
-            }
-        };
-        strm.setReadInterrupt(.{ .ctx = self, .func = Interrupt.stopRequested });
+        strm.setReadInterrupt(self.stopInterrupt());
         ret = try self.handleRequest(&strm, req, res, close_connection, err);
 
         if (!ret and err.* == .success) err.* = .unknown;
         return ret;
     }
 
-    /// Ports `ClientImpl`'s `send` (httplib.cpp:10971 @b1b770d90), the overload taking a
-    /// request, over `send_` (httplib.cpp:10976 @b1b770d90): a copy of the request
+    /// Ports `ClientImpl`'s `send` (httplib.cpp:11047 @171527522), the overload taking a
+    /// request, over `send_` (httplib.cpp:11052 @171527522): a copy of the request
     /// sent; the response only when it succeeded.
     pub fn send(self: *ClientImpl, req_in: *const Request) Oom!Result {
         var req = try req_in.clone();
@@ -953,7 +997,7 @@ pub const ClientImpl = struct {
         return .{ .res = if (ret) res else null, .err = err };
     }
 
-    /// Ports `prepare_default_headers` (httplib.cpp:10992 @b1b770d90): `Host` first,
+    /// Ports `prepare_default_headers` (httplib.cpp:11068 @171527522): `Host` first,
     /// `Accept`, and -- with no content receiver -- the encoding and agent;
     /// the body's type and length.
     fn prepareDefaultHeaders(self: *ClientImpl, r: *Request, ct: []const u8) Oom!void {
@@ -980,7 +1024,7 @@ pub const ClientImpl = struct {
         }
     }
 
-    /// Ports `handle_request` (httplib.cpp:11428 @b1b770d90): the request processed,
+    /// Ports `handle_request` (httplib.cpp:11502 @171527522): the request processed,
     /// the connection dropped if the server closes it or the request asked for
     /// it, and a redirect followed. Through a proxy, a path that does not
     /// begin with '/' would follow the authority and name another host, so it
@@ -1017,9 +1061,10 @@ pub const ClientImpl = struct {
             self.socket_mutex.lock();
             defer self.socket_mutex.unlock();
             // Also when the request asked for it (e.g. a body that was never sent,
-            // or "Connection: close"), so that a redirect or an auth retry below does
-            // not reuse the socket.
+            // or "Connection: close") or bytes follow the response (RFC 9112 9.2), so
+            // that a redirect or an auth retry below does not reuse the socket.
             if (self.socket_should_be_closed_when_request_is_done or close_connection or
+                strm.isReadable() or
                 mod.detail.hasHeaderToken(&res.headers, "Connection", "close") or
                 (std.mem.eql(u8, res.version, "HTTP/1.0") and !std.mem.eql(u8, res.reason, "Connection established")))
             {
@@ -1034,7 +1079,7 @@ pub const ClientImpl = struct {
         return ret;
     }
 
-    /// Ports `ClientImpl`'s `redirect` (httplib.cpp:11528 @b1b770d90): a same-host
+    /// Ports `ClientImpl`'s `redirect` (httplib.cpp:11603 @171527522): a same-host
     /// `Location` through this client, another host through a new one; a
     /// relative one resolved against the request's path first, and since
     /// 0.64.0 an absolute one's dot segments removed too. Since 0.60.0
@@ -1091,8 +1136,8 @@ pub const ClientImpl = struct {
         return self.createRedirectClient(next_scheme, next_host, next_port, req, res, path, location, err);
     }
 
-    /// Ports `create_redirect_client` (httplib.cpp:11589 @b1b770d90), with
-    /// `setup_redirect_client` (httplib.cpp:11681 @b1b770d90): the credentials and
+    /// Ports `create_redirect_client` (httplib.cpp:11664 @171527522), with
+    /// `setup_redirect_client` (httplib.cpp:11756 @171527522): the credentials and
     /// `Host` left behind; `https` is an SSL error in this build, so its CA
     /// handling is not here. The address map is copied, and a Unix socket
     /// client maps the new host to its own socket unless the map says
@@ -1147,7 +1192,7 @@ pub const ClientImpl = struct {
         return redirectWith(&redirect_client, req, res, path, location, err);
     }
 
-    /// Ports `make_request_target` (httplib.cpp:11775 @b1b770d90), a member of
+    /// Ports `make_request_target` (httplib.cpp:11850 @171527522), a member of
     /// `ClientImpl`: what goes on the request line for `req`: its path, encoded
     /// and without the fragment, with `req.params` as the query when the path
     /// has none. No caller passes `req.params`, so the C's
@@ -1156,7 +1201,7 @@ pub const ClientImpl = struct {
         return encodeRequestTarget(req.a, req.path, self.path_encode);
     }
 
-    /// Ports `write_request` (httplib.cpp:11804 @b1b770d90): the head -- a
+    /// Ports `write_request` (httplib.cpp:11879 @171527522): the head -- a
     /// `Connection: close`, the default headers, a zero length for an empty
     /// write -- and, unless waiting on `100 Continue`, the body.
     /// `rejected_locally` says the request line or a header was refused
@@ -1189,7 +1234,7 @@ pub const ClientImpl = struct {
             const query_part = queryOf(req.path);
             if (query_part.len != 0) try mod.detail.parseQueryText(req.a, query_part, &req.params);
 
-            // `write_request_line` (httplib.cpp:4045 @b1b770d90): the method
+            // `write_request_line` (httplib.cpp:4086 @171527522): the method
             // must be a token, the target a request-target
             if (!mod.detail.isToken(req.method) or !mod.detail.isRequestTarget(path_with_query)) {
                 err.* = .write;
@@ -1198,7 +1243,7 @@ pub const ClientImpl = struct {
             }
             _ = bstrm.write(try std.mem.concat(req.a, u8, &.{ req.method, " ", path_with_query, " HTTP/1.1\r\n" }));
 
-            // `check_and_write_headers` (httplib.cpp:8387 @b1b770d90)
+            // `check_and_write_headers` (httplib.cpp:8430 @171527522)
             for (req.headers.entries.items) |h| {
                 if (!mod.detail.isFieldValid(h.key, h.value)) {
                     err.* = .invalid_headers;
@@ -1222,7 +1267,7 @@ pub const ClientImpl = struct {
         return self.writeRequestBody(strm, req, err);
     }
 
-    /// Ports `write_request_body` (httplib.cpp:11928 @b1b770d90).
+    /// Ports `write_request_body` (httplib.cpp:12003 @171527522).
     fn writeRequestBody(self: *ClientImpl, strm: *mod.socket.SocketStream, req: *Request, err: *Error) Oom!bool {
         _ = self;
         if (req.body.len == 0) return true; // no content provider here
@@ -1256,7 +1301,7 @@ pub const ClientImpl = struct {
         }
     };
 
-    /// Ports `process_request` (httplib.cpp:12117 @b1b770d90): the request written
+    /// Ports `process_request` (httplib.cpp:12197 @171527522): the request written
     /// (with `Expect: 100-continue` past the threshold), the status line and
     /// headers read, the response handler told, the body read into the
     /// content receiver.
@@ -1384,12 +1429,12 @@ pub const ClientImpl = struct {
 /// `Error`, under the name the downloader uses.
 pub const ErrorCode = Error;
 
-/// Ports `to_string` (httplib.cpp:6748 @b1b770d90), as a free function.
+/// Ports `to_string` (httplib.cpp:6791 @171527522), as a free function.
 pub fn errorToString(e: Error) []const u8 {
     return e.toString();
 }
 
-/// Ports `Client` (httplib.h:3234 @b1b770d90) for a plain-HTTP host: the
+/// Ports `Client` (httplib.h:3248 @171527522) for a plain-HTTP host: the
 /// verbs over a `ClientImpl`. A failure to allocate is reported as
 /// `Error.unknown`, where the C++ throws `std::bad_alloc`.
 pub const Client = struct {
@@ -1412,7 +1457,7 @@ pub const Client = struct {
         self.impl.setFollowLocation(on);
     }
 
-    /// Ports `set_direct_hostname_addr_map` (httplib.cpp:13977 @b1b770d90), a
+    /// Ports `set_direct_hostname_addr_map` (httplib.cpp:14056 @171527522), a
     /// member of `Client`.
     pub fn setDirectHostnameAddrMap(self: *Client, host: []const u8, addr: []const u8) !void {
         try self.impl.setDirectHostnameAddrMap(host, addr);
@@ -1446,19 +1491,19 @@ pub const Client = struct {
         return self.impl.send(req) catch .{ .res = null, .err = .unknown };
     }
 
-    /// Ports `ClientImpl`'s `Get` (httplib.cpp:12405 @b1b770d90), with headers.
+    /// Ports `ClientImpl`'s `Get` (httplib.cpp:12485 @171527522), with headers.
     pub fn get(self: *Client, a: std.mem.Allocator, path: []const u8, headers: *const mod.detail.Headers) Result {
         const req: Request = .{ .a = a, .method = "GET", .path = path, .headers = headers.clone(a) catch return .{ .res = null, .err = .unknown } };
         return self.run(&req);
     }
 
-    /// Ports `ClientImpl`'s `Head` (httplib.cpp:12490 @b1b770d90).
+    /// Ports `ClientImpl`'s `Head` (httplib.cpp:12570 @171527522).
     pub fn head(self: *Client, a: std.mem.Allocator, path: []const u8) Result {
         const req: Request = .{ .a = a, .method = "HEAD", .path = path };
         return self.run(&req);
     }
 
-    /// Ports `ClientImpl`'s `Get` (httplib.cpp:12441 @b1b770d90), with a response handler
+    /// Ports `ClientImpl`'s `Get` (httplib.cpp:12521 @171527522), with a response handler
     /// and a content receiver.
     pub fn getStream(
         self: *Client,
@@ -1494,23 +1539,23 @@ pub const Client = struct {
         return self.run(&req);
     }
 
-    /// Ports `ClientImpl`'s `Post` (httplib.cpp:12519 @b1b770d90), a body and its
+    /// Ports `ClientImpl`'s `Post` (httplib.cpp:12599 @171527522), a body and its
     /// type, through `send_with_content_provider_and_receiver`
-    /// (httplib.cpp:12067 @b1b770d90).
+    /// (httplib.cpp:12147 @171527522).
     pub fn post(self: *Client, a: std.mem.Allocator, path: []const u8, body: []const u8, content_type: []const u8) Result {
         var req: Request = .{ .a = a, .method = "POST", .path = path, .body = body };
         if (content_type.len != 0) req.setHeader("Content-Type", content_type) catch return .{ .res = null, .err = .unknown };
         return self.run(&req);
     }
 
-    /// Ports `ClientImpl`'s `Delete` (httplib.cpp:13145 @b1b770d90), with no body.
+    /// Ports `ClientImpl`'s `Delete` (httplib.cpp:13225 @171527522), with no body.
     pub fn delete(self: *Client, a: std.mem.Allocator, path: []const u8) Result {
         const req: Request = .{ .a = a, .method = "DELETE", .path = path };
         return self.run(&req);
     }
 };
 
-/// Ports `detail`'s `redirect` (httplib.cpp:4415 @b1b770d90): the request again at
+/// Ports `detail`'s `redirect` (httplib.cpp:4456 @171527522): the request again at
 /// `path`, without the original's query parameters, through `cli`; a 303
 /// turns anything but `GET`/`HEAD` into a
 /// bare `GET`. The content provider and length 0.60.0 also clears there

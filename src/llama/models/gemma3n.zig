@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/gemma3n.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/gemma3n.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_gemma3n`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph` and the graph's helpers.
 
@@ -15,7 +15,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_gemma3n`'s `load_arch_hparams` (models/gemma3n.cpp:3 @b1b770d90).
+/// Ports `llama_model_gemma3n`'s `load_arch_hparams` (models/gemma3n.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -46,7 +46,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_gemma3n`'s `load_arch_tensors` (models/gemma3n.cpp:26 @b1b770d90).
+/// Ports `llama_model_gemma3n`'s `load_arch_tensors` (models/gemma3n.cpp:26 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -106,7 +106,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_gemma3n`'s `build_arch_graph` (models/gemma3n.cpp:83 @b1b770d90).
+/// Ports `llama_model_gemma3n`'s `build_arch_graph` (models/gemma3n.cpp:83 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     const g: Graph = .{
         .model = model,
@@ -119,14 +119,14 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     g.build();
 }
 
-/// Ports `gemma3n_view_2d_slice` (models/gemma3n.cpp:88 @b1b770d90): the 2D
+/// Ports `gemma3n_view_2d_slice` (models/gemma3n.cpp:88 @171527522): the 2D
 /// slice of a 3D tensor at `idx` along its third dimension.
 fn view2dSlice(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor, idx: c_int) *llama.impl.llama_c.ggml_tensor {
     llama.impl.assert(idx < @as(c_int, @intCast(x.ne[2])), "models/gemma3n.cpp", 89, "idx < (int) x->ne[2]");
     return llama.impl.llama_c.ggml_view_2d(ctx, x, x.ne[0], x.ne[1], llama.impl.llama_c.ggml_row_size(x.type, x.ne[0]), @intCast(idx * x.ne[0] * x.ne[1] * @as(i64, @intCast(llama.impl.llama_c.ggml_element_size(x)))));
 }
 
-/// Ports `llama_model_gemma3n`'s `graph` (src/models/models.h:862 @b1b770d90): the
+/// Ports `llama_model_gemma3n`'s `graph` (src/models/models.h:965 @171527522): the
 /// builder and the constants its helpers share.
 const Graph = struct {
     model: *const llama.model.Model,
@@ -142,7 +142,7 @@ const Graph = struct {
     f_sparsity_std_mul: f32 = 1.6448533535003662,
 
     /// Ports the constructor of `llama_model_gemma3n`'s `graph`
-    /// (models/gemma3n.cpp:94 @b1b770d90).
+    /// (models/gemma3n.cpp:94 @171527522).
     fn build(self: *const Graph) void {
         const model = self.model;
         const b = self.b;
@@ -359,14 +359,14 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `calc_magnitude`
-    /// (models/gemma3n.cpp:312 @b1b770d90).
+    /// (models/gemma3n.cpp:312 @171527522).
     fn calcMagnitude(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         return llama.impl.llama_c.ggml_sqrt(ctx, llama.impl.llama_c.ggml_sum_rows(ctx, llama.impl.llama_c.ggml_sqr(ctx, x)));
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `build_inp_per_layer`
-    /// (models/gemma3n.cpp:318 @b1b770d90): equivalent to the Python code's
+    /// (models/gemma3n.cpp:318 @171527522): equivalent to the Python code's
     /// `get_per_layer_inputs()`. In a mixed ubatch the embedding rows carry
     /// token id 0, the padding row the multimodal path below reads.
     ///
@@ -408,7 +408,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `project_per_layer_inputs`
-    /// (models/gemma3n.cpp:352 @b1b770d90): equivalent to the Python code's
+    /// (models/gemma3n.cpp:352 @171527522): equivalent to the Python code's
     /// `project_per_layer_inputs()`, the per-layer inputs with `n_layer` as
     /// the last dimension.
     ///
@@ -436,7 +436,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `laurel` (models/gemma3n.cpp:375
-    /// @b1b770d90).
+    /// @171527522).
     fn laurel(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
         const layer = &self.model.layers[@intCast(il)];
@@ -450,7 +450,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `gaussian_topk`
-    /// (models/gemma3n.cpp:387 @b1b770d90).
+    /// (models/gemma3n.cpp:387 @171527522).
     ///
     /// Return: `[n_embd, n_tokens]`, as `x`.
     fn gaussianTopk(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
@@ -464,7 +464,7 @@ const Graph = struct {
     // AltUp.
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `altup_compute_router_modalities`
-    /// (models/gemma3n.cpp:402 @b1b770d90): equivalent to the Python code's
+    /// (models/gemma3n.cpp:402 @171527522): equivalent to the Python code's
     /// `compute_router_modalities()`.
     ///
     /// Return: `[n_altup, n_tokens]`, from `x` `[n_embd, n_tokens]`.
@@ -482,7 +482,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `altup_predict`
-    /// (models/gemma3n.cpp:414 @b1b770d90).
+    /// (models/gemma3n.cpp:414 @171527522).
     ///
     /// Return: `[n_embd, n_tokens, n_altup]`, as `cur`.
     fn altupPredict(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -513,7 +513,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `altup_correct`
-    /// (models/gemma3n.cpp:439 @b1b770d90).
+    /// (models/gemma3n.cpp:439 @171527522).
     ///
     /// Return: `[n_embd, n_tokens, n_altup]`, from `predictions`
     /// `[n_embd, n_tokens, n_altup]` and `activated` `[n_embd, n_tokens]`.

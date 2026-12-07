@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/src/llama-grammar.cpp` and `llama-grammar.h`
-//! (v1.0.0, `b1b770d90`). Each declaration below names the C++ it replaces
+//! (v1.1.0, `171527522`). Each declaration below names the C++ it replaces
 //! and the line it began at.
 //!
 //! # Contract
@@ -19,9 +19,10 @@
 //! # Pointers into rules
 //!
 //! As in the C++, a stack is a list of pointers to elements inside the rules
-//! it walks. The rules are allocated once per grammar and never resized, so
-//! the pointers stay valid; `clone` remaps them into the copy's rules exactly
-//! as `llama_grammar_clone_impl` does.
+//! it walks. The rules are allocated once per grammar, never resized, and
+//! shared by reference count between a grammar and its clones (upstream's
+//! `std::shared_ptr<const llama_grammar_rules>`), so the pointers stay valid
+//! in every copy.
 //!
 //! # Order
 //!
@@ -43,24 +44,26 @@ const src = "llama-grammar.cpp";
 
 const ElemPtr = [*]const llama.grammar.parser.Element;
 
-/// Ports `llama_grammar_stack` (llama-grammar.h:65 @b1b770d90).
+/// Ports `llama_grammar_stack` (llama-grammar.h:73 @171527522).
 pub const Stack = std.ArrayList(ElemPtr);
-/// Ports `llama_grammar_stacks` (llama-grammar.h:68 @b1b770d90).
+/// Ports `llama_grammar_stacks` (llama-grammar.h:76 @171527522).
 pub const Stacks = std.ArrayList(Stack);
 
-/// Ports `llama_partial_utf8` (llama-grammar.h:52 @b1b770d90).
+/// Ports `llama_partial_utf8` (llama-grammar.h:59 @171527522).
 pub const PartialUtf8 = struct {
     value: u32 = 0,
     /// Bytes still to come; -1 marks an invalid sequence.
     n_remain: c_int = 0,
 };
 
-/// Ports `llama_grammar_candidate` (llama-grammar.h:57 @b1b770d90).
+/// Ports `llama_grammar_candidate` (llama-grammar.h:64 @171527522).
 const Candidate = struct {
     index: usize,
     code_points: [*]const u32,
     partial_utf8: PartialUtf8,
     id: llama.impl.llama_c.llama_token,
+    /// Named by a token rule, so char rules never match it.
+    opaque_: bool,
 };
 
 fn oom() noreturn {
@@ -86,15 +89,15 @@ fn containsStack(stacks: []const Stack, s: []const ElemPtr) bool {
     return false;
 }
 
-/// Ports `llama_grammar_trigger_pattern` (llama-grammar.h:121 @b1b770d90).
+/// Ports `llama_grammar_trigger_pattern` (llama-grammar.h:133 @171527522).
 pub const TriggerPattern = struct {
     pattern: []u8,
     re: llama.regex.Regex,
 
-    /// Ports `llama_grammar_trigger_pattern`'s `find` (llama-grammar.cpp:384 @b1b770d90).
+    /// Ports `llama_grammar_trigger_pattern`'s `find` (llama-grammar.cpp:442 @171527522).
     ///
-    /// A pattern that starts with `^` and ends with `$` is first tried as a
-    /// whole-input match; otherwise, or when that fails, it is searched for.
+    /// A pattern that starts with `^` and ends with `$` is tried only as a
+    /// whole-input match; any other is searched for.
     ///
     /// Parameters:
     /// - `input`: the buffered text.
@@ -108,6 +111,8 @@ pub const TriggerPattern = struct {
             if (self.re.match(input, &m)) {
                 return findStartPos(&m);
             }
+            // some regex implementations match ^/$ at line breaks
+            return null;
         }
 
         var m = llama.regex.Match.init();
@@ -140,19 +145,44 @@ pub const TriggerPattern = struct {
     }
 };
 
-/// Ports `llama_grammar`'s `token_pos` (llama-grammar.h:130 @b1b770d90).
+/// Ports `llama_grammar`'s `token_pos` (llama-grammar.h:142 @171527522).
 const TokenPos = struct {
     token: llama.impl.llama_c.llama_token,
     start: usize,
     end: usize,
 };
 
-/// Ports `llama_grammar` (llama-grammar.h:128 @b1b770d90).
+/// The `std::shared_ptr<const llama_grammar_rules>` a grammar and its clones
+/// hold: the rules with an atomic count of their holders.
+const SharedRules = struct {
+    refs: std.atomic.Value(usize),
+    /// Owned; never resized, so the stacks' pointers into it stay valid.
+    rules: [][]llama.grammar.parser.Element,
+
+    fn create(rules: [][]llama.grammar.parser.Element) *SharedRules {
+        const r = std.heap.c_allocator.create(SharedRules) catch oom();
+        r.* = .{ .refs = .init(1), .rules = rules };
+        return r;
+    }
+
+    fn retain(self: *SharedRules) *SharedRules {
+        _ = self.refs.fetchAdd(1, .monotonic);
+        return self;
+    }
+
+    fn release(self: *SharedRules) void {
+        if (self.refs.fetchSub(1, .acq_rel) != 1) return;
+        freeRules(self.rules);
+        std.heap.c_allocator.destroy(self);
+    }
+};
+
+/// Ports `llama_grammar` (llama-grammar.h:140 @171527522).
 pub const Grammar = struct {
     vocab: ?*const llama.impl.llama_c.struct_llama_vocab,
 
-    /// Owned; never resized, so the stacks' pointers into it stay valid.
-    rules: [][]llama.grammar.parser.Element,
+    /// Shared with every clone.
+    shared_rules: *SharedRules,
     stacks: Stacks,
 
     /// The tail of a UTF-8 sequence the last token left unfinished.
@@ -164,6 +194,14 @@ pub const Grammar = struct {
     trigger_buffer_positions: std.ArrayList(TokenPos) = .empty,
     trigger_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
     trigger_patterns: std.ArrayList(TriggerPattern) = .empty,
+
+    /// Token ids named by token rules, as sorted inclusive ranges. Char rules
+    /// never match these tokens.
+    opaque_tokens: std.ArrayList([2]u32) = .empty,
+
+    fn rules(self: *const Grammar) []const []llama.grammar.parser.Element {
+        return self.shared_rules.rules;
+    }
 };
 
 fn freeRules(rules: [][]llama.grammar.parser.Element) void {
@@ -171,7 +209,7 @@ fn freeRules(rules: [][]llama.grammar.parser.Element) void {
     std.heap.c_allocator.free(rules);
 }
 
-/// Ports the `std::string` overload of `decode_utf8` (llama-grammar.cpp:36 @b1b770d90).
+/// Ports `llama_grammar_decode_utf8` (llama-grammar.cpp:37 @171527522).
 ///
 /// Decodes `src_bytes` -- up to its first NUL, as the C++ reads it through
 /// `c_str()` -- continuing any sequence `partial_start` left open.
@@ -182,7 +220,7 @@ fn freeRules(rules: [][]llama.grammar.parser.Element) void {
 /// - `out`: receives the code points and a terminating 0.
 ///
 /// Return: the sequence left unfinished at the end.
-fn decodeUtf8(src_bytes: []const u8, partial_start: PartialUtf8, out: *std.ArrayList(u32)) PartialUtf8 {
+pub fn decodeUtf8(src_bytes: []const u8, partial_start: PartialUtf8, out: *std.ArrayList(u32)) PartialUtf8 {
     const lookup = [_]c_int{ 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2, 3, 4 };
     out.clearRetainingCapacity();
     out.ensureTotalCapacity(std.heap.c_allocator, src_bytes.len + 1) catch oom();
@@ -241,7 +279,7 @@ fn decodeUtf8(src_bytes: []const u8, partial_start: PartialUtf8, out: *std.Array
     return .{ .value = value, .n_remain = n_remain };
 }
 
-/// Ports `llama_grammar_is_end_of_sequence` (llama-grammar.cpp:762 @b1b770d90).
+/// Ports `llama_grammar_is_end_of_sequence` (llama-grammar.cpp:823 @171527522).
 fn isEndOfSequence(pos: ElemPtr) bool {
     return switch (pos[0].type) {
         .end, .alt => true,
@@ -249,7 +287,7 @@ fn isEndOfSequence(pos: ElemPtr) bool {
     };
 }
 
-/// Ports `llama_grammar_match_char` (llama-grammar.cpp:772 @b1b770d90).
+/// Ports `llama_grammar_match_char` (llama-grammar.cpp:833 @171527522).
 ///
 /// Return: whether `chr` satisfies the char range at `pos_in`, and the
 /// element after the range.
@@ -258,7 +296,7 @@ fn matchChar(pos_in: ElemPtr, chr: u32) struct { bool, ElemPtr } {
     var found = false;
     const is_positive_char = pos[0].type == .char or pos[0].type == .char_any;
 
-    llama.impl.assert(is_positive_char or pos[0].type == .char_not, src, 778, "is_positive_char || pos->type == LLAMA_GRETYPE_CHAR_NOT");
+    llama.impl.assert(is_positive_char or pos[0].type == .char_not, src, 839, "is_positive_char || pos->type == LLAMA_GRETYPE_CHAR_NOT");
 
     while (true) {
         if (pos[1].type == .char_rng_upper) {
@@ -277,13 +315,13 @@ fn matchChar(pos_in: ElemPtr, chr: u32) struct { bool, ElemPtr } {
     return .{ found == is_positive_char, pos };
 }
 
-/// Ports `llama_grammar_match_partial_char` (llama-grammar.cpp:802 @b1b770d90).
+/// Ports `llama_grammar_match_partial_char` (llama-grammar.cpp:863 @171527522).
 ///
 /// Return: whether some completion of `partial_utf8` could satisfy the range.
 fn matchPartialChar(pos_in: ElemPtr, partial_utf8: PartialUtf8) bool {
     var pos = pos_in;
     const is_positive_char = pos[0].type == .char or pos[0].type == .char_any;
-    llama.impl.assert(is_positive_char or pos[0].type == .char_not, src, 806, "is_positive_char || pos->type == LLAMA_GRETYPE_CHAR_NOT");
+    llama.impl.assert(is_positive_char or pos[0].type == .char_not, src, 867, "is_positive_char || pos->type == LLAMA_GRETYPE_CHAR_NOT");
 
     const partial_value = partial_utf8.value;
     const n_remain = partial_utf8.n_remain;
@@ -318,12 +356,93 @@ fn matchPartialChar(pos_in: ElemPtr, partial_utf8: PartialUtf8) bool {
     return !is_positive_char;
 }
 
-/// Ports `llama_grammar_match_token` (llama-grammar.cpp:852 @b1b770d90).
-fn matchToken(pos: ElemPtr, token: llama.impl.llama_c.llama_token) bool {
-    llama.impl.assert(pos[0].type == .token or pos[0].type == .token_not, src, 855, "pos->type == LLAMA_GRETYPE_TOKEN || pos->type == LLAMA_GRETYPE_TOKEN_NOT");
-    if (pos[0].type == .token) return pos[0].value == @as(u32, @bitCast(token));
-    if (pos[0].type == .token_not) return pos[0].value != @as(u32, @bitCast(token));
-    return false;
+/// Ports `llama_grammar_match_token` (llama-grammar.cpp:913 @171527522).
+///
+/// Return: whether `token` satisfies the token set at `pos_in` (regular or
+/// inverse), and the element after the set.
+fn matchToken(pos_in: ElemPtr, token: llama.impl.llama_c.llama_token) struct { bool, ElemPtr } {
+    var pos = pos_in;
+    const is_positive_token = pos[0].type == .token;
+
+    llama.impl.assert(is_positive_token or pos[0].type == .token_not, src, 918, "is_positive_token || pos->type == LLAMA_GRETYPE_TOKEN_NOT");
+
+    const id: u32 = @bitCast(token);
+
+    var found = false;
+    while (true) {
+        if (pos[1].type == .token_rng_upper) {
+            // inclusive range, e.g. <[1-5]>
+            found = found or (pos[0].value <= id and id <= pos[1].value);
+            pos += 2;
+        } else {
+            found = found or pos[0].value == id;
+            pos += 1;
+        }
+        if (pos[0].type != .token_alt) break;
+    }
+
+    return .{ found == is_positive_token, pos };
+}
+
+/// Orders ranges as `std::pair<uint32_t, uint32_t>`'s `operator<` does.
+fn rangeLessThan(_: void, a: [2]u32, b: [2]u32) bool {
+    return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]);
+}
+
+/// Ports `llama_grammar_opaque_tokens` (llama-grammar.cpp:938 @171527522):
+/// every token id a token rule names, merged into sorted inclusive ranges.
+///
+/// Parameters:
+/// - `rules`: the grammar's rules.
+/// - `merged`: receives the ranges.
+///
+/// Return: nothing.
+fn opaqueTokens(rules: []const []llama.grammar.parser.Element, merged: *std.ArrayList([2]u32)) void {
+    var ranges: std.ArrayList([2]u32) = .empty;
+    defer ranges.deinit(std.heap.c_allocator);
+    for (rules) |rule| {
+        for (0..rule.len) |i| {
+            const ty = rule[i].type;
+            if (ty == .token or ty == .token_not or ty == .token_alt) {
+                const is_range = i + 1 < rule.len and rule[i + 1].type == .token_rng_upper;
+                ranges.append(std.heap.c_allocator, .{ rule[i].value, if (is_range) rule[i + 1].value else rule[i].value }) catch oom();
+            }
+        }
+    }
+    // A pair sorts the same by any correct sort: equal pairs are identical.
+    std.mem.sort([2]u32, ranges.items, {}, rangeLessThan);
+    for (ranges.items) |r| {
+        if (merged.items.len != 0 and @as(u64, r[0]) <= @as(u64, merged.items[merged.items.len - 1][1]) + 1) {
+            const back = &merged.items[merged.items.len - 1];
+            back[1] = @max(back[1], r[1]);
+        } else {
+            merged.append(std.heap.c_allocator, r) catch oom();
+        }
+    }
+}
+
+/// Ports `llama_grammar_is_opaque` (llama-grammar.cpp:961 @171527522).
+///
+/// Parameters:
+/// - `grammar`: the grammar.
+/// - `token`: the token.
+///
+/// Return: true if a token rule names the token; char rules do not match it.
+pub fn isOpaque(grammar: *const Grammar, token: llama.impl.llama_c.llama_token) bool {
+    const id: u32 = @bitCast(token);
+    const ranges = grammar.opaque_tokens.items;
+    // std::upper_bound(..., std::make_pair(id, UINT32_MAX))
+    var lo: usize = 0;
+    var hi: usize = ranges.len;
+    while (lo < hi) {
+        const mid = lo + (hi - lo) / 2;
+        if (rangeLessThan({}, .{ id, std.math.maxInt(u32) }, ranges[mid])) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    return lo != 0 and ranges[lo - 1][1] >= id;
 }
 
 /// Hashes a stack by its pointers, for `advanceStack`'s `seen` set.
@@ -336,7 +455,7 @@ const StackSetCtx = struct {
     }
 };
 
-/// Ports `llama_grammar_advance_stack` (llama-grammar.cpp:867 @b1b770d90).
+/// Ports `llama_grammar_advance_stack` (llama-grammar.cpp:969 @171527522).
 ///
 /// Expands `stack` through rule references until every resulting stack is
 /// empty or has a terminal on top, appending the new ones to `new_stacks`.
@@ -405,12 +524,157 @@ fn advanceStack(rules: []const []llama.grammar.parser.Element, stack: []const El
                     curr_stack.deinit(std.heap.c_allocator);
                 }
             },
-            else => llama.impl.abort(src, 946, "fatal error"),
+            // end of alternate, middle of a char range or of a token set: a
+            // stack is never left on those
+            else => llama.impl.abort(src, 1047, "fatal error"),
         }
     }
 }
 
-/// Ports `llama_grammar_detect_left_recursion` (llama-grammar.cpp:951 @b1b770d90).
+/// Ports `llama_grammar_left_factor` (llama-grammar.cpp:1062 @171527522).
+///
+/// Left-factors rules to reduce redundant parallel stacks. When a rule has
+/// four or more alternates sharing a common element prefix -- inline, or
+/// across rules each alternate references alone -- the prefix is extracted
+/// so the parser walks it once: `rule = prefix rule'`, with
+/// `rule' = suffix_1 | suffix_2 | ...` appended as a new rule.
+///
+/// Parameters:
+/// - `rules`: the rules, each ending in END; rules it replaces are freed and
+///   new ones appended.
+///
+/// Return: nothing.
+fn leftFactor(rules: *std.ArrayList([]llama.grammar.parser.Element)) void {
+    const Elem = llama.grammar.parser.Element;
+    const Alt = struct { rule_idx: usize, start: usize, end: usize };
+
+    const n_rules_original = rules.items.len;
+
+    var alt_ranges: std.ArrayList([2]usize) = .empty;
+    defer alt_ranges.deinit(std.heap.c_allocator);
+    var resolved: std.ArrayList(Alt) = .empty;
+    defer resolved.deinit(std.heap.c_allocator);
+
+    // Original rules factor at most once; generated rules do not resolve references.
+    // Each new suffix removes a non-empty prefix.
+    var changed = true;
+    while (changed) {
+        changed = false;
+        const n_rules = rules.items.len;
+
+        for (0..n_rules) |ri| {
+            const rule = rules.items[ri];
+
+            // Split rule into alternates
+            alt_ranges.clearRetainingCapacity();
+            var alt_start: usize = 0;
+            for (0..rule.len) |j| {
+                if (rule[j].type == .alt or rule[j].type == .end) {
+                    alt_ranges.append(std.heap.c_allocator, .{ alt_start, j }) catch oom();
+                    alt_start = j + 1;
+                }
+            }
+
+            if (alt_ranges.items.len < 4) continue;
+
+            // Resolve each alternate: a single RULE_REF to a one-alternate
+            // rule stands for that rule's elements.
+            resolved.clearRetainingCapacity();
+            resolved.ensureTotalCapacity(std.heap.c_allocator, alt_ranges.items.len) catch oom();
+            var all_single_refs = true;
+
+            for (alt_ranges.items) |ar| {
+                const astart = ar[0];
+                const aend = ar[1];
+                const len = aend - astart;
+                // Resolving references in generated suffixes can expand recursive rules forever.
+                if (ri < n_rules_original and len == 1 and rule[astart].type == .rule_ref) {
+                    const ref_id: usize = rule[astart].value;
+                    if (ref_id < rules.items.len) {
+                        const ref_rule = rules.items[ref_id];
+                        var ref_end: usize = 0;
+                        for (0..ref_rule.len) |k| {
+                            if (ref_rule[k].type == .alt or ref_rule[k].type == .end) {
+                                ref_end = k;
+                                break;
+                            }
+                        }
+                        const single_alt = ref_rule[ref_end].type == .end;
+                        if (single_alt) {
+                            resolved.appendAssumeCapacity(.{ .rule_idx = ref_id, .start = 0, .end = ref_end });
+                            continue;
+                        }
+                    }
+                }
+                all_single_refs = false;
+                resolved.appendAssumeCapacity(.{ .rule_idx = ri, .start = astart, .end = aend });
+            }
+
+            if (!all_single_refs) {
+                resolved.clearRetainingCapacity();
+                for (alt_ranges.items) |ar| {
+                    resolved.appendAssumeCapacity(.{ .rule_idx = ri, .start = ar[0], .end = ar[1] });
+                }
+            }
+
+            var prefix_len: usize = 0;
+            var prefix_match = true;
+            while (prefix_match) {
+                const first = resolved.items[0];
+                if (first.start + prefix_len >= first.end) break;
+                const ref_elem = rules.items[first.rule_idx][first.start + prefix_len];
+
+                for (resolved.items[1..]) |alt| {
+                    if (alt.start + prefix_len >= alt.end) {
+                        prefix_match = false;
+                        break;
+                    }
+                    const e = rules.items[alt.rule_idx][alt.start + prefix_len];
+                    if (!(e.type == ref_elem.type and e.value == ref_elem.value)) {
+                        prefix_match = false;
+                        break;
+                    }
+                }
+                if (prefix_match) prefix_len += 1;
+            }
+
+            // Keep the prefix boundary outside character classes.
+            for (resolved.items) |alt| {
+                const r = rules.items[alt.rule_idx];
+                while (prefix_len > 0) {
+                    const ty = r[alt.start + prefix_len].type;
+                    if (ty != .char_alt and ty != .char_rng_upper) break;
+                    prefix_len -= 1;
+                }
+            }
+            if (prefix_len == 0) continue;
+
+            const suffix_choice_id: u32 = @intCast(rules.items.len);
+            var suffix_choice: std.ArrayList(Elem) = .empty;
+
+            for (resolved.items, 0..) |alt, ai| {
+                if (ai > 0) {
+                    suffix_choice.append(std.heap.c_allocator, .{ .type = .alt, .value = 0 }) catch oom();
+                }
+                suffix_choice.appendSlice(std.heap.c_allocator, rules.items[alt.rule_idx][alt.start + prefix_len .. alt.end]) catch oom();
+            }
+            suffix_choice.append(std.heap.c_allocator, .{ .type = .end, .value = 0 }) catch oom();
+
+            var new_rule: std.ArrayList(Elem) = .empty;
+            const first = resolved.items[0];
+            new_rule.appendSlice(std.heap.c_allocator, rules.items[first.rule_idx][first.start .. first.start + prefix_len]) catch oom();
+            new_rule.append(std.heap.c_allocator, .{ .type = .rule_ref, .value = suffix_choice_id }) catch oom();
+            new_rule.append(std.heap.c_allocator, .{ .type = .end, .value = 0 }) catch oom();
+
+            rules.append(std.heap.c_allocator, suffix_choice.toOwnedSlice(std.heap.c_allocator) catch oom()) catch oom();
+            std.heap.c_allocator.free(rules.items[ri]);
+            rules.items[ri] = new_rule.toOwnedSlice(std.heap.c_allocator) catch oom();
+            changed = true;
+        }
+    }
+}
+
+/// Ports `llama_grammar_detect_left_recursion` (llama-grammar.cpp:1206 @171527522).
 ///
 /// Return: whether the rule is left-recursive, or `error.TooDeep` where the
 /// C++ throws "grammar rules are chained more than 256 levels deep".
@@ -460,7 +724,7 @@ fn detectLeftRecursion(rules: []const []llama.grammar.parser.Element, rule_index
     return false;
 }
 
-/// Ports `llama_grammar_accept_chr` (llama-grammar.cpp:1016 @b1b770d90).
+/// Ports `llama_grammar_accept_chr` (llama-grammar.cpp:1271 @171527522).
 fn acceptChr(g: *Grammar, stack: []const ElemPtr, chr: u32, new_stacks: *Stacks) void {
     if (stack.len == 0) return;
 
@@ -476,11 +740,11 @@ fn acceptChr(g: *Grammar, stack: []const ElemPtr, chr: u32, new_stacks: *Stacks)
         if (!isEndOfSequence(next)) {
             new_stack.append(std.heap.c_allocator, next) catch oom();
         }
-        advanceStack(g.rules, new_stack.items, new_stacks);
+        advanceStack(g.rules(), new_stack.items, new_stacks);
     }
 }
 
-/// Ports `llama_grammar_reject_step` (llama-grammar.cpp:1055 @b1b770d90):
+/// Ports `llama_grammar_reject_step` (llama-grammar.cpp:1310 @171527522):
 /// checks the code point at `depth` of each candidate (an index into
 /// `candidates`) against the stack.
 ///
@@ -520,11 +784,14 @@ fn rejectStep(
     if (stack_pos[0].type == .token or stack_pos[0].type == .token_not) {
         for (cur) |i| {
             const tok = candidates[i];
-            if (tok.code_points[depth] == 0) {
-                // A token consumed by char rules ends here; reject only if it
-                // ended mid-sequence.
-                if (tok.partial_utf8.n_remain != 0) rejects.appendAssumeCapacity(i);
-            } else if (!matchToken(stack_pos, tok.id)) {
+            if (depth > 0) {
+                // Char rules already consumed part of this token, so it cannot
+                // match by id: accept it only if they consumed all of it and
+                // did not end in a partial sequence.
+                if (tok.code_points[depth] != 0 or tok.partial_utf8.n_remain != 0) {
+                    rejects.appendAssumeCapacity(i);
+                }
+            } else if (tok.partial_utf8.n_remain < 0 or !matchToken(stack_pos, tok.id)[0]) {
                 rejects.appendAssumeCapacity(i);
             }
         }
@@ -535,7 +802,10 @@ fn rejectStep(
 
     for (cur) |i| {
         const tok = candidates[i];
-        if (tok.code_points[depth] == 0) {
+        if (tok.opaque_) {
+            // a token named by a token rule only matches token rules
+            rejects.appendAssumeCapacity(i);
+        } else if (tok.code_points[depth] == 0) {
             if (tok.partial_utf8.n_remain != 0 and !matchPartialChar(stack_pos, tok.partial_utf8)) {
                 rejects.appendAssumeCapacity(i);
             }
@@ -579,18 +849,18 @@ const RejectLevel = struct {
     }
 };
 
-/// Ports `llama_grammar_reject_candidates` (llama-grammar.cpp:1127 @b1b770d90):
+/// Ports `llama_grammar_reject_candidates` (llama-grammar.cpp:1385 @171527522):
 /// the candidates no stack accepts, each stack narrowing the rejects of the
 /// previous one. No recursion: a level per code point, and a token from the
 /// GGUF can be long.
 ///
-/// `llama_grammar_reject_candidates_for_stack` (llama-grammar.cpp:1187
-/// @b1b770d90) is this over one stack and serves upstream's tests, which this
+/// `llama_grammar_reject_candidates_for_stack` (llama-grammar.cpp:1445
+/// @171527522) is this over one stack and serves upstream's tests, which this
 /// project does not build; it is not ported.
 ///
 /// Return: the candidates no stack accepts; owned by the caller.
 fn rejectCandidates(rules: []const []llama.grammar.parser.Element, stacks: []const Stack, candidates: []const Candidate) std.ArrayList(Candidate) {
-    llama.impl.assert(stacks.len != 0, src, 1131, "!stacks.empty()");
+    llama.impl.assert(stacks.len != 0, src, 1389, "!stacks.empty()");
 
     var all: std.ArrayList(u32) = .empty;
     all.ensureTotalCapacity(std.heap.c_allocator, candidates.len) catch oom();
@@ -633,7 +903,7 @@ fn rejectCandidates(rules: []const []llama.grammar.parser.Element, stacks: []con
             continue;
         }
 
-        llama.impl.assert(next_stacks.items.len != 0, src, 1174, "!next_stacks.empty()");
+        llama.impl.assert(next_stacks.items.len != 0, src, 1432, "!next_stacks.empty()");
         lv.rejects.deinit(std.heap.c_allocator);
         lv.rejects = rejects;
         levels.append(std.heap.c_allocator, .{ .stacks = next_stacks.items, .owned = next_stacks, .cur = next }) catch oom();
@@ -646,7 +916,7 @@ fn rejectCandidates(rules: []const []llama.grammar.parser.Element, stacks: []con
 }
 
 /// Ports the grammar-text overload of `llama_grammar_init_impl`
-/// (llama-grammar.cpp:1282 @b1b770d90).
+/// (llama-grammar.cpp:1547 @171527522).
 ///
 /// Parameters:
 /// - `vocab`: the vocabulary; borrowed for the grammar's lifetime.
@@ -682,28 +952,34 @@ pub fn initImpl(
     const n_rules = p.rules.items.len;
 
     // Copy each rule up to its END, then END.
-    const vec_rules = std.heap.c_allocator.alloc([]llama.grammar.parser.Element, n_rules) catch oom();
-    for (p.rules.items, 0..) |r, i| {
+    var rules_list: std.ArrayList([]llama.grammar.parser.Element) = .empty;
+    rules_list.ensureTotalCapacity(std.heap.c_allocator, n_rules) catch oom();
+    for (p.rules.items) |r| {
         var n: usize = 0;
         while (r.items[n].type != .end) n += 1;
         const copy = std.heap.c_allocator.alloc(llama.grammar.parser.Element, n + 1) catch oom();
         @memcpy(copy[0..n], r.items[0..n]);
         copy[n] = .{ .type = .end, .value = 0 };
-        vec_rules[i] = copy;
+        rules_list.appendAssumeCapacity(copy);
     }
 
-    // Left recursion would make `advanceStack` loop.
+    // Left-factor rules to reduce redundant parallel stacks.
+    leftFactor(&rules_list);
+    const vec_rules = rules_list.toOwnedSlice(std.heap.c_allocator) catch oom();
+
+    // Left recursion would make `advanceStack` loop (post-factoring rule count).
     {
-        const rules_visited = std.heap.c_allocator.alloc(bool, n_rules) catch oom();
+        const n_rules_total = vec_rules.len;
+        const rules_visited = std.heap.c_allocator.alloc(bool, n_rules_total) catch oom();
         defer std.heap.c_allocator.free(rules_visited);
-        const rules_in_progress = std.heap.c_allocator.alloc(bool, n_rules) catch oom();
+        const rules_in_progress = std.heap.c_allocator.alloc(bool, n_rules_total) catch oom();
         defer std.heap.c_allocator.free(rules_in_progress);
-        const rules_may_be_empty = std.heap.c_allocator.alloc(bool, n_rules) catch oom();
+        const rules_may_be_empty = std.heap.c_allocator.alloc(bool, n_rules_total) catch oom();
         defer std.heap.c_allocator.free(rules_may_be_empty);
         @memset(rules_visited, false);
         @memset(rules_in_progress, false);
         @memset(rules_may_be_empty, false);
-        for (0..n_rules) |i| {
+        for (0..n_rules_total) |i| {
             if (rules_visited[i]) continue;
             const recursive = detectLeftRecursion(vec_rules, i, rules_visited, rules_in_progress, rules_may_be_empty, 0) catch {
                 llama.impl.logError("unsupported grammar: %s\n", .{std.fmt.comptimePrint("grammar rules are chained more than {d} levels deep", .{llama.grammar.parser.GRAMMAR_RECURSIVE_LIMIT}).ptr});
@@ -736,14 +1012,18 @@ pub fn initImpl(
         }
     }
 
+    var opaque_tokens: std.ArrayList([2]u32) = .empty;
+    opaqueTokens(vec_rules, &opaque_tokens);
+
     const g = std.heap.c_allocator.create(Grammar) catch oom();
     g.* = .{
         .vocab = vocab,
-        .rules = vec_rules,
+        .shared_rules = SharedRules.create(vec_rules),
         .stacks = stacks,
         .partial_utf8 = .{},
         .lazy = lazy,
         .awaiting_trigger = lazy,
+        .opaque_tokens = opaque_tokens,
     };
     g.trigger_tokens.appendSlice(std.heap.c_allocator, trigger_tokens) catch oom();
     for (trigger_patterns) |pat| {
@@ -757,7 +1037,7 @@ pub fn initImpl(
     return g;
 }
 
-/// Ports `llama_grammar_free_impl` (llama-grammar.cpp:1393 @b1b770d90).
+/// Ports `llama_grammar_free_impl` (llama-grammar.cpp:1665 @171527522).
 ///
 /// Parameters:
 /// - `g`: the grammar, or null.
@@ -765,49 +1045,35 @@ pub fn initImpl(
 /// Return: nothing.
 pub fn freeImpl(g: ?*Grammar) void {
     const grammar = g orelse return;
-    freeRules(grammar.rules);
+    grammar.shared_rules.release();
     freeStacks(&grammar.stacks);
     grammar.trigger_buffer.deinit(std.heap.c_allocator);
     grammar.trigger_buffer_positions.deinit(std.heap.c_allocator);
     grammar.trigger_tokens.deinit(std.heap.c_allocator);
     for (grammar.trigger_patterns.items) |*tp| tp.deinit();
     grammar.trigger_patterns.deinit(std.heap.c_allocator);
+    grammar.opaque_tokens.deinit(std.heap.c_allocator);
     std.heap.c_allocator.destroy(grammar);
 }
 
-/// Ports `llama_grammar_clone_impl` (llama-grammar.cpp:1401 @b1b770d90).
+/// Ports `llama_grammar_clone_impl` (llama-grammar.cpp:1673 @171527522).
 ///
-/// Copies everything, then repoints each stack element from the source's
-/// rules to the copy's.
+/// The copy constructor: the rules are shared, so the stacks' pointers stay
+/// valid in the copy; everything else is copied.
 ///
 /// Parameters:
 /// - `grammar`: the grammar to copy.
 ///
 /// Return: the copy, freed with `freeImpl`.
 pub fn cloneImpl(grammar: *const Grammar) *Grammar {
-    const rules = std.heap.c_allocator.alloc([]llama.grammar.parser.Element, grammar.rules.len) catch oom();
-    for (grammar.rules, 0..) |r, i| rules[i] = std.heap.c_allocator.dupe(llama.grammar.parser.Element, r) catch oom();
-
     var stacks: Stacks = .empty;
     stacks.ensureTotalCapacity(std.heap.c_allocator, grammar.stacks.items.len) catch oom();
-    for (grammar.stacks.items) |s| {
-        const ns = copyStack(s.items);
-        for (ns.items) |*e| {
-            for (grammar.rules, 0..) |r, ir0| {
-                const base = @intFromPtr(r.ptr);
-                const addr = @intFromPtr(e.*);
-                if (addr >= base and addr < base + r.len * @sizeOf(llama.grammar.parser.Element)) {
-                    e.* = rules[ir0].ptr + (addr - base) / @sizeOf(llama.grammar.parser.Element);
-                }
-            }
-        }
-        stacks.appendAssumeCapacity(ns);
-    }
+    for (grammar.stacks.items) |st| stacks.appendAssumeCapacity(copyStack(st.items));
 
     const result = std.heap.c_allocator.create(Grammar) catch oom();
     result.* = .{
         .vocab = grammar.vocab,
-        .rules = rules,
+        .shared_rules = grammar.shared_rules.retain(),
         .stacks = stacks,
         .partial_utf8 = grammar.partial_utf8,
         .lazy = grammar.lazy,
@@ -819,6 +1085,7 @@ pub fn cloneImpl(grammar: *const Grammar) *Grammar {
     for (grammar.trigger_patterns.items) |*tp| {
         result.trigger_patterns.append(std.heap.c_allocator, tp.clone()) catch oom();
     }
+    result.opaque_tokens.appendSlice(std.heap.c_allocator, grammar.opaque_tokens.items) catch oom();
     return result;
 }
 
@@ -834,7 +1101,7 @@ fn tokenToPiece(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, token: lla
     return buf.items[0..@intCast(n)];
 }
 
-/// Ports `llama_grammar_apply_impl` (llama-grammar.cpp:1431 @b1b770d90).
+/// Ports `llama_grammar_apply_impl` (llama-grammar.cpp:1677 @171527522).
 ///
 /// Sets every candidate the grammar cannot continue with to -inf. EOG is
 /// allowed only when some stack is complete.
@@ -845,7 +1112,7 @@ fn tokenToPiece(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, token: lla
 ///
 /// Return: nothing.
 pub fn applyImpl(grammar: *const Grammar, cur_p: *llama.impl.llama_c.llama_token_data_array) void {
-    llama.impl.assert(grammar.vocab != null, src, 1432, "grammar.vocab != nullptr");
+    llama.impl.assert(grammar.vocab != null, src, 1678, "grammar.vocab != nullptr");
 
     if (grammar.awaiting_trigger) return;
 
@@ -890,18 +1157,19 @@ pub fn applyImpl(grammar: *const Grammar, cur_p: *llama.impl.llama_c.llama_token
                 .code_points = candidates_decoded.items[candidates_decoded.items.len - 1].items.ptr,
                 .partial_utf8 = partial,
                 .id = id,
+                .opaque_ = isOpaque(grammar, id),
             });
         }
     }
 
-    var rejects = rejectCandidates(grammar.rules, grammar.stacks.items, candidates_grammar.items);
+    var rejects = rejectCandidates(grammar.rules(), grammar.stacks.items, candidates_grammar.items);
     defer rejects.deinit(std.heap.c_allocator);
     for (rejects.items) |reject| {
         cur_p.data[reject.index].logit = -std.math.inf(f32);
     }
 }
 
-/// Ports `llama_grammar_accept_impl` (llama-grammar.cpp:1474 @b1b770d90).
+/// Ports `llama_grammar_accept_impl` (llama-grammar.cpp:1721 @171527522).
 ///
 /// While a lazy grammar waits, tokens are buffered; a trigger token, or a
 /// trigger pattern matching the buffer, starts it, replaying the buffered
@@ -913,7 +1181,7 @@ pub fn applyImpl(grammar: *const Grammar, cur_p: *llama.impl.llama_c.llama_token
 ///
 /// Return: nothing.
 pub fn acceptImpl(grammar: *Grammar, token: llama.impl.llama_c.llama_token) void {
-    llama.impl.assert(grammar.vocab != null, src, 1475, "grammar.vocab != nullptr");
+    llama.impl.assert(grammar.vocab != null, src, 1722, "grammar.vocab != nullptr");
 
     var piece_buf: std.ArrayList(u8) = .empty;
     defer piece_buf.deinit(std.heap.c_allocator);
@@ -967,13 +1235,13 @@ pub fn acceptImpl(grammar: *Grammar, token: llama.impl.llama_c.llama_token) void
         for (grammar.stacks.items) |s| {
             if (s.items.len == 0) return;
         }
-        llama.impl.abort(src, 1527, "fatal error");
+        llama.impl.abort(src, 1774, "fatal error");
     }
 
     acceptToken(grammar, token, piece);
 }
 
-/// Ports `llama_grammar_accept_token` (llama-grammar.cpp:1548 @b1b770d90).
+/// Ports `llama_grammar_accept_token` (llama-grammar.cpp:1795 @171527522).
 ///
 /// Advances every stack over `piece` (or over the token itself, for a token
 /// rule on top) and keeps the distinct survivors.
@@ -989,6 +1257,17 @@ pub fn acceptToken(grammar: *Grammar, token: llama.impl.llama_c.llama_token, pie
     defer code_points.deinit(std.heap.c_allocator);
     const partial = decodeUtf8(piece, grammar.partial_utf8, &code_points);
 
+    // The mask rejects a piece that does not continue a partial character, so
+    // accepting one has to fail too.
+    if (partial.n_remain < 0) {
+        var msg: std.ArrayList(u8) = .empty;
+        defer msg.deinit(std.heap.c_allocator);
+        msg.print(std.heap.c_allocator, "Invalid UTF-8 continuation in piece: {s} ({d})", .{ piece, token }) catch oom();
+        llama.impl.throwRuntime(src, 1802, msg.items);
+    }
+
+    const is_opaque = isOpaque(grammar, token);
+
     var stacks_new: Stacks = .empty;
     stacks_new.ensureTotalCapacity(std.heap.c_allocator, grammar.stacks.items.len) catch oom();
 
@@ -998,15 +1277,16 @@ pub fn acceptToken(grammar: *Grammar, token: llama.impl.llama_c.llama_token, pie
         const pos = stack.items[stack.items.len - 1];
 
         if (pos[0].type == .token or pos[0].type == .token_not) {
-            if (matchToken(pos, token)) {
+            const matched, const next = matchToken(pos, token);
+            if (matched) {
                 var new_stack = copyStack(stack.items[0 .. stack.items.len - 1]);
                 defer new_stack.deinit(std.heap.c_allocator);
-                if (!isEndOfSequence(pos + 1)) {
-                    new_stack.append(std.heap.c_allocator, pos + 1) catch oom();
+                if (!isEndOfSequence(next)) {
+                    new_stack.append(std.heap.c_allocator, next) catch oom();
                 }
-                advanceStack(grammar.rules, new_stack.items, &stacks_new);
+                advanceStack(grammar.rules(), new_stack.items, &stacks_new);
             }
-        } else {
+        } else if (!is_opaque) {
             var current_stacks: Stacks = .empty;
             defer freeStacks(&current_stacks);
             current_stacks.append(std.heap.c_allocator, copyStack(stack.items)) catch oom();
@@ -1039,7 +1319,7 @@ pub fn acceptToken(grammar: *Grammar, token: llama.impl.llama_c.llama_token, pie
         var msg: std.ArrayList(u8) = .empty;
         defer msg.deinit(std.heap.c_allocator);
         msg.print(std.heap.c_allocator, "Unexpected empty grammar stack after accepting piece: {s} ({d})", .{ piece, token }) catch oom();
-        llama.impl.throwRuntime(src, 1522, msg.items);
+        llama.impl.throwRuntime(src, 1854, msg.items);
     }
 }
 
@@ -1060,4 +1340,53 @@ test "decoding carries an unfinished sequence into the next piece" {
     const p2 = decodeUtf8("\xA9b", p1, &out);
     try std.testing.expectEqual(@as(c_int, 0), p2.n_remain);
     try std.testing.expectEqualSlices(u32, &.{ 0xE9, 'b', 0 }, out.items);
+}
+
+test "a token set matches its ids and ranges, inverted for token_not" {
+    const E = llama.grammar.parser.Element;
+    const set = [_]E{ .{ .type = .token, .value = 1 }, .{ .type = .token_rng_upper, .value = 5 }, .{ .type = .token_alt, .value = 9 }, .{ .type = .end, .value = 0 } };
+    for ([_]i32{ 1, 3, 5, 9 }) |id| {
+        const ok, const next = matchToken(&set, id);
+        try std.testing.expect(ok);
+        try std.testing.expectEqual(@as(ElemPtr, set[3..].ptr), next);
+    }
+    try std.testing.expect(!matchToken(&set, 6)[0]);
+    const inv = [_]E{ .{ .type = .token_not, .value = 7 }, .{ .type = .end, .value = 0 } };
+    try std.testing.expect(matchToken(&inv, 6)[0]);
+    try std.testing.expect(!matchToken(&inv, 7)[0]);
+}
+
+test "opaque token ranges merge and are found by upper bound" {
+    const E = llama.grammar.parser.Element;
+    var r0 = [_]E{ .{ .type = .token, .value = 10 }, .{ .type = .token_rng_upper, .value = 12 }, .{ .type = .token_alt, .value = 13 }, .{ .type = .end, .value = 0 } };
+    var r1 = [_]E{ .{ .type = .token_not, .value = 3 }, .{ .type = .end, .value = 0 } };
+    const rules = [_][]E{ &r0, &r1 };
+    var g: Grammar = undefined;
+    g.opaque_tokens = .empty;
+    defer g.opaque_tokens.deinit(std.heap.c_allocator);
+    opaqueTokens(&rules, &g.opaque_tokens);
+    try std.testing.expectEqualSlices([2]u32, &.{ .{ 3, 3 }, .{ 10, 13 } }, g.opaque_tokens.items);
+    try std.testing.expect(isOpaque(&g, 3));
+    try std.testing.expect(isOpaque(&g, 11));
+    try std.testing.expect(!isOpaque(&g, 4));
+    try std.testing.expect(!isOpaque(&g, 14));
+}
+
+test "four alternates with a common prefix are left-factored" {
+    var p = llama.grammar.parser.Parser.init(null);
+    defer p.deinit();
+    try std.testing.expect(p.parse("root ::= \"ab1\" | \"ab2\" | \"ab3\" | \"ab4\""));
+    var rules: std.ArrayList([]llama.grammar.parser.Element) = .empty;
+    for (p.rules.items) |r| rules.append(std.heap.c_allocator, std.heap.c_allocator.dupe(llama.grammar.parser.Element, r.items) catch unreachable) catch unreachable;
+    leftFactor(&rules);
+    const owned = rules.toOwnedSlice(std.heap.c_allocator) catch unreachable;
+    defer freeRules(owned);
+    try std.testing.expectEqual(@as(usize, 2), owned.len);
+    // root = "ab" root', root' = "1" | "2" | "3" | "4"
+    try std.testing.expectEqual(@as(usize, 4), owned[0].len);
+    try std.testing.expectEqual(@as(u32, 'a'), owned[0][0].value);
+    try std.testing.expectEqual(@as(u32, 'b'), owned[0][1].value);
+    try std.testing.expectEqual(llama.grammar.parser.GreType.rule_ref, owned[0][2].type);
+    try std.testing.expectEqual(@as(u32, 1), owned[0][2].value);
+    try std.testing.expectEqual(@as(usize, 8), owned[1].len);
 }

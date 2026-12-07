@@ -4,13 +4,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/youtuvl.cpp` at v1.0.0 (`b1b770d90`).
+//! Ports `llama.cpp/tools/mtmd/models/youtuvl.cpp` at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `build` (youtuvl.cpp:3 @b1b770d90), a member of `mtmd_graph_youtuvl`.
+/// Ports `build` (youtuvl.cpp:3 @171527522), a member of `mtmd_graph_youtuvl`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

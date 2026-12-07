@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/acc.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/acc.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/acc.cuh` at v1.1.0 (`171527522`). The
 //! kernel, `acc_f32`, stays CUDA.
 //!
 //! The view's strides and offset come from `op_params`, which are
@@ -12,10 +12,10 @@
 //! `int64_t`. Reproduced as such.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_ACC_BLOCK_SIZE` (acc.cuh:3 @b1b770d90).
+/// Ports `CUDA_ACC_BLOCK_SIZE` (acc.cuh:3 @171527522).
 const block_size = 256;
 
-/// Ports `acc_f32_cuda` (acc.cu:30 @b1b770d90), which launches with
+/// Ports `acc_f32_cuda` (acc.cu:30 @171527522), which launches with
 /// `<<<>>>`.
 fn accF32Cuda(x: ?*const anyopaque, y: ?*const anyopaque, dst: ?*anyopaque, n_elements: i64, ne10: i64, ne11: i64, ne12: i64, ne13: i64, s1: i64, s2: i64, s3: i64, off: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: c_int = @truncate(@divTrunc(n_elements + block_size - 1, block_size));
@@ -31,7 +31,7 @@ fn floats(p: i32) i64 {
     return @bitCast(@as(u64, @bitCast(@as(i64, p))) / @sizeOf(f32));
 }
 
-/// Ports `ggml_cuda_op_acc` (acc.cu:37 @b1b770d90).
+/// Ports `ggml_cuda_op_acc` (acc.cu:37 @171527522).
 pub fn opAcc(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

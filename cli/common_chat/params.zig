@@ -5,7 +5,7 @@
 //!
 //! Ports `common_chat_params` from `llama.cpp/common/chat.h` and
 //! `common_grammar_trigger` with its type from `llama.cpp/common/common.h`
-//! (llama.cpp v1.0.0, `b1b770d90`). Each declaration names what it ports and
+//! (llama.cpp v1.1.0, `171527522`). Each declaration names what it ports and
 //! the line it began at.
 //!
 //! # Ownership
@@ -17,10 +17,10 @@ const std = @import("std");
 const mod = @import("module.zig");
 const peg = @import("peg");
 
-/// Ports `common_grammar_trigger_type` (common/common.h:148 @b1b770d90).
+/// Ports `common_grammar_trigger_type` (common/common.h:148 @171527522).
 pub const TriggerType = enum(c_int) { token, word, pattern, pattern_full };
 
-/// Ports `common_grammar_trigger` (common/common.h:155 @b1b770d90).
+/// Ports `common_grammar_trigger` (common/common.h:155 @171527522).
 pub const GrammarTrigger = struct {
     type: TriggerType,
     value: []const u8,
@@ -28,7 +28,7 @@ pub const GrammarTrigger = struct {
     token: i32 = -1,
 };
 
-/// Ports `common_chat_params` (chat.h:304 @b1b770d90).
+/// Ports `common_chat_params` (chat.h:327 @171527522).
 pub const ChatParams = struct {
     format: mod.msg.Format = .content_only,
     prompt: mod.prompt.Prompt = .{},
@@ -57,6 +57,11 @@ pub const ChatParams = struct {
     /// `data.grammar_triggers.push_back({ COMMON_GRAMMAR_TRIGGER_TYPE_WORD, word })`.
     pub fn addWordTrigger(self: *ChatParams, a: std.mem.Allocator, word: []const u8) !void {
         try self.grammar_triggers.append(a, .{ .type = .word, .value = word });
+    }
+
+    /// `data.grammar_triggers.push_back({ COMMON_GRAMMAR_TRIGGER_TYPE_PATTERN, pattern })`.
+    pub fn addPatternTrigger(self: *ChatParams, a: std.mem.Allocator, pattern: []const u8) !void {
+        try self.grammar_triggers.append(a, .{ .type = .pattern, .value = pattern });
     }
 };
 

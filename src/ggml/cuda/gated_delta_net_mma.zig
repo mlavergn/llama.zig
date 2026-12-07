@@ -8,8 +8,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/gated-delta-net-mma.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/gated-delta-net-mma.cuh` at v1.0.0
-//! (`b1b770d90`): the host side -- the argument struct, the per-device
+//! `llama.cpp/ggml/src/ggml-cuda/gated-delta-net-mma.cuh` at v1.1.0
+//! (`171527522`): the host side -- the argument struct, the per-device
 //! shared-memory opt-in, the path choice and the launch -- on the CUDA arms
 //! (`GGML_USE_HIP` and `GGML_USE_MUSA` compile out). The kernel stays CUDA.
 //!
@@ -33,7 +33,7 @@ const std = @import("std");
 const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `ggml_cuda_gdn_mma_args` (gated-delta-net-mma.cuh:7 @b1b770d90).
+/// Ports `ggml_cuda_gdn_mma_args` (gated-delta-net-mma.cuh:7 @171527522).
 /// Passed to the kernel by value, so its size is checked against the
 /// kernel's parameter on the first launch.
 pub const Args = extern struct {
@@ -76,13 +76,13 @@ comptime {
     }
 }
 
-/// Ports `D` (gated-delta-net-mma.cu:8 @b1b770d90): the head size.
+/// Ports `D` (gated-delta-net-mma.cu:8 @171527522): the head size.
 const D = 128;
 
 /// `nv_bfloat16`, for sizes only.
 const Bf16 = u16;
 
-/// Ports `matrix` (gated-delta-net-mma.cu:11 @b1b770d90), `matrix<R, C>`, for
+/// Ports `matrix` (gated-delta-net-mma.cu:11 @171527522), `matrix<R, C>`, for
 /// its size: a high and a residual BF16 plane.
 fn Matrix(comptime R: comptime_int, comptime C: comptime_int) type {
     return extern struct {
@@ -91,7 +91,7 @@ fn Matrix(comptime R: comptime_int, comptime C: comptime_int) type {
     };
 }
 
-/// Ports `shared` (gated-delta-net-mma.cu:44 @b1b770d90), `shared<C, V>`, for
+/// Ports `shared` (gated-delta-net-mma.cu:49 @171527522), `shared<C, V>`, for
 /// its size, which is the launch's dynamic shared memory.
 fn Shared(comptime C: comptime_int, comptime V: comptime_int) type {
     return extern struct {
@@ -121,7 +121,7 @@ fn kernel(comptime C: comptime_int, comptime V: comptime_int, comptime BLOCKS: c
     return ggml.cuda.kernels.get("gated-delta-net-mma", ggml.cuda.kernels.tmpl("ggml_cuda_gated_delta_net_mma::gdn_single", &.{ ggml.cuda.kernels.int(C), ggml.cuda.kernels.int(V), ggml.cuda.kernels.int(BLOCKS) }));
 }
 
-/// Ports `init` (gated-delta-net-mma.cu:366 @b1b770d90), `init<C, V, BLOCKS>`:
+/// Ports `init` (gated-delta-net-mma.cu:411 @171527522), `init<C, V, BLOCKS>`:
 /// whether the device can give the kernel `sizeof(shared<C, V>)` bytes of
 /// shared memory, asked once per device. The C's `std::call_once` per
 /// device; a refusal is remembered as well as an acceptance.
@@ -160,10 +160,10 @@ fn Init(comptime C: comptime_int, comptime V: comptime_int, comptime BLOCKS: com
     };
 }
 
-/// Ports `gdn_path` (gated-delta-net-mma.cu:384 @b1b770d90).
+/// Ports `gdn_path` (gated-delta-net-mma.cu:429 @171527522).
 const Path = enum { ar, slice32_one_block, slice32_two_blocks, slice64, whole_head };
 
-/// Ports `select_gdn_mma_path` (gated-delta-net-mma.cu:386 @b1b770d90), the
+/// Ports `select_gdn_mma_path` (gated-delta-net-mma.cu:437 @171527522), the
 /// CUDA arm: only the architectures upstream benchmarked, a value-split
 /// schedule when whole heads would leave half the SMs idle.
 fn selectPath(device: c_int, a: *const Args) Path {
@@ -177,7 +177,7 @@ fn selectPath(device: c_int, a: *const Args) Path {
     // Enable only architectures benchmarked for this schedule. MMA support alone does not imply a speedup.
     if (!ggml.cuda.common.ampereMmaAvailable(inf.cc) or
         (inf.cc != ggml.cuda.common.cc.ampere_ga10x and inf.cc != ggml.cuda.common.cc.ada_lovelace and
-            inf.cc != ggml.cuda.common.cc.blackwell and inf.cc != ggml.cuda.common.cc.dgx_spark))
+            inf.cc != ggml.cuda.common.cc.blackwell and inf.cc != ggml.cuda.common.cc.gb10))
     {
         return .ar;
     }
@@ -197,8 +197,20 @@ fn dim(x: i64) u32 {
     return @truncate(@as(u64, @bitCast(x)));
 }
 
-/// Ports `ggml_cuda_gdn_mma_launch` (gated-delta-net-mma.cu:422
-/// @b1b770d90), which launches with `<<<>>>`.
+/// Ports `ggml_cuda_gdn_mma_supported` (gated-delta-net-mma.cu:488
+/// @171527522).
+///
+/// Parameters:
+/// - `device`: the CUDA device the op runs on.
+/// - `a`: the chunked kernel's arguments, borrowed for the call.
+///
+/// Return: true when `launch` would run the chunked kernel for `a`.
+pub fn supported(device: c_int, a: *const Args) bool {
+    return a.state_out != null and selectPath(device, a) != .ar;
+}
+
+/// Ports `ggml_cuda_gdn_mma_launch` (gated-delta-net-mma.cu:492
+/// @171527522), which launches with `<<<>>>`.
 ///
 /// Return: whether the chunked kernel ran; false leaves the op to the
 /// recurrent kernel, with nothing launched.

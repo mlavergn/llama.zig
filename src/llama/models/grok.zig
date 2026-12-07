@@ -5,14 +5,14 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/grok.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/grok.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_grok`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_grok`'s `load_arch_hparams` (models/grok.cpp:3 @b1b770d90).
+/// Ports `llama_model_grok`'s `load_arch_hparams` (models/grok.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -37,10 +37,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     if (try meta.getKey(f32, .final_logit_softcapping, false, exc)) |v| hp.f_final_logit_softcapping = v;
 
     if (try meta.getKey(u32, .attention_temperature_length, false, exc)) |v| hp.attn_temp_length = v;
-    if (try meta.getKey(f32, .rope_scaling_yarn_ext_factor, false, exc)) |v| hp.yarn_ext_factor = v;
-    if (try meta.getKey(f32, .rope_scaling_yarn_attn_factor, false, exc)) |v| hp.yarn_attn_factor = v;
     if (try meta.getKey(f32, .rope_scaling_yarn_beta_fast, false, exc)) |v| hp.yarn_beta_fast = v;
-    if (try meta.getKey(f32, .rope_scaling_yarn_beta_slow, false, exc)) |v| hp.yarn_beta_slow = v;
 
     self.type = switch (hp.nLayer()) {
         64 => .@"314b",
@@ -48,7 +45,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_grok`'s `load_arch_tensors` (models/grok.cpp:35 @b1b770d90).
+/// Ports `llama_model_grok`'s `load_arch_tensors` (models/grok.cpp:32 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -101,20 +98,20 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_grok`'s `build_arch_graph` (models/grok.cpp:82 @b1b770d90).
+/// Ports `llama_model_grok`'s `build_arch_graph` (models/grok.cpp:79 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_grok`'s `graph`
-/// (models/grok.cpp:86 @b1b770d90).
+/// (models/grok.cpp:83 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/grok.cpp", 89, "n_embd_head == hparams.n_embd_head_k()");
-    llama.impl.assert(n_embd_head == b.n_rot, "models/grok.cpp", 90, "n_embd_head == n_rot");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/grok.cpp", 86, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == b.n_rot, "models/grok.cpp", 87, "n_embd_head == n_rot");
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 

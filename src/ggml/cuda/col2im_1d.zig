@@ -4,11 +4,11 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/col2im-1d.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/col2im-1d.cuh` at v1.0.0 (`b1b770d90`).
+//! `llama.cpp/ggml/src/ggml-cuda/col2im-1d.cuh` at v1.1.0 (`171527522`).
 //! The kernel, `col2im_1d_kernel`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `ggml_cuda_op_col2im_1d` (col2im-1d.cu:41 @b1b770d90).
+/// Ports `ggml_cuda_op_col2im_1d` (col2im-1d.cu:41 @171527522).
 pub fn opCol2im1d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const stream = ctx.stream();

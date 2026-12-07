@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ports two switches at v1.0.0 (`b1b770d90`): the one that sets each
+//! Ports two switches at v1.1.0 (`171527522`): the one that sets each
 //! projector's graph inputs in `mtmd_subcontext::encode`, of
 //! `llama.cpp/tools/mtmd/mtmd-subcontext.cpp`, and
 //! `mtmd_model::n_output_tokens`'s token counts, of
@@ -59,9 +59,18 @@ pub const NormalF32 = struct {
     }
 };
 
-/// `MTMD_ALIGN` (mtmd-impl.h:493 @b1b770d90), over `int`.
+/// `MTMD_ALIGN` (mtmd-impl.h:537 @171527522), over `int`.
 fn clipAlign(x: c_int, n: c_int) c_int {
     return @divTrunc(x + n - 1, n) * n;
+}
+
+/// The `PROJECTOR_TYPE_VOXCPM2_GEN` input arm's `set_positions` lambda
+/// (mtmd-subcontext.cpp:1609 @171527522): `0, 1, ...` over the input.
+fn voxcpm2SetPositions(st: *const mod.clip.EncodeState, name: [*:0]const u8) mod.clip.Error!void {
+    const pos = try allocI32(usz(llama.impl.llama_c.ggml_nelements(st.getInpTensor(name))), 0);
+    defer std.heap.c_allocator.free(pos);
+    for (pos, 0..) |*p, i| p.* = @intCast(i);
+    st.setInputI32(name, pos);
 }
 
 fn allocI32(n: usize, fill: i32) mod.clip.Error![]i32 {
@@ -82,8 +91,69 @@ fn usz(x: anytype) usize {
 
 const lowest = -std.math.floatMax(f32);
 
-/// Ports the per-projector input switch of `encode` (mtmd-subcontext.cpp:521
-/// @b1b770d90), a member of `mtmd_subcontext`, entered at line 763.
+/// Ports `encode`'s `PROJECTOR_TYPE_ZONOS3_GEN` arm
+/// (mtmd-subcontext.cpp:1889 @171527522): GEN_WAV takes frame-major codes
+/// to codebook-major rows (a residual code of -1 is missing and left out);
+/// GEN_CODE takes the codes of a frame, or none for the logits only.
+///
+/// Return: false where the C++ `return false`s (a code out of range).
+fn zonos3GenInputs(st: *mod.clip.EncodeState, params: *const mod.clip.EncodeParams) mod.clip.Error!bool {
+    const func = "encode";
+    const model = st.ctx.model;
+    const n_cb: i64 = mod.models.zonos3_gen.n_codebooks;
+    if (params.gen_process == .gen_wav) {
+        const n_codes: i64 = mod.models.zonos3_gen.n_cb_vocab;
+        mod.impl.ggmlAssert(params.codes != null and @rem(@as(i64, @intCast(params.codes.?.items.len)), n_cb) == 0, "mtmd-subcontext.cpp", 1894, "params->codes != nullptr && params->codes->size() % n_cb == 0");
+        const pc = params.codes.?.items;
+        const n_frames: i64 = @divTrunc(@as(i64, @intCast(pc.len)), n_cb);
+        const rows = try allocI32(pc.len, 0);
+        defer std.heap.c_allocator.free(rows);
+        const keep = try allocF32(usz(n_frames * (n_cb - 1)), 1.0);
+        defer std.heap.c_allocator.free(keep);
+        var t: i64 = 0;
+        while (t < n_frames) : (t += 1) {
+            var c: i64 = 0;
+            while (c < n_cb) : (c += 1) {
+                var code = pc[usz(t * n_cb + c)];
+                if (code == -1 and c > 0) {
+                    keep[usz((c - 1) * n_frames + t)] = 0.0;
+                    code = 0;
+                }
+                if (code < 0 or code >= n_codes) {
+                    mod.impl.logErr("%s: code out of range (%d, codebook size %lld)\n", .{ func, code, @as(c_longlong, n_codes) });
+                    return false;
+                }
+                rows[usz(c * n_frames + t)] = code +% @as(i32, @intCast(if (c == 0) 0 else (c - 1) * n_codes));
+            }
+        }
+        st.setInputI32("inp_codes", rows);
+        st.setInputF32("inp_keep", keep);
+        try st.setGenStateIn();
+    } else {
+        const n_vocab: i64 = @divTrunc(mod.graph.ne(model.gen_code_out_embd_w, 1), n_cb);
+        // no codes: logits only, the row of codes 0 is ignored
+        var codes: [@intCast(mod.models.zonos3_gen.n_codebooks)]i32 = @splat(0);
+        if (params.codes) |pc| {
+            if (pc.items.len != @as(usize, @intCast(n_cb))) {
+                mod.impl.logErr("%s: expected %lld codes, got %zu\n", .{ func, @as(c_longlong, n_cb), pc.items.len });
+                return false;
+            }
+            @memcpy(&codes, pc.items);
+        }
+        for (&codes, 0..) |*cd, i| {
+            if (cd.* < 0 or cd.* >= n_vocab) {
+                mod.impl.logErr("%s: code out of range (%d, vocab %lld)\n", .{ func, cd.*, @as(c_longlong, n_vocab) });
+                return false;
+            }
+            cd.* +%= @intCast(@as(i64, @intCast(i)) * n_vocab);
+        }
+        st.setInputI32("inp_codes", &codes);
+    }
+    return true;
+}
+
+/// Ports the per-projector input switch of `encode` (mtmd-subcontext.cpp:609
+/// @171527522), a member of `mtmd_subcontext`, entered at line 860.
 ///
 /// Return: false where the C++ `return false`s out of `encode` (a qwen3tts
 /// or drama3 code out of range), having logged why.
@@ -112,7 +182,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             };
             const n_window = hparams.attn_window_size;
             const n_new = @divTrunc(imgs.entries.items[0].nx() - 2, 2);
-            mod.impl.ggmlAssert(n_new <= es.n_ctx - n_window, "mtmd-subcontext.cpp", 774, "n_new <= st->n_ctx - n_window");
+            mod.impl.ggmlAssert(n_new <= es.n_ctx - n_window, "mtmd-subcontext.cpp", 870, "n_new <= st->n_ctx - n_window");
 
             const pos = try allocI32(usz(n_new), 0);
             defer std.heap.c_allocator.free(pos);
@@ -144,6 +214,27 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             defer std.heap.c_allocator.free(tail);
             @memcpy(tail[0..@min(tail.len, es.stem_tail.items.len)], es.stem_tail.items[0..@min(tail.len, es.stem_tail.items.len)]);
             st.setInputF32("inp_stem_tail", tail);
+        },
+        // `PROJECTOR_TYPE_INKLING2V` (mtmd-subcontext.cpp:899 @171527522)
+        .inkling2v => {
+            // CLS is at position 0, the patches are 1-indexed
+            const n = 1 + usz(pos_h) * usz(pos_w);
+            const positions_w = try allocI32(n, 0);
+            defer std.heap.c_allocator.free(positions_w);
+            const positions_h = try allocI32(n, 0);
+            defer std.heap.c_allocator.free(positions_h);
+            var k: usize = 1;
+            var y: c_int = 0;
+            while (y < pos_h) : (y += 1) {
+                var x: c_int = 0;
+                while (x < pos_w) : (x += 1) {
+                    positions_w[k] = x + 1;
+                    positions_h[k] = y + 1;
+                    k += 1;
+                }
+            }
+            st.setInputI32("pos_w", positions_w);
+            st.setInputI32("pos_h", positions_h);
         },
         .muse_glimmer => {
             const grid_w = pos_w; // image_size_width  / patch_size
@@ -525,8 +616,8 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                             var dx: c_int = 0;
                             while (dx < win_w) : (dx += 1) {
                                 const src = (y + dy) * pw + (x + dx);
-                                mod.impl.ggmlAssert(src < @as(c_int, @intCast(idx.len)), "mtmd-subcontext.cpp", 1188, "src < (int)idx.size()");
-                                mod.impl.ggmlAssert(dst < @as(c_int, @intCast(inv_idx.len)), "mtmd-subcontext.cpp", 1189, "dst < (int)inv_idx.size()");
+                                mod.impl.ggmlAssert(src < @as(c_int, @intCast(idx.len)), "mtmd-subcontext.cpp", 1297, "src < (int)idx.size()");
+                                mod.impl.ggmlAssert(dst < @as(c_int, @intCast(inv_idx.len)), "mtmd-subcontext.cpp", 1298, "dst < (int)inv_idx.size()");
                                 idx[usz(src)] = dst;
                                 inv_idx[usz(dst)] = src;
                                 dst += 1;
@@ -657,7 +748,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
 
             // Banded 1D sliding-window mask
             const window = hparams.attn_window_size;
-            mod.impl.ggmlAssert(window > 0, "mtmd-subcontext.cpp", 1309, "window > 0");
+            mod.impl.ggmlAssert(window > 0, "mtmd-subcontext.cpp", 1418, "window > 0");
             const mask = try allocF32(npf * npf, lowest);
             defer std.heap.c_allocator.free(mask);
             var q: c_int = 0;
@@ -798,9 +889,9 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             st.setInputI32("patches", patches);
         },
         .pockettts_spkenc => {
-            try st.setPocketttsTfmInputs();
+            try st.setMimiTfmInputs(@as(i64, mod.model.Hparams.pockettts_max_spk_seconds) * hparams.audio_sample_rate);
         },
-        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-subcontext.cpp:1669 @b1b770d90)
+        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-subcontext.cpp:1879 @171527522)
         .chatterbox_spkenc => {
             // the ceil-mode seg pooling divides by the full segment length, rescale the last partial segment
             const T1 = @divTrunc(imgs.entries.items[0].nx() - 1, 2) + 1;
@@ -811,11 +902,11 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             segfix[usz(S) - 1] = 100.0 / @as(f32, @floatFromInt(last));
             st.setInputF32("inp_segfix", segfix);
         },
-        // `PROJECTOR_TYPE_CHATTERBOX` (mtmd-subcontext.cpp:1565 @b1b770d90)
+        // `PROJECTOR_TYPE_CHATTERBOX` (mtmd-subcontext.cpp:1771 @171527522)
         .chatterbox => if (!try mod.models.chatterbox_gen.setInputs(st)) return false,
         .pockettts_gen => {
             if (params.gen_process == .gen_wav) {
-                mod.impl.ggmlAssert(params.feats != null, "mtmd-subcontext.cpp", 1475, "params->feats != nullptr");
+                mod.impl.ggmlAssert(params.feats != null, "mtmd-subcontext.cpp", 1584, "params->feats != nullptr");
                 st.setInputF32("inp_feats", params.feats.?.items);
                 // positions and mask are derived in-graph from the persisted counter
                 try st.setGenStateIn();
@@ -831,7 +922,136 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 st.setInputF32("inp_noise", noise);
             }
         },
+        // `PROJECTOR_TYPE_VOXCPM2_GEN` (mtmd-subcontext.cpp:1607 @171527522)
+        .voxcpm2_gen => {
+            if (params.gen_process == .gen_code) {
+                // feats: the patch of the previous frame
+                st.setInputF32("inp_cond", params.feats.?.items);
+                // flow matching starts from gaussian noise, std = temp
+                const t = st.getInpTensor("inp_noise");
+                const noise = try allocF32(usz(llama.impl.llama_c.ggml_nelements(t)), 0.0);
+                defer std.heap.c_allocator.free(noise);
+                if (params.temp > 0.0) {
+                    var dist: NormalF32 = .{ .mean = 0.0, .stddev = params.temp };
+                    for (noise) |*v| v.* = dist.next(&params.gen_state.?.rng);
+                }
+                st.setInputF32("inp_noise", noise);
+                const n_steps: c_int = @intCast(@divTrunc(llama.impl.llama_c.ggml_nelements(st.getInpTensor("inp_temb")), hparams.n_embd));
+                const temb = try mod.models.voxcpm2_gen.timeEmbd(std.heap.c_allocator, n_steps, hparams.n_embd);
+                defer std.heap.c_allocator.free(temb);
+                st.setInputF32("inp_temb", temb);
+                try voxcpm2SetPositions(st, "inp_pos_dit");
+                try voxcpm2SetPositions(st, "inp_pos_enc");
+            } else if (params.gen_process == .res_inp) {
+                if (params.feats) |f| st.setInputF32("inp_feats", f.items);
+            } else if (params.gen_process == .latent_in) {
+                st.setInputF32("inp_feats", params.feats.?.items);
+                try voxcpm2SetPositions(st, "inp_pos_enc");
+            } else if (params.gen_process == .gen_wav) {
+                st.setInputF32("inp_feats", params.feats.?.items);
+                try st.setGenStateIn();
+            }
+        },
+        // `PROJECTOR_TYPE_VOXCPM2_SPKENC` (mtmd-subcontext.cpp:1875 @171527522)
+        .voxcpm2_spkenc => {
+            // do nothing
+        },
+        // `PROJECTOR_TYPE_MOSHI` (mtmd-subcontext.cpp:2334 @171527522)
+        .moshi => {
+            // positions and masks are derived in-graph from the "pos" slot
+            _ = try st.setEncStateIn();
+        },
+        // `PROJECTOR_TYPE_MOSHI_GEN` (mtmd-subcontext.cpp:2339 @171527522)
+        .moshi_gen => {
+            const n_q: i64 = mod.graph.ne(model.gen_code_head_w, 2);
+            if (params.gen_process == .gen_wav) {
+                mod.impl.ggmlAssert(params.codes != null, "mtmd-subcontext.cpp", 2343, "params->codes != nullptr");
+                // frame-major to codebook-major
+                const in = params.codes.?.items;
+                const n_frames: i64 = @divTrunc(@as(i64, @intCast(in.len)), n_q);
+                const n_codes: i64 = mod.graph.ne(model.c2w.quant_first_cb_w, 1);
+                const codes = try allocI32(in.len, 0);
+                defer std.heap.c_allocator.free(codes);
+                var f: i64 = 0;
+                while (f < n_frames) : (f += 1) {
+                    var k: i64 = 0;
+                    while (k < n_q) : (k += 1) {
+                        const cd = in[usz(f * n_q + k)];
+                        if (cd < 0 or cd >= n_codes) {
+                            mod.impl.logErr("%s: code out of range (%d, codebook size %lld)\n", .{ func, cd, @as(c_longlong, n_codes) });
+                            return false;
+                        }
+                        codes[usz(k * n_frames + f)] = cd;
+                    }
+                }
+                st.setInputI32("inp_codes", codes);
+                try st.setGenStateIn();
+            } else if (params.codes) |pc| {
+                const n_rows: i64 = mod.graph.ne(model.gen_code_out_embd_w, 1);
+                for (pc.items) |cd| {
+                    if (cd < 0 or cd >= n_rows) {
+                        mod.impl.logErr("%s: code out of range (%d)\n", .{ func, cd });
+                        return false;
+                    }
+                }
+                st.setInputI32("inp_codes", pc.items);
+            } else {
+                const code0 = [1]i32{params.code0};
+                if (code0[0] < 0 or code0[0] >= mod.graph.ne(model.gen_code_tok_embd_w, 1)) {
+                    mod.impl.logErr("%s: text token out of range (%d)\n", .{ func, code0[0] });
+                    return false;
+                }
+                st.setInputI32("inp_code0", &code0);
+                // greedy has no random input
+                if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "inp_rand") != null) {
+                    const r = try allocF32(usz(n_q), 0);
+                    defer std.heap.c_allocator.free(r);
+                    for (r) |*v| v.* = stdlib.libcxx.uniformReal(f32, &params.gen_state.?.rng, 0.0, 1.0);
+                    st.setInputF32("inp_rand", r);
+                }
+            }
+        },
         .soprano => st.setInputF32("inp_feats", params.feats.?.items),
+        // `PROJECTOR_TYPE_TINY_VOCA` (mtmd-subcontext.cpp:1603 @171527522)
+        .tiny_voca => st.setInputF32("inp_feats", params.feats.?.items),
+        // `PROJECTOR_TYPE_KOKORO` (mtmd-subcontext.cpp:1645 @171527522)
+        .kokoro => mod.models.kokoro.setInputs(st),
+        // `PROJECTOR_TYPE_YUE2_GEN` (mtmd-subcontext.cpp:1602 @171527522)
+        .yue2_gen => st.setInputF32("inp_feats", params.feats.?.items),
+        // `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-subcontext.cpp:1668 @171527522)
+        .minimax_music3_gen => {
+            st.setInputF32("inp_feats", params.feats.?.items);
+            if (params.gen_process == .gen_code) {
+                if (params.code0 < 0 or @as(i64, params.code0) >= mod.graph.ne(model.gen_code_out_embd_w, 1)) {
+                    mod.impl.logErr("%s: code0 out of range (%d, vocab %lld)\n", .{ func, params.code0, @as(c_longlong, mod.graph.ne(model.gen_code_out_embd_w, 1)) });
+                    return false;
+                }
+                const code0 = [1]i32{params.code0};
+                st.setInputI32("inp_code0", &code0);
+                // greedy (temp <= 0) has no random input
+                if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "inp_rand") != null) {
+                    const r = try allocF32(usz(mod.graph.ne(model.gen_code_head_w, 2)), 0);
+                    defer std.heap.c_allocator.free(r);
+                    for (r) |*v| v.* = stdlib.libcxx.uniformReal(f32, &params.gen_state.?.rng, 0.0, 1.0);
+                    st.setInputF32("inp_rand", r);
+                }
+            } else if (params.gen_process == .flow_cond) {
+                // F.interpolate(mode="nearest") of the reference
+                const t = st.getInpTensor("inp_idx");
+                const n_in: i64 = @divTrunc(@as(i64, @intCast(params.feats.?.items.len)), model.hparams.n_embd);
+                const n_out: i64 = mod.graph.ne(t, 0);
+                const scale: f32 = @as(f32, @floatFromInt(n_in)) / @as(f32, @floatFromInt(n_out));
+                const idx = try allocI32(usz(n_out), 0);
+                defer std.heap.c_allocator.free(idx);
+                for (idx, 0..) |*v, i| {
+                    v.* = @intCast(@min(@as(i64, @intFromFloat(@floor(@as(f32, @floatFromInt(i)) * scale))), n_in - 1));
+                }
+                st.setInputI32("inp_idx", idx);
+            } else if (params.gen_process == .flow_step) {
+                const ft = [1]f32{params.flow_t};
+                st.setInputF32("inp_t", &ft);
+            }
+        },
         .gemma4v, .gemma4uv => {
             // set (col, row) patch positions for learned positional embedding
             const n_cols = @divTrunc(image_size_width, patch_size);
@@ -848,7 +1068,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             st.setInputI32("pos_y", pos_y);
         },
         .deepseekocr, .deepseekocr2 => {
-            mod.impl.ggmlAssert((pos_w == pos_h) or (pos_h >= pos_w and @rem(pos_h, pos_w) == 0), "mtmd-subcontext.cpp", 1513, "(pos_w == pos_h) || (pos_h >= pos_w && pos_h % pos_w == 0)");
+            mod.impl.ggmlAssert((pos_w == pos_h) or (pos_h >= pos_w and @rem(pos_h, pos_w) == 0), "mtmd-subcontext.cpp", 1719, "(pos_w == pos_h) || (pos_h >= pos_w && pos_h % pos_w == 0)");
 
             const window = hparams.attn_window_size;
             const pos = pos_w;
@@ -889,14 +1109,16 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 try st.setInputAttnMask(qwen2_mask, 0);
             }
         },
-        .gemma3, .gemma3nv, .idefics3, .cohere2v, .internvl, .nemotron_v2_vl, .nemotron_omni, .qwen2a, .qwen3a, .glma, .ultravox, .lfm2, .d1omni_v, .voxtral, .meralion, .music_flamingo, .janus_pro, .phi4, .cogvlm, .yasa2, .gemma4ua, .muse_spark_audio, .qwen3tts_spkenc => {
+        .gemma3, .gemma3nv, .idefics3, .cohere2v, .internvl, .nemotron_v2_vl, .nemotron_omni, .qwen2a, .higgs_audio, .qwen3a, .glma, .ultravox, .lfm2, .d1omni_v, .voxtral, .meralion, .music_flamingo, .janus_pro, .phi4, .cogvlm, .yasa2, .gemma4ua, .muse_spark_audio, .qwen3tts_spkenc, .zonos3_spkenc, .fish_s2_spkenc => {
             // do nothing
         },
+        // `PROJECTOR_TYPE_ZONOS3_GEN` (mtmd-subcontext.cpp:1889 @171527522)
+        .zonos3_gen => if (!try zonos3GenInputs(st, params)) return false,
         .lfm3a_gen => {
             const n_cb = mod.graph.ne(model.gen_code_embd_w, 2);
             const n_vocab = mod.graph.ne(model.gen_code_embd_w, 1);
             if (params.gen_process == .gen_wav) {
-                mod.impl.ggmlAssert(params.codes != null, "mtmd-subcontext.cpp", 1684, "params->codes != nullptr");
+                mod.impl.ggmlAssert(params.codes != null, "mtmd-subcontext.cpp", 1942, "params->codes != nullptr");
                 // codes index the FSQ table via ggml_get_rows, the end-of-audio code has no waveform
                 const n_codes = mod.graph.ne(model.c2w.quant_first_cb_w, 1);
                 for (params.codes.?.items) |cc| {
@@ -917,7 +1139,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 const codes = try allocI32(n_cbu, -1);
                 defer std.heap.c_allocator.free(codes);
                 if (params.codes) |pc| {
-                    mod.impl.ggmlAssert(pc.items.len == n_cbu, "mtmd-subcontext.cpp", 1704, "params->codes->size() == (size_t) n_cb");
+                    mod.impl.ggmlAssert(pc.items.len == n_cbu, "mtmd-subcontext.cpp", 1962, "params->codes->size() == (size_t) n_cb");
                     @memcpy(codes, pc.items);
                 }
                 const mask = try allocF32(n_cbu, 0.0);
@@ -938,12 +1160,13 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "inp_mask") != null) st.setInputF32("inp_mask", mask);
             }
         },
-        .drama3_gen => {
+        // `PROJECTOR_TYPE_DRAMA3_GEN`, `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-subcontext.cpp:1984, 1985 @171527522)
+        .drama3_gen, .fish_s2_gen => {
             const n_cb: i64 = mod.graph.ne(model.gen_code_embd_w, 2);
             const n_vocab: i64 = mod.graph.ne(model.gen_code_embd_w, 1);
             if (params.gen_process == .gen_wav) {
                 // frame-major to group-major, clamp: codec residual codebooks are smaller than the tower vocab
-                mod.impl.ggmlAssert(params.codes != null and @rem(@as(i64, @intCast(params.codes.?.items.len)), n_cb) == 0, "mtmd-subcontext.cpp", 1732, "params->codes != nullptr && params->codes->size() % n_cb == 0");
+                mod.impl.ggmlAssert(params.codes != null and @rem(@as(i64, @intCast(params.codes.?.items.len)), n_cb) == 0, "mtmd-subcontext.cpp", 1991, "params->codes != nullptr && params->codes->size() % n_cb == 0");
                 const pc = params.codes.?.items;
                 const n_frames: i64 = @divTrunc(@as(i64, @intCast(pc.len)), n_cb);
                 const n_first: i64 = mod.graph.ne(model.c2w.quant_first_cb_w, 1);
@@ -960,15 +1183,27 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 }
                 st.setInputI32("inp_codes", codes);
                 try st.setGenStateIn();
-            } else {
-                // code0 < 0: next row is text (prompt), the tower only fills its KV
-                // codes: input frame codes for a speech row, empty for a text row
-                const next_speech = params.code0 >= 0;
-                const cur_speech = params.codes != null and @as(i64, @intCast(params.codes.?.items.len)) == n_cb;
-                if (params.code0 >= n_vocab) {
+            } else if (model.proj_type == .fish_s2_gen) {
+                if (params.code0 < 0 or params.code0 >= n_vocab) {
                     mod.impl.logErr("%s: code0 out of range (%d, vocab %lld)\n", .{ func, params.code0, @as(c_longlong, n_vocab) });
                     return false;
                 }
+                const code0 = [1]i32{params.code0};
+                st.setInputI32("inp_code0", &code0);
+            } else {
+                // code0 < 0: next row is text (prompt), the tower only fills its KV
+                // codes: input frame codes for a speech row, empty for a text row
+                //        then optionally the codes of the next frame (reference rows): teacher forcing, code0 must be its code 0
+                const next_speech = params.code0 >= 0;
+                const n_given: usize = if (params.codes) |c| c.items.len else 0;
+                const forced = n_given == @as(usize, @intCast(2 * n_cb));
+                if (params.code0 >= n_vocab or (n_given != 0 and n_given != @as(usize, @intCast(n_cb)) and !forced) or
+                    (forced and params.code0 != params.codes.?.items[usz(n_cb)]))
+                {
+                    mod.impl.logErr("%s: invalid tower input (code0 %d, %zu codes)\n", .{ func, params.code0, n_given });
+                    return false;
+                }
+                const cur_speech = n_given != 0 and params.codes.?.items[0] >= 0;
                 const code0 = [1]i32{@max(params.code0, 0)};
                 st.setInputI32("inp_code0", &code0);
 
@@ -988,22 +1223,33 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 const inp_pos = [1]i32{@intFromFloat(pos)};
                 st.setInputI32("inp_pos", &inp_pos);
 
-                const r = try allocF32(usz(mod.graph.ne(model.gen_code_head_w, 2)), 0);
-                defer std.heap.c_allocator.free(r);
-                for (r) |*v| v.* = stdlib.libcxx.uniformReal(f32, &params.gen_state.?.rng, 0.0, 1.0);
-                st.setInputF32("inp_rand", r);
+                if (forced) {
+                    const force = try allocI32(usz(mod.graph.ne(model.gen_code_head_w, 2)), 0);
+                    defer std.heap.c_allocator.free(force);
+                    for (force, 0..) |*v, ih| v.* = std.math.clamp(params.codes.?.items[usz(n_cb + 1) + ih], 0, @as(i32, @truncate(n_vocab)) - 1);
+                    st.setInputI32("inp_force", force);
+                } else {
+                    const r = try allocF32(usz(mod.graph.ne(model.gen_code_head_w, 2)), 0);
+                    defer std.heap.c_allocator.free(r);
+                    for (r) |*v| v.* = stdlib.libcxx.uniformReal(f32, &params.gen_state.?.rng, 0.0, 1.0);
+                    st.setInputF32("inp_rand", r);
+                }
             }
         },
         .qwen3tts_gen => {
+            if (params.gen_process == .tokenize) {
+                try st.setMimiTfmInputs(@as(i64, mod.model.Hparams.qwen3tts_max_ref_seconds) * hparams.audio_sample_rate);
+                return true;
+            }
             if (params.gen_process == .gen_wav) {
-                mod.impl.ggmlAssert(params.codes != null, "mtmd-subcontext.cpp", 1781, "params->codes != nullptr");
+                mod.impl.ggmlAssert(params.codes != null, "mtmd-subcontext.cpp", 2063, "params->codes != nullptr");
                 const codes_in = params.codes.?.items;
 
                 // frame-major input to group-major, rear-padded with code 0 up to one window
                 const n_codes: i64 = mod.graph.ne(model.gen_code_head_w, 2) + 1;
                 const n_frames_w: i64 = hparams.wav_tfm_swa;
                 const n_frames: i64 = @divTrunc(@as(i64, @intCast(codes_in.len)), n_codes);
-                mod.impl.ggmlAssert(n_frames > 0 and n_frames <= n_frames_w, "mtmd-subcontext.cpp", 1787, "n_frames > 0 && n_frames <= n_frames_w");
+                mod.impl.ggmlAssert(n_frames > 0 and n_frames <= n_frames_w, "mtmd-subcontext.cpp", 2069, "n_frames > 0 && n_frames <= n_frames_w");
 
                 // codes are used as ggml_get_rows indices, so check them against the codebook vocab
                 const vocab_first = mod.graph.ne(model.c2w.quant_first_cb_w, 1);
@@ -1051,15 +1297,16 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 }
             }
         },
-        .hunyuanvl => {
+        .hunyuanvl, .hy_v4_flash => {
             // the 2D position embedding with the reference's sf=(target+0.1)/n_grid
             // bilinear sampling, computed on the CPU
-            mod.impl.ggmlAssert(model.position_embeddings != null, "mtmd-subcontext.cpp", 1837, "model.position_embeddings != nullptr");
+            mod.impl.ggmlAssert(model.position_embeddings != null, "mtmd-subcontext.cpp", 2117, "model.position_embeddings != nullptr");
             const src_t = model.position_embeddings;
+            mod.impl.ggmlAssert(llama.impl.llama_c.ggml_is_matrix(src_t) and src_t.?.type == llama.impl.llama_c.GGML_TYPE_F32, "mtmd-subcontext.cpp", 2119, "ggml_is_matrix(src_t) && src_t->type == GGML_TYPE_F32");
             const n_embd: i64 = mod.graph.ne(src_t, 0);
             const n_pos_e: i64 = mod.graph.ne(src_t, 1); // = n_grid * n_grid
             const n_grid: c_int = @intCast(stdlib.libm.lround(@sqrt(@as(f64, @floatFromInt(n_pos_e)))));
-            mod.impl.ggmlAssert(@as(i64, n_grid) * n_grid == n_pos_e, "mtmd-subcontext.cpp", 1842, "(int64_t)n_grid * n_grid == n_pos");
+            mod.impl.ggmlAssert(@as(i64, n_grid) * n_grid == n_pos_e, "mtmd-subcontext.cpp", 2123, "(int64_t)n_grid * n_grid == n_pos");
             const out_w = pos_w; // pw
             const out_h = pos_h; // ph
             const ne0 = usz(n_embd);
@@ -1132,15 +1379,19 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             st.setInputI32("pos_w", pos_data);
         },
         .dots3note_a => {
-            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 1914, "imgs.entries.size() == 1");
+            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2195, "imgs.entries.size() == 1");
             const np = @divTrunc(imgs.entries.items[0].nx() + 7, 8); // 3x stride-2 conv2d
             const positions = try allocI32(usz(np), 0);
             defer std.heap.c_allocator.free(positions);
             for (positions, 0..) |*p, i| p.* = @intCast(i);
             st.setInputI32("positions", positions);
         },
+        // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd-subcontext.cpp:2203 @171527522)
+        .vibevoice_asr => {
+            _ = try st.setEncStateIn();
+        },
         .gemma4a => {
-            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 1924, "imgs.entries.size() == 1");
+            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2209, "imgs.entries.size() == 1");
             const img0 = &imgs.entries.items[0];
             // Compute n_pos matching SSCP output: two stride-2 convs
             var np = img0.nx();
@@ -1200,7 +1451,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             }
         },
         .mimo_audio => {
-            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 1977, "imgs.entries.size() == 1");
+            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2262, "imgs.entries.size() == 1");
             const n_frames = imgs.entries.items[0].nx();
             const np = @divTrunc(n_frames - 1, 2) + 1; // matches conv1(s=1)+conv2(s=2) output length
             const npu = usz(np);
@@ -1211,7 +1462,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             st.setInputI32("mimo_audio_positions", positions);
 
             const window = hparams.attn_window_size;
-            mod.impl.ggmlAssert(window > 0, "mtmd-subcontext.cpp", 1988, "window > 0");
+            mod.impl.ggmlAssert(window > 0, "mtmd-subcontext.cpp", 2273, "window > 0");
 
             const neg_inf = lowest;
             const full_mask = try allocF32(npu * npu, 0);
@@ -1234,7 +1485,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             {
                 const n_pos_ds = @divTrunc(np - 2, 2) + 1; // matches downsample conv (k=2,s=2,p=0)
                 const group_size = hparams.audio_local_group_size;
-                mod.impl.ggmlAssert(group_size > 0, "mtmd-subcontext.cpp", 2007, "group_size > 0");
+                mod.impl.ggmlAssert(group_size > 0, "mtmd-subcontext.cpp", 2292, "group_size > 0");
                 const n_groups = @divTrunc(n_pos_ds + group_size - 1, group_size);
                 const n_padded = n_groups * group_size;
                 const npd = usz(n_padded);
@@ -1258,7 +1509,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             }
         },
         .lfm2a, .d1omni_a => {
-            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2030, "imgs.entries.size() == 1");
+            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2315, "imgs.entries.size() == 1");
             const n_frames = nOutputTokens(model, &imgs.entries.items[0]);
 
             const d_model: c_int = 512;
@@ -1284,7 +1535,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             st.setInputF32("pos_emb", pos_emb);
         },
         .lfm3a => {
-            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2051, "imgs.entries.size() == 1");
+            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2391, "imgs.entries.size() == 1");
             const n_pos_a = mod.clip.nOutputTokens(model, &imgs.entries.items[0]);
 
             const base = try st.setEncStateIn();
@@ -1292,19 +1543,19 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
         },
         // PROJECTOR_TYPE_NEMOTRON_TRANSCRIBE
         .nemotron_transcribe => {
-            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2059, "imgs.entries.size() == 1");
+            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2399, "imgs.entries.size() == 1");
             const positions = try allocI32(usz(llama.impl.llama_c.ggml_nelements(st.getInpTensor("positions"))), 0);
             defer std.heap.c_allocator.free(positions);
             for (positions, 0..) |*p, i| p.* = @intCast(i);
             st.setInputI32("positions", positions);
-            mod.impl.ggmlAssert(params.enc_state != null, "mtmd-subcontext.cpp", 2065, "params->enc_state != nullptr");
+            mod.impl.ggmlAssert(params.enc_state != null, "mtmd-subcontext.cpp", 2405, "params->enc_state != nullptr");
             st.setInputF32("inp_norm", params.enc_state.?.mel_norm.items);
             if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "spk_prev") != null) {
                 st.setInputF32("spk_prev", params.enc_state.?.spk_prev.items);
             }
         },
         .parakeet => {
-            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2073, "imgs.entries.size() == 1");
+            mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2413, "imgs.entries.size() == 1");
             const attn_mask = llama.impl.llama_c.ggml_graph_get_tensor(gf, "attn_mask");
             const n_q: c_int = @intCast(attn_mask.*.ne[1]);
             const n_k: c_int = @intCast(attn_mask.*.ne[0]);
@@ -1459,7 +1710,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 }
             }
         },
-        else => mod.impl.abort("mtmd-subcontext.cpp", 2271, "Unknown projector type"),
+        else => mod.impl.abort("mtmd-subcontext.cpp", 2611, "Unknown projector type"),
     }
     return true;
 }
@@ -1498,8 +1749,8 @@ fn minicpmvPositions(pos_h: c_int, pos_w: c_int) mod.clip.Error![]i32 {
     return positions;
 }
 
-/// The `make_ds_idx` lambda of the MiniCPM-V 4.6 arm (mtmd-subcontext.cpp:939
-/// @b1b770d90). The caller frees the slice.
+/// The `make_ds_idx` lambda of the MiniCPM-V 4.6 arm (mtmd-subcontext.cpp:1048
+/// @171527522). The caller frees the slice.
 fn makeDsIdx(off_r: c_int, off_c: c_int, ds_h: c_int, ds_w: c_int, stride_w: c_int) mod.clip.Error![]i32 {
     const idx = try allocI32(usz(@max(ds_h * ds_w, 0)), 0);
     var i: c_int = 0;
@@ -1510,8 +1761,8 @@ fn makeDsIdx(off_r: c_int, off_c: c_int, ds_h: c_int, ds_w: c_int, stride_w: c_i
     return idx;
 }
 
-/// The `make_win_idx` lambda of the Granite4 Vision arm (mtmd-subcontext.cpp:2202
-/// @b1b770d90): raster to window order, `dst[w*win*win + p]` the source
+/// The `make_win_idx` lambda of the Granite4 Vision arm (mtmd-subcontext.cpp:2542
+/// @171527522): raster to window order, `dst[w*win*win + p]` the source
 /// index. The caller frees the slice.
 fn makeWinIdx(side: c_int, win: c_int) mod.clip.Error![]i32 {
     const nn = @divTrunc(side, win);
@@ -1536,7 +1787,7 @@ fn makeWinIdx(side: c_int, win: c_int) mod.clip.Error![]i32 {
     return idx;
 }
 
-/// The `make_unwin_idx` lambda (mtmd-subcontext.cpp:2221 @b1b770d90).
+/// The `make_unwin_idx` lambda (mtmd-subcontext.cpp:2561 @171527522).
 fn makeUnwinIdx(side: c_int, win: c_int) mod.clip.Error![]i32 {
     const fwd = try makeWinIdx(side, win);
     defer std.heap.c_allocator.free(fwd);
@@ -1545,7 +1796,7 @@ fn makeUnwinIdx(side: c_int, win: c_int) mod.clip.Error![]i32 {
     return inv;
 }
 
-/// The `make_spatial_idx` lambda (mtmd-subcontext.cpp:2230 @b1b770d90).
+/// The `make_spatial_idx` lambda (mtmd-subcontext.cpp:2570 @171527522).
 fn makeSpatialIdx(side: c_int, offset: i32) mod.clip.Error![]i32 {
     const off_y = (offset >> 1) & 1;
     const off_x = offset & 1;
@@ -1565,20 +1816,20 @@ fn g4vName(buf: *[96]u8, bid: usize, comptime suffix: [*:0]const u8) [*:0]const 
     return @ptrCast(buf);
 }
 
-/// The `upload` lambda (mtmd-subcontext.cpp:2244 @b1b770d90): the same permutation
+/// The `upload` lambda (mtmd-subcontext.cpp:2584 @171527522): the same permutation
 /// for every tile of the stacked image.
 fn upload(gf: ?*llama.impl.llama_c.ggml_cgraph, name: [*:0]const u8, idx: []const i32) void {
     const t = llama.impl.llama_c.ggml_graph_get_tensor(gf, name);
-    mod.impl.ggmlAssert(t != null, "mtmd-subcontext.cpp", 2247, "t");
-    mod.impl.ggmlAssert(@rem(llama.impl.llama_c.ggml_nelements(t), @as(i64, @intCast(idx.len))) == 0, "mtmd-subcontext.cpp", 2247, "ggml_nelements(t) % (int64_t) idx.size() == 0");
+    mod.impl.ggmlAssert(t != null, "mtmd-subcontext.cpp", 2587, "t");
+    mod.impl.ggmlAssert(@rem(llama.impl.llama_c.ggml_nelements(t), @as(i64, @intCast(idx.len))) == 0, "mtmd-subcontext.cpp", 2587, "ggml_nelements(t) % (int64_t) idx.size() == 0");
     const n_rep: usize = @intCast(@as(c_int, @truncate(@as(i64, @intCast(@as(usize, @intCast(llama.impl.llama_c.ggml_nelements(t))) / idx.len)))));
-    const buf = std.heap.c_allocator.alloc(i32, idx.len * n_rep) catch mod.impl.abort("mtmd-subcontext.cpp", 2255, "std::bad_alloc");
+    const buf = std.heap.c_allocator.alloc(i32, idx.len * n_rep) catch mod.impl.abort("mtmd-subcontext.cpp", 2595, "std::bad_alloc");
     defer std.heap.c_allocator.free(buf);
     for (0..n_rep) |i| @memcpy(buf[i * idx.len ..][0..idx.len], idx);
     llama.impl.llama_c.ggml_backend_tensor_set(t, buf.ptr, 0, llama.impl.llama_c.ggml_nbytes(t));
 }
 
-/// Ports `n_output_tokens` (mtmd-model.cpp:3850 @b1b770d90), a member of `mtmd_model`: the number of
+/// Ports `n_output_tokens` (mtmd-model.cpp:4784 @171527522), a member of `mtmd_model`: the number of
 /// embeddings the projector produces for `img`.
 pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF32) c_int {
     const params = &model.hparams;
@@ -1607,7 +1858,7 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
                 n_patches = switch (params.minicpmv_version) {
                     2 => 96,
                     3, 4, 5, 6, 100045 => 64,
-                    else => mod.impl.abort("mtmd-model.cpp", 3903, "Unknown minicpmv version"),
+                    else => mod.impl.abort("mtmd-model.cpp", 4837, "Unknown minicpmv version"),
                 };
             }
         },
@@ -1620,7 +1871,7 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
             const y_patch = @divTrunc(img.ny(), params.patch_size * 2);
             n_patches = x_patch * y_patch;
         },
-        .step3vl => {
+        .step3vl, .inkling2v => {
             const x_patch = @divTrunc(img.nx(), params.patch_size * params.n_merge);
             const y_patch = @divTrunc(img.ny(), params.patch_size * params.n_merge);
             n_patches = x_patch * y_patch;
@@ -1682,12 +1933,15 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
             const fold: i64 = model.hparams.audioSamplesPerToken();
             n_patches = @intCast(@divTrunc(img.nx() + fold - 1, fold));
         },
+        .vibevoice_asr => {
+            n_patches = @divTrunc(img.nx() - img.audio_n_ctx, model.hparams.audioSamplesPerToken());
+        },
         .voxtral, .ultravox, .qwen2a, .meralion, .music_flamingo => {
             n_patches = img.nx();
 
             const proj_stack_factor = model.hparams.proj_stack_factor;
             if (model.audioHasStackFrames()) {
-                mod.impl.ggmlAssert(proj_stack_factor > 0, "mtmd-model.cpp", 4032, "proj_stack_factor > 0");
+                mod.impl.ggmlAssert(proj_stack_factor > 0, "mtmd-model.cpp", 4971, "proj_stack_factor > 0");
                 const n_len = clipAlign(n_patches, proj_stack_factor);
                 n_patches = @divTrunc(n_len, proj_stack_factor);
             }
@@ -1700,11 +1954,14 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
                 n_patches = @divTrunc(n_patches, 2);
             }
         },
+        .higgs_audio => {
+            // stride-2 conv1d, avgpool(2), stride-2 depthwise conv1d
+            n_patches = @divTrunc(img.nx() + 1, 2);
+            n_patches = @divTrunc(n_patches, 2);
+            n_patches = @divTrunc(n_patches + 1, 2);
+        },
         .qwen3a => {
-            // chunk_size=100 frames --> 3x stride-2 conv2d --> 13 tokens per chunk
-            const chunk_size: c_int = 100;
-            const tokens_per_chunk: c_int = 13;
-            n_patches = @divTrunc(img.nx(), chunk_size) * tokens_per_chunk;
+            n_patches = @intCast(mod.models.qwen3a.tokensForFrames(img.nx()));
         },
         .glma => {
             n_patches = img.nx();
@@ -1741,6 +1998,12 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
             const oh = @divTrunc(@divTrunc(img.ny(), patch_size), merge);
             n_patches = (ow + 1) * oh + 2;
         },
+        .hy_v4_flash => {
+            const merge = model.hparams.n_merge;
+            const ow = @divTrunc(@divTrunc(img.nx(), patch_size), merge);
+            const oh = @divTrunc(@divTrunc(img.ny(), patch_size), merge);
+            n_patches = (ow + 1) * oh;
+        },
         .deepseekocr2 => {
             // 1024 global view -> 256 query tokens + 1 view separator = 257;
             // 768 local tile   -> 144 query tokens, no separator.
@@ -1775,7 +2038,7 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
             const ds = model.hparams.audio_proj_downsample_rate;
             n_patches = @divTrunc(img.nx() + ws - 1, ws) * @divTrunc(ws, ds);
         },
-        .qwen3tts_spkenc => {
+        .qwen3tts_spkenc, .zonos3_spkenc => {
             // pooling gives one speaker embedding, whatever the clip length is
             n_patches = 1;
         },
@@ -1783,9 +2046,14 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
             // statistics pooling gives one speaker embedding, whatever the clip length is
             n_patches = 1;
         },
-        .qwen3tts_gen, .lfm3a_gen, .drama3_gen => {
+        .qwen3tts_gen, .lfm3a_gen, .drama3_gen, .zonos3_gen, .fish_s2_gen => {
             // one hidden-state vector fed back to the talker per call
             n_patches = 1;
+        },
+        // `PROJECTOR_TYPE_FISH_S2_SPKENC` (mtmd-model.cpp:5114 @171527522)
+        .fish_s2_spkenc => {
+            // one backbone row per codec frame, the preprocessor pads to whole frames
+            n_patches = @divTrunc(img.nx(), model.hparams.audioSamplesPerToken());
         },
         .pockettts_spkenc => {
             // one conditioning row per 12.5Hz frame
@@ -1794,6 +2062,31 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
         },
         .pockettts_gen => {
             // one latent per call for GEN_CODE, GEN_WAV sizes its input from the caller
+            n_patches = 1;
+        },
+        // `PROJECTOR_TYPE_YUE2_GEN`, `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-model.cpp:5106, 5107 @171527522)
+        .yue2_gen, .minimax_music3_gen => {
+            // one hidden-state vector fed back to the talker per call
+            n_patches = 1;
+        },
+        // `PROJECTOR_TYPE_VOXCPM2_GEN` (mtmd-model.cpp:5109 @171527522)
+        .voxcpm2_gen => {
+            // one hidden-state vector fed back to the talker per call
+            n_patches = 1;
+        },
+        // `PROJECTOR_TYPE_VOXCPM2_SPKENC` (mtmd-model.cpp:5115 @171527522)
+        .voxcpm2_spkenc => {
+            // one backbone row per codec frame, the preprocessor pads to whole frames
+            n_patches = @divTrunc(img.nx(), model.hparams.audioSamplesPerToken());
+        },
+        // `PROJECTOR_TYPE_MOSHI` (mtmd-model.cpp:5131 @171527522)
+        .moshi => {
+            // one row per codebook and frame, then the rows of the initial codes, see mtmd_graph_moshi
+            const n_q: c_int = @intCast(model.mm_a_code_embd.?.ne[2]);
+            n_patches = n_q * (@divTrunc(img.nx(), mod.models.moshi.n_samples_per_frame) + 1);
+        },
+        // `PROJECTOR_TYPE_MOSHI_GEN` (mtmd-model.cpp:5137 @171527522)
+        .moshi_gen => {
             n_patches = 1;
         },
         .granite4_vision => {
@@ -1811,7 +2104,7 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
                 n_patches += u.out_h * (u.out_w + 1);
             }
         },
-        else => mod.impl.abort("mtmd-model.cpp", 4189, "unsupported projector type"),
+        else => mod.impl.abort("mtmd-model.cpp", 5161, "unsupported projector type"),
     }
 
     n_patches += @intCast(mod.impl.suffixRows(img.suffix_type).len);

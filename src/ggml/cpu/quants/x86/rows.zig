@@ -3,15 +3,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.0.0,
-//! `b1b770d90`). Each function names the C it replaces and the line it
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.1.0,
+//! `171527522`). Each function names the C it replaces and the line it
 //! began at.
 
 const std = @import("std");
 const ggml = @import("../../../module.zig");
 
 /// The shared body of `quantize_row_q8_0` and `quantize_row_q8_1`
-/// (arch/x86/quants.c:302, 400 @b1b770d90), parameterised on the block
+/// (arch/x86/quants.c:302, 400 @171527522), parameterised on the block
 /// type: the second also stores the sum.
 ///
 /// The amax is reduced with `maxps`, whose answer on equal or NaN lanes is
@@ -93,19 +93,19 @@ inline fn quantizeQ8(comptime Block: type, x_in: [*c]const f32, vy: ?*anyopaque,
     }
 }
 
-/// Ports `quantize_row_q8_0` (arch/x86/quants.c:302 @b1b770d90), the
+/// Ports `quantize_row_q8_0` (arch/x86/quants.c:302 @171527522), the
 /// `__AVX2__ || __AVX__` arm with its `__AVX2__` pack.
 pub fn quantize_row_q8_0(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
     quantizeQ8(ggml.quants.blocks.Q8_0, x, vy, k);
 }
 
-/// Ports `quantize_row_q8_1` (arch/x86/quants.c:400 @b1b770d90), the
+/// Ports `quantize_row_q8_1` (arch/x86/quants.c:400 @171527522), the
 /// `__AVX2__ || __AVX__` arm with its `__AVX2__` pack and sum.
 pub fn quantize_row_q8_1(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
     quantizeQ8(ggml.quants.blocks.Q8_1, x, vy, k);
 }
 
-/// Ports `quantize_row_q8_K` (arch/x86/quants.c:505 @b1b770d90): on x86 it
+/// Ports `quantize_row_q8_K` (arch/x86/quants.c:505 @171527522): on x86 it
 /// has no vector arm, and calls `ggml-quants.c`'s reference quantizer as it
 /// stands.
 pub fn quantize_row_q8_K(x: [*c]const f32, y: ?*anyopaque, k: i64) callconv(.c) void {

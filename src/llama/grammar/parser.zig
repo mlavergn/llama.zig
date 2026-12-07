@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/src/llama-grammar.cpp` and `llama-grammar.h`
-//! (v1.0.0, `b1b770d90`). Each declaration below names the C++ it replaces
+//! (v1.1.0, `171527522`). Each declaration below names the C++ it replaces
 //! and the line it began at.
 //!
 //! # Exceptions
@@ -27,7 +27,7 @@ const llama = @import("../module.zig");
 
 const src = "llama-grammar.cpp";
 
-/// Ports `llama_gretype` (llama-grammar.h:13 @b1b770d90).
+/// Ports `llama_gretype` (llama-grammar.h:14 @171527522).
 pub const GreType = enum(c_uint) {
     end = 0,
     alt = 1,
@@ -39,27 +39,32 @@ pub const GreType = enum(c_uint) {
     char_any = 7,
     token = 8,
     token_not = 9,
+    /// Makes the preceding token, inverse token or token alternate an
+    /// inclusive range (`<[1-5]>`).
+    token_rng_upper = 10,
+    /// Adds an alternate token to the preceding token set (`<[1,5]>`).
+    token_alt = 11,
 };
 
-/// Ports `llama_grammar_element` (llama-grammar.h:47 @b1b770d90).
+/// Ports `llama_grammar_element` (llama-grammar.h:54 @171527522).
 pub const Element = extern struct {
     type: GreType,
     /// A code point, rule id or token id, by `type`.
     value: u32,
 };
 
-/// Ports `llama_grammar_rule` (llama-grammar.h:64 @b1b770d90).
+/// Ports `llama_grammar_rule` (llama-grammar.h:72 @171527522).
 pub const Rule = std.ArrayList(Element);
 
-/// Ports `MAX_REPETITION_THRESHOLD` (llama-grammar.cpp:14 @b1b770d90).
+/// Ports `MAX_REPETITION_THRESHOLD` (llama-grammar.cpp:15 @171527522).
 const MAX_REPETITION_THRESHOLD: u64 = 2000;
 
-/// Ports `GRAMMAR_RECURSIVE_LIMIT` (llama-grammar.cpp:15 @b1b770d90).
+/// Ports `GRAMMAR_RECURSIVE_LIMIT` (llama-grammar.cpp:16 @171527522).
 pub const GRAMMAR_RECURSIVE_LIMIT: u32 = 256;
 
 const ParseError = error{Parse};
 
-/// Ports the `const char *` overload of `decode_utf8` (llama-grammar.cpp:21 @b1b770d90).
+/// Ports the `const char *` overload of `decode_utf8` (llama-grammar.cpp:22 @171527522).
 ///
 /// Assumes valid UTF-8 but stops at a NUL.
 ///
@@ -83,17 +88,17 @@ pub fn decodeUtf8At(s: [*:0]const u8, pos: usize) struct { u32, usize } {
     return .{ value, p };
 }
 
-/// Ports `is_digit_char` (llama-grammar.cpp:96 @b1b770d90).
+/// Ports `is_digit_char` (llama-grammar.cpp:97 @171527522).
 fn isDigitChar(ch: u8) bool {
     return '0' <= ch and ch <= '9';
 }
 
-/// Ports `is_word_char` (llama-grammar.cpp:100 @b1b770d90).
+/// Ports `is_word_char` (llama-grammar.cpp:101 @171527522).
 fn isWordChar(ch: u8) bool {
     return ('a' <= ch and ch <= 'z') or ('A' <= ch and ch <= 'Z') or ch == '-' or isDigitChar(ch);
 }
 
-/// Ports `parse_space` (llama-grammar.cpp:127 @b1b770d90).
+/// Ports `parse_space` (llama-grammar.cpp:128 @171527522).
 fn parseSpace(s: [*:0]const u8, start: usize, newline_ok: bool) usize {
     var pos = start;
     while (s[pos] == ' ' or s[pos] == '\t' or s[pos] == '#' or
@@ -108,7 +113,7 @@ fn parseSpace(s: [*:0]const u8, start: usize, newline_ok: bool) usize {
     return pos;
 }
 
-/// Ports `llama_grammar_parser` (llama-grammar.h:86 @b1b770d90).
+/// Ports `llama_grammar_parser` (llama-grammar.h:98 @171527522).
 pub const Parser = struct {
     vocab: ?*const llama.impl.llama_c.struct_llama_vocab,
     /// Owned keys.
@@ -118,7 +123,7 @@ pub const Parser = struct {
     /// The text of the exception a failed step would have thrown.
     err: std.ArrayList(u8) = .empty,
 
-    /// Ports the constructor of `llama_grammar_parser` (llama-grammar.h:92 @b1b770d90).
+    /// Ports the constructor of `llama_grammar_parser` (llama-grammar.h:104 @171527522).
     ///
     /// Parameters:
     /// - `vocab`: needed only for `<token>` references; may be null.
@@ -156,7 +161,7 @@ pub const Parser = struct {
         llama.impl.abort(src, 0, "out of memory");
     }
 
-    /// Ports `llama_grammar_parser`'s `get_symbol_id` (llama-grammar.cpp:422 @b1b770d90).
+    /// Ports `llama_grammar_parser`'s `get_symbol_id` (llama-grammar.cpp:482 @171527522).
     ///
     /// Return: the name's id, assigning the next one when it is new.
     fn getSymbolId(self: *Parser, name: []const u8) u32 {
@@ -167,7 +172,7 @@ pub const Parser = struct {
         return next_id;
     }
 
-    /// Ports `llama_grammar_parser`'s `generate_symbol_id` (llama-grammar.cpp:428 @b1b770d90).
+    /// Ports `llama_grammar_parser`'s `generate_symbol_id` (llama-grammar.cpp:488 @171527522).
     ///
     /// Return: the map's size before the call, which `operator[]` assigns to
     /// `base_name + '_' + id` -- overwriting, not growing, if that name
@@ -183,7 +188,7 @@ pub const Parser = struct {
         return next_id;
     }
 
-    /// Ports `llama_grammar_parser`'s `add_rule` (llama-grammar.cpp:434 @b1b770d90).
+    /// Ports `llama_grammar_parser`'s `add_rule` (llama-grammar.cpp:494 @171527522).
     fn addRule(self: *Parser, rule_id: u32, rule: []const Element) void {
         while (self.rules.items.len <= rule_id) {
             self.rules.append(std.heap.c_allocator, .empty) catch oom();
@@ -193,7 +198,7 @@ pub const Parser = struct {
         r.appendSlice(std.heap.c_allocator, rule) catch oom();
     }
 
-    /// Ports `parse_hex` (llama-grammar.cpp:104 @b1b770d90).
+    /// Ports `parse_hex` (llama-grammar.cpp:105 @171527522).
     fn parseHex(self: *Parser, s: [*:0]const u8, start: usize, size: usize) ParseError!struct { u32, usize } {
         var pos = start;
         const end = start + size;
@@ -217,7 +222,7 @@ pub const Parser = struct {
         return .{ value, pos };
     }
 
-    /// Ports `parse_name` (llama-grammar.cpp:142 @b1b770d90).
+    /// Ports `parse_name` (llama-grammar.cpp:143 @171527522).
     fn parseName(self: *Parser, s: [*:0]const u8, start: usize) ParseError!usize {
         var pos = start;
         while (isWordChar(s[pos])) pos += 1;
@@ -227,7 +232,7 @@ pub const Parser = struct {
         return pos;
     }
 
-    /// Ports `parse_int` (llama-grammar.cpp:153 @b1b770d90).
+    /// Ports `parse_int` (llama-grammar.cpp:154 @171527522).
     fn parseInt(self: *Parser, s: [*:0]const u8, start: usize) ParseError!usize {
         var pos = start;
         while (isDigitChar(s[pos])) pos += 1;
@@ -237,7 +242,7 @@ pub const Parser = struct {
         return pos;
     }
 
-    /// Ports `parse_char` (llama-grammar.cpp:164 @b1b770d90).
+    /// Ports `parse_char` (llama-grammar.cpp:165 @171527522).
     fn parseChar(self: *Parser, s: [*:0]const u8, pos: usize) ParseError!struct { u32, usize } {
         if (s[pos] == '\\') {
             switch (s[pos + 1]) {
@@ -261,11 +266,27 @@ pub const Parser = struct {
         return std.fmt.parseInt(u64, digits, 10) catch self.fail(what ++ ": out of range", .{});
     }
 
-    /// Ports `parse_token` (llama-grammar.cpp:188 @b1b770d90).
+    /// Ports `parse_token_id` (llama-grammar.cpp:189 @171527522).
     ///
-    /// `<[id]>` names a token by id; `<text>` tokenizes `<text>` with special
-    /// tokens parsed and requires exactly one token.
-    fn parseToken(self: *Parser, s: [*:0]const u8, start: usize) ParseError!struct { u32, usize } {
+    /// Return: the token id at `start` and the index after its digits.
+    fn parseTokenId(self: *Parser, s: [*:0]const u8, start: usize) ParseError!struct { u32, usize } {
+        const int_end = try self.parseInt(s, start);
+        // `std::stoul` as `unsigned long`; past `uint32_t` it throws.
+        const id = try self.parseU64(s[start..int_end], "stoul");
+        if (id > std.math.maxInt(u32)) {
+            return self.fail("parsed token id is too big at {s}", .{std.mem.span(s + start)});
+        }
+        return .{ @intCast(id), int_end };
+    }
+
+    /// Ports `parse_token` (llama-grammar.cpp:198 @171527522).
+    ///
+    /// `<[id,id-id,...]>` names a set of tokens and ranges by id, appended as
+    /// `ty` then `token_alt`/`token_rng_upper` elements; `<text>` tokenizes
+    /// `<text>` with special tokens parsed and requires exactly one token.
+    ///
+    /// Return: the index after the closing `>`.
+    fn parseToken(self: *Parser, s: [*:0]const u8, start: usize, ty: GreType, rule: *Rule) ParseError!usize {
         var pos = start;
         if (s[pos] != '<') {
             return self.fail("expecting '<' at {s}", .{std.mem.span(s + pos)});
@@ -274,14 +295,23 @@ pub const Parser = struct {
 
         if (s[pos] == '[') {
             pos += 1;
-            const int_end = try self.parseInt(s, pos);
-            // `std::stoul` as `unsigned long`; past `uint32_t` it throws.
-            const id = try self.parseU64(s[pos..int_end], "stoul");
-            if (id > std.math.maxInt(u32)) {
-                return self.fail("parsed token id is too big at {s}", .{std.mem.span(s + pos)});
+            const first = rule.items.len;
+            while (true) {
+                const token_id, const id_end = try self.parseTokenId(s, pos);
+                pos = id_end;
+                rule.append(std.heap.c_allocator, .{ .type = if (rule.items.len == first) ty else .token_alt, .value = token_id }) catch oom();
+                if (s[pos] == '-') {
+                    pos += 1;
+                    const end_id, const end_end = try self.parseTokenId(s, pos);
+                    if (end_id < token_id) {
+                        return self.fail("invalid token range at {s}", .{std.mem.span(s + pos)});
+                    }
+                    pos = end_end;
+                    rule.append(std.heap.c_allocator, .{ .type = .token_rng_upper, .value = end_id }) catch oom();
+                }
+                if (s[pos] != ',') break;
+                pos += 1;
             }
-            const token_id: u32 = @intCast(id);
-            pos = int_end;
             if (s[pos] != ']') {
                 return self.fail("expecting ']' at {s}", .{std.mem.span(s + pos)});
             }
@@ -290,7 +320,7 @@ pub const Parser = struct {
                 return self.fail("expecting '>' at {s}", .{std.mem.span(s + pos)});
             }
             pos += 1;
-            return .{ token_id, pos };
+            return pos;
         }
 
         if (self.vocab == null) {
@@ -308,10 +338,11 @@ pub const Parser = struct {
         if (n_tokens != 1) {
             return self.fail("invalid token '{s}'", .{s[start..pos]});
         }
-        return .{ @bitCast(tokens[0]), pos };
+        rule.append(std.heap.c_allocator, .{ .type = ty, .value = @bitCast(tokens[0]) }) catch oom();
+        return pos;
     }
 
-    /// Ports `llama_grammar_parser`'s `parse_alternates` (llama-grammar.cpp:441 @b1b770d90).
+    /// Ports `llama_grammar_parser`'s `parse_alternates` (llama-grammar.cpp:501 @171527522).
     fn parseAlternates(self: *Parser, s: [*:0]const u8, start: usize, rule_name: []const u8, rule_id: u32, is_nested: bool, depth: u32) ParseError!usize {
         var rule: Rule = .empty;
         defer rule.deinit(std.heap.c_allocator);
@@ -327,7 +358,7 @@ pub const Parser = struct {
     }
 
     /// Ports the `handle_repetitions` lambda in
-    /// `llama_grammar_parser::parse_sequence` (llama-grammar.cpp:471 @b1b770d90).
+    /// `llama_grammar_parser::parse_sequence` (llama-grammar.cpp:531 @171527522).
     ///
     /// Rewrites the last symbol into its `m` required copies and `n - m`
     /// nested optional rules, or one recursive rule for no maximum.
@@ -393,10 +424,10 @@ pub const Parser = struct {
             rule.append(std.heap.c_allocator, .{ .type = .rule_ref, .value = last_rec_rule_id }) catch oom();
         }
         n_prev_rules.* *%= total_rules;
-        llama.impl.assert(n_prev_rules.* >= 1, src, 535, "n_prev_rules >= 1");
+        llama.impl.assert(n_prev_rules.* >= 1, src, 595, "n_prev_rules >= 1");
     }
 
-    /// Ports `llama_grammar_parser`'s `parse_sequence` (llama-grammar.cpp:459 @b1b770d90).
+    /// Ports `llama_grammar_parser`'s `parse_sequence` (llama-grammar.cpp:519 @171527522).
     fn parseSequence(self: *Parser, s: [*:0]const u8, start: usize, rule_name: []const u8, rule: *Rule, is_nested: bool, depth: u32) ParseError!usize {
         var last_sym_start = rule.items.len;
         var pos = start;
@@ -450,10 +481,9 @@ pub const Parser = struct {
                     ty = .token_not;
                     pos += 1;
                 }
-                const token_id, const token_end = try self.parseToken(s, pos);
                 last_sym_start = rule.items.len;
                 n_prev_rules = 1;
-                rule.append(std.heap.c_allocator, .{ .type = ty, .value = token_id }) catch oom();
+                const token_end = try self.parseToken(s, pos, ty, rule);
                 pos = parseSpace(s, token_end, is_nested);
             } else if (isWordChar(s[pos])) { // rule reference
                 const name_end = try self.parseName(s, pos);
@@ -530,6 +560,9 @@ pub const Parser = struct {
                 if (max_times != std.math.maxInt(u64) and max_times > MAX_REPETITION_THRESHOLD) {
                     max_times = std.math.maxInt(u64);
                 }
+                if (max_times < min_times) {
+                    return self.fail("incorrect number of repetitions", .{});
+                }
                 try self.handleRepetitions(s, pos, rule_name, rule, last_sym_start, &n_prev_rules, min_times, max_times);
             } else {
                 break;
@@ -538,7 +571,7 @@ pub const Parser = struct {
         return pos;
     }
 
-    /// Ports `llama_grammar_parser`'s `parse_rule` (llama-grammar.cpp:677 @b1b770d90).
+    /// Ports `llama_grammar_parser`'s `parse_rule` (llama-grammar.cpp:738 @171527522).
     fn parseRule(self: *Parser, s: [*:0]const u8, start: usize) ParseError!usize {
         const name_end = try self.parseName(s, start);
         var pos = parseSpace(s, name_end, false);
@@ -587,7 +620,7 @@ pub const Parser = struct {
         }
     }
 
-    /// Ports `llama_grammar_parser`'s `parse` (llama-grammar.cpp:701 @b1b770d90).
+    /// Ports `llama_grammar_parser`'s `parse` (llama-grammar.cpp:762 @171527522).
     ///
     /// Parameters:
     /// - `s`: the grammar text.
@@ -639,4 +672,26 @@ test "an undefined rule fails and clears the rules" {
     defer p.deinit();
     try std.testing.expect(!p.parse("root ::= missing"));
     try std.testing.expectEqual(@as(usize, 0), p.rules.items.len);
+}
+
+test "a token set parses into token, range and alternate elements" {
+    var p = Parser.init(null);
+    defer p.deinit();
+    try std.testing.expect(p.parse("root ::= <[1-5,9]>"));
+    const r = p.rules.items[0].items;
+    try std.testing.expectEqual(@as(usize, 4), r.len);
+    try std.testing.expectEqual(GreType.token, r[0].type);
+    try std.testing.expectEqual(@as(u32, 1), r[0].value);
+    try std.testing.expectEqual(GreType.token_rng_upper, r[1].type);
+    try std.testing.expectEqual(@as(u32, 5), r[1].value);
+    try std.testing.expectEqual(GreType.token_alt, r[2].type);
+    try std.testing.expectEqual(@as(u32, 9), r[2].value);
+    try std.testing.expectEqual(GreType.end, r[3].type);
+}
+
+test "a descending token range and inverted repetitions fail" {
+    var p = Parser.init(null);
+    defer p.deinit();
+    try std.testing.expect(!p.parse("root ::= <[5-1]>"));
+    try std.testing.expect(!p.parse("root ::= \"x\"{3,2}"));
 }

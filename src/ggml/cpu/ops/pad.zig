@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Contraction is named, site by site
@@ -60,7 +60,7 @@ inline fn trunc64(x: f32) i64 {
 // upscale
 
 /// Ports the `triangle_filter` lambda in `ggml_compute_forward_upscale_f32`
-/// (ops.cpp:8084 @b1b770d90): `std::max(1.0f - fabsf(x), 0.0f)`.
+/// (ops.cpp:8327 @171527522): `std::max(1.0f - fabsf(x), 0.0f)`.
 inline fn triangleFilter(x: f32) f32 {
     return stdlib.libcxx.max(f32, 1.0 - @abs(x), 0.0);
 }
@@ -70,7 +70,7 @@ inline fn triangleFilter(x: f32) f32 {
 const bicubic_a: f32 = -0.75;
 
 /// Ports the `weight1` lambda in `ggml_compute_forward_upscale_f32`
-/// (ops.cpp:8084 @b1b770d90): `((a + 2) * x - (a + 3)) * x * x + 1`.
+/// (ops.cpp:8327 @171527522): `((a + 2) * x - (a + 3)) * x * x + 1`.
 ///
 /// Two fusions. The inner `(a + 2) * x - (a + 3)` has its product on the
 /// left; the outer `... * x * x + 1` fuses its last multiply, leaving
@@ -81,7 +81,7 @@ inline fn weight1(x: f32) f32 {
 }
 
 /// Ports the `weight2` lambda in `ggml_compute_forward_upscale_f32`
-/// (ops.cpp:8084 @b1b770d90): `((a * x - 5 * a) * x + 8 * a) * x - 4 * a`.
+/// (ops.cpp:8327 @171527522): `((a * x - 5 * a) * x + 8 * a) * x - 4 * a`.
 ///
 /// Three fusions, each taking the left product, which is always the one with
 /// `x` in it. `5 * a`, `8 * a` and `4 * a` are exact.
@@ -93,7 +93,7 @@ inline fn weight2(x: f32) f32 {
 }
 
 /// Ports the `bicubic` lambda in `ggml_compute_forward_upscale_f32`
-/// (ops.cpp:8084 @b1b770d90): `p0*w0 + p1*w1 + p2*w2 + p3*w3`.
+/// (ops.cpp:8327 @171527522): `p0*w0 + p1*w1 + p2*w2 + p3*w3`.
 ///
 /// Left to right: the first `+` fuses its left product `p0*w0` over a plain
 /// `p1*w1`; the next two have a fused call on the left and so fuse their
@@ -108,7 +108,7 @@ inline fn bicubic(p0: f32, p1: f32, p2: f32, p3: f32, x: f32) f32 {
     return @mulAdd(f32, p3, w3, s012);
 }
 
-/// Ports `ggml_compute_forward_upscale_f32` (ops.cpp:8084 @b1b770d90).
+/// Ports `ggml_compute_forward_upscale_f32` (ops.cpp:8327 @171527522).
 fn upscaleF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -326,7 +326,7 @@ fn upscaleF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
 }
 
 /// Ports the `p` lambda in `ggml_compute_forward_upscale_f32`
-/// (ops.cpp:8084 @b1b770d90): one source pixel, clamped to the edge.
+/// (ops.cpp:8327 @171527522): one source pixel, clamped to the edge.
 ///
 /// The lambda captures by copy; this struct is that capture.
 const BicubicTap = struct {
@@ -347,7 +347,7 @@ const BicubicTap = struct {
     }
 };
 
-/// Ports `ggml_compute_forward_upscale` (ops.cpp:8280 @b1b770d90).
+/// Ports `ggml_compute_forward_upscale` (ops.cpp:8523 @171527522).
 pub fn ggml_compute_forward_upscale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -360,7 +360,7 @@ pub fn ggml_compute_forward_upscale(params: *const ggml.cpu.defs.ComputeParams, 
 // -----------------------------------------------------------------------------
 // pad
 
-/// Ports `ggml_wrap_around` (ops.cpp:7129 @b1b770d90).
+/// Ports `ggml_wrap_around` (ops.cpp:7372 @171527522).
 ///
 /// `static inline` in the conv section of `ops.cpp`, which the pad kernel
 /// calls from further down. A private copy: the conv kernels are another
@@ -369,7 +369,7 @@ inline fn wrapAround(coord: i64, size: i64) i64 {
     return @rem(coord + size, size); // adding size avoids negative number weirdness
 }
 
-/// Ports `ggml_compute_forward_pad_f32` (ops.cpp:8302 @b1b770d90).
+/// Ports `ggml_compute_forward_pad_f32` (ops.cpp:8545 @171527522).
 ///
 /// `template<bool circular_t>` in the C; a comptime `bool` here, so the
 /// `if constexpr` folds the same way. The threads split the
@@ -457,7 +457,7 @@ fn padF32(comptime circular: bool, params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_pad` (ops.cpp:8374 @b1b770d90).
+/// Ports `ggml_compute_forward_pad` (ops.cpp:8617 @171527522).
 pub fn ggml_compute_forward_pad(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const circular = ggml.impl.getOpParamsI32(dst, 8) != 0;
@@ -470,7 +470,7 @@ pub fn ggml_compute_forward_pad(params: *const ggml.cpu.defs.ComputeParams, dst:
 // -----------------------------------------------------------------------------
 // pad_reflect_1d
 
-/// Ports `ggml_compute_forward_pad_reflect_1d` (ops.cpp:8397 @b1b770d90).
+/// Ports `ggml_compute_forward_pad_reflect_1d` (ops.cpp:8640 @171527522).
 pub fn ggml_compute_forward_pad_reflect_1d(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -517,7 +517,7 @@ pub fn ggml_compute_forward_pad_reflect_1d(params: *const ggml.cpu.defs.ComputeP
 // -----------------------------------------------------------------------------
 // roll
 
-/// Ports `ggml_wrap_index` (ops.cpp:8432 @b1b770d90).
+/// Ports `ggml_wrap_index` (ops.cpp:8675 @171527522).
 fn wrapIndex(i: i64, ne: i64) i64 {
     if (i < 0) {
         return i + ne;
@@ -527,7 +527,7 @@ fn wrapIndex(i: i64, ne: i64) i64 {
     return i;
 }
 
-/// Ports `ggml_compute_forward_roll_f32` (ops.cpp:8441 @b1b770d90).
+/// Ports `ggml_compute_forward_roll_f32` (ops.cpp:8684 @171527522).
 fn rollF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src_data: [*]const f32 = @ptrCast(@alignCast(src0.data.?));
@@ -566,7 +566,7 @@ fn rollF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
     }
 }
 
-/// Ports `ggml_compute_forward_roll` (ops.cpp:8479 @b1b770d90).
+/// Ports `ggml_compute_forward_roll` (ops.cpp:8722 @171527522).
 pub fn ggml_compute_forward_roll(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -579,7 +579,7 @@ pub fn ggml_compute_forward_roll(params: *const ggml.cpu.defs.ComputeParams, dst
 // -----------------------------------------------------------------------------
 // arange
 
-/// Ports `ggml_compute_forward_arange_f32` (ops.cpp:8499 @b1b770d90).
+/// Ports `ggml_compute_forward_arange_f32` (ops.cpp:8742 @171527522).
 fn arangeF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     ggml.impl.assert(dst.nb[0] == @sizeOf(f32), "dst->nb[0] == sizeof(float)");
 
@@ -604,7 +604,7 @@ fn arangeF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
     }
 }
 
-/// Ports `ggml_compute_forward_arange` (ops.cpp:8522 @b1b770d90).
+/// Ports `ggml_compute_forward_arange` (ops.cpp:8765 @171527522).
 pub fn ggml_compute_forward_arange(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     switch (dst.type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => arangeF32(params, dst),
@@ -615,7 +615,7 @@ pub fn ggml_compute_forward_arange(params: *const ggml.cpu.defs.ComputeParams, d
 // -----------------------------------------------------------------------------
 // timestep_embedding
 
-/// Ports `ggml_compute_forward_timestep_embedding_f32` (ops.cpp:8537 @b1b770d90).
+/// Ports `ggml_compute_forward_timestep_embedding_f32` (ops.cpp:8780 @171527522).
 fn timestepEmbeddingF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -656,7 +656,7 @@ fn timestepEmbeddingF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.i
     }
 }
 
-/// Ports `ggml_compute_forward_timestep_embedding` (ops.cpp:8570 @b1b770d90).
+/// Ports `ggml_compute_forward_timestep_embedding` (ops.cpp:8813 @171527522).
 pub fn ggml_compute_forward_timestep_embedding(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

@@ -9,7 +9,7 @@
 //! - `llama.cpp/ggml/src/ggml-metal/ggml-metal-context.h`
 //! - `llama.cpp/ggml/src/ggml-metal/ggml-metal-ops.h`
 //!
-//! all at v1.0.0 (`b1b770d90`).
+//! all at v1.1.0 (`171527522`).
 //!
 //! # Why these are hand-written rather than imported
 //!
@@ -42,7 +42,7 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Mirrors `enum ggml_metal_device_id` (ggml-metal-device.h:268 @b1b770d90).
+/// Mirrors `enum ggml_metal_device_id` (ggml-metal-device.h:270 @171527522).
 ///
 /// Written by `testing/scripts/gen-tuning-table`, in the enum's own order: the props
 /// field below has its width, and the port only carries it through to
@@ -71,30 +71,30 @@ pub const DeviceId = enum(c_uint) {
     a18_pro,
 };
 
-/// Mirrors `ggml_metal_device_t` (ggml-metal-device.h:14 @b1b770d90): an
+/// Mirrors `ggml_metal_device_t` (ggml-metal-device.h:14 @171527522): an
 /// opaque handle whose definition lives in the Objective-C.
 pub const Device = opaque {};
-/// Mirrors `ggml_metal_buffer_t` (ggml-metal-device.h:358 @b1b770d90).
+/// Mirrors `ggml_metal_buffer_t` (ggml-metal-device.h:360 @171527522).
 pub const Buffer = opaque {};
-/// Mirrors `ggml_metal_event_t` (ggml-metal-device.h:320 @b1b770d90).
+/// Mirrors `ggml_metal_event_t` (ggml-metal-device.h:322 @171527522).
 pub const Event = opaque {};
-/// Mirrors `ggml_metal_t` (ggml-metal-context.h:13 @b1b770d90).
+/// Mirrors `ggml_metal_t` (ggml-metal-context.h:13 @171527522).
 pub const Context = opaque {};
 
-/// Mirrors `ggml_metal_library_t` (ggml-metal-device.h:98 @b1b770d90).
+/// Mirrors `ggml_metal_library_t` (ggml-metal-device.h:98 @171527522).
 pub const Library = opaque {};
-/// Mirrors `ggml_metal_pipeline_t` (ggml-metal-device.h:33 @b1b770d90).
+/// Mirrors `ggml_metal_pipeline_t` (ggml-metal-device.h:33 @171527522).
 pub const Pipeline = opaque {};
-/// Mirrors `ggml_metal_cv_t` (ggml-metal-device.h:20 @b1b770d90): a
+/// Mirrors `ggml_metal_cv_t` (ggml-metal-device.h:20 @171527522): a
 /// wrapper over `MTLFunctionConstantValues`.
 pub const Cv = opaque {};
-/// Mirrors `ggml_metal_pipelines_t` (ggml-metal-device.h:39 @b1b770d90).
+/// Mirrors `ggml_metal_pipelines_t` (ggml-metal-device.h:39 @171527522).
 /// The struct behind it is ours — `library.zig` defines it, since
 /// `ggml-metal-device.cpp` did.
 pub const Pipelines = opaque {};
 
 /// Mirrors `struct ggml_metal_pipeline_with_params` (ggml-metal-device.h:47
-/// @b1b770d90).
+/// @171527522).
 ///
 /// **Returned by value by all 76 `get_pipeline_*` functions**, which makes
 /// its ABI load-bearing: it is 40 bytes with interior padding, and Zig
@@ -116,8 +116,8 @@ pub const PipelineWithParams = extern struct {
     cnt: bool,
 };
 
-/// Mirrors `struct ggml_metal_device_props` (ggml-metal-device.h:295
-/// @b1b770d90). The run of `bool`s ends at `use_shared_buffers`;
+/// Mirrors `struct ggml_metal_device_props` (ggml-metal-device.h:297
+/// @171527522). The run of `bool`s ends at `use_shared_buffers`;
 /// the byte after it is padding before `device_id`.
 ///
 /// Every field is present because the offsets have to match, not because
@@ -152,8 +152,8 @@ pub const DeviceProps = extern struct {
 
 pub extern fn ggml_metal_device_id_token(id: DeviceId) [*c]const u8;
 pub extern fn ggml_metal_device_get_props(dev: *Device) *const DeviceProps;
-/// `ggml_metal_device_get_fusion_info` (ggml-metal-device.h:352
-/// @b1b770d90): the device-owned fusion info, defined in `fusion.zig` and
+/// `ggml_metal_device_get_fusion_info` (ggml-metal-device.h:354
+/// @171527522): the device-owned fusion info, defined in `fusion.zig` and
 /// created by `ggml-metal-device.m`.
 pub extern fn ggml_metal_device_get_fusion_info(dev: *Device) ?*ggml.metal.fusion.Info;
 pub extern fn ggml_metal_device_event_init(dev: *Device) ?*Event;
@@ -171,11 +171,11 @@ pub extern fn ggml_metal_cv_set_int16(cv: *Cv, value: i16, idx: i32) void;
 pub extern fn ggml_metal_cv_set_int32(cv: *Cv, value: i32, idx: i32) void;
 pub extern fn ggml_metal_cv_set_bool(cv: *Cv, value: bool, idx: i32) void;
 
-/// `ggml_metal_pipeline_init` (ggml-metal-device.h:35 @b1b770d90).
+/// `ggml_metal_pipeline_init` (ggml-metal-device.h:35 @171527522).
 ///
 /// Lives in the `.m`; it only `calloc`s the wrapper and leaves `obj` nil,
 /// which is why the unit tests can make real handles without a device.
-/// `struct ggml_metal_buffer_id` (ggml-metal-device.h:9 @b1b770d90).
+/// `struct ggml_metal_buffer_id` (ggml-metal-device.h:9 @171527522).
 ///
 /// A Metal buffer handle and a byte offset into it. 16 bytes, which is one
 /// of the shapes the Zig 0.16 by-value-struct ABI bug does **not** affect
@@ -189,11 +189,11 @@ pub const BufferId = extern struct {
     offs: usize,
 };
 
-/// `ggml_metal_cmd_buf_t` (ggml-metal-device.h:67 @b1b770d90) — an opaque
+/// `ggml_metal_cmd_buf_t` (ggml-metal-device.h:67 @171527522) — an opaque
 /// `id<MTLCommandBuffer>`, which the C spells as `void *`.
 pub const CmdBuf = ?*anyopaque;
 
-/// `ggml_metal_encoder_t` (ggml-metal-device.h:73 @b1b770d90).
+/// `ggml_metal_encoder_t` (ggml-metal-device.h:73 @171527522).
 pub const Encoder = opaque {};
 
 // The encoder surface `ggml-metal-ops.cpp` drives. All of it lives in
@@ -212,13 +212,13 @@ pub extern fn ggml_metal_encoder_memory_barrier(encoder: *Encoder) void;
 pub extern fn ggml_metal_encoder_end_encoding(encoder: *Encoder) void;
 
 /// `ggml_metal_pipeline_max_theads_per_threadgroup`
-/// (ggml-metal-device.h:61 @b1b770d90). The misspelling is upstream's.
+/// (ggml-metal-device.h:61 @171527522). The misspelling is upstream's.
 pub extern fn ggml_metal_pipeline_max_theads_per_threadgroup(pipeline: PipelineWithParams) c_int;
 
-/// `ggml_metal_device_get_library` (ggml-metal-device.h:333 @b1b770d90).
+/// `ggml_metal_device_get_library` (ggml-metal-device.h:335 @171527522).
 pub extern fn ggml_metal_device_get_library(dev: *Device) ?*Library;
 
-/// `ggml_metal_buffer_get_id` (ggml-metal-device.h:380 @b1b770d90).
+/// `ggml_metal_buffer_get_id` (ggml-metal-device.h:382 @171527522).
 pub extern fn ggml_metal_buffer_get_id(buf: *Buffer, t: *const ggml.impl.ggml_c.ggml_tensor) BufferId;
 
 pub extern fn ggml_metal_pipeline_init() ?*Pipeline;

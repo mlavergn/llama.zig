@@ -7,7 +7,7 @@
 //! lets one exception type propagate through another layer's code; the
 //! string helpers port `string_starts_with`, `string_ends_with` and
 //! `string_replace_all` from `llama.cpp/common/common.h` and
-//! `llama.cpp/common/common.cpp` (llama.cpp v1.0.0, `b1b770d90`), each
+//! `llama.cpp/common/common.cpp` (llama.cpp v1.1.0, `171527522`), each
 //! cited where it is defined.
 
 const std = @import("std");
@@ -54,6 +54,20 @@ pub fn fromSchema(e: json.schema.Error) mod.exception.Error {
         error.JsonError => error.JsonError,
         error.RuntimeError, error.InvalidArgument => |x| mod.exception.throw(x, "{s}", .{json.schema.what()}),
     };
+}
+
+/// Ports `regex_escape` (common/common.cpp:545 @171527522): every one of
+/// `.^$|()*+?[]{}\` behind a backslash. `std::regex_replace` over that one
+/// character class does exactly this, byte by byte.
+///
+/// Return: owned by `a`.
+pub fn regexEscape(a: std.mem.Allocator, s: []const u8) mod.exception.Error![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (s) |ch| {
+        if (std.mem.indexOfScalar(u8, ".^$|()*+?[]{}\\", ch) != null) try out.append(a, '\\');
+        try out.append(a, ch);
+    }
+    return out.toOwnedSlice(a);
 }
 
 /// `std::string::substr(pos, n)`: `std`'s `out_of_range` ("basic_string")

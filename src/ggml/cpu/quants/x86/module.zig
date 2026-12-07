@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! **Not a port by itself.** It gathers the port of
-//! `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` at v1.0.0 (`b1b770d90`),
+//! `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` at v1.1.0 (`171527522`),
 //! the x86 counterpart of `quants/arm/`: that file's 28 exports, at the
 //! `__AVX2__` arms x86-64-v3 compiles. The 28th,
 //! `ggml_vec_dot_q2_0_q8_0`, is an AVX2 kernel of its own (#30447) and the

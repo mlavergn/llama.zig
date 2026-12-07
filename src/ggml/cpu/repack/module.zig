@@ -52,8 +52,8 @@ pub const q6_k = @import("q6_k.zig");
 pub const q8_0 = @import("q8_0.zig");
 pub const quantize = @import("quantize.zig");
 
-/// Ports `ggml_backend_cpu_repack_buffer_type` (ggml-cpu/repack.cpp:5243
-/// @b1b770d90). Re-exported from `dispatch.zig` so `cpu_backend.zig` keeps
+/// Ports `ggml_backend_cpu_repack_buffer_type` (ggml-cpu/repack.cpp:5261
+/// @171527522). Re-exported from `dispatch.zig` so `cpu_backend.zig` keeps
 /// reaching this directory through the barrel.
 pub const ggml_backend_cpu_repack_buffer_type = dispatch.ggml_backend_cpu_repack_buffer_type;
 

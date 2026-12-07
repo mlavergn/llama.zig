@@ -5,8 +5,8 @@
 //!
 //! Ports `mtmd_graph_chatterbox_base`, declared in
 //! `llama.cpp/tools/mtmd/models/models.h` and defined in
-//! `llama.cpp/tools/mtmd/models/chatterbox-gen.cpp`, at v1.0.0
-//! (`b1b770d90`). Each declaration names what it ports and the line it
+//! `llama.cpp/tools/mtmd/models/chatterbox-gen.cpp`, at v1.1.0
+//! (`171527522`). Each declaration names what it ports and the line it
 //! began at.
 //!
 //! Upstream's class is a `mtmd_graph` subclass with three `const` members;
@@ -16,7 +16,7 @@ const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `cbx_linear` (chatterbox-gen.cpp:6 @b1b770d90), a member of
+/// Ports `cbx_linear` (chatterbox-gen.cpp:6 @171527522), a member of
 /// `mtmd_graph_chatterbox_base`: x `[C, T]`, y = W x + b with torch Linear
 /// weights stored as `[in, out]`.
 pub fn cbxLinear(g: *const mtmd.graph.Graph, w: mtmd.graph.T, b: mtmd.graph.T, x: mtmd.graph.T) mtmd.graph.T {
@@ -28,7 +28,7 @@ pub fn cbxLinear(g: *const mtmd.graph.Graph, w: mtmd.graph.T, b: mtmd.graph.T, x
     return y;
 }
 
-/// Ports `cbx_conv1d` (chatterbox-gen.cpp:15 @b1b770d90), a member of
+/// Ports `cbx_conv1d` (chatterbox-gen.cpp:15 @171527522), a member of
 /// `mtmd_graph_chatterbox_base`: conv1d over time with asymmetric zero
 /// padding, x `[C, T]` to `[OC, T_out]`, kernel `[K, IC, OC]`.
 pub fn cbxConv1d(g: *const mtmd.graph.Graph, k: mtmd.graph.T, b: mtmd.graph.T, x: mtmd.graph.T, stride: c_int, pad_l: c_int, pad_r: c_int) mtmd.graph.T {
@@ -52,7 +52,7 @@ pub fn cbxConv1d(g: *const mtmd.graph.Graph, k: mtmd.graph.T, b: mtmd.graph.T, x
     return y;
 }
 
-/// Ports `cbx_conv1d_dil` (chatterbox-gen.cpp:37 @b1b770d90), a member of
+/// Ports `cbx_conv1d_dil` (chatterbox-gen.cpp:37 @171527522), a member of
 /// `mtmd_graph_chatterbox_base`: x `[C, T]` through a symmetric-padded
 /// dilated conv to `[OC, T]`.
 pub fn cbxConv1dDil(g: *const mtmd.graph.Graph, k: mtmd.graph.T, b: mtmd.graph.T, x: mtmd.graph.T, pad: c_int, dil: c_int) mtmd.graph.T {

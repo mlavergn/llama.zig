@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`).
 //!
 //! The C++ builds its table from `std::unordered_map`s, but iterates only
 //! one of them, and only to collect its keys, which it then sorts by their
@@ -34,7 +34,7 @@ const path_num_tokens = 2;
 const invalid_score: i32 = -20000000;
 const unknown_score: i32 = -10000000;
 
-/// Ports `llm_tokenizer_plamo2` (llama-vocab.cpp:1465 @b1b770d90).
+/// Ports `llm_tokenizer_plamo2` (llama-vocab.cpp:1477 @171527522).
 pub const Tokenizer = struct {
     /// `pre_segment_`: true for PLaMo-3.
     pre_segment: bool,
@@ -47,13 +47,16 @@ pub const Tokenizer = struct {
 
     /// Ports `llm_tokenizer_plamo2`'s constructor and `build`.
     ///
+    /// Suffixes and pieces are views into the vocabulary's token texts, as
+    /// upstream's `std::string_view`s are, cut at code point boundaries by
+    /// lead-byte length.
+    ///
     /// Parameters:
     /// - `vocab`: the vocabulary.
     /// - `pre_segment`: whether to pre-segment (PLaMo-3).
     /// - `exc`: receives what is thrown.
     ///
-    /// Return: the tokenizer, or `error.Thrown` -- a byte with no token, or
-    /// a code point `unicode_cpt_to_utf8` refuses.
+    /// Return: the tokenizer, or `error.Thrown` -- a byte with no token.
     pub fn init(vocab: *const llama.vocab.Vocab, pre_segment: bool, exc: *llama.impl.Exception) llama.impl.Thrown!Tokenizer {
         var t: Tokenizer = .{ .pre_segment = pre_segment, .bytes = @splat(0) };
         errdefer t.deinit();
@@ -62,11 +65,14 @@ pub const Tokenizer = struct {
         defer arena_state.deinit();
         const arena = arena_state.allocator();
 
-        // Build token list and byte mapping
+        // Suffixes and pieces are views into the token texts of the vocab, so no strings are built
         var suffix_to_score: std.StringHashMapUnmanaged(f32) = .empty;
         var token_to_id: std.StringHashMapUnmanaged(llama.vocab.Token) = .empty;
 
         const n = vocab.nTokens();
+        suffix_to_score.ensureTotalCapacity(arena, n *% 4) catch oom();
+        token_to_id.ensureTotalCapacity(arena, n) catch oom();
+
         var token_id: u32 = 0;
         while (token_id < n) : (token_id += 1) {
             const tid: llama.vocab.Token = @intCast(token_id);
@@ -87,14 +93,9 @@ pub const Tokenizer = struct {
 
             // Add token and all its suffixes to suffix_to_score
             (suffix_to_score.getOrPut(arena, text) catch oom()).value_ptr.* = entry.score;
-
-            // Extract suffixes character by character (UTF-8 aware)
-            const cpts = llama.unicode.cptsFromUtf8(text);
-            defer std.heap.c_allocator.free(cpts);
-            var i: usize = 1;
-            while (i < cpts.len) : (i += 1) {
-                const suffix = try utf8Of(arena, cpts[i..], exc);
-                const g = suffix_to_score.getOrPut(arena, suffix) catch oom();
+            var i: usize = if (text.len == 0) 0 else nextCpt(text, 0);
+            while (i < text.len) : (i = nextCpt(text, i)) {
+                const g = suffix_to_score.getOrPut(arena, text[i..]) catch oom();
                 if (!g.found_existing) g.value_ptr.* = std.math.nan(f32);
             }
         }
@@ -112,28 +113,31 @@ pub const Tokenizer = struct {
         suffixes.appendAssumeCapacity(""); // Empty suffix
         std.mem.sort([]const u8, suffixes.items, {}, reversedLess);
 
+        // Byte length of each prefix of the suffix, by code point
+        var prefix_ends: std.ArrayList(usize) = .empty;
+
         // Build suffix_to_id and to_suffix_id_
         var suffix_to_id: std.StringHashMapUnmanaged(i32) = .empty;
+        suffix_to_id.ensureTotalCapacity(arena, @intCast(suffixes.items.len)) catch oom();
         var num_pieces: i32 = 0;
 
         for (suffixes.items) |suffix| {
             (suffix_to_id.getOrPut(arena, suffix) catch oom()).value_ptr.* = num_pieces;
             if (suffix.len != 0) {
-                const cpts = llama.unicode.cptsFromUtf8(suffix);
-                defer std.heap.c_allocator.free(cpts);
+                getPrefixEnds(arena, suffix, &prefix_ends);
+                const first_cpts = llama.unicode.cptsFromUtf8(suffix[0..prefix_ends.items[0]]);
+                const first_cpt = first_cpts[0];
+                std.heap.c_allocator.free(first_cpts);
 
-                const remaining = try utf8Of(arena, cpts[1..], exc);
-                const rid = suffix_to_id.getOrPut(arena, remaining) catch oom();
+                const rid = suffix_to_id.getOrPut(arena, suffix[prefix_ends.items[0]..]) catch oom();
                 if (!rid.found_existing) rid.value_ptr.* = 0;
-                const piece_code: i64 = (@as(i64, cpts[0]) << 32) | @as(i64, rid.value_ptr.*);
+                const piece_code: i64 = (@as(i64, first_cpt) << 32) | @as(i64, rid.value_ptr.*);
                 (t.to_suffix_id.getOrPut(std.heap.c_allocator, piece_code) catch oom()).value_ptr.* = num_pieces;
 
                 // Count number of pieces for this suffix
                 var pieces_for_suffix: i32 = 1; // sentinel row
-                var piece_length: usize = cpts.len;
-                while (piece_length > 0) : (piece_length -= 1) {
-                    const piece = try utf8Of(arena, cpts[0..piece_length], exc);
-                    if (suffix_to_score.contains(piece)) pieces_for_suffix += 1;
+                for (prefix_ends.items) |end| {
+                    if (suffix_to_score.contains(suffix[0..end])) pieces_for_suffix += 1;
                 }
                 num_pieces += pieces_for_suffix;
             } else {
@@ -147,11 +151,10 @@ pub const Tokenizer = struct {
 
         for (suffixes.items) |suffix| {
             // Add all prefixes of the suffix to the table (in decreasing order of length)
-            const cpts = llama.unicode.cptsFromUtf8(suffix);
-            defer std.heap.c_allocator.free(cpts);
-            var piece_length: usize = cpts.len;
+            getPrefixEnds(arena, suffix, &prefix_ends);
+            var piece_length: usize = prefix_ends.items.len;
             while (piece_length > 0) : (piece_length -= 1) {
-                const piece = try utf8Of(arena, cpts[0..piece_length], exc);
+                const piece = suffix[0..prefix_ends.items[piece_length - 1]];
                 const score = suffix_to_score.get(piece) orelse continue;
 
                 const row = &t.table.items[table_idx];
@@ -182,8 +185,8 @@ pub const Tokenizer = struct {
         self.table.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `llm_tokenizer_plamo2`'s `encode` (llama-vocab.cpp:1607
-    /// @b1b770d90), appending to `output` as the session does.
+    /// Ports `llm_tokenizer_plamo2`'s `encode` (llama-vocab.cpp:1618
+    /// @171527522), appending to `output` as the session does.
     ///
     /// Return: nothing; `error.Thrown` is not raised but kept for the
     /// tokenizers' common shape.
@@ -264,8 +267,8 @@ pub const Tokenizer = struct {
         }
     }
 
-    /// Ports `llm_tokenizer_plamo2`'s `encode_cpts` (llama-vocab.cpp:1689
-    /// @b1b770d90): the dynamic program over one run of code points,
+    /// Ports `llm_tokenizer_plamo2`'s `encode_cpts` (llama-vocab.cpp:1700
+    /// @171527522): the dynamic program over one run of code points,
     /// appending to `output`.
     fn encodeCpts(self: *const Tokenizer, unicode_data: []const u32, output: *std.ArrayList(llama.vocab.Token)) void {
         if (unicode_data.len == 0) return;
@@ -362,16 +365,21 @@ fn reversedLess(_: void, a: []const u8, b: []const u8) bool {
     return a.len < b.len;
 }
 
-/// The code points concatenated as UTF-8, as the C++'s `+=` of
-/// `unicode_cpt_to_utf8` builds them.
-fn utf8Of(arena: std.mem.Allocator, cpts: []const u32, exc: *llama.impl.Exception) llama.impl.Thrown![]const u8 {
-    var out: std.ArrayList(u8) = .empty;
-    for (cpts) |cp| {
-        var b: [4]u8 = undefined;
-        const s = llama.unicode.cptToUtf8(cp, &b) catch return exc.throw(.invalid_argument, "invalid codepoint", .{});
-        out.appendSlice(arena, s) catch oom();
+/// `next_cpt` in `llm_tokenizer_plamo2`'s `build`: the byte offset of the
+/// code point after the one at `offset`, by its lead byte's length.
+fn nextCpt(s: []const u8, offset: usize) usize {
+    return offset + @min(s.len - offset, llama.unicode.lenUtf8(s[offset]));
+}
+
+/// `get_prefix_ends` in `llm_tokenizer_plamo2`'s `build`: the byte length of
+/// each prefix of `suffix`, by code point.
+fn getPrefixEnds(arena: std.mem.Allocator, suffix: []const u8, prefix_ends: *std.ArrayList(usize)) void {
+    prefix_ends.clearRetainingCapacity();
+    var i: usize = 0;
+    while (i < suffix.len) {
+        i = nextCpt(suffix, i);
+        prefix_ends.append(arena, i) catch oom();
     }
-    return out.items;
 }
 
 // -----------------------------------------------------------------------------

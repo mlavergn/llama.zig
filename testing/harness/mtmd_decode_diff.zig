@@ -59,7 +59,6 @@ const Stats = struct {
     image_ok_both: u64 = 0,
     audio_ok_both: u64 = 0,
     reported: u64 = 0,
-    ref_crashes: u64 = 0,
     indeterminate: u64 = 0,
     flac_checks: u64 = 0,
     flac_ok_both: u64 = 0,
@@ -75,43 +74,8 @@ fn report(comptime fmt: []const u8, args: anytype) void {
     if (verbose or stats.reported <= 40) std.debug.print("DIFF " ++ fmt ++ "\n", args);
 }
 
-/// Whether the reference crashes on `buf`, asked in a child process. Only
-/// a PIC can: a failed core load hands a null buffer to
-/// `stbi__convert_format` (see `stb_image.zig`'s `picLoadImpl`).
-fn refCrashes(buf: []const u8, req: c_int) bool {
-    if (buf.len < 92 or !std.mem.eql(u8, buf[0..4], "\x53\x80\xF6\x34") or !std.mem.eql(u8, buf[88..92], "PICT")) return false;
-    const pid = std.c.fork();
-    if (pid == 0) {
-        // the expected crash needs no stack trace from a safe build's handler
-        _ = stdlib.libc.signal(11, 0); // SIGSEGV, SIG_DFL
-        _ = stdlib.libc.signal(10, 0); // SIGBUS on Darwin
-        _ = stdlib.libc.signal(7, 0); // SIGBUS on Linux
-        var x: c_int = 0;
-        var y: c_int = 0;
-        var c: c_int = 0;
-        var reason: ?[*:0]const u8 = null;
-        ref_stbi_free(ref_stbi_load(buf.ptr, @intCast(@min(buf.len, std.math.maxInt(c_int))), req, &x, &y, &c, &reason));
-        std.c._exit(0);
-    }
-    var status: c_int = 0;
-    _ = std.c.waitpid(pid, &status, 0);
-    return (status & 0x7f) != 0; // terminated by a signal
-}
-
 fn checkImage(gpa: std.mem.Allocator, name: []const u8, buf: []const u8, req: c_int) void {
     stats.image_checks += 1;
-    if (refCrashes(buf, req)) {
-        stats.ref_crashes += 1;
-        switch (vendor.stb_image.loadFromMemory(gpa, buf, req)) {
-            .ok => |img| {
-                gpa.free(img.pixels);
-                stats.image_fail += 1;
-                report("{s} req={d}: the reference crashes, the port decoded", .{ name, req });
-            },
-            .failed => {},
-        }
-        return;
-    }
     var rx: c_int = 0;
     var ry: c_int = 0;
     var rc: c_int = 0;
@@ -694,7 +658,7 @@ pub fn main(init: std.process.Init) !void {
     }
     for (paths.items) |p| files += try walk(gpa, io, p);
 
-    std.debug.print("mtmd-decode-diff: {d} files; {d} image checks ({d} decoded on both), {d} audio checks ({d} decoded on both); {d} reference crashes, {d} unspecified; FLAC {d} checks ({d} decoded on both); {d} differ\n", .{ files, stats.image_checks, stats.image_ok_both, stats.audio_checks, stats.audio_ok_both, stats.ref_crashes, stats.indeterminate, stats.flac_checks, stats.flac_ok_both, stats.image_fail + stats.audio_fail });
+    std.debug.print("mtmd-decode-diff: {d} files; {d} image checks ({d} decoded on both), {d} audio checks ({d} decoded on both); {d} unspecified; FLAC {d} checks ({d} decoded on both); {d} differ\n", .{ files, stats.image_checks, stats.image_ok_both, stats.audio_checks, stats.audio_ok_both, stats.indeterminate, stats.flac_checks, stats.flac_ok_both, stats.image_fail + stats.audio_fail });
     if (stats.image_fail + stats.audio_fail != 0) std.process.exit(1);
     if (stats.image_ok_both == 0 or stats.audio_ok_both == 0 or (stats.flac_checks > 0 and stats.flac_ok_both == 0)) {
         std.debug.print("FAIL: nothing decoded on both sides; the gate compared only failures\n", .{});
@@ -1776,52 +1740,6 @@ fn synthImages(gpa: std.mem.Allocator, list: *std.ArrayList(File), rnd: std.Rand
         add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/psd-c{d}-d{d}-r{d}-{d}x{d}", .{ channels, depth, comp, sz[0], sz[1] }), &b);
     };
 
-    // PIC: uncompressed, pure RLE and mixed RLE packets, with and without alpha
-    for ([_]u8{ 0, 1, 2 }) |kind| for ([_]bool{ false, true }) |alpha| for (sizes) |sz| {
-        var b: Builder = .{ .gpa = gpa };
-        b.bytes("\x53\x80\xF6\x34");
-        for (0..84) |_| b.u8_(0);
-        b.bytes("PICT");
-        b.be16(@intCast(sz[0]));
-        b.be16(@intCast(sz[1]));
-        b.be32(0x3F800000);
-        b.be16(3);
-        b.be16(0);
-        // packets: chained, size 8, type, channel mask
-        b.bytes(&.{ @intFromBool(alpha), 8, kind, 0xE0 });
-        if (alpha) b.bytes(&.{ 0, 8, kind, 0x10 });
-        const masks: []const u8 = if (alpha) &.{ 3, 1 } else &.{3};
-        for (0..sz[1]) |_| for (masks) |nch| {
-            var left = sz[0];
-            switch (kind) {
-                0 => for (0..sz[0] * nch) |_| b.u8_(rnd.int(u8)),
-                1 => while (left > 0) {
-                    const c = @min(left, 1 + rnd.uintLessThan(u32, 5));
-                    b.u8_(@intCast(c));
-                    for (0..nch) |_| b.u8_(rnd.int(u8));
-                    left -= c;
-                },
-                else => while (left > 0) {
-                    if (rnd.boolean() and left >= 2) {
-                        const c = @min(left, 2 + rnd.uintLessThan(u32, 6));
-                        if (rnd.uintLessThan(u8, 4) == 0) {
-                            b.u8_(128);
-                            b.be16(@intCast(c));
-                        } else b.u8_(@intCast(c + 127));
-                        for (0..nch) |_| b.u8_(rnd.int(u8));
-                        left -= c;
-                    } else {
-                        const c = @min(left, 1 + rnd.uintLessThan(u32, 4));
-                        b.u8_(@intCast(c - 1));
-                        for (0..c * nch) |_| b.u8_(rnd.int(u8));
-                        left -= c;
-                    }
-                },
-            }
-        };
-        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/pic-k{d}-a{d}-{d}x{d}", .{ kind, @intFromBool(alpha), sz[0], sz[1] }), &b);
-    };
-
     // GIF: global and local tables, interlace, transparency, background
     for ([_]bool{ false, true }) |interlace| for ([_]bool{ false, true }) |local| for ([_]bool{ false, true }) |transparent| for (sizes) |sz| {
         var b: Builder = .{ .gpa = gpa };
@@ -1845,6 +1763,273 @@ fn synthImages(gpa: std.mem.Allocator, list: *std.ArrayList(File), rnd: std.Rand
         b.u8_(0x3B);
         add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/gif-i{d}-l{d}-t{d}-{d}x{d}", .{ @intFromBool(interlace), @intFromBool(local), @intFromBool(transparent), sz[0], sz[1] }), &b);
     };
+
+    // stb_image v2.32's new paths
+
+    // BMP v3 (56-byte) headers: bitfields with and without alpha, BI_RGB (masks ignored, no alpha)
+    const bmp_v3 = [_]BmpSpec{
+        .{ .bpp = 32, .hsz = 56, .compress = 3, .masks = .{ 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000 } },
+        .{ .bpp = 32, .hsz = 56, .compress = 3, .masks = .{ 0x00FF0000, 0x0000FF00, 0x000000FF, 0 } },
+        .{ .bpp = 32, .hsz = 56, .compress = 3, .masks = .{ 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000 } },
+        .{ .bpp = 32, .hsz = 56, .masks = .{ 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000 } },
+        .{ .bpp = 16, .hsz = 56, .compress = 3, .masks = .{ 0x7C00, 0x03E0, 0x001F, 0x8000 } },
+        .{ .bpp = 8, .hsz = 56 },
+    };
+    for (bmp_v3, 0..) |sp, idx| for (sizes) |sz| {
+        var b: Builder = .{ .gpa = gpa };
+        bmpFile(&b, rnd, sz[0], sz[1], sp.bpp, sp.hsz, sp.compress, sp.topdown, sp.masks);
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/bmp-v3-{d}-{d}bpp-{d}x{d}", .{ idx, sp.bpp, sz[0], sz[1] }), &b);
+    };
+
+    // TGA: right-to-left origin (horizontal flip), either vertical origin; zero sizes
+    for ([_]TgaSpec{
+        .{ .kind = 2, .bpp = 24, .desc = 0x10 },
+        .{ .kind = 2, .bpp = 32, .desc = 0x38 },
+        .{ .kind = 10, .bpp = 24, .desc = 0x30 },
+        .{ .kind = 1, .bpp = 8, .pal_bits = 24, .desc = 0x10 },
+        .{ .kind = 3, .bpp = 8, .desc = 0x30 },
+    }, 0..) |sp, idx| for (sizes) |sz| {
+        var b: Builder = .{ .gpa = gpa };
+        tgaFile(&b, rnd, sz[0], sz[1], sp.kind, sp.bpp, sp.pal_bits, sp.desc);
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/tga-flip-{d}-{d}x{d}", .{ idx, sz[0], sz[1] }), &b);
+    };
+    for ([_][2]u32{ .{ 0, 4 }, .{ 4, 0 } }) |sz| {
+        var b: Builder = .{ .gpa = gpa };
+        tgaFile(&b, rnd, sz[0], sz[1], 2, 24, 0, 0);
+        for (0..48) |_| b.u8_(rnd.int(u8));
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/tga-zero-{d}x{d}", .{ sz[0], sz[1] }), &b);
+    }
+
+    // PNM: ASCII P2/P3, values past maxv, comments between values
+    for ([_]u8{ '2', '3' }) |t| for ([_]u32{ 255, 100, 1, 65535, 1000 }) |maxv| for (sizes) |sz| {
+        var b: Builder = .{ .gpa = gpa };
+        var hdr: [64]u8 = undefined;
+        b.bytes(try std.fmt.bufPrint(&hdr, "P{c}\n# ascii\n{d} {d}\n{d}\n", .{ t, sz[0], sz[1], maxv }));
+        const n = sz[0] * sz[1] * @as(u32, if (t == '3') 3 else 1);
+        for (0..n) |i| {
+            const v = if (rnd.uintLessThan(u8, 8) == 0) maxv + rnd.uintLessThan(u32, 3) else rnd.uintLessThan(u32, maxv + 1);
+            b.bytes(try std.fmt.bufPrint(&hdr, "{d}", .{v}));
+            b.bytes(switch (i % 7) {
+                0 => "\n",
+                3 => " # c\n",
+                else => " ",
+            });
+        }
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/pnm-P{c}-{d}-{d}x{d}", .{ t, maxv, sz[0], sz[1] }), &b);
+    };
+    {
+        var b: Builder = .{ .gpa = gpa };
+        b.bytes("P5\n2 2\n0\n\x01\x02\x03\x04");
+        add(gpa, list, "synth/pnm-maxv0", &b);
+    }
+
+    // HDR: an RLE-sized image whose first row is flat (stb then reads every row flat),
+    // a scanline length that disagrees, and sizes that are not positive
+    for ([_][2]u32{ .{ 8, 3 }, .{ 20, 2 } }) |sz| {
+        var b: Builder = .{ .gpa = gpa };
+        var hdr: [96]u8 = undefined;
+        b.bytes(try std.fmt.bufPrint(&hdr, "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {d} +X {d}\n", .{ sz[1], sz[0] }));
+        for (0..sz[0] * sz[1]) |_| {
+            b.u8_(130 + rnd.uintLessThan(u8, 100));
+            b.u8_(rnd.int(u8));
+            b.u8_(rnd.int(u8));
+            b.u8_(if (rnd.uintLessThan(u8, 5) == 0) 0 else 110 + rnd.uintLessThan(u8, 40));
+        }
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/hdr-flat-{d}x{d}", .{ sz[0], sz[1] }), &b);
+    }
+    {
+        var b: Builder = .{ .gpa = gpa };
+        b.bytes("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 9\n\x02\x02\x00\x08");
+        for (0..64) |_| b.u8_(rnd.int(u8));
+        add(gpa, list, "synth/hdr-badlen", &b);
+    }
+    for ([_][]const u8{ "-Y 0 +X 4", "-Y 4 +X 0", "-Y -3 +X 4", "-Y 2 +X -1" }, 0..) |dims, idx| {
+        var b: Builder = .{ .gpa = gpa };
+        var hdr: [96]u8 = undefined;
+        b.bytes(try std.fmt.bufPrint(&hdr, "#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n{s}\n", .{dims}));
+        for (0..64) |_| b.u8_(rnd.int(u8));
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/hdr-size-{d}", .{idx}), &b);
+    }
+
+    // GIF: real LZW (dictionary codes, the self-reference case, a full dictionary), every
+    // minimum code size, a local table with a transparent index, no global table
+    for ([_]u8{ 2, 3, 5, 8 }) |cs| for ([_]bool{ false, true }) |local| for ([_]u32{ 0, 300 }) |clear_every| {
+        const w: u32 = if (cs == 8) 96 else 37;
+        const h: u32 = if (cs == 8) 64 else 23;
+        var b: Builder = .{ .gpa = gpa };
+        b.bytes("GIF89a");
+        b.le16(@intCast(w));
+        b.le16(@intCast(h));
+        const tbl: u8 = cs - 1; // 2 << tbl entries
+        b.u8_(if (local) 0x00 else 0x80 | tbl);
+        b.u8_(1); // background index
+        b.u8_(0);
+        if (!local) for (0..(@as(u32, 2) << @intCast(tbl)) * 3) |_| b.u8_(rnd.int(u8));
+        if (local) b.bytes(&.{ 0x21, 0xF9, 4, 0x01, 0, 0, 2, 0 });
+        b.u8_(0x2C);
+        b.le16(0);
+        b.le16(0);
+        b.le16(@intCast(w));
+        b.le16(@intCast(h));
+        b.u8_(if (local) 0x80 | tbl else 0);
+        if (local) for (0..(@as(u32, 2) << @intCast(tbl)) * 3) |_| b.u8_(rnd.int(u8));
+        const pixels = try gpa.alloc(u8, w * h);
+        defer gpa.free(pixels);
+        // runs, so the dictionary grows long strings (and KwKwK sequences)
+        var i: usize = 0;
+        while (i < pixels.len) {
+            const v = rnd.uintLessThan(u8, @as(u8, 1) << @intCast(@min(cs, 7)));
+            const run = @min(pixels.len - i, if (cs == 8) 1 + rnd.uintLessThan(usize, 3) else 1 + rnd.uintLessThan(usize, 12));
+            @memset(pixels[i..][0..run], v);
+            i += run;
+        }
+        gifLzw(&b, cs, pixels, clear_every);
+        b.u8_(0x3B);
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/gif-lzw-cs{d}-l{d}-c{d}", .{ cs, @intFromBool(local), clear_every }), &b);
+    };
+
+    // GIF: broken LZW streams and headers
+    const GifBad = struct { name: []const u8, cs: u8, codes: []const u16 };
+    const gif_bad = [_]GifBad{
+        .{ .name = "noclear", .cs = 2, .codes = &.{ 1, 2, 3, 5 } }, // no leading clear code
+        .{ .name = "past-avail", .cs = 2, .codes = &.{ 4, 1, 2, 7, 5 } }, // a code past the dictionary
+        .{ .name = "selfref-first", .cs = 2, .codes = &.{ 4, 6, 5 } }, // KwKwK with no previous code
+        .{ .name = "selfref", .cs = 2, .codes = &.{ 4, 1, 6, 7, 2, 5 } },
+        .{ .name = "no-eoi", .cs = 2, .codes = &.{ 4, 1, 2, 3, 0 } },
+        .{ .name = "cs13", .cs = 13, .codes = &.{} },
+    };
+    for (gif_bad) |gb| {
+        var b: Builder = .{ .gpa = gpa };
+        b.bytes("GIF87a");
+        b.le16(5);
+        b.le16(3);
+        b.u8_(0x81);
+        b.u8_(0);
+        b.u8_(0);
+        for (0..4 * 3) |_| b.u8_(rnd.int(u8));
+        b.u8_(0x2C);
+        b.le16(0);
+        b.le16(0);
+        b.le16(5);
+        b.le16(3);
+        b.u8_(0);
+        gifRawCodes(&b, gb.cs, gb.codes);
+        b.u8_(0x3B);
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/gif-bad-{s}", .{gb.name}), &b);
+    }
+    for ([_][2]u16{ .{ 0, 3 }, .{ 3, 0 } }) |sz| {
+        var b: Builder = .{ .gpa = gpa };
+        b.bytes("GIF89a");
+        b.le16(sz[0]);
+        b.le16(sz[1]);
+        b.bytes(&.{ 0, 0, 0, 0x3B });
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/gif-zero-{d}x{d}", .{ sz[0], sz[1] }), &b);
+    }
+}
+
+/// GIF sub-blocks of `data`, then the block terminator.
+fn gifBlocks(b: *Builder, data: []const u8) void {
+    var i: usize = 0;
+    while (i < data.len) {
+        const n = @min(255, data.len - i);
+        b.u8_(@intCast(n));
+        b.bytes(data[i..][0..n]);
+        i += n;
+    }
+    b.u8_(0);
+}
+
+/// LSB-first variable-width code packing, as GIF reads it.
+const GifBits = struct {
+    out: std.ArrayList(u8) = .empty,
+    acc: u64 = 0,
+    n: u6 = 0,
+
+    fn put(g: *GifBits, gpa: std.mem.Allocator, code: u32, size: u6) void {
+        g.acc |= @as(u64, code) << g.n;
+        g.n += size;
+        while (g.n >= 8) {
+            g.out.append(gpa, @truncate(g.acc)) catch @panic("oom");
+            g.acc >>= 8;
+            g.n -= 8;
+        }
+    }
+
+    fn finish(g: *GifBits, gpa: std.mem.Allocator) void {
+        if (g.n > 0) g.out.append(gpa, @truncate(g.acc)) catch @panic("oom");
+        g.acc = 0;
+        g.n = 0;
+    }
+};
+
+/// A real LZW encoding of `pixels` at minimum code size `cs`: dictionary
+/// codes, the self-reference (KwKwK) case, the code size growing to 12 and
+/// a full dictionary unless `clear_every` (codes) clears it first. The
+/// code-size schedule follows the decoder's (`stbi__process_gif_raster`),
+/// whose dictionary lags the encoder's by one entry.
+fn gifLzw(b: *Builder, cs: u8, pixels: []const u8, clear_every: u32) void {
+    const gpa = b.gpa;
+    b.u8_(cs);
+    const clear: u32 = @as(u32, 1) << @intCast(cs);
+    var bits: GifBits = .{};
+    defer bits.out.deinit(gpa);
+    var dict: std.AutoHashMapUnmanaged(u64, u32) = .empty;
+    defer dict.deinit(gpa);
+    var size: u6 = @intCast(cs + 1);
+    var next_code: u32 = clear + 2;
+    var dec_avail: u32 = clear + 2;
+    var emitted: u32 = 0; // codes since the last clear
+    var since_clear: u32 = 0;
+
+    bits.put(gpa, clear, size);
+    var prefix: u32 = pixels[0];
+    for (pixels[1..]) |px| {
+        const key = (@as(u64, prefix) << 8) | px;
+        if (dict.get(key)) |code| {
+            prefix = code;
+            continue;
+        }
+        bits.put(gpa, prefix, size);
+        if (emitted > 0 and dec_avail < 4096) {
+            dec_avail += 1;
+            if (dec_avail > (@as(u32, 1) << @intCast(size)) - 1 and dec_avail < 4096) size += 1;
+        }
+        emitted += 1;
+        since_clear += 1;
+        if (next_code < 4096) {
+            dict.put(gpa, key, next_code) catch @panic("oom");
+            next_code += 1;
+        }
+        prefix = px;
+        if (clear_every != 0 and since_clear >= clear_every) {
+            bits.put(gpa, clear, size);
+            dict.clearRetainingCapacity();
+            size = @intCast(cs + 1);
+            next_code = clear + 2;
+            dec_avail = clear + 2;
+            emitted = 0;
+            since_clear = 0;
+        }
+    }
+    bits.put(gpa, prefix, size);
+    if (emitted > 0 and dec_avail < 4096) {
+        dec_avail += 1;
+        if (dec_avail > (@as(u32, 1) << @intCast(size)) - 1 and dec_avail < 4096) size += 1;
+    }
+    bits.put(gpa, clear + 1, size);
+    bits.finish(gpa);
+    gifBlocks(b, bits.out.items);
+}
+
+/// `codes` at the minimum code size `cs` plus one, unchanged: for broken
+/// streams that never grow the dictionary far.
+fn gifRawCodes(b: *Builder, cs: u8, codes: []const u16) void {
+    b.u8_(cs);
+    var bits: GifBits = .{};
+    defer bits.out.deinit(b.gpa);
+    for (codes) |c| bits.put(b.gpa, c, @intCast(@min(cs + 1, 12)));
+    bits.finish(b.gpa);
+    gifBlocks(b, bits.out.items);
 }
 
 /// An LZW stream of literal codes at 8 bits, cleared often enough that the
@@ -2002,7 +2187,7 @@ fn bmpFile(b: *Builder, rnd: std.Random, w: u32, h: u32, bpp: u16, hsz: u32, com
         b.le32(2835);
         b.le32(0);
         b.le32(0);
-        if (hsz == 56) for (0..4) |_| b.le32(0);
+        if (hsz == 56) for (masks) |m| b.le32(m); // v3: the four masks, alpha included
         if (extra_masks != 0) {
             b.le32(masks[0]);
             b.le32(masks[1]);

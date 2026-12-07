@@ -8,8 +8,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/hrm-text.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_hrm_text`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/hrm-text.cpp` at v1.1.0
+//! (`171527522`): `llama_model_hrm_text`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` with
 //! `build_stack`.
 
@@ -19,7 +19,7 @@ const stdlib = @import("stdlib");
 
 const src = "models/hrm-text.cpp";
 
-/// Ports `llama_model_hrm_text`'s `load_arch_hparams` (models/hrm-text.cpp:6 @b1b770d90).
+/// Ports `llama_model_hrm_text`'s `load_arch_hparams` (models/hrm-text.cpp:8 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -35,13 +35,17 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     // flag is kept for the round trip.
     if (try meta.getKey(bool, .hrm_prefix_lm, false, exc)) |v| hp.hrm_prefix_lm = v;
 
-    llama.impl.assert(hp.n_hrm_layers_per_stack > 0, src, 17, "hparams.n_hrm_layers_per_stack > 0");
-    llama.impl.assert(hp.n_hrm_h_cycles > 0, src, 18, "hparams.n_hrm_h_cycles > 0");
-    llama.impl.assert(hp.n_hrm_l_cycles > 0, src, 19, "hparams.n_hrm_l_cycles > 0");
+    llama.impl.assert(hp.n_hrm_layers_per_stack > 0, src, 19, "hparams.n_hrm_layers_per_stack > 0");
+    llama.impl.assert(hp.n_hrm_h_cycles > 0, src, 20, "hparams.n_hrm_h_cycles > 0");
+    llama.impl.assert(hp.n_hrm_l_cycles > 0, src, 21, "hparams.n_hrm_l_cycles > 0");
 
-    // The GGUF block count is the expanded cache-slot count.
-    const n_slot: u32 = hp.n_hrm_layers_per_stack *% hp.n_hrm_h_cycles *% (hp.n_hrm_l_cycles +% 1);
-    llama.impl.assert(hp.nLayer() == n_slot, src, 23, "hparams.n_layer() == n_slot");
+    // The GGUF block count is the expanded cache-slot count. 64-bit: a
+    // 32-bit product can wrap and match n_layer(), then load_arch_tensors()
+    // indexes past model.layers.
+    const n_slot: u64 = @as(u64, hp.n_hrm_layers_per_stack) *% hp.n_hrm_h_cycles *% (hp.n_hrm_l_cycles +% 1);
+    if (hp.n_hrm_layers_per_stack >= hp.nLayer() or hp.n_hrm_h_cycles > llama.hparams.max_layers / 2 or hp.n_hrm_l_cycles >= llama.hparams.max_layers or n_slot != hp.nLayer()) {
+        return exc.throw(.runtime_error, "hrm: cache-slot count {d} (layers_per_stack {d}, h_cycles {d}, l_cycles {d}) does not match block_count {d}", .{ n_slot, hp.n_hrm_layers_per_stack, hp.n_hrm_h_cycles, hp.n_hrm_l_cycles, hp.nLayer() });
+    }
 
     self.type = switch (hp.n_embd) {
         1536 => .@"1b",
@@ -49,7 +53,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_hrm_text`'s `load_arch_tensors` (models/hrm-text.cpp:34 @b1b770d90).
+/// Ports `llama_model_hrm_text`'s `load_arch_tensors` (models/hrm-text.cpp:43 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -112,13 +116,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_hrm_text`'s `build_arch_graph` (models/hrm-text.cpp:88 @b1b770d90).
+/// Ports `llama_model_hrm_text`'s `build_arch_graph` (models/hrm-text.cpp:97 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports `llama_model_hrm_text::graph`'s `build_stack` (models/hrm-text.cpp:93
-/// @b1b770d90): one stack invocation, `lps` pre-norm decoder layers in the
+/// Ports `llama_model_hrm_text::graph`'s `build_stack` (models/hrm-text.cpp:102
+/// @171527522): one stack invocation, `lps` pre-norm decoder layers in the
 /// cache slots from `slot_base`, then the parameterless final norm.
 fn buildStack(model: *const llama.model.Model, b: *const llama.graph.Builder, inp_attn: *llama.graph.InpAttnKv, inp_pos: *llama.impl.llama_c.ggml_tensor, cur_: *llama.impl.llama_c.ggml_tensor, slot_base: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -190,7 +194,7 @@ fn buildStack(model: *const llama.model.Model, b: *const llama.graph.Builder, in
 }
 
 /// Ports the constructor of `llama_model_hrm_text`'s `graph`
-/// (models/hrm-text.cpp:166 @b1b770d90).
+/// (models/hrm-text.cpp:175 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = &model.hparams;
@@ -236,6 +240,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_hrm_text`'s `graph_nodes_per_tensor` (src/models/models.h:2205
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 64.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 64;
 }
 
 // -----------------------------------------------------------------------------

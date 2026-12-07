@@ -3,8 +3,8 @@
 //!
 //! **Not a port.** Upstream gives each architecture a class deriving from
 //! `llama_model_base` and overriding three virtuals -- `load_arch_hparams`,
-//! `load_arch_tensors` and `build_arch_graph` (llama-model.h:1014, 1015, 1016
-//! @b1b770d90) -- and `llama_model_mapping` (llama-model.cpp:43 @b1b770d90) picks the
+//! `load_arch_tensors` and `build_arch_graph` (llama-model.h:1111, 1112, 1113
+//! @171527522) -- and `llama_model_mapping` (llama-model.cpp:44 @171527522) picks the
 //! class. Here a class is a file exporting those three functions, and
 //! `dispatch.zig`'s `forArch` is the mapping. An architecture with no entry is one the port
 //! has not reached: loading it stops at `error.Unported`, which
@@ -45,9 +45,13 @@ pub const deepseek4 = @import("deepseek4.zig");
 pub const deepseek41 = @import("deepseek41.zig");
 pub const delta_net = @import("delta_net.zig");
 pub const dflash = @import("dflash.zig");
+pub const dflash2 = @import("dflash2.zig");
+pub const dispatch = @import("dispatch.zig");
+pub const domyn_edge = @import("domyn_edge.zig");
 pub const dots1 = @import("dots1.zig");
 pub const dots3note = @import("dots3note.zig");
 pub const dream = @import("dream.zig");
+pub const dspark = @import("dspark.zig");
 pub const eagle3 = @import("eagle3.zig");
 pub const ernie4_5 = @import("ernie4_5.zig");
 pub const ernie4_5_moe = @import("ernie4_5_moe.zig");
@@ -85,6 +89,9 @@ pub const hunyuan_moe = @import("hunyuan_moe.zig");
 pub const hunyuan_vl = @import("hunyuan_vl.zig");
 pub const hy_v3 = @import("hy_v3.zig");
 pub const hy_v4 = @import("hy_v4.zig");
+pub const hy_v4_flash = @import("hy_v4_flash.zig");
+pub const inkling2 = @import("inkling2.zig");
+pub const inkling2_loop = @import("inkling2_loop.zig");
 pub const internlm2 = @import("internlm2.zig");
 pub const jais = @import("jais.zig");
 pub const jais2 = @import("jais2.zig");
@@ -95,12 +102,14 @@ pub const k2_horizon = @import("k2_horizon.zig");
 pub const kimi_k3 = @import("kimi_k3.zig");
 pub const kimi_k31 = @import("kimi_k31.zig");
 pub const kimi_linear = @import("kimi_linear.zig");
+pub const kokoro = @import("kokoro.zig");
 pub const kolibri1 = @import("kolibri1.zig");
 pub const laguna = @import("laguna.zig");
 pub const lfm2 = @import("lfm2.zig");
 pub const lfm2moe = @import("lfm2moe.zig");
 pub const lfm3 = @import("lfm3.zig");
 pub const lfm_base = @import("lfm_base.zig");
+pub const lilicorr = @import("lilicorr.zig");
 pub const limite = @import("limite.zig");
 pub const llada = @import("llada.zig");
 pub const llada_moe = @import("llada_moe.zig");
@@ -113,17 +122,18 @@ pub const mamba2 = @import("mamba2.zig");
 pub const mamba_base = @import("mamba_base.zig");
 pub const maple = @import("maple.zig");
 pub const mellum = @import("mellum.zig");
+pub const metis16 = @import("metis16.zig");
 pub const mimo2 = @import("mimo2.zig");
 pub const minicpm = @import("minicpm.zig");
 pub const minicpm3 = @import("minicpm3.zig");
 pub const minimax_01 = @import("minimax_01.zig");
 pub const minimax_m2 = @import("minimax_m2.zig");
 pub const minimax_m3 = @import("minimax_m3.zig");
-pub const metis16 = @import("metis16.zig");
 pub const mistral3 = @import("mistral3.zig");
 pub const mistral4 = @import("mistral4.zig");
 pub const mistral_large4 = @import("mistral_large4.zig");
 pub const modern_bert = @import("modern_bert.zig");
+pub const moshi = @import("moshi.zig");
 pub const mpt = @import("mpt.zig");
 pub const muse_glimmer = @import("muse_glimmer.zig");
 pub const muse_spark = @import("muse_spark.zig");
@@ -162,6 +172,7 @@ pub const qwen3next = @import("qwen3next.zig");
 pub const qwen3vl = @import("qwen3vl.zig");
 pub const qwen3vlmoe = @import("qwen3vlmoe.zig");
 pub const qwen4exp = @import("qwen4exp.zig");
+pub const raon1_mini = @import("raon1_mini.zig");
 pub const refact = @import("refact.zig");
 pub const ricursive = @import("ricursive.zig");
 pub const rnd1 = @import("rnd1.zig");
@@ -182,11 +193,13 @@ pub const step35 = @import("step35.zig");
 pub const t5 = @import("t5.zig");
 pub const t5encoder = @import("t5encoder.zig");
 pub const talkie = @import("talkie.zig");
+pub const tiny_voca = @import("tiny_voca.zig");
 pub const vllm_decision2 = @import("vllm_decision2.zig");
 pub const wavtokenizer_dec = @import("wavtokenizer_dec.zig");
 pub const xing4_0 = @import("xing4_0.zig");
 pub const xverse = @import("xverse.zig");
-pub const dispatch = @import("dispatch.zig");
+pub const zaya1 = @import("zaya1.zig");
+pub const zonos3 = @import("zonos3.zig");
 
 // -----------------------------------------------------------------------------
 // Unit Tests

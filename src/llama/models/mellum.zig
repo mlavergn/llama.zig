@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/mellum.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/mellum.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_mellum`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph<iswa>` and `graph_mtp<iswa>`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_mellum`'s `load_arch_hparams` (models/mellum.cpp:3 @b1b770d90).
+/// Ports `llama_model_mellum`'s `load_arch_hparams` (models/mellum.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -48,7 +48,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// One decoder block's tensors, the constructor's `load_block` lambda
-/// (models/mellum.cpp:52 @b1b770d90).
+/// (models/mellum.cpp:52 @171527522).
 fn loadBlock(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i32, flags: u32, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const layer = &self.layers[@intCast(i)];
@@ -72,7 +72,7 @@ fn loadBlock(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i3
     layer.ffn_up_exps = try self.createTensor(.{ .tensor = .ffn_up_exps, .suffix = "weight", .bid = i }, &.{ l.n_embd, n_ff_exp, l.n_expert }, flags, exc);
 }
 
-/// Ports `llama_model_mellum`'s `load_arch_tensors` (models/mellum.cpp:32 @b1b770d90).
+/// Ports `llama_model_mellum`'s `load_arch_tensors` (models/mellum.cpp:32 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
 
@@ -114,7 +114,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_mellum`'s `get_rope_params` (models/mellum.cpp:91
-/// @b1b770d90): the sliding-window layers take plain RoPE, without YaRN.
+/// @171527522): the sliding-window layers take plain RoPE, without YaRN.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -135,7 +135,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_mellum`'s `build_arch_graph` (models/mellum.cpp:104 @b1b770d90).
+/// Ports `llama_model_mellum`'s `build_arch_graph` (models/mellum.cpp:104 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     const iswa = @as(llama.hparams.SwaType, @fromBackingInt(@intCast(model.hparams.swa_type))) == .standard;
 
@@ -153,7 +153,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_mellum`'s `graph<iswa>`
-/// (models/mellum.cpp:121 @b1b770d90).
+/// (models/mellum.cpp:121 @171527522).
 fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -225,9 +225,6 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
             .norm_w = hp.expert_weights_norm,
             .w_scale = hp.expert_weights_scale,
             .gating_op = @fromBackingInt(@intCast(hp.expert_gating_func)),
-            .up_exps_s = layer.ffn_up_exps_s,
-            .gate_exps_s = layer.ffn_gate_exps_s,
-            .down_exps_s = layer.ffn_down_exps_s,
         }, il);
         b.cb(moe_out, "ffn_moe_out", il);
         cur = moe_out;
@@ -264,26 +261,26 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
 }
 
 /// Ports the constructor of `llama_model_mellum`'s `graph_mtp<iswa>`
-/// (models/mellum.cpp:244 @b1b770d90): the NextN draft head.
+/// (models/mellum.cpp:240 @171527522): the NextN draft head.
 fn buildGraphMtp(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
-    llama.impl.assert(hp.n_layer_nextn == 1, "models/mellum.cpp", 245, "hparams.n_layer_nextn == 1 && \"MELLUM MTP currently only supports a single MTP block\"");
+    llama.impl.assert(hp.n_layer_nextn == 1, "models/mellum.cpp", 241, "hparams.n_layer_nextn == 1 && \"MELLUM MTP currently only supports a single MTP block\"");
 
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/mellum.cpp", 249, "n_embd_head == hparams.n_embd_head_k()");
-    llama.impl.assert(n_embd_head == b.n_rot, "models/mellum.cpp", 250, "n_embd_head == n_rot");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/mellum.cpp", 245, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == b.n_rot, "models/mellum.cpp", 246, "n_embd_head == n_rot");
 
     const il: c_int = @intCast(hp.nLayer());
     const layer = &model.layers[@intCast(il)];
 
-    llama.impl.assert(layer.nextn.eh_proj != null, "models/mellum.cpp", 255, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
-    llama.impl.assert(layer.nextn.enorm != null, "models/mellum.cpp", 256, "layer.nextn.enorm && \"MTP block missing nextn.enorm\"");
-    llama.impl.assert(layer.nextn.hnorm != null, "models/mellum.cpp", 257, "layer.nextn.hnorm && \"MTP block missing nextn.hnorm\"");
-    llama.impl.assert(layer.nextn.shared_head_norm != null, "models/mellum.cpp", 258, "layer.nextn.shared_head_norm && \"MTP block missing nextn.shared_head_norm\"");
+    llama.impl.assert(layer.nextn.eh_proj != null, "models/mellum.cpp", 251, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
+    llama.impl.assert(layer.nextn.enorm != null, "models/mellum.cpp", 252, "layer.nextn.enorm && \"MTP block missing nextn.enorm\"");
+    llama.impl.assert(layer.nextn.hnorm != null, "models/mellum.cpp", 253, "layer.nextn.hnorm && \"MTP block missing nextn.hnorm\"");
+    llama.impl.assert(layer.nextn.shared_head_norm != null, "models/mellum.cpp", 254, "layer.nextn.shared_head_norm && \"MTP block missing nextn.shared_head_norm\"");
 
-    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/mellum.cpp", 261, "out of memory");
+    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/mellum.cpp", 257, "out of memory");
     inp.* = .{ .n_embd = hp.nEmbdInp(), .n_embd_state = hp.n_embd };
     inp.tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
     llama.impl.llama_c.ggml_set_input(inp.tokens);
@@ -291,7 +288,7 @@ fn buildGraphMtp(comptime iswa: bool, model: *const llama.model.Model, b: *const
     llama.impl.llama_c.ggml_set_input(inp.embd);
     inp.h = b.buildInpEmbdState(inp, hp.n_embd);
 
-    b.ubatch.assertEmbdOrToken("models/mellum.cpp", 274);
+    b.ubatch.assertEmbdOrToken("models/mellum.cpp", 270);
     const tok_embd: *llama.impl.llama_c.ggml_tensor = if (b.ubatch.token != null) llama.impl.llama_c.ggml_get_rows(ctx, model.tok_embd, inp.tokens) else inp.embd.?;
     b.cb(tok_embd, "mtp_tok_embd", il);
 
@@ -362,9 +359,6 @@ fn buildGraphMtp(comptime iswa: bool, model: *const llama.model.Model, b: *const
         .norm_w = hp.expert_weights_norm,
         .w_scale = hp.expert_weights_scale,
         .gating_op = @fromBackingInt(@intCast(hp.expert_gating_func)),
-        .up_exps_s = layer.ffn_up_exps_s,
-        .gate_exps_s = layer.ffn_gate_exps_s,
-        .down_exps_s = layer.ffn_down_exps_s,
     }, il);
     b.cb(cur, "mtp_ffn_moe_out", il);
 

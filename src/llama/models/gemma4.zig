@@ -7,16 +7,16 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/gemma4.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/gemma4.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_gemma4`'s `load_arch_hparams`, `load_arch_tensors` and
-//! `build_arch_graph`, its `graph` and the graph's helpers, and
-//! `llm_graph_input_gemma4_ple`.
+//! `build_arch_graph`, its `graph` and the graph's helpers,
+//! `llm_graph_input_gemma4_prune` and `llm_graph_input_gemma4_ple`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_gemma4`'s `load_arch_hparams` (models/gemma4.cpp:4 @b1b770d90).
+/// Ports `llama_model_gemma4`'s `load_arch_hparams` (models/gemma4.cpp:4 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -64,7 +64,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_gemma4`'s `load_arch_tensors` (models/gemma4.cpp:43 @b1b770d90).
+/// Ports `llama_model_gemma4`'s `load_arch_tensors` (models/gemma4.cpp:43 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -178,20 +178,20 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_gemma4`'s `build_arch_graph` (models/gemma4.cpp:150 @b1b770d90).
+/// Ports `llama_model_gemma4`'s `build_arch_graph` (models/gemma4.cpp:150 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     const g: Graph = .{ .model = model, .b = b, .n_embd_per_layer = b.hparams.n_embd_per_layer };
     g.build();
 }
 
-/// Ports `gemma4_view_2d_slice` (models/gemma4.cpp:155 @b1b770d90): the 2D
+/// Ports `gemma4_view_2d_slice` (models/gemma4.cpp:155 @171527522): the 2D
 /// slice of a 3D tensor at `idx` along its third dimension.
 fn view2dSlice(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor, idx: c_int) *llama.impl.llama_c.ggml_tensor {
     llama.impl.assert(idx < @as(c_int, @intCast(x.ne[2])), "models/gemma4.cpp", 156, "idx < (int) x->ne[2]");
     return llama.impl.llama_c.ggml_view_2d(ctx, x, x.ne[0], x.ne[1], x.nb[1], @as(usize, @intCast(idx)) * x.nb[2]);
 }
 
-/// Ports `llm_graph_input_gemma4_ple` (models/gemma4.cpp:467 @b1b770d90):
+/// Ports `llm_graph_input_gemma4_ple` (models/gemma4.cpp:512 @171527522):
 /// the per-layer embeddings' token ids, which also prefetch the rows they
 /// select when the per-layer table may be prefetched.
 const InpPle = struct {
@@ -203,7 +203,7 @@ const InpPle = struct {
     model: *const llama.model.Model,
 
     /// Ports `llm_graph_input_gemma4_ple`'s `set_input`
-    /// (models/gemma4.cpp:471 @b1b770d90).
+    /// (models/gemma4.cpp:516 @171527522).
     pub fn setInput(self: *InpPle, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const ple = self.model.per_layer_tok_embd.?;
@@ -226,7 +226,7 @@ const InpPle = struct {
     }
 
     /// Ports `llm_graph_input_gemma4_ple`'s `can_reuse`
-    /// (models/gemma4.cpp:491 @b1b770d90).
+    /// (models/gemma4.cpp:536 @171527522).
     pub fn canReuse(self: *InpPle, params: *const llama.graph.Params) bool {
         if (params.ubatch.token != null) {
             const t = self.tokens orelse return false;
@@ -236,14 +236,146 @@ const InpPle = struct {
     }
 };
 
-/// Ports `llama_model_gemma4`'s `graph` (src/models/models.h:892 @b1b770d90).
+fn oom() noreturn {
+    llama.impl.abort("models/gemma4.cpp", 0, "out of memory");
+}
+
+/// Ports `llm_graph_input_gemma4_prune` (models/gemma4.cpp:160 @171527522):
+/// the rows the KV-shared layers keep, per mask slice the slice's output
+/// tokens padded to the most outputs any slice has, and the masks of just
+/// those rows, gathered on the host from the full masks.
+const InpPrune = struct {
+    n_slices: i64,
+    n_slice_tokens: i64,
+    n_slice_outputs: i64,
+
+    /// The full masks the rows are gathered from, filled by the attention
+    /// input before this one.
+    full_mask: ?*llama.impl.llama_c.ggml_tensor = null,
+    full_mask_swa: ?*llama.impl.llama_c.ggml_tensor = null,
+    /// `[n_kv, n_slice_outputs, 1, n_slices]`.
+    out_mask: ?*llama.impl.llama_c.ggml_tensor = null,
+    out_mask_swa: ?*llama.impl.llama_c.ggml_tensor = null,
+    /// I32 `[n_slices * n_slice_outputs]`, the rows taken.
+    inp_prune_ids: ?*llama.impl.llama_c.ggml_tensor = null,
+    /// I32 `[n_outputs]`, the taken rows that are real outputs.
+    inp_prune_keep: ?*llama.impl.llama_c.ggml_tensor = null,
+
+    /// Ports `llm_graph_input_gemma4_prune`'s `set_input`
+    /// (models/gemma4.cpp:607 @171527522).
+    pub fn setInput(self: *InpPrune, ubatch_: ?*const llama.batch.Ubatch) void {
+        const ubatch = ubatch_.?;
+        const n_slices: usize = @intCast(self.n_slices);
+        const n_slice_tokens: i32 = @intCast(self.n_slice_tokens);
+        const n_slice_outputs: i32 = @intCast(self.n_slice_outputs);
+
+        var take: std.ArrayList(i32) = .empty;
+        defer take.deinit(std.heap.c_allocator);
+        var keep: std.ArrayList(i32) = .empty;
+        defer keep.deinit(std.heap.c_allocator);
+
+        var s: i32 = 0;
+        while (s < n_slices) : (s += 1) {
+            const first = take.items.len;
+            var t: i32 = 0;
+            while (t < n_slice_tokens) : (t += 1) {
+                const i = s * n_slice_tokens + t;
+                if (ubatch.output[@intCast(i)] != 0) {
+                    take.append(std.heap.c_allocator, i) catch oom();
+                }
+            }
+            const n_ids: i32 = @intCast(take.items.len - first);
+
+            var j: i32 = 0;
+            while (j < n_ids) : (j += 1) {
+                keep.append(std.heap.c_allocator, s * n_slice_outputs + j) catch oom();
+            }
+
+            const dummy: i32 = if (n_ids == 0) s * n_slice_tokens else take.items[take.items.len - 1];
+            take.appendNTimes(std.heap.c_allocator, dummy, @intCast(n_slice_outputs - n_ids)) catch oom();
+        }
+
+        const prune_ids = self.inp_prune_ids.?;
+        llama.impl.assert(take.items.len == @as(usize, @intCast(prune_ids.ne[0])), "models/gemma4.cpp", 632, "take.size() == size_t(inp_prune_ids->ne[0])");
+        if (take.items.len != 0) {
+            llama.impl.llama_c.ggml_backend_tensor_set(prune_ids, take.items.ptr, 0, take.items.len * @sizeOf(i32));
+        }
+
+        copyMask(take.items, self.full_mask.?, self.out_mask.?);
+        copyMask(take.items, self.full_mask_swa.?, self.out_mask_swa.?);
+
+        if (keep.items.len != 0) {
+            llama.impl.llama_c.ggml_backend_tensor_set(self.inp_prune_keep, keep.items.ptr, 0, keep.items.len * @sizeOf(i32));
+        }
+    }
+
+    /// The `copy_mask` lambda of `set_input`: the rows `take` of `full`
+    /// into `out`.
+    fn copyMask(take: []const i32, full: *const llama.impl.llama_c.ggml_tensor, out: *llama.impl.llama_c.ggml_tensor) void {
+        if (take.len == 0 or out.buffer == null) {
+            return;
+        }
+
+        llama.impl.assert(full.buffer != null and llama.impl.llama_c.ggml_backend_buffer_is_host(full.buffer), "models/gemma4.cpp", 643, "full->buffer && ggml_backend_buffer_is_host(full->buffer)");
+        const row_bytes: usize = @as(usize, @intCast(full.ne[0])) * llama.impl.llama_c.ggml_element_size(full);
+        const src: [*]const u8 = @ptrCast(full.data.?);
+        const packed_ = std.heap.c_allocator.alloc(u8, take.len * row_bytes) catch oom();
+        defer std.heap.c_allocator.free(packed_);
+
+        for (take, 0..) |row, j| {
+            @memcpy(packed_[j * row_bytes ..][0..row_bytes], src[@as(usize, @intCast(row)) * row_bytes ..][0..row_bytes]);
+        }
+
+        llama.impl.llama_c.ggml_backend_tensor_set(out, packed_.ptr, 0, packed_.len);
+    }
+
+    /// Ports `llm_graph_input_gemma4_prune`'s `can_reuse`
+    /// (models/gemma4.cpp:667 @171527522).
+    pub fn canReuse(self: *InpPrune, params: *const llama.graph.Params) bool {
+        const ubatch = &params.ubatch;
+
+        if (@as(i64, ubatch.n_tokens) != self.n_slices * self.n_slice_tokens or ubatch.output == null) {
+            return false;
+        }
+
+        return maxOutputsPerSlice(ubatch, self.n_slices, self.n_slice_tokens) == self.n_slice_outputs;
+    }
+
+    /// Ports `llm_graph_input_gemma4_prune`'s `max_outputs_per_slice`
+    /// (models/gemma4.cpp:677 @171527522).
+    ///
+    /// Parameters:
+    /// - `ubatch`: the ubatch whose output flags are counted.
+    /// - `n_slices`, `n_slice_tokens`: the mask's slices and tokens per slice.
+    ///
+    /// Return: the most output tokens any slice holds.
+    pub fn maxOutputsPerSlice(ubatch: *const llama.batch.Ubatch, n_slices: i64, n_slice_tokens: i64) i64 {
+        var res: i64 = 0;
+
+        var s: i32 = 0;
+        while (s < n_slices) : (s += 1) {
+            var m: i64 = 0;
+            var t: i32 = 0;
+            while (t < n_slice_tokens) : (t += 1) {
+                const i = s * @as(i32, @intCast(n_slice_tokens)) + t;
+                if (ubatch.output[@intCast(i)] != 0) {
+                    m += 1;
+                }
+            }
+            res = @max(res, m);
+        }
+        return res;
+    }
+};
+
+/// Ports `llama_model_gemma4`'s `graph` (src/models/models.h:995 @171527522).
 const Graph = struct {
     model: *const llama.model.Model,
     b: *const llama.graph.Builder,
     n_embd_per_layer: i64,
 
     /// Ports the constructor of `llama_model_gemma4`'s `graph`
-    /// (models/gemma4.cpp:160 @b1b770d90).
+    /// (models/gemma4.cpp:183 @171527522).
     fn build(self: *const Graph) void {
         const model = self.model;
         const b = self.b;
@@ -271,10 +403,7 @@ const Graph = struct {
 
         var inp_attn = b.buildAttnInpKvIswa();
 
-        const inp_attn_full = inp_attn.*;
         var inp_attn_prune = inp_attn.*;
-
-        const inp_out_ids = b.buildInpOutIds();
 
         if (inp_per_layer) |ipl_| {
             // per_layer_input_scale (1/sqrt(2)) from project_per_layer_inputs
@@ -288,11 +417,13 @@ const Graph = struct {
             inp_per_layer = self.projectPerLayerInputs(inpL, ipl);
         }
 
+        const needs_unmasked_nextn = cp.embeddings_nextn and !cp.embeddings_nextn_masked;
+
         // KV-shared layers do not write to the KV cache, so the non-output
         // token rows are pruned before the first KV-shared layer.
-        var prune_shared = b.cropBeforeNextn(inp_out_ids) and
+        var prune_shared = !needs_unmasked_nextn and
             hp.n_layer_kv_from_start > 0 and hp.n_layer_kv_from_start < b.n_layer and
-            !cp.embeddings and cp.n_seq_max == 1;
+            !cp.embeddings;
         {
             var jl: i64 = hp.n_layer_kv_from_start;
             while (prune_shared and jl <= b.n_layer) : (jl += 1) {
@@ -303,32 +434,53 @@ const Graph = struct {
 
         var n_rows: i64 = n_tokens;
 
+        var inp_prune_ids: ?*llama.impl.llama_c.ggml_tensor = null;
+        var inp_prune_keep: ?*llama.impl.llama_c.ggml_tensor = null;
+        const inp_out_ids: ?*llama.impl.llama_c.ggml_tensor = if (prune_shared) null else b.buildInpOutIds();
+
         var il: c_int = 0;
         while (il < b.n_layer) : (il += 1) {
             if (prune_shared and il == hp.n_layer_kv_from_start) {
-                inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
-                inp_pos = llama.impl.llama_c.ggml_reshape_1d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, llama.impl.llama_c.ggml_reshape_2d(ctx, inp_pos, 1, n_tokens), inp_out_ids), b.n_outputs);
+                const full: *llama.impl.llama_c.ggml_tensor = inp_attn.self_attn_mask.raw.?;
+                const full_swa: *llama.impl.llama_c.ggml_tensor = inp_attn.self_attn_mask_swa.raw.?;
 
-                // Upstream's TODO: instead of get_rows here, extend llm_attn_mask
-                // with an `out` mask built in set_input holding just the pruned
-                // output cells, which would allow pruning with more than one
-                // sequence, with unified and split KV caches alike
-                // (ref: https://github.com/ggml-org/llama.cpp/pull/31356#discussion_r4455286628).
-                inp_attn_prune.self_attn_mask.raw = llama.impl.llama_c.ggml_get_rows(ctx, inp_attn_full.self_attn_mask.raw, inp_out_ids);
-                inp_attn_prune.self_attn_mask_swa.raw = llama.impl.llama_c.ggml_get_rows(ctx, inp_attn_full.self_attn_mask_swa.raw, inp_out_ids);
+                const n_slices = full.ne[3];
+                const n_slice_tokens = full.ne[1];
+                const n_slice_outputs = InpPrune.maxOutputsPerSlice(b.ubatch, n_slices, n_slice_tokens);
 
-                inp_attn_prune.self_attn_mask.raw = llama.impl.llama_c.ggml_cast(ctx, inp_attn_prune.self_attn_mask.raw, llama.impl.llama_c.GGML_TYPE_F16);
-                inp_attn_prune.self_attn_mask_swa.raw = llama.impl.llama_c.ggml_cast(ctx, inp_attn_prune.self_attn_mask_swa.raw, llama.impl.llama_c.GGML_TYPE_F16);
+                n_rows = n_slices * n_slice_outputs;
 
-                n_rows = b.n_outputs;
+                const prune_input = std.heap.c_allocator.create(InpPrune) catch oom();
+                prune_input.* = .{ .n_slices = n_slices, .n_slice_tokens = n_slice_tokens, .n_slice_outputs = n_slice_outputs };
+                prune_input.full_mask = full;
+                prune_input.full_mask_swa = full_swa;
+                prune_input.out_mask = llama.impl.llama_c.ggml_new_tensor_4d(ctx, full.type, full.ne[0], n_slice_outputs, 1, n_slices);
+                prune_input.out_mask_swa = llama.impl.llama_c.ggml_new_tensor_4d(ctx, full_swa.type, full_swa.ne[0], n_slice_outputs, 1, n_slices);
+                prune_input.inp_prune_ids = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, n_rows);
+                prune_input.inp_prune_keep = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_outputs);
 
+                llama.impl.llama_c.ggml_set_input(prune_input.out_mask);
+                llama.impl.llama_c.ggml_set_input(prune_input.out_mask_swa);
+                llama.impl.llama_c.ggml_set_input(prune_input.inp_prune_ids);
+                llama.impl.llama_c.ggml_set_input(prune_input.inp_prune_keep);
+
+                inp_prune_ids = prune_input.inp_prune_ids;
+                inp_prune_keep = prune_input.inp_prune_keep;
+
+                inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_prune_ids);
+                inp_pos = llama.impl.llama_c.ggml_reshape_1d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, llama.impl.llama_c.ggml_reshape_2d(ctx, inp_pos, 1, n_tokens), inp_prune_ids), n_rows);
+
+                inp_attn_prune.self_attn_mask.raw = prune_input.out_mask;
+                inp_attn_prune.self_attn_mask_swa.raw = prune_input.out_mask_swa;
                 inp_attn = &inp_attn_prune;
+
+                _ = b.res.addInput(InpPrune, prune_input);
             }
 
             const layer = &model.layers[@intCast(il)];
             const ilu: u32 = @intCast(il);
             const n_embd_head: i64 = hp.nEmbdHeadK(ilu);
-            llama.impl.assert(n_embd_head == hp.nEmbdHeadV(ilu), "models/gemma4.cpp", 231, "n_embd_head == hparams.n_embd_head_v(il)");
+            llama.impl.assert(n_embd_head == hp.nEmbdHeadV(ilu), "models/gemma4.cpp", 274, "n_embd_head == hparams.n_embd_head_v(il)");
 
             const n_head: i64 = hp.nHead(ilu);
             const n_head_kv: i64 = hp.nHeadKv(ilu);
@@ -450,9 +602,6 @@ const Graph = struct {
                     .gating_op = .softmax,
                     .probs_in = logits,
                     .gate_up_exps = layer.ffn_gate_up_exps,
-                    .up_exps_s = layer.ffn_up_exps_s,
-                    .gate_exps_s = layer.ffn_gate_exps_s,
-                    .down_exps_s = layer.ffn_down_exps_s,
                 }, il);
                 cur_moe = b.buildNorm(cur_moe, layer.ffn_post_norm_2, null, .rms, il);
                 b.cb(cur_moe, "ffn_moe", il);
@@ -482,7 +631,9 @@ const Graph = struct {
 
                 var inp_this_layer = view2dSlice(ctx, ipl, il); // [n_embd_per_layer, n_tokens]
 
-                if ((prune_shared and !hp.hasKv(ilu)) or (il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids))) {
+                if (prune_shared and !hp.hasKv(ilu)) {
+                    inp_this_layer = llama.impl.llama_c.ggml_get_rows(ctx, inp_this_layer, inp_prune_ids);
+                } else if (il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids)) {
                     inp_this_layer = llama.impl.llama_c.ggml_get_rows(ctx, inp_this_layer, inp_out_ids);
                 }
 
@@ -508,6 +659,9 @@ const Graph = struct {
             inpL = cur;
         }
         var cur = inpL;
+        if (prune_shared) {
+            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_prune_keep);
+        }
 
         cur = b.buildNorm(cur, model.output_norm, null, .rms, -1);
 
@@ -540,7 +694,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma4`'s `graph`'s `build_inp_per_layer`
-    /// (models/gemma4.cpp:503 @b1b770d90): equivalent to the Python code's
+    /// (models/gemma4.cpp:548 @171527522): equivalent to the Python code's
     /// `get_per_layer_inputs()`. In a mixed ubatch the embedding rows carry
     /// token id 0, the padding row the multimodal path below reads.
     ///
@@ -551,7 +705,7 @@ const Graph = struct {
         const ctx = b.ctx0;
         const model = self.model;
 
-        const inp = std.heap.c_allocator.create(InpPle) catch llama.impl.abort("models/gemma4.cpp", 504, "out of memory");
+        const inp = std.heap.c_allocator.create(InpPle) catch llama.impl.abort("models/gemma4.cpp", 549, "out of memory");
         inp.* = .{ .model = model };
 
         var inp_per_layer: *llama.impl.llama_c.ggml_tensor = undefined;
@@ -584,7 +738,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma4`'s `graph`'s `project_per_layer_inputs`
-    /// (models/gemma4.cpp:537 @b1b770d90): equivalent to the Python code's
+    /// (models/gemma4.cpp:582 @171527522): equivalent to the Python code's
     /// `project_per_layer_inputs()`, the per-layer inputs with `n_layer` as
     /// the last dimension, from `inp_batch` `[n_embd, n_tokens]` and
     /// `build_inp_per_layer`'s `[n_embd_per_layer, n_layer, n_tokens]`.

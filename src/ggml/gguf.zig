@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/gguf.cpp` (v1.0.0, `b1b770d90`), 1,755
+//! Ported from `llama.cpp/ggml/src/gguf.cpp` (v1.1.0, `171527522`), 1,755
 //! lines of C++. Each declaration below names the C++ it replaces and the line
 //! it began at. This file exports the same C symbols with the same signatures,
 //! so the C++ that calls into it links unchanged.
@@ -35,8 +35,8 @@
 //!
 //! Every `throw` in the C++ is caught inside the C++. On a short `fputc` or
 //! `fwrite` the file writer raises `std::runtime_error` from either of its two
-//! overrides, `write` and `write` (gguf.cpp:1621, 1630 @b1b770d90), and
-//! `gguf_write_to_file_ptr` (gguf.cpp:1714 @b1b770d90) catches it, turning it
+//! overrides, `write` and `write` (gguf.cpp:1608, 1617 @171527522), and
+//! `gguf_write_to_file_ptr` (gguf.cpp:1701 @171527522) catches it, turning it
 //! into `false` plus a log line. Three more sites catch `std::length_error` and
 //! `std::bad_alloc` around vector growth while reading a malformed file.
 //! None of that crosses the translation-unit boundary, so the port needs no
@@ -52,20 +52,20 @@
 //! # Deliberate differences
 //!
 //! - **`gguf_tensor_info.t` is zero-initialised.** The C++ declares its
-//!   `gguf_tensor_info` without an initialiser (gguf.cpp:643 @b1b770d90) and
+//!   `gguf_tensor_info` without an initialiser (gguf.cpp:625 @171527522) and
 //!   fills in only `name`, `ne`, `nb`, `type` and `offset`, leaving `op`,
 //!   `src`, `buffer`, `data`, `view_src`, `extra`, `flags` and `op_params`
 //!   indeterminate before `push_back` copies the whole struct. Nothing on the
 //!   read path reads them, but both writers branch on `info.t.buffer` inside
-//!   `write_tensor_data` (gguf.cpp:1588 @b1b770d90) and again in the file
-//!   writer's `write_tensor_data` (gguf.cpp:1646 @b1b770d90), so a context read
+//!   `write_tensor_data` (gguf.cpp:1575 @171527522) and again in the file
+//!   writer's `write_tensor_data` (gguf.cpp:1633 @171527522), so a context read
 //!   from a file and then written out would branch on a garbage pointer.
 //!   Zeroing costs nothing and makes the output depend only on the input, which
 //!   is the same call this project made for `quantize_row_iq4_nl_ref`.
 //! - **The writer's virtual dispatch becomes a comptime generic.** The C++
 //!   comments its own vtable with "we bet on devirtualization", just above the
-//!   pure-virtual `write` (gguf.cpp:1464 @b1b770d90), and `gguf_write_out`
-//!   (gguf.cpp:1671 @b1b770d90) is already a template over the writer type.
+//!   pure-virtual `write` (gguf.cpp:1451 @171527522), and `gguf_write_out`
+//!   (gguf.cpp:1658 @171527522) is already a template over the writer type.
 //!   `Writer(Impl)` below is that template with the bet settled at compile
 //!   time.
 //! - **Byte buffers are `u8`, not `int8_t`.** `gguf_kv::data` is
@@ -81,10 +81,10 @@ const stdlib = @import("stdlib");
 /// The registry's vectors never cross the C ABI, but there is no allocator to
 /// be handed one at a C entry point. libc's is the same heap the rest of ggml
 /// uses, and the same choice `backend_reg.zig` makes.
-/// Ports `GGUF_MAX_STRING_LENGTH` (gguf.cpp:20 @b1b770d90).
+/// Ports `GGUF_MAX_STRING_LENGTH` (gguf.cpp:20 @171527522).
 const max_string_length: u64 = 1024 * 1024 * 1024;
 
-/// Ports `GGUF_MAX_ARRAY_ELEMENTS` (gguf.cpp:21 @b1b770d90).
+/// Ports `GGUF_MAX_ARRAY_ELEMENTS` (gguf.cpp:21 @171527522).
 const max_array_elements: u64 = 1024 * 1024 * 1024;
 
 /// Aborts on a failed allocation, standing in for the `std::bad_alloc` the C++
@@ -103,15 +103,15 @@ fn oom() noreturn {
 
 comptime {
     // Ports the `static_assert` that follows each of the two tables. Both
-    // name `GGUF_TYPE_COUNT`, `GGUF_TYPE_COUNT` (gguf.cpp:109, 126 @b1b770d90).
+    // name `GGUF_TYPE_COUNT`, `GGUF_TYPE_COUNT` (gguf.cpp:109, 126 @171527522).
     std.debug.assert(mod.impl.ggml_c.GGUF_TYPE_COUNT == 13);
 }
 
-/// Ports `type_to_gguf_type` (gguf.cpp:32 @b1b770d90), the twelve explicit
+/// Ports `type_to_gguf_type` (gguf.cpp:32 @171527522), the twelve explicit
 /// specialisations collapsed into one comptime switch.
 ///
 /// `Str` stands for the `std::string` arm of `type_to_gguf_type`
-/// (gguf.cpp:75 @b1b770d90).
+/// (gguf.cpp:75 @171527522).
 fn typeToGgufType(comptime T: type) c_uint {
     return switch (T) {
         u8 => mod.impl.ggml_c.GGUF_TYPE_UINT8,
@@ -139,8 +139,8 @@ fn typeToGgufType(comptime T: type) c_uint {
 /// `length()`, not the first NUL, is what gets written back out.
 const Str = [:0]u8;
 
-/// Ports `GGUF_TYPE_SIZE` (gguf.cpp:94 @b1b770d90) together with the
-/// `gguf_type_size` lookup that reads it (gguf.cpp:128 @b1b770d90).
+/// Ports `GGUF_TYPE_SIZE` (gguf.cpp:94 @171527522) together with the
+/// `gguf_type_size` lookup that reads it (gguf.cpp:128 @171527522).
 ///
 /// Not exported: the C++ declares `gguf_type_size` in `ggml-impl.h` inside
 /// `#ifdef __cplusplus`, so its symbol is mangled and belongs to no C ABI. See
@@ -165,7 +165,7 @@ fn typeSize(t: c_uint) usize {
     };
 }
 
-/// Ports `GGUF_TYPE_NAME` (gguf.cpp:111 @b1b770d90).
+/// Ports `GGUF_TYPE_NAME` (gguf.cpp:111 @171527522).
 ///
 /// Return: the short type name, or null for a value outside the enum — the
 /// `it == end` arm of `gguf_type_name`.
@@ -205,7 +205,7 @@ fn allocStr(n: usize) Str {
 // -----------------------------------------------------------------------------
 // Key/value pairs
 
-/// Ports `struct gguf_kv` (gguf.cpp:133 @b1b770d90).
+/// Ports `struct gguf_kv` (gguf.cpp:133 @171527522).
 ///
 /// Both payload fields exist on every value, as in the C++: `data` carries the
 /// raw bytes of a numeric or boolean value, `data_string` the elements of a
@@ -217,7 +217,7 @@ const Kv = struct {
     data: std.ArrayList(u8) = .empty,
     data_string: std.ArrayList(Str) = .empty,
 
-    /// Ports the scalar `gguf_kv` constructor (gguf.cpp:143 @b1b770d90).
+    /// Ports the scalar `gguf_kv` constructor (gguf.cpp:143 @171527522).
     fn initScalar(key: []const u8, comptime T: type, value: T) Kv {
         mod.impl.assert(key.len != 0, "!key.empty()");
         var kv: Kv = .{ .key = dupeStr(key), .is_array = false, .type = typeToGgufType(T) };
@@ -226,7 +226,7 @@ const Kv = struct {
         return kv;
     }
 
-    /// Ports the `std::vector<T>` `gguf_kv` constructor (gguf.cpp:151 @b1b770d90).
+    /// Ports the `std::vector<T>` `gguf_kv` constructor (gguf.cpp:151 @171527522).
     fn initArray(key: []const u8, comptime T: type, values: []const T) Kv {
         mod.impl.assert(key.len != 0, "!key.empty()");
         var kv: Kv = .{ .key = dupeStr(key), .is_array = true, .type = typeToGgufType(T) };
@@ -238,7 +238,7 @@ const Kv = struct {
         return kv;
     }
 
-    /// Ports the `std::string` `gguf_kv` constructor (gguf.cpp:161 @b1b770d90).
+    /// Ports the `std::string` `gguf_kv` constructor (gguf.cpp:161 @171527522).
     fn initStr(key: []const u8, value: []const u8) Kv {
         mod.impl.assert(key.len != 0, "!key.empty()");
         var kv: Kv = .{ .key = dupeStr(key), .is_array = false, .type = mod.impl.ggml_c.GGUF_TYPE_STRING };
@@ -246,7 +246,7 @@ const Kv = struct {
         return kv;
     }
 
-    /// Ports the string-array `gguf_kv` constructor (gguf.cpp:167 @b1b770d90).
+    /// Ports the string-array `gguf_kv` constructor (gguf.cpp:167 @171527522).
     ///
     /// Takes ownership of `values` and of every string in it; the C++ copies,
     /// because `std::vector` assignment does.
@@ -268,17 +268,17 @@ const Kv = struct {
         self.data_string.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `gguf_kv`'s `get_key` (gguf.cpp:173 @b1b770d90).
+    /// Ports `gguf_kv`'s `get_key` (gguf.cpp:173 @171527522).
     fn getKey(self: *const Kv) Str {
         return self.key;
     }
 
-    /// Ports `gguf_kv`'s `get_type` (gguf.cpp:177 @b1b770d90).
+    /// Ports `gguf_kv`'s `get_type` (gguf.cpp:177 @171527522).
     fn getType(self: *const Kv) c_uint {
         return self.type;
     }
 
-    /// Ports `gguf_kv`'s `get_ne` (gguf.cpp:181 @b1b770d90).
+    /// Ports `gguf_kv`'s `get_ne` (gguf.cpp:181 @171527522).
     ///
     /// Return: the number of elements this value holds.
     fn getNe(self: *const Kv) usize {
@@ -294,7 +294,7 @@ const Kv = struct {
         return ne;
     }
 
-    /// Ports `gguf_kv`'s `get_val` (gguf.cpp:195 @b1b770d90), the non-string arm.
+    /// Ports `gguf_kv`'s `get_val` (gguf.cpp:195 @171527522), the non-string arm.
     fn getVal(self: *const Kv, comptime T: type, i: usize) T {
         mod.impl.assert(typeToGgufType(T) == self.type, "type_to_gguf_type<T>::value == type");
         const type_size = typeSize(self.type);
@@ -305,7 +305,7 @@ const Kv = struct {
         return out;
     }
 
-    /// Ports `gguf_kv`'s `get_val` (gguf.cpp:195 @b1b770d90), the
+    /// Ports `gguf_kv`'s `get_val` (gguf.cpp:195 @171527522), the
     /// `std::string` `if constexpr` arm.
     fn getValStr(self: *const Kv, i: usize) Str {
         mod.impl.assert(mod.impl.ggml_c.GGUF_TYPE_STRING == self.type, "type_to_gguf_type<T>::value == type");
@@ -313,7 +313,7 @@ const Kv = struct {
         return self.data_string.items[i];
     }
 
-    /// Ports `gguf_kv`'s `cast` (gguf.cpp:207 @b1b770d90).
+    /// Ports `gguf_kv`'s `cast` (gguf.cpp:207 @171527522).
     ///
     /// Reinterprets the bytes already stored as a different element type. Only
     /// `gguf_set_arr_data` uses it, to stamp the caller's type onto a buffer
@@ -328,7 +328,7 @@ const Kv = struct {
 // -----------------------------------------------------------------------------
 // Tensors and the context
 
-/// Ports `struct gguf_tensor_info` (gguf.cpp:214 @b1b770d90).
+/// Ports `struct gguf_tensor_info` (gguf.cpp:214 @171527522).
 const TensorInfo = struct {
     /// `struct ggml_tensor t` — held for the shape, type and name it carries,
     /// not as a live tensor. Zero-initialised; see the file header.
@@ -337,7 +337,7 @@ const TensorInfo = struct {
     offset: u64,
 };
 
-/// Ports `struct gguf_context` (gguf.cpp:219 @b1b770d90).
+/// Ports `struct gguf_context` (gguf.cpp:219 @171527522).
 ///
 /// The C++ gives every field a default member initialiser and relies on `new
 /// gguf_context` to apply them; the defaults here are the same values.
@@ -385,7 +385,7 @@ inline fn ctxOfConst(p: ?*const mod.impl.ggml_c.struct_gguf_context) *const Cont
 // -----------------------------------------------------------------------------
 // Reading
 //
-// Ports `struct gguf_reader` (gguf.cpp:232 @b1b770d90). The C++ passes it as a
+// Ports `struct gguf_reader` (gguf.cpp:232 @171527522). The C++ passes it as a
 // `const &` and marks `data_offset` and `nbytes_remain` `mutable`; this takes a
 // `*Reader` instead, which says the same thing without the qualifier dance.
 //
@@ -395,10 +395,10 @@ inline fn ctxOfConst(p: ?*const mod.impl.ggml_c.struct_gguf_context) *const Cont
 // on. Every one writes straight into the destination, including on a short
 // read, because callers depend on that: `gguf_init_from_reader` assigns
 // `info.t.ne[j] = 1` before reading over it and then range-checks whatever
-// survived -- the `ne` assignment at (gguf.cpp:686 @b1b770d90).
+// survived -- the `ne` assignment at (gguf.cpp:668 @171527522).
 
 /// Ports the `#else` arm of the `gguf_ftell` and `gguf_fseek` macros
-/// (gguf.cpp:27, 28 @b1b770d90). The `_WIN32` arm names `_ftelli64` and
+/// (gguf.cpp:27, 28 @171527522). The `_WIN32` arm names `_ftelli64` and
 /// `_fseeki64`; this target compiles the other one.
 const Libc = struct {
     const SEEK_SET: c_int = 0;
@@ -413,7 +413,7 @@ const Reader = struct {
     data_offset: u64 = 0,
     nbytes_remain: u64 = 0,
 
-    /// Ports the `gguf_reader` constructor (gguf.cpp:233 @b1b770d90).
+    /// Ports the `gguf_reader` constructor (gguf.cpp:233 @171527522).
     fn init(
         callback: mod.impl.ggml_c.gguf_reader_callback_t,
         userdata: ?*anyopaque,
@@ -432,7 +432,7 @@ const Reader = struct {
         };
     }
 
-    /// Ports `gguf_reader`'s `file_remain` (gguf.cpp:249 @b1b770d90).
+    /// Ports `gguf_reader`'s `file_remain` (gguf.cpp:249 @171527522).
     ///
     /// Return: bytes from the current position to end of file, or 0 if any of
     /// the three seeks fails — in which case the original position is restored
@@ -453,14 +453,14 @@ const Reader = struct {
         return @intCast(end - cur);
     }
 
-    /// Ports `gguf_reader`'s `read` (gguf.cpp:270 @b1b770d90), the `T &` overload.
+    /// Ports `gguf_reader`'s `read` (gguf.cpp:270 @171527522), the `T &` overload.
     fn readInto(self: *Reader, comptime T: type, dst: *T) bool {
         const size = @sizeOf(T);
         if (size > self.nbytes_remain) return false;
         return self.readRaw(std.mem.asBytes(dst)) == size;
     }
 
-    /// Ports `gguf_reader`'s `read` (gguf.cpp:316 @b1b770d90), the `bool &` overload.
+    /// Ports `gguf_reader`'s `read` (gguf.cpp:316 @171527522), the `bool &` overload.
     fn readBool(self: *Reader, dst: *bool) bool {
         var tmp: i8 = -1;
         if (!self.readInto(i8, &tmp)) return false;
@@ -468,18 +468,7 @@ const Reader = struct {
         return true;
     }
 
-    /// Ports `gguf_reader`'s two enum overloads of `read`, `read`
-    /// (gguf.cpp:325, 334 @b1b770d90). They differ only in the enum they cast
-    /// to and are one function here, because both are `c_uint` after the
-    /// import.
-    fn readEnum(self: *Reader, dst: *c_uint) bool {
-        var tmp: i32 = -1;
-        if (!self.readInto(i32, &tmp)) return false;
-        dst.* = @bitCast(tmp);
-        return true;
-    }
-
-    /// Ports `gguf_reader`'s `read` (gguf.cpp:343 @b1b770d90), the
+    /// Ports `gguf_reader`'s `read` (gguf.cpp:325 @171527522), the
     /// `std::string &` overload.
     ///
     /// Treats `dst` as uninitialised and **always leaves it owning a valid
@@ -487,7 +476,7 @@ const Reader = struct {
     /// gets that for free: `dst` is a live `std::string` on entry and
     /// `resize` keeps it live whatever happens next. Callers depend on it —
     /// `gguf_init_from_reader` calls `ggml_set_name` with the tensor name even
-    /// when the read failed (gguf.cpp:662 @b1b770d90), and every caller frees
+    /// when the read failed (gguf.cpp:644 @171527522), and every caller frees
     /// `dst`.
     fn readStr(self: *Reader, dst: *Str) bool {
         dst.* = allocStr(0);
@@ -515,7 +504,7 @@ const Reader = struct {
     }
 
     /// Ports the length guards of `gguf_reader`'s vector `read`
-    /// (gguf.cpp:279 @b1b770d90), shared by the two element kinds below.
+    /// (gguf.cpp:279 @171527522), shared by the two element kinds below.
     ///
     /// `stride` is `sizeof(T)`, except for strings, where the C++ uses
     /// `sizeof(uint64_t)` because each element is length-prefixed.
@@ -526,7 +515,7 @@ const Reader = struct {
         return true;
     }
 
-    /// Ports `gguf_reader`'s vector `read` (gguf.cpp:279 @b1b770d90), the
+    /// Ports `gguf_reader`'s vector `read` (gguf.cpp:279 @171527522), the
     /// non-string arm, including its `bool` special case.
     fn readVec(self: *Reader, comptime T: type, dst: *std.ArrayList(T), n: u64) bool {
         if (!self.vecGuard(n, @sizeOf(T))) return false;
@@ -547,7 +536,7 @@ const Reader = struct {
         return true;
     }
 
-    /// Ports `gguf_reader`'s vector `read` (gguf.cpp:279 @b1b770d90), the
+    /// Ports `gguf_reader`'s vector `read` (gguf.cpp:279 @171527522), the
     /// `std::is_same<T, std::string>` arm.
     ///
     /// Every element is allocated, so a failure part-way leaves the prefix
@@ -566,19 +555,19 @@ const Reader = struct {
         return true;
     }
 
-    /// Ports `gguf_reader`'s raw `read` (gguf.cpp:360 @b1b770d90), the
+    /// Ports `gguf_reader`'s raw `read` (gguf.cpp:342 @171527522), the
     /// `void *` overload.
     fn readBytes(self: *Reader, dst: []u8) bool {
         if (dst.len > self.nbytes_remain) return false;
         return self.readRaw(dst) == dst.len;
     }
 
-    /// Ports `gguf_reader`'s `tell` (gguf.cpp:367 @b1b770d90).
+    /// Ports `gguf_reader`'s `tell` (gguf.cpp:349 @171527522).
     fn tell(self: *const Reader) u64 {
         return self.data_offset;
     }
 
-    /// Ports `gguf_reader`'s `start` (gguf.cpp:372 @b1b770d90).
+    /// Ports `gguf_reader`'s `start` (gguf.cpp:354 @171527522).
     ///
     /// Return: the position in the file where the GGUF data starts; the data
     /// section's alignment is relative to it, not to the file.
@@ -586,7 +575,7 @@ const Reader = struct {
         return self.start_offset;
     }
 
-    /// Ports `gguf_reader`'s `seek` (gguf.cpp:376 @b1b770d90).
+    /// Ports `gguf_reader`'s `seek` (gguf.cpp:358 @171527522).
     ///
     /// Return: false if `absolute_offset` is past the end of what remains, in
     /// which case nothing moves.
@@ -598,7 +587,7 @@ const Reader = struct {
         return true;
     }
 
-    /// Ports `gguf_reader`'s `read_raw` (gguf.cpp:389 @b1b770d90).
+    /// Ports `gguf_reader`'s `read_raw` (gguf.cpp:371 @171527522).
     ///
     /// Return: the number of bytes actually read. A short read latches
     /// `nbytes_remain` to zero, so every later read fails its guard rather than
@@ -640,7 +629,7 @@ const Reader = struct {
 // -----------------------------------------------------------------------------
 // Construction
 
-/// Ports `gguf_init_empty` (gguf.cpp:430 @b1b770d90).
+/// Ports `gguf_init_empty` (gguf.cpp:412 @171527522).
 ///
 /// Return: a context with no keys and no tensors, owned by the caller and
 /// released with `gguf_free`.
@@ -648,7 +637,7 @@ pub fn gguf_init_empty() callconv(.c) ?*mod.impl.ggml_c.struct_gguf_context {
     return @ptrCast(Context.create());
 }
 
-/// Ports `gguf_read_emplace_helper` (gguf.cpp:435 @b1b770d90), the non-string
+/// Ports `gguf_read_emplace_helper` (gguf.cpp:417 @171527522), the non-string
 /// instantiations.
 ///
 /// The C++ wraps the array read in `catch (std::length_error &)` and
@@ -676,11 +665,11 @@ fn readEmplaceHelper(
     return true;
 }
 
-/// Ports `gguf_read_emplace_helper` (gguf.cpp:435 @b1b770d90), the `bool`
+/// Ports `gguf_read_emplace_helper` (gguf.cpp:417 @171527522), the `bool`
 /// instantiation.
 ///
 /// Separate from `readEmplaceHelper` because the scalar arm goes through the
-/// `bool &` overload of `read` (gguf.cpp:316 @b1b770d90) rather than the
+/// `bool &` overload of `read` (gguf.cpp:316 @171527522) rather than the
 /// byte-sized template, and reads an `int8_t` it then compares against zero.
 fn readEmplaceHelperBool(
     gr: *Reader,
@@ -702,7 +691,7 @@ fn readEmplaceHelperBool(
     return true;
 }
 
-/// Ports `gguf_read_emplace_helper` (gguf.cpp:435 @b1b770d90), the
+/// Ports `gguf_read_emplace_helper` (gguf.cpp:417 @171527522), the
 /// `std::string` instantiation.
 fn readEmplaceHelperStr(
     gr: *Reader,
@@ -746,7 +735,7 @@ fn insertNew(set: *std.BufSet, key: []const u8) bool {
     return true;
 }
 
-/// Ports `gguf_init_from_reader` (gguf.cpp:460 @b1b770d90).
+/// Ports `gguf_init_from_reader` (gguf.cpp:442 @171527522).
 ///
 /// Parameters:
 /// - `gr`: the reader, positioned at the start of the GGUF header.
@@ -886,14 +875,14 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
             }
             if (!ok) break;
 
-            var kv_type: c_uint = @bitCast(@as(i32, -1));
+            var kv_type: i32 = -1;
             var is_array = false;
             var n: u64 = 1;
 
-            ok = ok and gr.readEnum(&kv_type);
+            ok = ok and gr.readInto(i32, &kv_type);
             if (kv_type == mod.impl.ggml_c.GGUF_TYPE_ARRAY) {
                 is_array = true;
-                ok = ok and gr.readEnum(&kv_type);
+                ok = ok and gr.readInto(i32, &kv_type);
                 ok = ok and gr.readInto(u64, &n);
             }
             if (!ok) break;
@@ -914,7 +903,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
                 else => blk: {
                     mod.impl.logError(
                         "%s: key '%s' has invalid GGUF type %d\n",
-                        .{ "gguf_init_from_reader", key.ptr, @as(c_int, @bitCast(kv_type)) },
+                        .{ "gguf_init_from_reader", key.ptr, @as(c_int, kv_type) },
                     );
                     break :blk false;
                 },
@@ -1067,24 +1056,27 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
 
             // tensor type
             {
-                var t_type: c_uint = 0;
-                ok = ok and gr.readEnum(&t_type);
-                info.t.type = t_type;
+                var t_type: i32 = -1;
+                ok = ok and gr.readInto(i32, &t_type);
+                if (!ok) {
+                    break;
+                }
 
                 // check that tensor type is within defined range
-                if (@as(i32, @bitCast(info.t.type)) < 0 or info.t.type >= mod.impl.ggml_c.GGML_TYPE_COUNT) {
+                if (t_type < 0 or t_type >= mod.impl.ggml_c.GGML_TYPE_COUNT) {
                     mod.impl.logError(
                         "%s: tensor '%s' has invalid ggml type %d. should be in [0, %d)\n",
                         .{
                             "gguf_init_from_reader",
                             @as([*:0]const u8, @ptrCast(&info.t.name)),
-                            @as(c_int, @bitCast(info.t.type)),
+                            @as(c_int, t_type),
                             @as(c_int, mod.impl.ggml_c.GGML_TYPE_COUNT),
                         },
                     );
                     ok = false;
                     break;
                 }
+                info.t.type = @intCast(t_type);
                 const type_size = mod.types.ggml_type_size(info.t.type);
                 const blck_size = mod.types.ggml_blck_size(info.t.type);
 
@@ -1304,7 +1296,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
     return ctx;
 }
 
-/// Ports `gguf_init_from_callback` (gguf.cpp:934 @b1b770d90).
+/// Ports `gguf_init_from_callback` (gguf.cpp:921 @171527522).
 ///
 /// Parameters:
 /// - `callback`: fills a buffer from an arbitrary source; null returns null.
@@ -1333,13 +1325,13 @@ pub fn gguf_init_from_callback(
     return @ptrCast(initFromReader(&gr, params));
 }
 
-/// Ports `struct gguf_file_reader` (gguf.cpp:943 @b1b770d90).
+/// Ports `struct gguf_file_reader` (gguf.cpp:930 @171527522).
 const FileReader = struct {
     file: *mod.impl.ggml_c.FILE,
     offset: u64,
 };
 
-/// Ports `gguf_file_reader_callback` (gguf.cpp:948 @b1b770d90).
+/// Ports `gguf_file_reader_callback` (gguf.cpp:935 @171527522).
 ///
 /// Seeks only when the requested offset is not where the file already sits,
 /// which keeps a sequential parse to one `fread` per call.
@@ -1363,7 +1355,7 @@ fn fileReaderCallback(userdata: ?*anyopaque, output: ?*anyopaque, offset: u64, l
     return nread;
 }
 
-/// Ports `gguf_init_from_file_ptr` (gguf.cpp:966 @b1b770d90).
+/// Ports `gguf_init_from_file_ptr` (gguf.cpp:953 @171527522).
 ///
 /// Parameters:
 /// - `file`: an open, seekable stream positioned at the start of the GGUF data.
@@ -1388,13 +1380,13 @@ pub fn gguf_init_from_file_ptr(file: ?*mod.impl.ggml_c.FILE, params: mod.impl.gg
     return @ptrCast(initFromReader(&gr, params));
 }
 
-/// Ports `struct gguf_buffer_reader` (gguf.cpp:984 @b1b770d90).
+/// Ports `struct gguf_buffer_reader` (gguf.cpp:971 @171527522).
 const BufferReader = struct {
     data: [*]const u8,
     size: usize,
 };
 
-/// Ports `gguf_buffer_reader_callback` (gguf.cpp:989 @b1b770d90).
+/// Ports `gguf_buffer_reader_callback` (gguf.cpp:976 @171527522).
 fn bufferReaderCallback(userdata: ?*anyopaque, output: ?*anyopaque, offset: u64, len: usize) callconv(.c) usize {
     mod.impl.assert(len > 0, "len > 0");
 
@@ -1408,7 +1400,7 @@ fn bufferReaderCallback(userdata: ?*anyopaque, output: ?*anyopaque, offset: u64,
     return nread;
 }
 
-/// Ports `gguf_init_from_buffer` (gguf.cpp:1004 @b1b770d90).
+/// Ports `gguf_init_from_buffer` (gguf.cpp:991 @171527522).
 ///
 /// Parameters:
 /// - `data`: the GGUF bytes; null or a zero `size` returns null.
@@ -1424,7 +1416,7 @@ pub fn gguf_init_from_buffer(data: ?*const anyopaque, size: usize, params: mod.i
     return @ptrCast(initFromReader(&gr, params));
 }
 
-/// Ports `gguf_init_from_file` (gguf.cpp:1017 @b1b770d90).
+/// Ports `gguf_init_from_file` (gguf.cpp:1004 @171527522).
 ///
 /// Parameters:
 /// - `fname`: path to the GGUF file.
@@ -1446,7 +1438,7 @@ pub fn gguf_init_from_file(fname: [*:0]const u8, params: mod.impl.ggml_c.gguf_in
     return result;
 }
 
-/// Ports `gguf_free` (gguf.cpp:1030 @b1b770d90).
+/// Ports `gguf_free` (gguf.cpp:1017 @171527522).
 ///
 /// Return: nothing. Null is accepted and ignored, as the C++'s `delete` is.
 pub fn gguf_free(ctx: ?*mod.impl.ggml_c.struct_gguf_context) callconv(.c) void {
@@ -1454,7 +1446,7 @@ pub fn gguf_free(ctx: ?*mod.impl.ggml_c.struct_gguf_context) callconv(.c) void {
     ctxOf(ctx).destroy();
 }
 
-/// Ports `gguf_type_name` (gguf.cpp:1037 @b1b770d90).
+/// Ports `gguf_type_name` (gguf.cpp:1024 @171527522).
 ///
 /// Return: a static name, or null for a value outside `enum gguf_type`.
 pub fn gguf_type_name(t: c_uint) callconv(.c) ?[*:0]const u8 {
@@ -1468,27 +1460,27 @@ pub fn gguf_type_name(t: c_uint) callconv(.c) ?[*:0]const u8 {
 // the C++ does; the header documents them as aborting on a wrong type rather
 // than reporting.
 
-/// Ports `gguf_get_version` (gguf.cpp:1042 @b1b770d90).
+/// Ports `gguf_get_version` (gguf.cpp:1029 @171527522).
 pub fn gguf_get_version(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) u32 {
     return ctxOfConst(ctx).version;
 }
 
-/// Ports `gguf_get_alignment` (gguf.cpp:1046 @b1b770d90).
+/// Ports `gguf_get_alignment` (gguf.cpp:1033 @171527522).
 pub fn gguf_get_alignment(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) usize {
     return ctxOfConst(ctx).alignment;
 }
 
-/// Ports `gguf_get_data_offset` (gguf.cpp:1050 @b1b770d90).
+/// Ports `gguf_get_data_offset` (gguf.cpp:1037 @171527522).
 pub fn gguf_get_data_offset(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) usize {
     return ctxOfConst(ctx).offset;
 }
 
-/// Ports `gguf_get_n_kv` (gguf.cpp:1054 @b1b770d90).
+/// Ports `gguf_get_n_kv` (gguf.cpp:1041 @171527522).
 pub fn gguf_get_n_kv(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) i64 {
     return @intCast(ctxOfConst(ctx).kv.items.len);
 }
 
-/// Ports `gguf_find_key` (gguf.cpp:1058 @b1b770d90).
+/// Ports `gguf_find_key` (gguf.cpp:1045 @171527522).
 ///
 /// Return: the key's index, or -1 if absent. Matching is `strcmp`, so it stops
 /// at the first NUL in either string — unlike the duplicate-key check in
@@ -1509,7 +1501,7 @@ pub fn gguf_find_key(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key: [*:0
     return keyfound;
 }
 
-/// Ports `gguf_get_key` (gguf.cpp:1074 @b1b770d90).
+/// Ports `gguf_get_key` (gguf.cpp:1061 @171527522).
 ///
 /// Return: the key, borrowed from the context and valid until it is freed or
 /// the key is removed.
@@ -1518,7 +1510,7 @@ pub fn gguf_get_key(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i6
     return ctxOfConst(ctx).kv.items[@intCast(key_id)].getKey().ptr;
 }
 
-/// Ports `gguf_get_kv_type` (gguf.cpp:1079 @b1b770d90).
+/// Ports `gguf_get_kv_type` (gguf.cpp:1066 @171527522).
 ///
 /// Return: `GGUF_TYPE_ARRAY` for any array-valued key, whatever its elements
 /// are; `gguf_get_arr_type` reports the element type.
@@ -1528,7 +1520,7 @@ pub fn gguf_get_kv_type(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id
     return if (kv.is_array) mod.impl.ggml_c.GGUF_TYPE_ARRAY else kv.getType();
 }
 
-/// Ports `gguf_get_arr_type` (gguf.cpp:1084 @b1b770d90).
+/// Ports `gguf_get_arr_type` (gguf.cpp:1071 @171527522).
 pub fn gguf_get_arr_type(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) c_uint {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
@@ -1536,7 +1528,7 @@ pub fn gguf_get_arr_type(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_i
     return kv.getType();
 }
 
-/// Ports `gguf_get_arr_data` (gguf.cpp:1090 @b1b770d90).
+/// Ports `gguf_get_arr_data` (gguf.cpp:1077 @171527522).
 ///
 /// Return: the first element of the array, borrowed. Bool arrays are stored
 /// one byte per element, as the header notes.
@@ -1547,7 +1539,7 @@ pub fn gguf_get_arr_data(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_i
     return @ptrCast(kv.data.items.ptr);
 }
 
-/// Ports `gguf_get_arr_str` (gguf.cpp:1096 @b1b770d90).
+/// Ports `gguf_get_arr_str` (gguf.cpp:1083 @171527522).
 ///
 /// Return: the `i`th string, borrowed from the context.
 pub fn gguf_get_arr_str(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64, i: usize) callconv(.c) [*:0]const u8 {
@@ -1557,7 +1549,7 @@ pub fn gguf_get_arr_str(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id
     return kv.data_string.items[i].ptr;
 }
 
-/// Ports `gguf_get_arr_n` (gguf.cpp:1102 @b1b770d90).
+/// Ports `gguf_get_arr_n` (gguf.cpp:1089 @171527522).
 ///
 /// Return: the element count. Computed from the byte length rather than by
 /// calling `get_ne`, so it does not assert the non-array single-element rule.
@@ -1576,7 +1568,7 @@ pub fn gguf_get_arr_n(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: 
 
 /// Shared body of the twelve `gguf_get_val_*` accessors, each the same three
 /// lines over a different type. The family begins at `gguf_get_val_u8`
-/// (gguf.cpp:1114 @b1b770d90) and ends at `gguf_get_val_data`.
+/// (gguf.cpp:1101 @171527522) and ends at `gguf_get_val_data`.
 inline fn getVal(comptime T: type, ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) T {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
@@ -1584,62 +1576,62 @@ inline fn getVal(comptime T: type, ctx: ?*const mod.impl.ggml_c.struct_gguf_cont
     return kv.getVal(T, 0);
 }
 
-/// Ports `gguf_get_val_u8` (gguf.cpp:1114 @b1b770d90).
+/// Ports `gguf_get_val_u8` (gguf.cpp:1101 @171527522).
 pub fn gguf_get_val_u8(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) u8 {
     return getVal(u8, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_i8` (gguf.cpp:1120 @b1b770d90).
+/// Ports `gguf_get_val_i8` (gguf.cpp:1107 @171527522).
 pub fn gguf_get_val_i8(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) i8 {
     return getVal(i8, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_u16` (gguf.cpp:1126 @b1b770d90).
+/// Ports `gguf_get_val_u16` (gguf.cpp:1113 @171527522).
 pub fn gguf_get_val_u16(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) u16 {
     return getVal(u16, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_i16` (gguf.cpp:1132 @b1b770d90).
+/// Ports `gguf_get_val_i16` (gguf.cpp:1119 @171527522).
 pub fn gguf_get_val_i16(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) i16 {
     return getVal(i16, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_u32` (gguf.cpp:1138 @b1b770d90).
+/// Ports `gguf_get_val_u32` (gguf.cpp:1125 @171527522).
 pub fn gguf_get_val_u32(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) u32 {
     return getVal(u32, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_i32` (gguf.cpp:1144 @b1b770d90).
+/// Ports `gguf_get_val_i32` (gguf.cpp:1131 @171527522).
 pub fn gguf_get_val_i32(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) i32 {
     return getVal(i32, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_f32` (gguf.cpp:1150 @b1b770d90).
+/// Ports `gguf_get_val_f32` (gguf.cpp:1137 @171527522).
 pub fn gguf_get_val_f32(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) f32 {
     return getVal(f32, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_u64` (gguf.cpp:1156 @b1b770d90).
+/// Ports `gguf_get_val_u64` (gguf.cpp:1143 @171527522).
 pub fn gguf_get_val_u64(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) u64 {
     return getVal(u64, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_i64` (gguf.cpp:1162 @b1b770d90).
+/// Ports `gguf_get_val_i64` (gguf.cpp:1149 @171527522).
 pub fn gguf_get_val_i64(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) i64 {
     return getVal(i64, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_f64` (gguf.cpp:1168 @b1b770d90).
+/// Ports `gguf_get_val_f64` (gguf.cpp:1155 @171527522).
 pub fn gguf_get_val_f64(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) f64 {
     return getVal(f64, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_bool` (gguf.cpp:1174 @b1b770d90).
+/// Ports `gguf_get_val_bool` (gguf.cpp:1161 @171527522).
 pub fn gguf_get_val_bool(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) bool {
     return getVal(bool, ctx, key_id);
 }
 
-/// Ports `gguf_get_val_str` (gguf.cpp:1180 @b1b770d90).
+/// Ports `gguf_get_val_str` (gguf.cpp:1167 @171527522).
 ///
 /// Return: the value, borrowed from the context.
 pub fn gguf_get_val_str(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) [*:0]const u8 {
@@ -1649,7 +1641,7 @@ pub fn gguf_get_val_str(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id
     return kv.getValStr(0).ptr;
 }
 
-/// Ports `gguf_get_val_data` (gguf.cpp:1186 @b1b770d90).
+/// Ports `gguf_get_val_data` (gguf.cpp:1173 @171527522).
 ///
 /// Return: the raw bytes of a single non-string value, borrowed.
 pub fn gguf_get_val_data(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) ?*const anyopaque {
@@ -1660,12 +1652,12 @@ pub fn gguf_get_val_data(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_i
     return @ptrCast(kv.data.items.ptr);
 }
 
-/// Ports `gguf_get_n_tensors` (gguf.cpp:1193 @b1b770d90).
+/// Ports `gguf_get_n_tensors` (gguf.cpp:1180 @171527522).
 pub fn gguf_get_n_tensors(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) i64 {
     return @intCast(ctxOfConst(ctx).info.items.len);
 }
 
-/// Ports `gguf_find_tensor` (gguf.cpp:1197 @b1b770d90).
+/// Ports `gguf_find_tensor` (gguf.cpp:1184 @171527522).
 ///
 /// Return: the tensor's index, or -1 if absent.
 pub fn gguf_find_tensor(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, name: [*:0]const u8) callconv(.c) i64 {
@@ -1684,13 +1676,13 @@ pub fn gguf_find_tensor(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, name: 
     return tensor_id;
 }
 
-/// Ports `gguf_get_tensor_offset` (gguf.cpp:1213 @b1b770d90).
+/// Ports `gguf_get_tensor_offset` (gguf.cpp:1200 @171527522).
 pub fn gguf_get_tensor_offset(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tensor_id: i64) callconv(.c) usize {
     mod.impl.assert(tensor_id >= 0 and tensor_id < gguf_get_n_tensors(ctx), "tensor_id >= 0 && tensor_id < gguf_get_n_tensors(ctx)");
     return @intCast(ctxOfConst(ctx).info.items[@intCast(tensor_id)].offset);
 }
 
-/// Ports `gguf_get_tensor_name` (gguf.cpp:1218 @b1b770d90).
+/// Ports `gguf_get_tensor_name` (gguf.cpp:1205 @171527522).
 ///
 /// Return: the name, borrowed from the context.
 pub fn gguf_get_tensor_name(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tensor_id: i64) callconv(.c) [*:0]const u8 {
@@ -1698,7 +1690,7 @@ pub fn gguf_get_tensor_name(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, te
     return @ptrCast(&ctxOfConst(ctx).info.items[@intCast(tensor_id)].t.name);
 }
 
-/// Ports `gguf_get_tensor_ne` (gguf.cpp:1223 @b1b770d90).
+/// Ports `gguf_get_tensor_ne` (gguf.cpp:1210 @171527522).
 ///
 /// Return: `GGML_MAX_DIMS` extents, borrowed; entries past the tensor's rank
 /// are 1.
@@ -1707,13 +1699,13 @@ pub fn gguf_get_tensor_ne(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tens
     return &ctxOfConst(ctx).info.items[@intCast(tensor_id)].t.ne;
 }
 
-/// Ports `gguf_get_tensor_type` (gguf.cpp:1228 @b1b770d90).
+/// Ports `gguf_get_tensor_type` (gguf.cpp:1215 @171527522).
 pub fn gguf_get_tensor_type(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tensor_id: i64) callconv(.c) c_uint {
     mod.impl.assert(tensor_id >= 0 and tensor_id < gguf_get_n_tensors(ctx), "tensor_id >= 0 && tensor_id < gguf_get_n_tensors(ctx)");
     return ctxOfConst(ctx).info.items[@intCast(tensor_id)].t.type;
 }
 
-/// Ports `gguf_get_tensor_size` (gguf.cpp:1233 @b1b770d90).
+/// Ports `gguf_get_tensor_size` (gguf.cpp:1220 @171527522).
 pub fn gguf_get_tensor_size(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tensor_id: i64) callconv(.c) usize {
     mod.impl.assert(tensor_id >= 0 and tensor_id < gguf_get_n_tensors(ctx), "tensor_id >= 0 && tensor_id < gguf_get_n_tensors(ctx)");
     return mod.types.ggml_nbytes(&ctxOfConst(ctx).info.items[@intCast(tensor_id)].t);
@@ -1722,7 +1714,7 @@ pub fn gguf_get_tensor_size(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, te
 // -----------------------------------------------------------------------------
 // Mutation
 
-/// Ports `gguf_remove_key` (gguf.cpp:1238 @b1b770d90).
+/// Ports `gguf_remove_key` (gguf.cpp:1225 @171527522).
 ///
 /// Return: the index the key held before removal, or -1 if it was absent.
 /// Later keys shift down, which is what `std::vector::erase` does.
@@ -1736,7 +1728,7 @@ pub fn gguf_remove_key(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]con
     return key_id;
 }
 
-/// Ports `gguf_check_reserved_keys` (gguf.cpp:1247 @b1b770d90).
+/// Ports `gguf_check_reserved_keys` (gguf.cpp:1234 @171527522).
 ///
 /// Only `general.alignment` is reserved: it must be a `u32` power of two,
 /// because `gguf_init_from_reader` pads the data section by it.
@@ -1754,7 +1746,7 @@ fn checkReservedKeys(comptime T: type, key: [*:0]const u8, val: T) void {
 }
 
 /// Shared body of the eleven scalar `gguf_set_val_*` entry points, beginning at
-/// `gguf_set_val_u8` (gguf.cpp:1258 @b1b770d90). Each removes any existing key
+/// `gguf_set_val_u8` (gguf.cpp:1245 @171527522). Each removes any existing key
 /// of that name and appends the new pair at the back, so a set is also a
 /// move-to-end.
 inline fn setVal(comptime T: type, ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: T) void {
@@ -1763,62 +1755,62 @@ inline fn setVal(comptime T: type, ctx: ?*mod.impl.ggml_c.struct_gguf_context, k
     ctxOf(ctx).kv.append(std.heap.c_allocator, Kv.initScalar(std.mem.span(key), T, val)) catch oom();
 }
 
-/// Ports `gguf_set_val_u8` (gguf.cpp:1258 @b1b770d90).
+/// Ports `gguf_set_val_u8` (gguf.cpp:1245 @171527522).
 pub fn gguf_set_val_u8(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: u8) callconv(.c) void {
     setVal(u8, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_i8` (gguf.cpp:1264 @b1b770d90).
+/// Ports `gguf_set_val_i8` (gguf.cpp:1251 @171527522).
 pub fn gguf_set_val_i8(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: i8) callconv(.c) void {
     setVal(i8, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_u16` (gguf.cpp:1270 @b1b770d90).
+/// Ports `gguf_set_val_u16` (gguf.cpp:1257 @171527522).
 pub fn gguf_set_val_u16(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: u16) callconv(.c) void {
     setVal(u16, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_i16` (gguf.cpp:1276 @b1b770d90).
+/// Ports `gguf_set_val_i16` (gguf.cpp:1263 @171527522).
 pub fn gguf_set_val_i16(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: i16) callconv(.c) void {
     setVal(i16, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_u32` (gguf.cpp:1282 @b1b770d90).
+/// Ports `gguf_set_val_u32` (gguf.cpp:1269 @171527522).
 pub fn gguf_set_val_u32(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: u32) callconv(.c) void {
     setVal(u32, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_i32` (gguf.cpp:1288 @b1b770d90).
+/// Ports `gguf_set_val_i32` (gguf.cpp:1275 @171527522).
 pub fn gguf_set_val_i32(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: i32) callconv(.c) void {
     setVal(i32, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_f32` (gguf.cpp:1294 @b1b770d90).
+/// Ports `gguf_set_val_f32` (gguf.cpp:1281 @171527522).
 pub fn gguf_set_val_f32(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: f32) callconv(.c) void {
     setVal(f32, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_u64` (gguf.cpp:1300 @b1b770d90).
+/// Ports `gguf_set_val_u64` (gguf.cpp:1287 @171527522).
 pub fn gguf_set_val_u64(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: u64) callconv(.c) void {
     setVal(u64, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_i64` (gguf.cpp:1306 @b1b770d90).
+/// Ports `gguf_set_val_i64` (gguf.cpp:1293 @171527522).
 pub fn gguf_set_val_i64(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: i64) callconv(.c) void {
     setVal(i64, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_f64` (gguf.cpp:1312 @b1b770d90).
+/// Ports `gguf_set_val_f64` (gguf.cpp:1299 @171527522).
 pub fn gguf_set_val_f64(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: f64) callconv(.c) void {
     setVal(f64, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_bool` (gguf.cpp:1318 @b1b770d90).
+/// Ports `gguf_set_val_bool` (gguf.cpp:1305 @171527522).
 pub fn gguf_set_val_bool(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: bool) callconv(.c) void {
     setVal(bool, ctx, key, val);
 }
 
-/// Ports `gguf_set_val_str` (gguf.cpp:1324 @b1b770d90).
+/// Ports `gguf_set_val_str` (gguf.cpp:1311 @171527522).
 ///
 /// `val` is copied; the caller keeps ownership of what it passed.
 pub fn gguf_set_val_str(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: [*:0]const u8) callconv(.c) void {
@@ -1827,7 +1819,7 @@ pub fn gguf_set_val_str(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]co
     ctxOf(ctx).kv.append(std.heap.c_allocator, Kv.initStr(std.mem.span(key), std.mem.span(val))) catch oom();
 }
 
-/// Ports `gguf_set_arr_data` (gguf.cpp:1330 @b1b770d90).
+/// Ports `gguf_set_arr_data` (gguf.cpp:1317 @171527522).
 ///
 /// Parameters:
 /// - `key`: overwritten if present.
@@ -1858,7 +1850,7 @@ pub fn gguf_set_arr_data(
     ctxOf(ctx).kv.items[ctxOf(ctx).kv.items.len - 1].cast(t);
 }
 
-/// Ports `gguf_set_arr_str` (gguf.cpp:1343 @b1b770d90).
+/// Ports `gguf_set_arr_str` (gguf.cpp:1330 @171527522).
 ///
 /// Parameters:
 /// - `key`: overwritten if present.
@@ -1879,7 +1871,7 @@ pub fn gguf_set_arr_str(
     ctxOf(ctx).kv.append(std.heap.c_allocator, Kv.initStrArrayOwned(std.mem.span(key), tmp)) catch oom();
 }
 
-/// Ports `gguf_set_kv` (gguf.cpp:1355 @b1b770d90).
+/// Ports `gguf_set_kv` (gguf.cpp:1342 @171527522).
 ///
 /// Copies every key from `src` into `ctx`, overwriting same-named keys.
 pub fn gguf_set_kv(ctx: ?*mod.impl.ggml_c.struct_gguf_context, src: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) void {
@@ -1934,7 +1926,7 @@ pub fn gguf_set_kv(ctx: ?*mod.impl.ggml_c.struct_gguf_context, src: ?*const mod.
     }
 }
 
-/// Ports `gguf_add_tensor` (gguf.cpp:1409 @b1b770d90).
+/// Ports `gguf_add_tensor` (gguf.cpp:1396 @171527522).
 ///
 /// The tensor struct is copied by value; only its shape, type, name and data
 /// pointer are used. Aborts on a duplicate name, as the C++ does.
@@ -1953,7 +1945,7 @@ pub fn gguf_add_tensor(ctx: ?*mod.impl.ggml_c.struct_gguf_context, tensor: ?*con
     self.info.append(std.heap.c_allocator, ti) catch oom();
 }
 
-/// Ports `gguf_set_tensor_type` (gguf.cpp:1424 @b1b770d90).
+/// Ports `gguf_set_tensor_type` (gguf.cpp:1411 @171527522).
 ///
 /// Recomputes this tensor's strides and then every later tensor's offset, so
 /// the data section stays one contiguous block.
@@ -1985,7 +1977,7 @@ pub fn gguf_set_tensor_type(ctx: ?*mod.impl.ggml_c.struct_gguf_context, name: [*
     }
 }
 
-/// Ports `gguf_set_tensor_data` (gguf.cpp:1449 @b1b770d90).
+/// Ports `gguf_set_tensor_data` (gguf.cpp:1436 @171527522).
 ///
 /// Records where the tensor's bytes live; the context does not take ownership
 /// and does not copy.
@@ -2002,10 +1994,10 @@ pub fn gguf_set_tensor_data(ctx: ?*mod.impl.ggml_c.struct_gguf_context, name: [*
 // -----------------------------------------------------------------------------
 // Writing
 //
-// Ports `struct gguf_writer_base` (gguf.cpp:1458 @b1b770d90) and its two
+// Ports `struct gguf_writer_base` (gguf.cpp:1445 @171527522) and its two
 // `final` subclasses. The C++ declares four pure-virtual methods and comments
 // them "we bet on devirtualization" just above the first, `write`
-// (gguf.cpp:1464 @b1b770d90). `gguf_write_out` (gguf.cpp:1671 @b1b770d90) is
+// (gguf.cpp:1451 @171527522). `gguf_write_out` (gguf.cpp:1658 @171527522) is
 // already a template over the writer type, so every call is monomorphic at the
 // one place it matters. `Writer(Impl)` settles that bet at compile time:
 // `Impl` supplies the four, `Writer` supplies everything built on them.
@@ -2021,34 +2013,34 @@ fn Writer(comptime Impl: type) type {
         const Self = @This();
 
         impl_: Impl,
-        /// Ports `gguf_writer_base`'s `written_bytes` (gguf.cpp:1459 @b1b770d90).
+        /// Ports `gguf_writer_base`'s `written_bytes` (gguf.cpp:1446 @171527522).
         written_bytes: usize = 0,
 
-        /// Ports `gguf_writer_base`'s pure-virtual `write` (gguf.cpp:1464
-        /// @b1b770d90), the `int8_t` overload, dispatched to the concrete
+        /// Ports `gguf_writer_base`'s pure-virtual `write` (gguf.cpp:1451
+        /// @171527522), the `int8_t` overload, dispatched to the concrete
         /// writer.
         fn writeByte(self: *Self, val: u8) WriteError!void {
             try self.impl_.writeByte(val);
             self.written_bytes += 1;
         }
 
-        /// Ports `gguf_writer_base`'s pure-virtual `write` (gguf.cpp:1465
-        /// @b1b770d90), the `std::vector<int8_t>` overload, dispatched to the
+        /// Ports `gguf_writer_base`'s pure-virtual `write` (gguf.cpp:1452
+        /// @171527522), the `std::vector<int8_t>` overload, dispatched to the
         /// concrete writer.
         fn writeBytes(self: *Self, val: []const u8) WriteError!void {
             try self.impl_.writeBytes(val);
             self.written_bytes += val.len;
         }
 
-        /// Ports `gguf_writer_base`'s pure-virtual `write` (gguf.cpp:1466
-        /// @b1b770d90), the `const void *, size_t` overload,
+        /// Ports `gguf_writer_base`'s pure-virtual `write` (gguf.cpp:1453
+        /// @171527522), the `const void *, size_t` overload,
         /// dispatched to the concrete writer.
         fn writeData(self: *Self, data: [*]const u8, size: usize) WriteError!void {
             self.written_bytes += size;
             try self.impl_.writeData(data, size);
         }
 
-        /// Ports `gguf_writer_base`'s templated `write` (gguf.cpp:1470 @b1b770d90).
+        /// Ports `gguf_writer_base`'s templated `write` (gguf.cpp:1457 @171527522).
         ///
         /// Byte at a time, as the C++ does. That matters for the file writer:
         /// the C++ throws on the first `fputc` that disagrees, so a short write
@@ -2058,14 +2050,14 @@ fn Writer(comptime Impl: type) type {
             for (bytes) |b| try self.writeByte(b);
         }
 
-        /// Ports `gguf_writer_base`'s `bool` `write` (gguf.cpp:1476 @b1b770d90).
+        /// Ports `gguf_writer_base`'s `bool` `write` (gguf.cpp:1463 @171527522).
         fn writeBool(self: *Self, val: bool) WriteError!void {
             const val8: u8 = if (val) 1 else 0;
             try self.writeByte(val8);
         }
 
         /// Ports `gguf_writer_base`'s `std::string` `write`
-        /// (gguf.cpp:1481 @b1b770d90): a `u64` length then the bytes, with no
+        /// (gguf.cpp:1468 @171527522): a `u64` length then the bytes, with no
         /// terminator.
         fn writeStr(self: *Self, val: []const u8) WriteError!void {
             {
@@ -2076,13 +2068,13 @@ fn Writer(comptime Impl: type) type {
         }
 
         /// Ports `gguf_writer_base`'s two enum overloads of `write`, `write`
-        /// (gguf.cpp:1495, 1499 @b1b770d90). Both widen to `int32_t`.
+        /// (gguf.cpp:1482, 1486 @171527522). Both widen to `int32_t`.
         fn writeEnum(self: *Self, val: c_uint) WriteError!void {
             try self.write(@as(i32, @bitCast(val)));
         }
 
         /// Ports `gguf_writer_base`'s `gguf_kv` overload of `write`
-        /// (gguf.cpp:1503 @b1b770d90).
+        /// (gguf.cpp:1490 @171527522).
         fn writeKv(self: *Self, kv: *const Kv) WriteError!void {
             const ne: u64 = kv.getNe();
 
@@ -2119,7 +2111,7 @@ fn Writer(comptime Impl: type) type {
         }
 
         /// Ports `gguf_writer_base`'s `write_tensor_meta`
-        /// (gguf.cpp:1544 @b1b770d90).
+        /// (gguf.cpp:1531 @171527522).
         ///
         /// Writes `n_dims` as `ggml_n_dims` reports it — the trailing extents
         /// that are 1 are not written, and the reader fills them back in.
@@ -2137,7 +2129,7 @@ fn Writer(comptime Impl: type) type {
             try self.write(info.offset);
         }
 
-        /// Ports `gguf_writer_base`'s `pad` (gguf.cpp:1557 @b1b770d90).
+        /// Ports `gguf_writer_base`'s `pad` (gguf.cpp:1544 @171527522).
         fn pad(self: *Self, alignment: usize) WriteError!void {
             while (self.written_bytes % alignment != 0) {
                 const zero: u8 = 0;
@@ -2146,7 +2138,7 @@ fn Writer(comptime Impl: type) type {
         }
 
         /// Ports the `write_tensor_data`, `write_tensor_data` overrides of the
-        /// buffer and file writers (gguf.cpp:1588, 1646 @b1b770d90).
+        /// buffer and file writers (gguf.cpp:1575, 1633 @171527522).
         fn writeTensorData(self: *Self, info: *const TensorInfo, offset_data: usize, alignment: usize) WriteError!void {
             try self.impl_.writeTensorData(self, info, offset_data, alignment);
             try self.pad(alignment);
@@ -2154,7 +2146,7 @@ fn Writer(comptime Impl: type) type {
     };
 }
 
-/// Ports `struct gguf_writer_buf` (gguf.cpp:1566 @b1b770d90).
+/// Ports `struct gguf_writer_buf` (gguf.cpp:1553 @171527522).
 ///
 /// Cannot fail: the C++'s `push_back` and `insert` only throw `std::bad_alloc`,
 /// which this port turns into an abort. Its methods still carry `WriteError` so
@@ -2162,23 +2154,23 @@ fn Writer(comptime Impl: type) type {
 const BufWriter = struct {
     buf: *std.ArrayList(u8),
 
-    /// Ports `gguf_writer_buf`'s `int8_t` `write` (gguf.cpp:1573 @b1b770d90).
+    /// Ports `gguf_writer_buf`'s `int8_t` `write` (gguf.cpp:1560 @171527522).
     fn writeByte(self: *BufWriter, val: u8) WriteError!void {
         self.buf.append(std.heap.c_allocator, val) catch oom();
     }
 
     /// Ports `gguf_writer_buf`'s `std::vector<int8_t>` `write`
-    /// (gguf.cpp:1578 @b1b770d90).
+    /// (gguf.cpp:1565 @171527522).
     fn writeBytes(self: *BufWriter, val: []const u8) WriteError!void {
         self.buf.appendSlice(std.heap.c_allocator, val) catch oom();
     }
 
-    /// Ports `gguf_writer_buf`'s `const void *` `write` (gguf.cpp:1583 @b1b770d90).
+    /// Ports `gguf_writer_buf`'s `const void *` `write` (gguf.cpp:1570 @171527522).
     fn writeData(self: *BufWriter, data: [*]const u8, size: usize) WriteError!void {
         self.buf.appendSlice(std.heap.c_allocator, data[0..size]) catch oom();
     }
 
-    /// Ports `gguf_writer_buf`'s `write_tensor_data` (gguf.cpp:1588 @b1b770d90).
+    /// Ports `gguf_writer_buf`'s `write_tensor_data` (gguf.cpp:1575 @171527522).
     ///
     /// A tensor in a host buffer is appended straight from its
     /// `data`, without the `ggml_backend_tensor_get` round trip. The `pad` the
@@ -2214,11 +2206,11 @@ const BufWriter = struct {
     }
 };
 
-/// Ports `struct gguf_writer_file` (gguf.cpp:1614 @b1b770d90).
+/// Ports `struct gguf_writer_file` (gguf.cpp:1601 @171527522).
 const FileWriter = struct {
     file: *mod.impl.ggml_c.FILE,
 
-    /// Ports `gguf_writer_file`'s `int8_t` `write` (gguf.cpp:1621 @b1b770d90).
+    /// Ports `gguf_writer_file`'s `int8_t` `write` (gguf.cpp:1608 @171527522).
     ///
     /// The C++ throws `std::runtime_error` when `fputc` does not echo the byte
     /// back; the log line that `gguf_write_to_file_ptr` would print from
@@ -2236,7 +2228,7 @@ const FileWriter = struct {
     }
 
     /// Ports `gguf_writer_file`'s `std::vector<int8_t>` `write`
-    /// (gguf.cpp:1630 @b1b770d90).
+    /// (gguf.cpp:1617 @171527522).
     fn writeBytes(self: *FileWriter, val: []const u8) WriteError!void {
         if (val.len == 0) return;
         const ret = stdlib.libc.fwrite(@ptrCast(val.ptr), 1, val.len, self.file);
@@ -2249,7 +2241,7 @@ const FileWriter = struct {
         }
     }
 
-    /// Ports `gguf_writer_file`'s `const void *` `write` (gguf.cpp:1638 @b1b770d90).
+    /// Ports `gguf_writer_file`'s `const void *` `write` (gguf.cpp:1625 @171527522).
     fn writeData(self: *FileWriter, data: [*]const u8, size: usize) WriteError!void {
         if (size == 0) return;
         const ret = stdlib.libc.fwrite(@ptrCast(data), 1, size, self.file);
@@ -2262,7 +2254,7 @@ const FileWriter = struct {
         }
     }
 
-    /// Ports `gguf_writer_file`'s `write_tensor_data` (gguf.cpp:1646 @b1b770d90).
+    /// Ports `gguf_writer_file`'s `write_tensor_data` (gguf.cpp:1633 @171527522).
     ///
     /// A tensor in a host buffer is written straight from its
     /// `data`, without the staging copy.
@@ -2298,7 +2290,7 @@ const FileWriter = struct {
     }
 };
 
-/// Ports `gguf_write_out` (gguf.cpp:1671 @b1b770d90).
+/// Ports `gguf_write_out` (gguf.cpp:1658 @171527522).
 ///
 /// Parameters:
 /// - `ctx`: the context to serialise.
@@ -2340,7 +2332,7 @@ fn writeOut(ctx: *const Context, gw: anytype, only_meta: bool) WriteError!void {
     }
 }
 
-/// Ports `gguf_write_to_buf` (gguf.cpp:1709 @b1b770d90).
+/// Ports `gguf_write_to_buf` (gguf.cpp:1696 @171527522).
 ///
 /// Not exported: the C++ declares it in `ggml-impl.h` inside `#ifdef
 /// __cplusplus` with a `std::vector<int8_t> &` parameter, so its symbol is
@@ -2352,7 +2344,7 @@ fn writeToBuf(ctx: *const Context, buf: *std.ArrayList(u8), only_meta: bool) voi
     writeOut(ctx, &gw, only_meta) catch unreachable;
 }
 
-/// Ports `gguf_write_to_file_ptr` (gguf.cpp:1714 @b1b770d90).
+/// Ports `gguf_write_to_file_ptr` (gguf.cpp:1701 @171527522).
 ///
 /// Return: true on success. The C++'s `catch (const std::runtime_error &)` is
 /// this `catch`; the message it logged is emitted at the failing write.
@@ -2365,7 +2357,7 @@ pub fn gguf_write_to_file_ptr(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, 
     return true;
 }
 
-/// Ports `gguf_write_to_file` (gguf.cpp:1727 @b1b770d90).
+/// Ports `gguf_write_to_file` (gguf.cpp:1714 @171527522).
 ///
 /// Return: true on success. The file is closed either way.
 pub fn gguf_write_to_file(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, fname: [*:0]const u8, only_meta: bool) callconv(.c) bool {
@@ -2386,7 +2378,7 @@ pub fn gguf_write_to_file(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, fnam
     return success;
 }
 
-/// Ports `gguf_get_meta_size` (gguf.cpp:1744 @b1b770d90).
+/// Ports `gguf_get_meta_size` (gguf.cpp:1731 @171527522).
 ///
 /// Return: the byte length of the metadata section, padding included. Computed
 /// by serialising it and measuring, as the C++ does.
@@ -2398,7 +2390,7 @@ pub fn gguf_get_meta_size(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) call
     return buf.items.len;
 }
 
-/// Ports `gguf_get_meta_data` (gguf.cpp:1751 @b1b770d90).
+/// Ports `gguf_get_meta_data` (gguf.cpp:1738 @171527522).
 ///
 /// Parameters:
 /// - `data`: at least `gguf_get_meta_size` bytes, written in full.

@@ -13,7 +13,7 @@
 //! `common_chat_templates_apply` from `llama.cpp/common/chat.h` and
 //! `llama.cpp/common/chat.cpp`, over `cli/common_chat/templates.zig`'s
 //! port of both arms; and `base64::encode` from
-//! `llama.cpp/common/base64.hpp` (llama.cpp v1.0.0, `b1b770d90`). Each
+//! `llama.cpp/common/base64.hpp` (llama.cpp v1.1.0, `171527522`). Each
 //! declaration names what it ports and the line it began at.
 //!
 //! # Remote media
@@ -31,13 +31,13 @@ const stdlib = @import("stdlib");
 const json = @import("json");
 const common_chat = @import("common_chat");
 
-/// `DIRECTORY_SEPARATOR` (common/common.h:31 @b1b770d90).
+/// `DIRECTORY_SEPARATOR` (common/common.h:31 @171527522).
 const directory_separator: u8 = if (@import("builtin").os.tag == .windows) '\\' else '/';
 
 // -----------------------------------------------------------------------------
 // /completions
 
-/// Ports `oaicompat_completion_params_parse` (server-common.cpp:1177 @b1b770d90):
+/// Ports `oaicompat_completion_params_parse` (server-common.cpp:1253 @171527522):
 /// an OpenAI `/completions` body as llama.cpp's own parameters.
 ///
 /// Return: owned by `a`.
@@ -98,7 +98,7 @@ fn copyRemaining(a: std.mem.Allocator, llama_params: *json.Value, body: *const j
 // -----------------------------------------------------------------------------
 // media
 
-/// Ports `fs_validate_filename` (common/common.cpp:824 @b1b770d90): no control
+/// Ports `fs_validate_filename` (common/common.cpp:824 @171527522): no control
 /// characters, no lookalikes of path syntax, no `..`, no leading or
 /// trailing space and no trailing dot.
 pub fn fsValidateFilename(filename: []const u8, allow_subdirs: bool) bool {
@@ -179,7 +179,7 @@ pub fn fsValidateFilename(filename: []const u8, allow_subdirs: bool) bool {
 const AF_INET: c_int = 2;
 const AF_INET6: c_int = if (@import("builtin").os.tag.isDarwin()) 30 else 10;
 
-/// Ports `ipv4_is_public` (server-common.cpp:1220 @b1b770d90).
+/// Ports `ipv4_is_public` (server-common.cpp:1296 @171527522).
 fn ipv4IsPublic(b: []const u8) bool {
     return !(b[0] == 0 or b[0] == 10 or b[0] == 127 or b[0] >= 224 // this network, private, loopback, multicast, reserved
     or (b[0] == 100 and (b[1] & 0xc0) == 64) // 100.64.0.0/10 CGNAT
@@ -190,7 +190,7 @@ fn ipv4IsPublic(b: []const u8) bool {
     or (b[0] == 198 and (b[1] & 0xfe) == 18)); // 198.18.0.0/15
 }
 
-/// Ports `server_addr_is_public` (server-common.cpp:1230 @b1b770d90): true
+/// Ports `server_addr_is_public` (server-common.cpp:1306 @171527522): true
 /// if the address is publicly routable.
 pub fn serverAddrIsPublic(addr: []const u8) bool {
     var zbuf: [256]u8 = undefined;
@@ -218,7 +218,7 @@ pub fn serverAddrIsPublic(addr: []const u8) bool {
     and b[0] != 0xff; // multicast
 }
 
-/// Ports `server_resolve_public_addr` (server-common.cpp:1250 @b1b770d90):
+/// Ports `server_resolve_public_addr` (server-common.cpp:1326 @171527522):
 /// `host` resolved to an address to connect to; throws if it does not
 /// resolve, or if any of its addresses is not public (unless
 /// `allow_private`).
@@ -238,14 +238,14 @@ pub fn serverResolvePublicAddr(a: std.mem.Allocator, host: []const u8, allow_pri
     return addrs.items[0];
 }
 
-/// Ports `resolve_host` (server-common.cpp:1280 @b1b770d90), the lambda
+/// Ports `resolve_host` (server-common.cpp:1356 @171527522), the lambda
 /// handle_media sets; `ctx` is the `allow_private_urls` it captured.
 fn resolveHostForMedia(ctx: ?*const anyopaque, a: std.mem.Allocator, host: []const u8) common_chat.exception.Error![]const u8 {
     const allow_private: *const bool = @ptrCast(ctx.?);
     return serverResolvePublicAddr(a, host, allow_private.*);
 }
 
-/// Ports `handle_media` (server-common.cpp:1264 @b1b770d90): a media URL --
+/// Ports `handle_media` (server-common.cpp:1340 @171527522): a media URL --
 /// `http(s)://`, `file://` under `media_path`, a `data:` URI, or bare
 /// base64 -- as bytes appended to `out_files`. An `http(s)` URL must
 /// resolve to public addresses unless `allow_private_urls`.
@@ -255,7 +255,7 @@ fn resolveHostForMedia(ctx: ?*const anyopaque, a: std.mem.Allocator, host: []con
 pub fn handleMedia(a: std.mem.Allocator, out_files: *std.ArrayList([]u8), url: []const u8, media_path: []const u8, allow_private_urls: bool) common_chat.exception.Error!void {
     if (media_path.len != 0) {
         // should already be enforced by arg.cpp, but checking just in case
-        tools_common.ggml.ggmlAssert(media_path[media_path.len - 1] == directory_separator, "server-common.cpp", 1271, "media_path.back() == DIRECTORY_SEPARATOR");
+        tools_common.ggml.ggmlAssert(media_path[media_path.len - 1] == directory_separator, "server-common.cpp", 1347, "media_path.back() == DIRECTORY_SEPARATOR");
     }
 
     if (std.mem.startsWith(u8, url, "http")) {
@@ -407,7 +407,7 @@ pub const KwMap = struct {
     }
 };
 
-/// Ports `common_chat_templates_inputs` (chat.h:262 @b1b770d90), as the
+/// Ports `common_chat_templates_inputs` (chat.h:285 @171527522), as the
 /// conversion builds it: lists it grows and the kwargs map it merges into.
 /// The messages and tools are owned by the allocator the conversion used.
 pub const ChatTemplatesInputs = struct {
@@ -419,7 +419,7 @@ pub const ChatTemplatesInputs = struct {
     use_jinja: bool = true,
     // Parameters below only supported when use_jinja is true
     tools: std.ArrayList(common_chat.Tool) = .empty,
-    tool_choice: common_chat.ToolChoice = .auto,
+    tool_choice: common_chat.ToolChoice = .{},
     parallel_tool_calls: bool = false,
     reasoning_format: common_chat.ReasoningFormat = .none, // TODO: refactor this to "bool enable_thinking"
     enable_thinking: bool = true,
@@ -441,7 +441,7 @@ pub fn schemaToGrammar(a: std.mem.Allocator, schema: *const json.Value) common_c
     };
 }
 
-/// Ports `common_chat_templates_apply` (chat.cpp:1698 @b1b770d90): the
+/// Ports `common_chat_templates_apply` (chat.cpp:1790 @171527522): the
 /// conversation rendered through Jinja (`--jinja`, with the parsers and
 /// grammars the template's analysis gives) or through libllama's built-in
 /// template families (`--no-jinja`), both `templates.zig`'s.
@@ -475,16 +475,16 @@ fn chatTemplatesInputs(a: std.mem.Allocator, inputs: *const ChatTemplatesInputs)
     };
 }
 
-/// `caps["supports_parallel_tool_calls"]` of `common_chat_templates_get_caps`
-/// (`templates.getCaps`): `caps[key]` of a missing key is false.
-pub fn chatTemplatesGetCaps(tmpls: *const common_chat.templates.Templates) bool {
-    return common_chat.templates.capsValue(common_chat.templates.getCaps(tmpls), "supports_parallel_tool_calls");
-}
-
 // -----------------------------------------------------------------------------
 // /chat/completions
 
-/// Ports `server_chat_params` (server-common.h:363 @b1b770d90): the global
+/// `std::find(v.begin(), v.end(), s) != v.end()` over strings.
+fn containsString(v: []const []const u8, s: []const u8) bool {
+    for (v) |x| if (std.mem.eql(u8, x, s)) return true;
+    return false;
+}
+
+/// Ports `server_chat_params` (server-common.h:381 @171527522): the global
 /// parameters for chat formatting and parsing.
 pub const ServerChatParams = struct {
     use_jinja: bool,
@@ -503,7 +503,7 @@ pub const ServerChatParams = struct {
     force_pure_content: bool = false,
 };
 
-/// Ports `oaicompat_chat_params_parse` (server-common.cpp:1413 @b1b770d90): an
+/// Ports `oaicompat_chat_params_parse` (server-common.cpp:1489 @171527522): an
 /// OpenAI `/chat/completions` body as llama.cpp's own parameters -- the
 /// conversation rendered into `prompt`, every media part decoded into
 /// `out_files` and replaced in `body` by the media marker -- and the chat
@@ -529,13 +529,14 @@ pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.
     var tools_v = try mod.common.jsonValueJson(ar, body, "tools", .null);
     const has_tools = tools_v.isArray() and !tools_v.empty();
     const stream = mod.common.jsonValue(body, "stream", bool, false);
-    const tool_choice = mod.common.jsonValue(body, "tool_choice", []const u8, "auto");
+    const tool_choice = try mod.common.jsonValueJson(ar, body, "tool_choice", try json.Value.initString(ar, "auto"));
 
     if (!opt.use_jinja) {
         if (has_tools) {
             return common_chat.exception.throw(error.RuntimeError, "tools param requires --jinja flag", .{});
         }
-        if (!std.mem.eql(u8, tool_choice, "auto")) {
+        // `tool_choice != "auto"`
+        if (!(tool_choice.isString() and std.mem.eql(u8, tool_choice.string, "auto"))) {
             return common_chat.exception.throw(error.RuntimeError, "tool_choice param requires --jinja flag", .{});
         }
     }
@@ -606,16 +607,16 @@ pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.
         try oaicompatContentLoadMedia(a, ar, content, opt, out_files);
     }
 
-    const caps_parallel = chatTemplatesGetCaps(opt.tmpls);
+    var caps = try common_chat.templates.getCapsJson(ar, opt.tmpls);
 
     var inputs: ChatTemplatesInputs = .{};
     inputs.messages = try common_chat.msg.msgsParseOaicompat(ar, messages);
     inputs.tools = try common_chat.msg.toolsParseOaicompat(ar, &tools_v);
-    inputs.tool_choice = try common_chat.msg.toolChoiceParseOaicompat(tool_choice);
+    inputs.tool_choice = try common_chat.msg.toolChoiceParseOaicompat(ar, &tool_choice, inputs.tools.items);
     inputs.json_schema = if (json_schema.isNull()) "" else try json.dump(ar, &json_schema, -1);
     inputs.grammar = grammar;
     inputs.use_jinja = opt.use_jinja;
-    inputs.parallel_tool_calls = mod.common.jsonValue(body, "parallel_tool_calls", bool, caps_parallel);
+    inputs.parallel_tool_calls = mod.common.jsonValue(body, "parallel_tool_calls", bool, try (try caps.at("supports_parallel_tool_calls")).get(bool));
     inputs.add_generation_prompt = mod.common.jsonValue(body, "add_generation_prompt", bool, true);
     inputs.continue_final_message = if (body.contains("continue_final_message"))
         try common_chat.msg.continuationParse(try body.at("continue_final_message"))
@@ -646,7 +647,7 @@ pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.
         inputs.reasoning_format = try common_chat.ReasoningFormat.fromName(try (try body.at("reasoning_format")).get([]const u8));
     }
     inputs.enable_thinking = opt.enable_thinking;
-    if (inputs.tools.items.len != 0 and inputs.tool_choice != .none) {
+    if (inputs.tools.items.len != 0 and !inputs.tool_choice.isNone()) {
         if (body.contains("grammar")) {
             return common_chat.exception.throw(error.InvalidArgument, "Cannot use custom grammar constraints with tools.", .{});
         }
@@ -673,10 +674,21 @@ pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.
     // Parse the OAI "reasoning_effort" field; "none" disables reasoning.
     if (body.contains("reasoning_effort")) {
         const reasoning_effort = mod.common.jsonValue(body, "reasoning_effort", []const u8, "");
+        const levels = try (try caps.at("reasoning_effort_levels")).getSlice(ar, []const u8);
         if (std.mem.eql(u8, reasoning_effort, "none")) {
             inputs.enable_thinking = false;
-            inputs.chat_template_kwargs.erase(ar, "reasoning_effort");
+            // Some models use reasoning_effort = none and some throw an exception, so check the model's list of effort levels first
+            if (containsString(levels, reasoning_effort)) {
+                var s: json.Value = .{ .string = @constCast(reasoning_effort) };
+                try inputs.chat_template_kwargs.put(ar, "reasoning_effort", try json.dump(ar, &s, -1));
+            } else {
+                inputs.chat_template_kwargs.erase(ar, "reasoning_effort");
+            }
         } else if (reasoning_effort.len != 0) {
+            const rejected = try (try caps.at("reasoning_effort_rejected")).getSlice(ar, []const u8);
+            if (containsString(rejected, reasoning_effort)) {
+                return common_chat.exception.throw(error.InvalidArgument, "reasoning_effort \"{s}\" is not supported by the chat template, supported levels: {s}", .{ reasoning_effort, try std.mem.join(ar, ", ", levels) });
+            }
             var s: json.Value = .{ .string = @constCast(reasoning_effort) };
             try inputs.chat_template_kwargs.put(ar, "reasoning_effort", try json.dump(ar, &s, -1));
         }
@@ -739,7 +751,7 @@ pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.
     return llama_params;
 }
 
-/// Ports `oaicompat_content_load_media` (server-common.cpp:1339 @b1b770d90):
+/// Ports `oaicompat_content_load_media` (server-common.cpp:1415 @171527522):
 /// load the media files of an OAI content array, then replace each media
 /// part with a media marker text part.
 ///
@@ -789,7 +801,7 @@ fn oaicompatContentLoadMedia(a: std.mem.Allocator, ar: std.mem.Allocator, conten
     }
 }
 
-/// Ports `tokenize_oai_content_array` (server-common.cpp:1392 @b1b770d90):
+/// Ports `tokenize_oai_content_array` (server-common.cpp:1468 @171527522):
 /// an `/embeddings` input in the shape of a chat message's content array --
 /// the text parts concatenated, the media parts through
 /// `process_mtmd_prompt`.
@@ -840,7 +852,7 @@ fn setMediaMarker(a: std.mem.Allocator, p: *json.Value, key: []const u8) common_
 // -----------------------------------------------------------------------------
 // responses
 
-/// Ports the `encode` overload over a buffer (base64.hpp:171 @b1b770d90): the
+/// Ports the `encode` overload over a buffer (base64.hpp:171 @171527522): the
 /// standard alphabet, padded.
 ///
 /// Return: owned by `a`.
@@ -851,7 +863,7 @@ pub fn base64Encode(a: std.mem.Allocator, data: []const u8) common_chat.exceptio
     return out;
 }
 
-/// Ports `format_embeddings_response_oaicompat` (server-common.cpp:1636 @b1b770d90).
+/// Ports `format_embeddings_response_oaicompat` (server-common.cpp:1722 @171527522).
 ///
 /// Return: owned by `a`.
 pub fn formatEmbeddingsResponseOaicompat(a: std.mem.Allocator, request: *const json.Value, model_name: []const u8, embeddings: *json.Value, use_base64: bool) common_chat.exception.Error!json.Value {
@@ -909,7 +921,7 @@ fn scoreGreater(ctx: ScoreCtx, x: json.Value, y: json.Value) bool {
     return mod.common.jsonValue(&x, ctx.label, f64, 0.0) > mod.common.jsonValue(&y, ctx.label, f64, 0.0);
 }
 
-/// Ports `format_response_rerank` (server-common.cpp:1682 @b1b770d90): the
+/// Ports `format_response_rerank` (server-common.cpp:1768 @171527522): the
 /// ranks sorted by score (libc++'s `std::sort`, ties in its order), cut to
 /// `top_n`; TEI's bare array or the Jina-style object.
 ///

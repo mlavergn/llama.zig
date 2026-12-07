@@ -8,28 +8,29 @@
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp`,
 //! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp`,
 //! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-common.h`, and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.0.0
-//! (`b1b770d90`). The C++'s `vk_context_ref`s -- weak pointers to contexts the
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
+//! (`171527522`). The C++'s `vk_context_ref`s -- weak pointers to contexts the
 //! garbage list owns -- are plain pointers here, nulled where the list is
 //! cleared (`graphCleanup`), the only place those contexts die.
 
 const std = @import("std");
 const ggml = @import("../module.zig");
+const stdlib = @import("stdlib");
 
 fn oom() noreturn {
     ggml.impl.abort("ggml_vulkan: out of memory");
 }
 
-/// Ports `topk_moe_mode` (ggml-vulkan-types.h:635 @b1b770d90).
+/// Ports `topk_moe_mode` (ggml-vulkan-types.h:659 @171527522).
 /// `count` is `TOPK_MOE_COUNT`, which the C++ uses for "no topk_moe fusion".
 pub const TopkMoeMode = enum(u32) { early_softmax, early_softmax_norm, late_softmax, sigmoid_norm_bias, sqrt_softplus_norm_bias, count };
 
-/// Ports `rms_norm_mode` (ggml-vulkan-types.h:644 @b1b770d90): which fusion the
+/// Ports `rms_norm_mode` (ggml-vulkan-types.h:668 @171527522): which fusion the
 /// RMS_NORM being processed heads. `count` is `RMS_NORM_COUNT`, "no
 /// rms_norm fusion".
 pub const RmsNormMode = enum(u32) { mul, mul_add, mul_add_mul, mul_rope, mul_rope_view_set_rows, view_set_rows, count };
 
-/// Ports `ggml_vk_garbage_collector` (ggml-vulkan-types.h:1191 @b1b770d90).
+/// Ports `ggml_vk_garbage_collector` (ggml-vulkan-types.h:1215 @171527522).
 /// Semaphores are handed out by pointer and must not move, so each is its
 /// own allocation.
 pub const GarbageCollector = struct {
@@ -51,10 +52,56 @@ pub const DescriptorSetBindings = struct {
     }
 };
 
-/// Ports `ggml_backend_vk_context` (ggml-vulkan-types.h:1277 @b1b770d90).
+/// Ports `keepalive_stop` and `keepalive_thread` (ggml-vulkan-types.h:1309, 1310 @171527522),
+/// the backend context's workaround for drivers moving VRAM contents off the
+/// GPU when idle: the `std::promise<void>` the keepalive thread's `wait_for`
+/// watches, as a flag under a lock with a condition to wake the waiter, and
+/// the thread itself.
+pub const Keepalive = struct {
+    mutex: stdlib.sync.Mutex = .{},
+    cond: stdlib.sync.Condition = .{},
+    stopped: bool = false,
+    thread: ?std.Thread = null,
+
+    /// `stop.wait_for(std::chrono::seconds(s)) == std::future_status::timeout`:
+    /// sleeps up to `seconds`, returning early once `stop` is called.
+    ///
+    /// Parameters:
+    /// - `seconds`: the longest sleep.
+    ///
+    /// Return: true when the time ran out without a stop, false once stopped.
+    pub fn waitFor(self: *Keepalive, seconds: u64) bool {
+        const deadline = stdlib.clock.steadyNs() + @as(i64, @intCast(seconds * std.time.ns_per_s));
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        while (!self.stopped) {
+            if (!self.cond.waitUntil(&self.mutex, deadline)) return !self.stopped;
+        }
+        return false;
+    }
+
+    /// `keepalive_stop.set_value()` then `keepalive_thread.join()`, when the
+    /// thread is joinable.
+    ///
+    /// Return: nothing.
+    pub fn stopAndJoin(self: *Keepalive) void {
+        const t = self.thread orelse return;
+        self.mutex.lock();
+        self.stopped = true;
+        self.cond.broadcast();
+        self.mutex.unlock();
+        t.join();
+        self.thread = null;
+    }
+};
+
+/// Ports `ggml_backend_vk_context` (ggml-vulkan-types.h:1303 @171527522).
 pub const BackendCtx = struct {
     name: [:0]const u8 = "",
     device: *ggml.vulkan.device.Device = undefined,
+
+    // Workaround for drivers moving VRAM contents off the GPU when idle
+    keepalive: Keepalive = .{},
 
     semaphore_idx: usize = 0,
     binary_semaphore_idx: usize = 0,
@@ -136,7 +183,7 @@ pub const BackendCtx = struct {
     query_idx: i32 = 0,
 };
 
-/// Ports `ggml_vk_init` (ggml-vulkan.cpp:5749 @b1b770d90).
+/// Ports `ggml_vk_init` (ggml-vulkan.cpp:6178 @171527522).
 pub fn init(ctx: *BackendCtx, idx: usize) void {
     ggml.vulkan.instance.instanceInitOrAbort();
     ggml.impl.assert(idx < ggml.vulkan.instance.instance.device_indices.items.len, "idx < vk_instance.device_indices.size()");
@@ -164,7 +211,7 @@ pub fn init(ctx: *BackendCtx, idx: usize) void {
         ctx.transfer_cmd_pool.init(ctx.device, ctx.device.transfer_queue.?);
     }
 
-    if (ggml.vulkan.instance.loggers.perf_logger_enabled) ctx.perf_logger = ggml.vulkan.perf.PerfLogger.create();
+    if (ggml.vulkan.instance.loggers.perf_logger_enabled) ctx.perf_logger = ggml.vulkan.perf.PerfLogger.create(ctx.device);
 }
 
 fn createSemaphore(device: *ggml.vulkan.device.Device, ty: ggml.vulkan.common.vulkan_c.VkSemaphoreType) ggml.vulkan.common.vulkan_c.VkSemaphore {
@@ -178,7 +225,7 @@ fn createSemaphore(device: *ggml.vulkan.device.Device, ty: ggml.vulkan.common.vu
     return s;
 }
 
-/// Ports `ggml_vk_create_context` (ggml-vulkan.cpp:1077 @b1b770d90): a
+/// Ports `ggml_vk_create_context` (ggml-vulkan.cpp:1077 @171527522): a
 /// context the garbage list owns until the next graph cleanup.
 pub fn createContext(ctx: *BackendCtx, p: *ggml.vulkan.device.CommandPool) *ggml.vulkan.submit.Context {
     const result = ggml.vulkan.submit.createTemporaryContext(p);
@@ -186,7 +233,7 @@ pub fn createContext(ctx: *BackendCtx, p: *ggml.vulkan.device.CommandPool) *ggml
     return result;
 }
 
-/// Ports `ggml_vk_create_binary_semaphore` (ggml-vulkan.cpp:1092 @b1b770d90):
+/// Ports `ggml_vk_create_binary_semaphore` (ggml-vulkan.cpp:1092 @171527522):
 /// pooled, and handed out again only after `graphCleanup` resets the index.
 pub fn createBinarySemaphore(ctx: *BackendCtx) ggml.vulkan.common.vulkan_c.VkSemaphore {
     if (ctx.binary_semaphore_idx >= ctx.gc.semaphores.items.len) {
@@ -198,7 +245,7 @@ pub fn createBinarySemaphore(ctx: *BackendCtx) ggml.vulkan.common.vulkan_c.VkSem
     return ctx.gc.semaphores.items[ctx.binary_semaphore_idx].s;
 }
 
-/// Ports `ggml_vk_create_timeline_semaphore` (ggml-vulkan.cpp:1104 @b1b770d90).
+/// Ports `ggml_vk_create_timeline_semaphore` (ggml-vulkan.cpp:1104 @171527522).
 pub fn createTimelineSemaphore(ctx: *BackendCtx) *ggml.vulkan.submit.Semaphore {
     if (ctx.semaphore_idx >= ctx.gc.tl_semaphores.items.len) {
         const s = std.heap.c_allocator.create(ggml.vulkan.submit.Semaphore) catch oom();
@@ -209,7 +256,7 @@ pub fn createTimelineSemaphore(ctx: *BackendCtx) *ggml.vulkan.submit.Semaphore {
     return ctx.gc.tl_semaphores.items[ctx.semaphore_idx];
 }
 
-/// Ports `ggml_vk_create_event` (ggml-vulkan.cpp:1116 @b1b770d90).
+/// Ports `ggml_vk_create_event` (ggml-vulkan.cpp:1116 @171527522).
 pub fn createEvent(ctx: *BackendCtx) ggml.vulkan.common.vulkan_c.VkEvent {
     if (ctx.event_idx >= ctx.gc.events.items.len) {
         var ci = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkEventCreateInfo, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_EVENT_CREATE_INFO);
@@ -221,7 +268,7 @@ pub fn createEvent(ctx: *BackendCtx) ggml.vulkan.common.vulkan_c.VkEvent {
     return ctx.gc.events.items[ctx.event_idx];
 }
 
-/// Ports `ggml_vk_sync_buffers` (ggml-vulkan.cpp:1153 @b1b770d90): a full
+/// Ports `ggml_vk_sync_buffers` (ggml-vulkan.cpp:1153 @171527522): a full
 /// memory barrier, after which no preallocated buffer has a read pending.
 pub fn syncBuffers(ctx: ?*BackendCtx, subctx: *ggml.vulkan.submit.Context) void {
     if (ctx) |cx| {
@@ -232,17 +279,17 @@ pub fn syncBuffers(ctx: ?*BackendCtx, subctx: *ggml.vulkan.submit.Context) void 
     ggml.vulkan.submit.syncBuffersBarrier(subctx);
 }
 
-/// Ports `ggml_vk_get_max_buffer_range` (ggml-vulkan.cpp:335 @b1b770d90).
+/// Ports `ggml_vk_get_max_buffer_range` (ggml-vulkan.cpp:335 @171527522).
 pub fn getMaxBufferRange(ctx: *const BackendCtx, buf: *const ggml.vulkan.buffer.Buffer, offset: u64) u64 {
     return @min(buf.size - offset, ctx.device.properties.limits.maxStorageBufferRange);
 }
 
-/// Ports `ggml_vk_subbuffer` (ggml-vulkan.cpp:1149 @b1b770d90).
+/// Ports `ggml_vk_subbuffer` (ggml-vulkan.cpp:1149 @171527522).
 pub fn subbuffer(ctx: *const BackendCtx, buf: *ggml.vulkan.buffer.Buffer, offset: u64) ggml.vulkan.buffer.Subbuffer {
     return .{ .buffer = buf, .offset = offset, .size = getMaxBufferRange(ctx, buf, offset) };
 }
 
-/// Ports `ggml_vk_tensor_buffer_offset` (ggml-vulkan.cpp:269 @b1b770d90):
+/// Ports `ggml_vk_tensor_buffer_offset` (ggml-vulkan.cpp:269 @171527522):
 /// a tensor's offset within its Vulkan buffer. `vk_tensor_offset` is
 /// relative to `vk_ptr_base`, but mapped host tensors need an offset
 /// relative to their own buffer.
@@ -254,7 +301,7 @@ pub fn tensorBufferOffset(ctx: *const BackendCtx, t: *const ggml.impl.ggml_c.ggm
     return @intCast(ggml.vulkan.buffer.tensorOffset(t) + t.view_offs);
 }
 
-/// Ports `ggml_vk_descriptor_offset` (ggml-vulkan.cpp:281 @b1b770d90): moves
+/// Ports `ggml_vk_descriptor_offset` (ggml-vulkan.cpp:281 @171527522): moves
 /// the descriptor back until its distance to the tensor is divisible by the
 /// tensor type size.
 fn descriptorOffset(tensor_offset: usize, alignment: usize, type_size: usize) usize {
@@ -266,7 +313,7 @@ fn descriptorOffset(tensor_offset: usize, alignment: usize, type_size: usize) us
     return descriptor_offset;
 }
 
-/// Ports `get_misalign_bytes` (ggml-vulkan.cpp:291 @b1b770d90).
+/// Ports `get_misalign_bytes` (ggml-vulkan.cpp:291 @171527522).
 pub fn getMisalignBytes(ctx: *const BackendCtx, t: *const ggml.impl.ggml_c.ggml_tensor) u32 {
     const tensor_offset = tensorBufferOffset(ctx, t);
     const descriptor_offset = descriptorOffset(tensor_offset, ctx.device.properties.limits.minStorageBufferOffsetAlignment, ggml.types.ggml_type_size(t.type));
@@ -274,7 +321,7 @@ pub fn getMisalignBytes(ctx: *const BackendCtx, t: *const ggml.impl.ggml_c.ggml_
     return @intCast(tensor_offset - descriptor_offset);
 }
 
-/// Ports `ggml_vk_tensor_subbuffer` (ggml-vulkan.cpp:6008 @b1b770d90): the
+/// Ports `ggml_vk_tensor_subbuffer` (ggml-vulkan.cpp:6437 @171527522): the
 /// buffer range holding a tensor, its offset moved back to a storage
 /// alignment a whole number of elements before it and its size grown to
 /// match.
@@ -299,7 +346,7 @@ pub fn tensorSubbuffer(ctx: *const BackendCtx, tensor: *const ggml.impl.ggml_c.g
 }
 
 /// Ports `ggml_vk_ensure_sync_staging_buffer` for a backend context
-/// (ggml-vulkan-buffers.cpp:397 @b1b770d90).
+/// (ggml-vulkan-buffers.cpp:397 @171527522).
 pub fn ensureSyncStagingBuffer(ctx: *BackendCtx, size: usize) void {
     if (ctx.sync_staging == null or ctx.sync_staging.?.size < size) {
         ggml.vulkan.buffer.logMemory("ggml_vk_ensure_sync_staging_buffer(%zu)", .{size});
@@ -308,7 +355,7 @@ pub fn ensureSyncStagingBuffer(ctx: *BackendCtx, size: usize) void {
     }
 }
 
-/// Ports `ggml_vk_get_compute_ctx` (ggml-vulkan.cpp:6106 @b1b770d90): the
+/// Ports `ggml_vk_get_compute_ctx` (ggml-vulkan.cpp:6535 @171527522): the
 /// context compute is recorded into, begun on first use; it waits for any
 /// transfer submitted since.
 pub fn getComputeCtx(ctx: *BackendCtx) *ggml.vulkan.submit.Context {
@@ -325,7 +372,7 @@ pub fn getComputeCtx(ctx: *BackendCtx) *ggml.vulkan.submit.Context {
     return result;
 }
 
-/// Ports `ggml_vk_get_transfer_ctx` (ggml-vulkan.cpp:6125 @b1b770d90).
+/// Ports `ggml_vk_get_transfer_ctx` (ggml-vulkan.cpp:6554 @171527522).
 pub fn getTransferCtx(ctx: *BackendCtx) *ggml.vulkan.submit.Context {
     if (ctx.transfer_ctx) |r| return r;
     const r = createContext(ctx, &ctx.transfer_cmd_pool);
@@ -334,7 +381,7 @@ pub fn getTransferCtx(ctx: *BackendCtx) *ggml.vulkan.submit.Context {
     return r;
 }
 
-/// Ports `ggml_vk_submit_transfer_ctx` (ggml-vulkan.cpp:6139 @b1b770d90):
+/// Ports `ggml_vk_submit_transfer_ctx` (ggml-vulkan.cpp:6568 @171527522):
 /// submits pending transfer-queue work, signalling the semaphore the next
 /// compute context waits on.
 ///
@@ -354,7 +401,7 @@ pub fn submitTransferCtx(ctx: *BackendCtx) bool {
     return true;
 }
 
-/// Ports `ggml_vk_wait_for_fence` (ggml-vulkan.cpp:341 @b1b770d90): waits
+/// Ports `ggml_vk_wait_for_fence` (ggml-vulkan.cpp:341 @171527522): waits
 /// on the almost-ready fence, then spins on the graph's fence.
 pub fn waitForFence(ctx: *BackendCtx) void {
     const dev = ctx.device;
@@ -384,7 +431,7 @@ pub fn waitForFence(ctx: *BackendCtx) void {
     ggml.vulkan.common.checkOrAbort(ggml.vulkan.common.dispatch.vkResetFences.?(dev.device, 1, &ctx.fence), "vk::Device::resetFences");
 }
 
-/// Ports `ggml_vk_synchronize` (ggml-vulkan.cpp:13918 @b1b770d90): submits
+/// Ports `ggml_vk_synchronize` (ggml-vulkan.cpp:14670 @171527522): submits
 /// the recorded compute context and any transfer, waits for both, and runs
 /// the deferred host copies.
 pub fn synchronize(ctx: *BackendCtx) void {
@@ -443,7 +490,7 @@ pub fn synchronize(ctx: *BackendCtx) void {
     }
 }
 
-/// Ports `ggml_vk_graph_cleanup` (ggml-vulkan.cpp:13319 @b1b770d90): frees
+/// Ports `ggml_vk_graph_cleanup` (ggml-vulkan.cpp:14065 @171527522): frees
 /// what one graph's recording made, and resets the per-graph state.
 pub fn graphCleanup(ctx: *BackendCtx) void {
     ctx.prealloc_y_last_pipeline_used = null;
@@ -484,9 +531,10 @@ pub fn graphCleanup(ctx: *BackendCtx) void {
     ctx.descriptor_set_idx = 0;
 }
 
-/// Ports `ggml_vk_cleanup` (ggml-vulkan.cpp:13354 @b1b770d90): everything
+/// Ports `ggml_vk_cleanup` (ggml-vulkan.cpp:14100 @171527522): everything
 /// the backend owns, on free.
 pub fn cleanup(ctx: *BackendCtx) void {
+    ctx.keepalive.stopAndJoin();
     // discard any unsubmitted command buffers
     ctx.compute_ctx = null;
     // wait for any pending command buffers to finish
@@ -533,7 +581,7 @@ pub fn cleanup(ctx: *BackendCtx) void {
     if (ggml.vulkan.instance.loggers.perf_logger_enabled) ctx.perf_logger.?.printTimings(true);
 }
 
-/// Ports `ggml_pipeline_request_descriptor_sets` (ggml-vulkan.cpp:845 @b1b770d90):
+/// Ports `ggml_pipeline_request_descriptor_sets` (ggml-vulkan.cpp:845 @171527522):
 /// reserves `n` descriptor sets for a pipeline's dispatches, compiling the
 /// pipeline on first use.
 pub fn requestDescriptorSets(ctx: *BackendCtx, pipeline: *ggml.vulkan.pipeline.Pipeline, n: u32) void {
@@ -542,7 +590,7 @@ pub fn requestDescriptorSets(ctx: *BackendCtx, pipeline: *ggml.vulkan.pipeline.P
     allocateDescriptorSets(ctx);
 }
 
-/// Ports `ggml_pipeline_allocate_descriptor_sets` (ggml-vulkan.cpp:854 @b1b770d90).
+/// Ports `ggml_pipeline_allocate_descriptor_sets` (ggml-vulkan.cpp:854 @171527522).
 pub fn allocateDescriptorSets(ctx: *BackendCtx) void {
     if (ctx.descriptor_sets.items.len >= ctx.pipeline_descriptor_set_requirements) return;
 
@@ -589,7 +637,7 @@ pub fn allocateDescriptorSets(ctx: *BackendCtx) void {
     if (ctx.descriptor_set_bindings.items.len > old_len) @memset(ctx.descriptor_set_bindings.items[old_len..], .{});
 }
 
-/// Ports `ggml_vk_dispatch_pipeline` (ggml-vulkan-common.h:288 @b1b770d90):
+/// Ports `ggml_vk_dispatch_pipeline` (ggml-vulkan-common.h:289 @171527522):
 /// binds the buffers, pushes the constants and records the dispatch,
 /// rounding each extent up to whole workgroups. A set that already holds
 /// the same bindings from the last graph is not written again, unless a

@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/qwen2vl.cpp` at v1.0.0 (`b1b770d90`).
+//! Ports `llama.cpp/tools/mtmd/models/qwen2vl.cpp` at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const llama = @import("llama");
@@ -22,7 +22,7 @@ pub fn spatialMerge(g: *mtmd.graph.Graph, inp_in: mtmd.graph.T, batch_size: c_in
     return inp;
 }
 
-/// Ports `build` (mtmd/models/qwen2vl.cpp:3 @b1b770d90), a member of `mtmd_graph_qwen2vl`.
+/// Ports `build` (mtmd/models/qwen2vl.cpp:3 @171527522), a member of `mtmd_graph_qwen2vl`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

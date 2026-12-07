@@ -5,7 +5,7 @@
 // This file includes the unmodified source, with `llama_moe_cache` renamed so
 // the class does not collide with libllama-ref.a's, and wraps the struct in
 // plain C functions. The `n_cpu` callback is `impl::copy`'s lambda
-// (llama-moe-cache.cpp:808 @b1b770d90), over a share and a carry the caller
+// (llama-moe-cache.cpp:814 @171527522), over a share and a carry the caller
 // owns.
 
 #define llama_moe_cache ref_slru_llama_moe_cache

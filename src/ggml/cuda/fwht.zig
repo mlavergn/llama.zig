@@ -6,15 +6,15 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/fwht.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/fwht.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/fwht.cuh` at v1.1.0 (`171527522`). The
 //! kernels, `fwht_cuda` and `fwht_cuda_block`, stay CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `GGML_CUDA_FWHT_BLOCK_NT` (fwht.cu:6 @b1b770d90): wide FWHT blocks
+/// Ports `GGML_CUDA_FWHT_BLOCK_NT` (fwht.cu:6 @171527522): wide FWHT blocks
 /// use one row per thread block with this many threads.
 const block_nt = 256;
 
-/// Ports `ggml_cuda_op_fwht_impl` (fwht.cu:147 @b1b770d90): the launch, for
+/// Ports `ggml_cuda_op_fwht_impl` (fwht.cu:147 @171527522): the launch, for
 /// an F32 or F16 source `T`; the output is F32. Rows of 1024 to 8192 are taken
 /// too (the `!GGML_USE_MUSA` arm), one row per thread
 /// block of `GGML_CUDA_FWHT_BLOCK_NT` threads.
@@ -63,7 +63,7 @@ fn opFwhtImpl(comptime T: type, ctx: *ggml.cuda.common.Context, src: *const ggml
     }
 }
 
-/// Ports `ggml_cuda_op_mul_mat_use_fwht` (fwht.cu:215 @b1b770d90): whether a `MUL_MAT` is the Hadamard transform `opFwht` can take
+/// Ports `ggml_cuda_op_mul_mat_use_fwht` (fwht.cu:215 @171527522): whether a `MUL_MAT` is the Hadamard transform `opFwht` can take
 /// -- the hint, F32 `src0` and output, and an F32 or F16 contiguous `src1`
 /// of the output's shape. `mulmat.zig` asks it before `opFwht`, and
 /// `supports.zig` to admit an F16 `src1` against a non-F16 `src0`.
@@ -77,7 +77,7 @@ pub fn opMulMatUseFwht(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
         ggml.types.ggml_are_same_shape(b, op);
 }
 
-/// Ports `ggml_cuda_op_fwht` (fwht.cu:225 @b1b770d90).
+/// Ports `ggml_cuda_op_fwht` (fwht.cu:225 @171527522).
 ///
 /// Return: whether the transform could be used -- false for a
 /// non-contiguous operand, a non-F32 output, a source other than F32 or

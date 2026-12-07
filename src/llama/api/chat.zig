@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-chat.cpp` (v1.0.0, `b1b770d90`):
+//! Ported from `llama.cpp/src/llama-chat.cpp` (v1.1.0, `171527522`):
 //! `llama_chat_builtin_templates`, its one unmangled export. The template
 //! table is `chat.zig`'s. `llama_chat_apply_template` is defined in
 //! `llama.cpp/src/llama.cpp`, so it is in `api/llama.zig`.
@@ -14,7 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_chat_builtin_templates` (llama-chat.cpp:950 @b1b770d90).
+/// Ports `llama_chat_builtin_templates` (llama-chat.cpp:950 @171527522).
 pub fn llama_chat_builtin_templates(output: [*c][*c]const u8, len: usize) callconv(.c) i32 {
     return llama.chat.builtinTemplates(@ptrCast(output), len);
 }

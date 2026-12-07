@@ -11,7 +11,7 @@
 //!   `kpool_layout`, `kpool_state`, `kpool_access`, `kpool_pad`,
 //!   `kpool_rank` and `llama_memory_hybrid_idx_ns`
 //!
-//! All at v1.0.0 (`b1b770d90`).
+//! All at v1.1.0 (`171527522`).
 //!
 //! # A side buffer over the attention cells
 //!
@@ -42,7 +42,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 
-/// `LLAMA_MAX_SEQ` (llama-cparams.h:8 @b1b770d90).
+/// `LLAMA_MAX_SEQ` (llama-cparams.h:8 @171527522).
 fn oom() noreturn {
     mod.impl.abort("llama-memory-hybrid-idx.cpp", 0, "out of memory");
 }
@@ -59,8 +59,8 @@ fn cloneSinfos(list: []const mod.kv_cache.SlotInfo) std.ArrayList(mod.kv_cache.S
     return out;
 }
 
-/// Ports `llama_memory_hybrid_idx`'s `POS_CLEAN` (llama-memory-hybrid-idx.h:99
-/// @b1b770d90): no pooled key is stale.
+/// Ports `llama_memory_hybrid_idx`'s `POS_CLEAN` (llama-memory-hybrid-idx.h:101
+/// @171527522): no pooled key is stale.
 pub const pos_clean: i32 = std.math.maxInt(i32);
 
 /// Ports `llama_memory_hybrid_idx`'s `stale_pos_t`: per sequence, the
@@ -68,7 +68,7 @@ pub const pos_clean: i32 = std.math.maxInt(i32);
 pub const StalePos = [mod.kv_cells.max_seq]i32;
 
 /// Ports `llama_memory_hybrid_idx`'s `stale_pos_clean`
-/// (llama-memory-hybrid-idx.h:101 @b1b770d90).
+/// (llama-memory-hybrid-idx.h:103 @171527522).
 pub fn stalePosClean() StalePos {
     return @splat(pos_clean);
 }
@@ -109,13 +109,13 @@ fn resizeU32(list: *std.ArrayList(u32), n: usize) void {
     }
 }
 
-/// Ports `kpool_pad` (llama-memory-hybrid-idx.cpp:363 @b1b770d90): the
+/// Ports `kpool_pad` (llama-memory-hybrid-idx.cpp:365 @171527522): the
 /// padded pool count, whose last pool is always unused.
 fn kpoolPad(n_pool: u32) u32 {
     return @max(64, (n_pool +% 1 +% 63) / 64 * 64);
 }
 
-/// Ports `kpool_rank` (llama-memory-hybrid-idx.cpp:369 @b1b770d90): the rank
+/// Ports `kpool_rank` (llama-memory-hybrid-idx.cpp:371 @171527522): the rank
 /// of (pos, cell) among a sequence's cells, ordered by position then cell,
 /// or -1 when absent. In order mode the rank alone places a token: cells
 /// sharing a position (an M-RoPE image) have distinct ranks.
@@ -124,8 +124,8 @@ fn kpoolRank(cells: []const mod.kv_cells.PosCell, pos: i32, cell: u32) i64 {
     return if (it != cells.len and cells[it].cell == cell and cells[it].pos == pos) @intCast(it) else -1;
 }
 
-/// Ports `llama_memory_hybrid_idx`'s `kpool_layout` (llama-memory-hybrid-idx.cpp:333
-/// @b1b770d90): which cells of each sequence make up which pool of `kpool`
+/// Ports `llama_memory_hybrid_idx`'s `kpool_layout` (llama-memory-hybrid-idx.cpp:334
+/// @171527522): which cells of each sequence make up which pool of `kpool`
 /// consecutive positions (or cells, in order mode), for the whole cache. It
 /// outlives the batch: pools are fixed by positions relative to the
 /// sequence's first, so a ubatch only ever appends to it.
@@ -162,7 +162,7 @@ pub const KpoolLayout = struct {
 };
 
 /// Ports `llama_memory_hybrid_idx_context`'s `kpool_state`
-/// (llama-memory-hybrid-idx.cpp:350 @b1b770d90): which pools of the layout
+/// (llama-memory-hybrid-idx.cpp:351 @171527522): which pools of the layout
 /// the current ubatch must re-pool, in the layout's pool order.
 const KpoolState = struct {
     is_new: std.ArrayList(u32) = .empty,
@@ -171,6 +171,9 @@ const KpoolState = struct {
     rep_gen: std.ArrayList(u32) = .empty,
     generation: u32 = 0,
     n_pool_real: u32 = 0,
+    /// The pools of the ubatch's sequences, the only ones the indexer
+    /// scores.
+    n_pool_ub: u32 = 0,
     n_new: u32 = 0,
     /// The new pool list's size in the graph, stable across decode steps.
     n_new_g: u32 = 1,
@@ -181,7 +184,7 @@ const KpoolState = struct {
     }
 };
 
-/// Ports `llama_memory_hybrid_idx` (llama-memory-hybrid-idx.h:17 @b1b770d90).
+/// Ports `llama_memory_hybrid_idx` (llama-memory-hybrid-idx.h:17 @171527522).
 pub const MemoryHybridIdx = struct {
     /// The `llama_memory_hybrid` this extends.
     base: *mod.memory_hybrid.MemoryHybrid,
@@ -199,7 +202,7 @@ pub const MemoryHybridIdx = struct {
     mem_idx_stale: StalePos = stalePosClean(),
 
     /// Ports the constructor of `llama_memory_hybrid_idx`
-    /// (llama-memory-hybrid-idx.cpp:19 @b1b770d90): the hybrid memory, and
+    /// (llama-memory-hybrid-idx.cpp:19 @171527522): the hybrid memory, and
     /// the indexer cache when `filter_idx` is given (`func != null`). The
     /// indexer is MQA with one key head of `indexer_head_size`, as
     /// `llama_kv_cache_dsa` shapes its own -- `indexer_kpool_row` heads
@@ -224,6 +227,7 @@ pub const MemoryHybridIdx = struct {
         rs_size: u32,
         n_seq_max: u32,
         n_rs_seq: u32,
+        rs_replay: bool,
         offload: bool,
         unified: bool,
         filter_attn: mod.memory.LayerFilter,
@@ -231,7 +235,7 @@ pub const MemoryHybridIdx = struct {
         filter_idx: mod.memory.LayerFilter,
         exc: *mod.impl.Exception,
     ) mod.impl.Thrown!*MemoryHybridIdx {
-        const base = try mod.memory_hybrid.MemoryHybrid.create(model, no_alloc, type_k, type_v, v_trans, kv_size, n_swa, swa_type, type_r, type_s, rs_size, n_seq_max, n_rs_seq, offload, unified, filter_attn, filter_recr, exc);
+        const base = try mod.memory_hybrid.MemoryHybrid.create(model, no_alloc, type_k, type_v, v_trans, kv_size, n_swa, swa_type, type_r, type_s, rs_size, n_seq_max, n_rs_seq, rs_replay, offload, unified, filter_attn, filter_recr, exc);
         errdefer base.destroy();
 
         const self = std.heap.c_allocator.create(MemoryHybridIdx) catch oom();
@@ -266,7 +270,7 @@ pub const MemoryHybridIdx = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `init_batch`
-    /// (llama-memory-hybrid-idx.cpp:73 @b1b770d90): `llama_memory_hybrid`'s,
+    /// (llama-memory-hybrid-idx.cpp:74 @171527522): `llama_memory_hybrid`'s,
     /// repeated because the indexer needs the attention slot infos the base
     /// context hides.
     pub fn initBatch(self: *MemoryHybridIdx, balloc: *mod.batch.BatchAllocr, n_ubatch: u32, embd_all: bool) *HybridIdxContext {
@@ -326,12 +330,12 @@ pub const MemoryHybridIdx = struct {
         return HybridIdxContext.createStatus(.failed_prepare);
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `init_full` (llama-memory-hybrid-idx.cpp:138 @b1b770d90).
+    /// Ports `llama_memory_hybrid_idx`'s `init_full` (llama-memory-hybrid-idx.cpp:139 @171527522).
     pub fn initFull(self: *MemoryHybridIdx) *HybridIdxContext {
         return HybridIdxContext.createFull(self);
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `init_update` (llama-memory-hybrid-idx.cpp:142 @b1b770d90).
+    /// Ports `llama_memory_hybrid_idx`'s `init_update` (llama-memory-hybrid-idx.cpp:143 @171527522).
     pub fn initUpdate(self: *MemoryHybridIdx, lctx: *anyopaque, optimize: bool) *HybridIdxContext {
         return HybridIdxContext.createUpdate(self, lctx, optimize);
     }
@@ -341,7 +345,7 @@ pub const MemoryHybridIdx = struct {
         return self.base.getCanShift();
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `clear` (llama-memory-hybrid-idx.cpp:146 @b1b770d90).
+    /// Ports `llama_memory_hybrid_idx`'s `clear` (llama-memory-hybrid-idx.cpp:147 @171527522).
     pub fn clear(self: *MemoryHybridIdx, data: bool) void {
         self.base.clear(data);
         if (self.mem_idx) |m| {
@@ -351,7 +355,7 @@ pub const MemoryHybridIdx = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `mem_idx_stale_set`
-    /// (llama-memory-hybrid-idx.cpp:157 @b1b770d90): a pooled key is valid
+    /// (llama-memory-hybrid-idx.cpp:158 @171527522): a pooled key is valid
     /// only while the grouping that produced it holds, and grouping is
     /// relative to the sequence, so an edit at `p0` leaves every pool ending
     /// before it alone. `seq_id < 0` stales every sequence.
@@ -363,14 +367,14 @@ pub const MemoryHybridIdx = struct {
             return;
         }
 
-        mod.impl.assert(seq_id < mod.kv_cells.max_seq, "llama-memory-hybrid-idx.cpp", 168, "seq_id < (llama_seq_id) LLAMA_MAX_SEQ");
+        mod.impl.assert(seq_id < mod.kv_cells.max_seq, "llama-memory-hybrid-idx.cpp", 169, "seq_id < (llama_seq_id) LLAMA_MAX_SEQ");
 
         const s: usize = @intCast(seq_id);
         self.mem_idx_stale[s] = @min(self.mem_idx_stale[s], p0);
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `mem_idx_stale_pos`
-    /// (llama-memory-hybrid-idx.cpp:174 @b1b770d90): the position an edit at
+    /// (llama-memory-hybrid-idx.cpp:175 @171527522): the position an edit at
     /// `p0` stales the sequence from -- 0 at or below its first position,
     /// which moves `pos_min` and regroups the whole of it.
     fn memIdxStalePos(self: *const MemoryHybridIdx, seq_id: i32, p0: i32) i32 {
@@ -378,8 +382,8 @@ pub const MemoryHybridIdx = struct {
         return p0;
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `seq_rm` (llama-memory-hybrid-idx.cpp:182
-    /// @b1b770d90): in `llama_memory_hybrid`'s order, the recurrent cache
+    /// Ports `llama_memory_hybrid_idx`'s `seq_rm` (llama-memory-hybrid-idx.cpp:183
+    /// @171527522): in `llama_memory_hybrid`'s order, the recurrent cache
     /// first, since it may refuse.
     pub fn seqRm(self: *MemoryHybridIdx, seq_id: i32, p0: i32, p1: i32) bool {
         if (!self.getMemRecr().seqRm(seq_id, p0, p1)) return false;
@@ -393,14 +397,14 @@ pub const MemoryHybridIdx = struct {
         return self.getMemAttn().seqRm(seq_id, p0, p1);
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `seq_cp` (llama-memory-hybrid-idx.cpp:197
-    /// @b1b770d90): only whole sequences are copied, as the recurrent state
+    /// Ports `llama_memory_hybrid_idx`'s `seq_cp` (llama-memory-hybrid-idx.cpp:198
+    /// @171527522): only whole sequences are copied, as the recurrent state
     /// ignores the range and a shared cell holds a single pool grouping. The
     /// destination gets the source's pools, rep rows included: the source
     /// keeps its pooled keys, the destination rebuilds its layout and
     /// re-pools into the same rows.
     pub fn seqCp(self: *MemoryHybridIdx, a: i32, b: i32, p0: i32, p1: i32) void {
-        mod.impl.assert(p0 <= 0 and p1 < 0, "llama-memory-hybrid-idx.cpp", 199, "p0 <= 0 && p1 < 0 && \"partial seq_cp is not supported\"");
+        mod.impl.assert(p0 <= 0 and p1 < 0, "llama-memory-hybrid-idx.cpp", 200, "p0 <= 0 && p1 < 0 && \"partial seq_cp is not supported\"");
 
         self.base.seqCp(a, b, p0, p1);
         if (self.mem_idx) |m| {
@@ -409,8 +413,8 @@ pub const MemoryHybridIdx = struct {
         }
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `seq_keep` (llama-memory-hybrid-idx.cpp:211
-    /// @b1b770d90): every other sequence loses its cells, so their layouts
+    /// Ports `llama_memory_hybrid_idx`'s `seq_keep` (llama-memory-hybrid-idx.cpp:212
+    /// @171527522): every other sequence loses its cells, so their layouts
     /// rebuild.
     pub fn seqKeep(self: *MemoryHybridIdx, seq_id: i32) void {
         self.base.seqKeep(seq_id);
@@ -420,8 +424,8 @@ pub const MemoryHybridIdx = struct {
         }
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `seq_add` (llama-memory-hybrid-idx.cpp:221
-    /// @b1b770d90): a negative shift moves cells below `p0`, which regroup
+    /// Ports `llama_memory_hybrid_idx`'s `seq_add` (llama-memory-hybrid-idx.cpp:222
+    /// @171527522): a negative shift moves cells below `p0`, which regroup
     /// as well.
     pub fn seqAdd(self: *MemoryHybridIdx, seq_id: i32, p0: i32, p1: i32, shift: i32) void {
         self.base.seqAdd(seq_id, p0, p1, shift);
@@ -432,7 +436,7 @@ pub const MemoryHybridIdx = struct {
         }
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `seq_div` (llama-memory-hybrid-idx.cpp:232 @b1b770d90).
+    /// Ports `llama_memory_hybrid_idx`'s `seq_div` (llama-memory-hybrid-idx.cpp:233 @171527522).
     pub fn seqDiv(self: *MemoryHybridIdx, seq_id: i32, p0: i32, p1: i32, d: c_int) void {
         self.base.seqDiv(seq_id, p0, p1, d);
         if (self.mem_idx) |m| {
@@ -452,7 +456,7 @@ pub const MemoryHybridIdx = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `memory_breakdown`
-    /// (llama-memory-hybrid-idx.cpp:241 @b1b770d90): the indexer's bytes
+    /// (llama-memory-hybrid-idx.cpp:242 @171527522): the indexer's bytes
     /// added to the hybrid memory's, per buffer type.
     pub fn memoryBreakdown(self: *const MemoryHybridIdx, out: *std.ArrayList(mod.memory.BuftSize)) void {
         self.base.memoryBreakdown(out);
@@ -460,7 +464,7 @@ pub const MemoryHybridIdx = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `state_write`
-    /// (llama-memory-hybrid-idx.cpp:253 @b1b770d90): the indexer section
+    /// (llama-memory-hybrid-idx.cpp:254 @171527522): the indexer section
     /// goes last, a pure suffix ([TAG_HYBRID_IDX_STATE]); the indexer cache
     /// has the attention cache's SWA type, so both skip a partial state
     /// alike.
@@ -470,7 +474,7 @@ pub const MemoryHybridIdx = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `state_read`
-    /// (llama-memory-hybrid-idx.cpp:262 @b1b770d90): `llama_memory_hybrid`'s,
+    /// (llama-memory-hybrid-idx.cpp:263 @171527522): `llama_memory_hybrid`'s,
     /// with the indexer restored into the cells the attention restore chose
     /// ([TAG_HYBRID_IDX_SINFO]). A failure drops what was being restored
     /// from all three caches, a state they agree on, and rethrows.
@@ -503,7 +507,7 @@ pub const MemoryHybridIdx = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `state_drop`
-    /// (llama-memory-hybrid-idx.cpp:295 @b1b770d90): forget `seq_id` in
+    /// (llama-memory-hybrid-idx.cpp:296 @171527522): forget `seq_id` in
     /// every cache at once, or the whole context when it is negative --
     /// directly, not through `seqRm`, which the recurrent cache may refuse
     /// and leave only the other two cleared.
@@ -530,51 +534,53 @@ pub const MemoryHybridIdx = struct {
         return self.base.getMemRecr();
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `get_mem_idx` (llama-memory-hybrid-idx.cpp:312
-    /// @b1b770d90): null when the model carries no indexer.
+    /// Ports `llama_memory_hybrid_idx`'s `get_mem_idx` (llama-memory-hybrid-idx.cpp:313
+    /// @171527522): null when the model carries no indexer.
     pub fn getMemIdx(self: *const MemoryHybridIdx) ?*mod.kv_cache.KvCache {
         return self.mem_idx;
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `get_kpool` (llama-memory-hybrid-idx.h:82
-    /// @b1b770d90): the model's indexer pool size.
+    /// Ports `llama_memory_hybrid_idx`'s `get_kpool` (llama-memory-hybrid-idx.h:83
+    /// @171527522): the model's indexer pool size.
     pub fn getKpool(self: *const MemoryHybridIdx) u32 {
         return self.hparams_idx.indexer_kpool;
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `get_kpool_by_order`
-    /// (llama-memory-hybrid-idx.h:85 @b1b770d90): whether a pool is `kpool`
+    /// (llama-memory-hybrid-idx.h:86 @171527522): whether a pool is `kpool`
     /// consecutive cells in sequence order (qwen4exp) rather than `kpool`
     /// consecutive positions.
     pub fn getKpoolByOrder(self: *const MemoryHybridIdx) bool {
         return self.hparams_idx.indexer_kpool_by_order;
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `mem_idx_stale_get` (llama-memory-hybrid-idx.h:107 @b1b770d90).
+    /// Ports `llama_memory_hybrid_idx`'s `mem_idx_stale_get` (llama-memory-hybrid-idx.h:109 @171527522).
     pub fn memIdxStaleGet(self: *const MemoryHybridIdx) *const StalePos {
         return &self.mem_idx_stale;
     }
 
-    /// Ports `llama_memory_hybrid_idx`'s `mem_idx_stale_clear` (llama-memory-hybrid-idx.h:108 @b1b770d90).
+    /// Ports `llama_memory_hybrid_idx`'s `mem_idx_stale_clear` (llama-memory-hybrid-idx.h:110 @171527522).
     pub fn memIdxStaleClear(self: *MemoryHybridIdx) void {
         self.mem_idx_stale = stalePosClean();
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `kpool_layout_get`
-    /// (llama-memory-hybrid-idx.cpp:378 @b1b770d90).
+    /// (llama-memory-hybrid-idx.cpp:380 @171527522).
     pub fn kpoolLayoutGet(self: *const MemoryHybridIdx) *const KpoolLayout {
-        mod.impl.assert(self.kpool_lay != null, "llama-memory-hybrid-idx.cpp", 379, "kpool_lay != nullptr");
+        mod.impl.assert(self.kpool_lay != null, "llama-memory-hybrid-idx.cpp", 381, "kpool_lay != nullptr");
         return self.kpool_lay.?;
     }
 
     /// Ports `llama_memory_hybrid_idx`'s `kpool_layout_update`
-    /// (llama-memory-hybrid-idx.cpp:386 @b1b770d90): extend each sequence's
-    /// pools with the cells appended since, or rebuild them when an edit
-    /// staled the sequence or its cells no longer add up.
+    /// (llama-memory-hybrid-idx.cpp:388 @171527522): extend each sequence's
+    /// pools with the cells appended since -- an edit after the sequence's
+    /// first position keeps every cell and pool before the stale position --
+    /// or rebuild them for a new sequence, an edit at or before its first
+    /// position, or cells that no longer add up.
     ///
     /// Return: the layout, borrowed from the memory.
     pub fn kpoolLayoutUpdate(self: *MemoryHybridIdx) *const KpoolLayout {
-        mod.impl.assert(self.mem_idx != null, "llama-memory-hybrid-idx.cpp", 387, "mem_idx != nullptr");
+        mod.impl.assert(self.mem_idx != null, "llama-memory-hybrid-idx.cpp", 389, "mem_idx != nullptr");
         const m = self.mem_idx.?;
 
         if (self.kpool_lay == null) {
@@ -606,16 +612,26 @@ pub const MemoryHybridIdx = struct {
 
             sq.strm = if (unified) 0 else m.getStream(s);
 
-            if (self.mem_idx_stale[su] == pos_clean and sq.cells.items.len != 0 and sp.len != 0 and sq.pos_min == sp[0].pos) {
-                const back = sq.cells.items[sq.cells.items.len - 1];
-                sq.cells.appendSlice(std.heap.c_allocator, sp[upperBoundPosCell(sp, back)..]) catch oom();
+            // an append (POS_CLEAN) or an edit after pos_min keeps every cell and pool before the stale position
+            // speculative decoding edits the end of the sequence on each rejected draft, a full rebuild there costs O(n_ctx) per step
+            const stale = self.mem_idx_stale[su];
+            var keep = sq.cells.items.len != 0 and sp.len != 0 and sq.pos_min == sp[0].pos and stale > sq.pos_min;
+            if (keep) {
+                if (stale != pos_clean) {
+                    const cut = lowerBoundPosCell(sq.cells.items, .{ .pos = stale, .cell = 0 });
+                    sq.cells.shrinkRetainingCapacity(cut);
+                    while (sq.pools.items.len != 0 and sq.pools.items[sq.pools.items.len - 1] +% kpool > sq.cells.items.len) {
+                        _ = sq.pools.pop();
+                    }
+                    sq.j_next = if (sq.pools.items.len == 0) 0 else sq.pools.items[sq.pools.items.len - 1] +% kpool;
+                }
+                const it = if (stale == pos_clean) upperBoundPosCell(sp, sq.cells.items[sq.cells.items.len - 1]) else lowerBoundPosCell(sp, .{ .pos = stale, .cell = 0 });
+                sq.cells.appendSlice(std.heap.c_allocator, sp[it..]) catch oom();
+                keep = sq.cells.items.len == sp.len;
             }
 
-            // The appended tail accounts for every cell only when nothing
-            // before it was dropped, and an edit can regroup a sequence
-            // without changing its cell count: a stale sequence rebuilds
-            // regardless.
-            if (sq.cells.items.len != sp.len or self.mem_idx_stale[su] != pos_clean) {
+            // a new sequence, an edit at or before pos_min, or cells that do not match: group the whole sequence again
+            if (!keep) {
                 sq.cells.clearRetainingCapacity();
                 sq.cells.appendSlice(std.heap.c_allocator, sp) catch oom();
                 sq.pools.clearRetainingCapacity();
@@ -757,8 +773,8 @@ pub const MemoryHybridIdx = struct {
     }
 };
 
-/// Ports `llama_memory_hybrid_idx_ns` (llama-memory-hybrid-idx.cpp:321
-/// @b1b770d90): the streams in each ubatch's slot info, `get_k`/`get_v`'s
+/// Ports `llama_memory_hybrid_idx_ns` (llama-memory-hybrid-idx.cpp:322
+/// @171527522): the streams in each ubatch's slot info, `get_k`/`get_v`'s
 /// `ns`.
 fn streamsPerUbatch(sinfos: []const mod.kv_cache.SlotInfo) std.ArrayList(u32) {
     var res: std.ArrayList(u32) = .empty;
@@ -768,7 +784,7 @@ fn streamsPerUbatch(sinfos: []const mod.kv_cache.SlotInfo) std.ArrayList(u32) {
 }
 
 /// Ports `llama_memory_hybrid_idx_context`'s `kpool_access`
-/// (llama-memory-hybrid-idx.h:135 @b1b770d90): the indexer storage of one
+/// (llama-memory-hybrid-idx.h:137 @171527522): the indexer storage of one
 /// layer seen two ways -- the per-token part of each row (glm5-next: key |
 /// gate, qwen4exp: key) and the pooled key after it.
 pub const KpoolAccess = struct {
@@ -777,10 +793,10 @@ pub const KpoolAccess = struct {
     pooled: *mod.impl.llama_c.ggml_tensor,
 
     /// Ports the constructor of `kpool_access`
-    /// (llama-memory-hybrid-idx.cpp:572 @b1b770d90).
+    /// (llama-memory-hybrid-idx.cpp:587 @171527522).
     fn init(ctx: *mod.impl.llama_c.ggml_context, k: *mod.impl.llama_c.ggml_tensor, n_embd: i64) KpoolAccess {
         const n_tok = k.ne[0] - n_embd;
-        mod.impl.assert(n_tok > 0 and @rem(n_tok, n_embd) == 0, "llama-memory-hybrid-idx.cpp", 575, "n_tok > 0 && n_tok % n_embd == 0");
+        mod.impl.assert(n_tok > 0 and @rem(n_tok, n_embd) == 0, "llama-memory-hybrid-idx.cpp", 590, "n_tok > 0 && n_tok % n_embd == 0");
 
         const n_cells = k.ne[1] * k.ne[2];
 
@@ -793,24 +809,24 @@ pub const KpoolAccess = struct {
         };
     }
 
-    /// Ports `kpool_access`'s `gather_key_gate` (llama-memory-hybrid-idx.cpp:585 @b1b770d90).
+    /// Ports `kpool_access`'s `gather_key_gate` (llama-memory-hybrid-idx.cpp:600 @171527522).
     pub fn gatherKeyGate(self: KpoolAccess, idxs: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
         return mod.impl.llama_c.ggml_get_rows(self.ctx, self.key_gate, idxs);
     }
 
-    /// Ports `kpool_access`'s `scatter_pooled` (llama-memory-hybrid-idx.cpp:589 @b1b770d90).
+    /// Ports `kpool_access`'s `scatter_pooled` (llama-memory-hybrid-idx.cpp:604 @171527522).
     pub fn scatterPooled(self: KpoolAccess, values: *mod.impl.llama_c.ggml_tensor, idxs: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
         return mod.impl.llama_c.ggml_set_rows(self.ctx, self.pooled, values, idxs);
     }
 
-    /// Ports `kpool_access`'s `gather_pooled` (llama-memory-hybrid-idx.cpp:593 @b1b770d90).
+    /// Ports `kpool_access`'s `gather_pooled` (llama-memory-hybrid-idx.cpp:608 @171527522).
     pub fn gatherPooled(self: KpoolAccess, idxs: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
         return mod.impl.llama_c.ggml_get_rows(self.ctx, self.pooled, idxs);
     }
 };
 
-/// Ports `llama_memory_hybrid_idx_context` (llama-memory-hybrid-idx.h:133
-/// @b1b770d90).
+/// Ports `llama_memory_hybrid_idx_context` (llama-memory-hybrid-idx.h:135
+/// @171527522).
 pub const HybridIdxContext = struct {
     /// The `llama_memory_hybrid_idx_context`'s base. The `memory.Context`
     /// points here.
@@ -839,7 +855,7 @@ pub const HybridIdxContext = struct {
     mem_idx_stale_batch: StalePos = stalePosClean(),
 
     /// Ports the status constructor of `llama_memory_hybrid_idx_context`
-    /// (llama-memory-hybrid-idx.cpp:468 @b1b770d90).
+    /// (llama-memory-hybrid-idx.cpp:482 @171527522).
     pub fn createStatus(status: mod.memory.Status) *HybridIdxContext {
         const self = std.heap.c_allocator.create(HybridIdxContext) catch oom();
         self.* = .{ .base = mod.memory_hybrid.HybridContext.initStatus(status) };
@@ -847,7 +863,7 @@ pub const HybridIdxContext = struct {
     }
 
     /// Ports the full-memory constructor of `llama_memory_hybrid_idx_context`
-    /// (llama-memory-hybrid-idx.cpp:471 @b1b770d90). Graph reservation walks
+    /// (llama-memory-hybrid-idx.cpp:485 @171527522). Graph reservation walks
     /// a full context, and qwen4exp builds the sparse attention only when
     /// the indexer context is set: without it the reserved worst case would
     /// be the dense graph. The pool counts are sized for every pool the
@@ -864,8 +880,9 @@ pub const HybridIdxContext = struct {
             var st = self.kpoolBuildSizes();
             const idx = mem.getMemIdx().?;
             const n_pool_max: u64 = @as(u64, idx.getSize() / mem.getKpool()) * idx.getNSeqMax();
-            mod.impl.assert(n_pool_max <= std.math.maxInt(u32) - 64, "llama-memory-hybrid-idx.cpp", 485, "n_pool_max <= UINT32_MAX - 64");
+            mod.impl.assert(n_pool_max <= std.math.maxInt(u32) - 64, "llama-memory-hybrid-idx.cpp", 499, "n_pool_max <= UINT32_MAX - 64");
             st.n_pool_real = @max(st.n_pool_real, @as(u32, @intCast(n_pool_max)));
+            st.n_pool_ub = st.n_pool_real;
             st.n_new = st.n_pool_real;
             st.n_new_g = @max(st.n_new, 1);
             const p = std.heap.c_allocator.create(KpoolState) catch oom();
@@ -877,7 +894,7 @@ pub const HybridIdxContext = struct {
     }
 
     /// Ports the update constructor of `llama_memory_hybrid_idx_context`
-    /// (llama-memory-hybrid-idx.cpp:494 @b1b770d90): `update` applies a
+    /// (llama-memory-hybrid-idx.cpp:509 @171527522): `update` applies a
     /// pending cross-stream `seq_cp`, without which the copy keeps stale
     /// indexer keys.
     pub fn createUpdate(mem: *MemoryHybridIdx, lctx: *anyopaque, optimize: bool) *HybridIdxContext {
@@ -888,7 +905,7 @@ pub const HybridIdxContext = struct {
     }
 
     /// Ports the batch constructor of `llama_memory_hybrid_idx_context`
-    /// (llama-memory-hybrid-idx.cpp:504 @b1b770d90): takes the three lists;
+    /// (llama-memory-hybrid-idx.cpp:519 @171527522): takes the three lists;
     /// the base and the indexer each get their own copy of the ubatches,
     /// and a sequence edit since the last batch forces its touched
     /// positions to re-pool.
@@ -936,7 +953,7 @@ pub const HybridIdxContext = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `next`
-    /// (llama-memory-hybrid-idx.cpp:522 @b1b770d90): the staleness is
+    /// (llama-memory-hybrid-idx.cpp:537 @171527522): the staleness is
     /// cleared only after a successful first ubatch.
     pub fn next(self: *HybridIdxContext) bool {
         if (self.i_cur == 0) {
@@ -948,7 +965,7 @@ pub const HybridIdxContext = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `apply`
-    /// (llama-memory-hybrid-idx.cpp:537 @b1b770d90): `&`, so the indexer
+    /// (llama-memory-hybrid-idx.cpp:552 @171527522): `&`, so the indexer
     /// applies whatever the base answered; then the pool layout takes this
     /// ubatch's cells, and the state what it must re-pool.
     pub fn apply(self: *HybridIdxContext) bool {
@@ -970,7 +987,7 @@ pub const HybridIdxContext = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `kpool_track`
-    /// (llama-memory-hybrid-idx.cpp:557 @b1b770d90): whether this context
+    /// (llama-memory-hybrid-idx.cpp:572 @171527522): whether this context
     /// tracks k-pool states, derived from the memory rather than cached.
     fn kpoolTrack(self: *const HybridIdxContext) bool {
         const m = self.mem orelse return false;
@@ -998,28 +1015,28 @@ pub const HybridIdxContext = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `get_idx`
-    /// (llama-memory-hybrid-idx.cpp:562 @b1b770d90): null with no indexer.
+    /// (llama-memory-hybrid-idx.cpp:577 @171527522): null with no indexer.
     pub fn getIdx(self: *const HybridIdxContext) ?*const mod.kv_cache.KvCacheContext {
         return self.ctx_idx;
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `get_n_stream`
-    /// (llama-memory-hybrid-idx.cpp:566 @b1b770d90): the streams in the
+    /// (llama-memory-hybrid-idx.cpp:581 @171527522): the streams in the
     /// current slot info, `get_k`/`get_v`'s `ns`; 1 when unified.
     pub fn getNStream(self: *const HybridIdxContext) u32 {
-        mod.impl.assert(self.i_cur < self.ns_ubatch.items.len, "llama-memory-hybrid-idx.cpp", 567, "i_cur < ns_ubatch.size()");
+        mod.impl.assert(self.i_cur < self.ns_ubatch.items.len, "llama-memory-hybrid-idx.cpp", 582, "i_cur < ns_ubatch.size()");
         return self.ns_ubatch.items[self.i_cur];
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `get_kpool_access`
-    /// (llama-memory-hybrid-idx.cpp:597 @b1b770d90).
+    /// (llama-memory-hybrid-idx.cpp:612 @171527522).
     pub fn getKpoolAccess(self: *const HybridIdxContext, ctx: *mod.impl.llama_c.ggml_context, il: i32, n_embd: i64) KpoolAccess {
-        mod.impl.assert(self.mem != null and self.mem.?.getMemIdx() != null, "llama-memory-hybrid-idx.cpp", 599, "mem != nullptr && mem->get_mem_idx() != nullptr");
+        mod.impl.assert(self.mem != null and self.mem.?.getMemIdx() != null, "llama-memory-hybrid-idx.cpp", 614, "mem != nullptr && mem->get_mem_idx() != nullptr");
         return KpoolAccess.init(ctx, self.mem.?.getMemIdx().?.getKStorage(il), n_embd);
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `kpool_build_sizes`
-    /// (llama-memory-hybrid-idx.cpp:607 @b1b770d90): the sizes alone, for
+    /// (llama-memory-hybrid-idx.cpp:622 @171527522): the sizes alone, for
     /// the full context, so `getNKpool` works during graph reserve.
     fn kpoolBuildSizes(self: *const HybridIdxContext) KpoolState {
         const lay = self.mem.?.kpoolLayoutGet();
@@ -1027,7 +1044,7 @@ pub const HybridIdxContext = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `kpool_build_state`
-    /// (llama-memory-hybrid-idx.cpp:625 @b1b770d90): which pools this ubatch
+    /// (llama-memory-hybrid-idx.cpp:640 @171527522): which pools this ubatch
     /// must re-pool. `cpy_k` writes each token's key | gate into its row,
     /// pooled slots zeroed; this marks the pools the ubatch touches or
     /// completes as new -- one pool every `kpool` tokens during decode; the
@@ -1101,7 +1118,13 @@ pub const HybridIdxContext = struct {
             }
             for (lo..sq.pools.items.len) |pi| marker.mark(su, pi);
         }
-        mod.impl.assert(ip == st.is_new.items.len, "llama-memory-hybrid-idx.cpp", 676, "ip == st.is_new.size()");
+        mod.impl.assert(ip == st.is_new.items.len, "llama-memory-hybrid-idx.cpp", 691, "ip == st.is_new.size()");
+
+        // the indexer scores only the pools of the ubatch's sequences
+        st.n_pool_ub = 0;
+        for (0..ubatch.n_seqs_unq) |i| {
+            st.n_pool_ub +%= @intCast(lay.seqs[@intCast(ubatch.seq_id_unq[i])].pools.items.len);
+        }
 
         // In order mode a token's cell gives its rank, and the rank its
         // pool: positions cannot, as an image shares one.
@@ -1117,7 +1140,7 @@ pub const HybridIdxContext = struct {
                 const sq = &lay.seqs[s];
                 if (by_order) {
                     const r = kpoolRank(sq.cells.items, p, sinfo.?.idxs.items[i / n_tps].items[i % n_tps]);
-                    mod.impl.assert(r >= 0, "llama-memory-hybrid-idx.cpp", 690, "r >= 0");
+                    mod.impl.assert(r >= 0, "llama-memory-hybrid-idx.cpp", 711, "r >= 0");
                     const pool: usize = @as(usize, @intCast(r)) / kpool;
                     if (pool < sq.pools.items.len) marker.mark(s, pool);
                     continue;
@@ -1146,32 +1169,34 @@ pub const HybridIdxContext = struct {
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `kpool_cur`
-    /// (llama-memory-hybrid-idx.cpp:715 @b1b770d90).
+    /// (llama-memory-hybrid-idx.cpp:736 @171527522).
     fn kpoolCur(self: *const HybridIdxContext) *const KpoolState {
-        mod.impl.assert(self.kpool_st != null and self.i_kpool == self.i_cur, "llama-memory-hybrid-idx.cpp", 716, "kpool_st != nullptr && i_kpool == i_cur && \"k-pool state read before apply()\"");
+        mod.impl.assert(self.kpool_st != null and self.i_kpool == self.i_cur, "llama-memory-hybrid-idx.cpp", 737, "kpool_st != nullptr && i_kpool == i_cur && \"k-pool state read before apply()\"");
         return self.kpool_st.?;
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `get_n_kpool`
-    /// (llama-memory-hybrid-idx.cpp:721 @b1b770d90): the padded pool count,
-    /// whose last pool is always unused.
+    /// (llama-memory-hybrid-idx.cpp:742 @171527522): the padded count of
+    /// the pools of the ubatch's sequences, whose last pool is always
+    /// unused.
     pub fn getNKpool(self: *const HybridIdxContext) u32 {
-        return kpoolPad(self.kpoolCur().n_pool_real);
+        return kpoolPad(self.kpoolCur().n_pool_ub);
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `get_n_kpool_new`
-    /// (llama-memory-hybrid-idx.cpp:725 @b1b770d90): the pools to re-pool
+    /// (llama-memory-hybrid-idx.cpp:746 @171527522): the pools to re-pool
     /// this ubatch, padded to a stable bound and never below 1.
     pub fn getNKpoolNew(self: *const HybridIdxContext) u32 {
         return self.kpoolCur().n_new_g;
     }
 
     /// Ports `llama_memory_hybrid_idx_context`'s `set_input_kpool`
-    /// (llama-memory-hybrid-idx.cpp:729 @b1b770d90): the k-pool indexer's
+    /// (llama-memory-hybrid-idx.cpp:750 @171527522): the k-pool indexer's
     /// inputs for the current ubatch, every cell index stream-local, the
-    /// padding and absent cells at the `n_kv` sentinel row.
+    /// padding at the `n_kv` sentinel row; only the pools of the ubatch's
+    /// sequences are scored.
     ///
-    /// - `pool_cells` I32 `[n_pool]`: each pool's rep cell, where its
+    /// - `pool_cells` I32 `[n_pool]`: each scored pool's rep cell, where its
     ///   pooled key lives
     /// - `pool_idxs` I32 `[kpool, n_pool]`: each pool's member cells
     /// - `pool_mask` F32/F16 `[n_pool, n_tokens]`: 0 where a pool is visible
@@ -1197,11 +1222,11 @@ pub const HybridIdxContext = struct {
         new_pool_pos: ?*mod.impl.llama_c.ggml_tensor,
     ) void {
         const f = "llama-memory-hybrid-idx.cpp";
-        mod.impl.assert(self.mem != null and self.mem.?.getMemIdx() != null, f, 732, "mem != nullptr && mem->get_mem_idx() != nullptr");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pool_cells.buffer), f, 733, "ggml_backend_buffer_is_host(pool_cells->buffer)");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pool_idxs.buffer), f, 734, "ggml_backend_buffer_is_host(pool_idxs->buffer)");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pool_mask.buffer), f, 735, "ggml_backend_buffer_is_host(pool_mask->buffer)");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(tail_idxs.buffer), f, 736, "ggml_backend_buffer_is_host(tail_idxs->buffer)");
+        mod.impl.assert(self.mem != null and self.mem.?.getMemIdx() != null, f, 753, "mem != nullptr && mem->get_mem_idx() != nullptr");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pool_cells.buffer), f, 754, "ggml_backend_buffer_is_host(pool_cells->buffer)");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pool_idxs.buffer), f, 755, "ggml_backend_buffer_is_host(pool_idxs->buffer)");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pool_mask.buffer), f, 756, "ggml_backend_buffer_is_host(pool_mask->buffer)");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(tail_idxs.buffer), f, 757, "ggml_backend_buffer_is_host(tail_idxs->buffer)");
 
         const mem = self.mem.?;
         const m_idx = mem.getMemIdx().?;
@@ -1220,19 +1245,19 @@ pub const HybridIdxContext = struct {
 
         const by_order = mem.getKpoolByOrder();
 
-        mod.impl.assert(n_pool == kpoolPad(st.n_pool_real), f, 752, "n_pool == kpool_pad(st.n_pool_real)");
-        mod.impl.assert(st.is_new.items.len == st.n_pool_real, f, 753, "st.is_new.size() == st.n_pool_real");
-        mod.impl.assert(pool_mask.ne[0] == n_pool and pool_mask.ne[1] == n_tokens, f, 754, "pool_mask->ne[0] == (int64_t) n_pool && pool_mask->ne[1] == (int64_t) n_tokens");
-        mod.impl.assert(tail_idxs.ne[0] == @as(i64, kpool) - 1 and tail_idxs.ne[1] == n_tokens, f, 755, "tail_idxs->ne[0] == (int64_t) kpool - 1 && tail_idxs->ne[1] == (int64_t) n_tokens");
-        mod.impl.assert(pool_idxs.ne[0] == kpool and pool_idxs.ne[1] == n_pool, f, 756, "pool_idxs->ne[0] == (int64_t) kpool && pool_idxs->ne[1] == (int64_t) n_pool");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(new_pool_idxs.buffer), f, 757, "ggml_backend_buffer_is_host(new_pool_idxs->buffer)");
-        mod.impl.assert(mod.impl.llama_c.ggml_nelements(new_pool_idxs) == kpool * n_new_g, f, 758, "ggml_nelements(new_pool_idxs) == (int64_t) kpool*n_new_g");
+        mod.impl.assert(n_pool == kpoolPad(st.n_pool_ub), f, 773, "n_pool == kpool_pad(st.n_pool_ub)");
+        mod.impl.assert(st.is_new.items.len == st.n_pool_real, f, 774, "st.is_new.size() == st.n_pool_real");
+        mod.impl.assert(pool_mask.ne[0] == n_pool and pool_mask.ne[1] == n_tokens, f, 775, "pool_mask->ne[0] == (int64_t) n_pool && pool_mask->ne[1] == (int64_t) n_tokens");
+        mod.impl.assert(tail_idxs.ne[0] == @as(i64, kpool) - 1 and tail_idxs.ne[1] == n_tokens, f, 776, "tail_idxs->ne[0] == (int64_t) kpool - 1 && tail_idxs->ne[1] == (int64_t) n_tokens");
+        mod.impl.assert(pool_idxs.ne[0] == kpool and pool_idxs.ne[1] == n_pool, f, 777, "pool_idxs->ne[0] == (int64_t) kpool && pool_idxs->ne[1] == (int64_t) n_pool");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(new_pool_idxs.buffer), f, 778, "ggml_backend_buffer_is_host(new_pool_idxs->buffer)");
+        mod.impl.assert(mod.impl.llama_c.ggml_nelements(new_pool_idxs) == kpool * n_new_g, f, 779, "ggml_nelements(new_pool_idxs) == (int64_t) kpool*n_new_g");
         // the graph always scatters the fresh pooled keys back into the cache
-        mod.impl.assert(new_pool_rep != null and mod.impl.llama_c.ggml_backend_buffer_is_host(new_pool_rep.?.buffer), f, 760, "new_pool_rep != nullptr && ggml_backend_buffer_is_host(new_pool_rep->buffer)");
-        mod.impl.assert(new_pool_rep.?.ne[0] == n_new_g, f, 761, "new_pool_rep->ne[0] == (int64_t) n_new_g");
+        mod.impl.assert(new_pool_rep != null and mod.impl.llama_c.ggml_backend_buffer_is_host(new_pool_rep.?.buffer), f, 781, "new_pool_rep != nullptr && ggml_backend_buffer_is_host(new_pool_rep->buffer)");
+        mod.impl.assert(new_pool_rep.?.ne[0] == n_new_g, f, 782, "new_pool_rep->ne[0] == (int64_t) n_new_g");
         if (new_pool_pos) |npp| {
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(npp.buffer), f, 763, "ggml_backend_buffer_is_host(new_pool_pos->buffer)");
-            mod.impl.assert(npp.ne[0] == 4 * @as(i64, n_new_g), f, 764, "new_pool_pos->ne[0] == 4*(int64_t) n_new_g");
+            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(npp.buffer), f, 784, "ggml_backend_buffer_is_host(new_pool_pos->buffer)");
+            mod.impl.assert(npp.ne[0] == 4 * @as(i64, n_new_g), f, 785, "new_pool_pos->ne[0] == 4*(int64_t) n_new_g");
         }
 
         const kv_size: u32 = m_idx.getSize();
@@ -1244,8 +1269,7 @@ pub const HybridIdxContext = struct {
             }
         };
 
-        // The sequences of this ubatch: an absent one's pools must fall on
-        // the scatter's sentinel row.
+        // The sequences of this ubatch: only their pools are scored.
         var seq_in_ub: [mod.kv_cells.max_seq]bool = @splat(false);
         for (0..n_tokens) |i| {
             var k: usize = 0;
@@ -1259,7 +1283,7 @@ pub const HybridIdxContext = struct {
             const s: usize = @intCast(ubatch.seq_id[0][0]);
             const sq = &lay.seqs[s];
             const it = lowerBoundPosCell(sq.cells.items, .{ .pos = ubatch.pos[0], .cell = 0 });
-            mod.impl.assert(it != sq.cells.items.len and sq.cells.items[it].pos == ubatch.pos[0], f, 788, "it != sq.cells.end() && it->first == ubatch->pos[0]");
+            mod.impl.assert(it != sq.cells.items.len and sq.cells.items[it].pos == ubatch.pos[0], f, 809, "it != sq.cells.end() && it->first == ubatch->pos[0]");
             dummy_cell = Gcell.of(sq, kv_size, sq.cells.items[it].cell);
         }
 
@@ -1274,7 +1298,7 @@ pub const HybridIdxContext = struct {
             rank.resize(std.heap.c_allocator, n_tokens) catch oom();
             for (0..n_tokens) |i| {
                 rank.items[i] = kpoolRank(lay.seqs[@intCast(ubatch.seq_id[i][0])].cells.items, ubatch.pos[i], sinfo.idxs.items[i / n_tps].items[i % n_tps]);
-                mod.impl.assert(rank.items[i] >= 0, f, 801, "rank[i] >= 0");
+                mod.impl.assert(rank.items[i] >= 0, f, 822, "rank[i] >= 0");
             }
         }
 
@@ -1287,13 +1311,13 @@ pub const HybridIdxContext = struct {
         // Pools per token in the selection.
         var n_top: u32 = 0;
         if (sel_mask) |g| {
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(g.buffer), f, 812, "ggml_backend_buffer_is_host(sel_mask->buffer)");
-            mod.impl.assert(g.type == mod.impl.llama_c.GGML_TYPE_F32, f, 813, "sel_mask->type == GGML_TYPE_F32");
-            mod.impl.assert(g.ne[3] == n_tokens and g.ne[1] == 1 and g.ne[2] == 1, f, 814, "sel_mask->ne[3] == (int64_t) n_tokens && sel_mask->ne[1] == 1 && sel_mask->ne[2] == 1");
+            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(g.buffer), f, 833, "ggml_backend_buffer_is_host(sel_mask->buffer)");
+            mod.impl.assert(g.type == mod.impl.llama_c.GGML_TYPE_F32, f, 834, "sel_mask->type == GGML_TYPE_F32");
+            mod.impl.assert(g.ne[3] == n_tokens and g.ne[1] == 1 and g.ne[2] == 1, f, 835, "sel_mask->ne[3] == (int64_t) n_tokens && sel_mask->ne[1] == 1 && sel_mask->ne[2] == 1");
             n_sel = @intCast(g.ne[0]);
             // the tail slots, when selected, are the n_sel % kpool != 0 remainder
             n_top = n_sel / kpool;
-            mod.impl.assert(n_sel % kpool == 0 or n_sel % kpool == kpool - 1, f, 818, "n_sel % kpool == 0 || n_sel % kpool == kpool - 1");
+            mod.impl.assert(n_sel % kpool == 0 or n_sel % kpool == kpool - 1, f, 839, "n_sel % kpool == 0 || n_sel % kpool == kpool - 1");
             gm = @ptrCast(@alignCast(g.data));
         }
 
@@ -1311,28 +1335,29 @@ pub const HybridIdxContext = struct {
 
         if (npos) |np| @memset(np[0 .. 4 * @as(usize, n_new_g)], 0);
 
+        // the reps of all pools, the padded new entries must not write them
+        const n_cells: i64 = @as(i64, kv_size) * n_stream_kv;
+        var is_rep: std.ArrayList(u8) = .empty;
+        defer is_rep.deinit(std.heap.c_allocator);
+        if (n_new_g > n_new) is_rep.appendNTimes(std.heap.c_allocator, 0, @intCast(n_cells)) catch oom();
+
         var i_new: u32 = 0;
+        var ip_all: u32 = 0;
         for (0..mod.kv_cells.max_seq) |su| {
             const sq = &lay.seqs[su];
             seq_pool_start[su] = @intCast(pool_end.items.len);
 
-            const inert = n_stream_kv > 1 and !seq_in_ub[su];
-
             for (sq.pools.items) |j| {
-                const ipu: u32 = @intCast(pool_end.items.len);
-                mod.impl.assert(ipu + 1 < n_pool, f, 847, "ip + 1 < n_pool");
+                defer ip_all += 1;
 
                 // The pooled key lives in the last member's row.
                 const rep = sq.cells.items[j + kpool - 1].cell;
-                pcell[ipu] = @intCast(Gcell.of(sq, kv_size, rep));
-
-                for (0..kpool) |k| {
-                    const cell = sq.cells.items[j + k].cell;
-                    pidx[@as(usize, ipu) * kpool + k] = if (inert) sentinel else @intCast(cell);
+                if (is_rep.items.len != 0) {
+                    is_rep.items[@intCast(Gcell.of(sq, kv_size, rep))] = 1;
                 }
 
-                if (st.is_new.items[ipu] == st.generation) {
-                    mod.impl.assert(i_new < n_new, f, 858, "i_new < n_new");
+                if (st.is_new.items[ip_all] == st.generation) {
+                    mod.impl.assert(i_new < n_new, f, 878, "i_new < n_new");
                     for (0..kpool) |k| {
                         nidx[@as(usize, i_new) * kpool + k] = @intCast(Gcell.of(sq, kv_size, sq.cells.items[j + k].cell));
                     }
@@ -1349,28 +1374,34 @@ pub const HybridIdxContext = struct {
                     i_new += 1;
                 }
 
+                if (!seq_in_ub[su]) continue;
+
+                const ipu: u32 = @intCast(pool_end.items.len);
+                mod.impl.assert(ipu + 1 < n_pool, f, 900, "ip + 1 < n_pool");
+
+                pcell[ipu] = @intCast(Gcell.of(sq, kv_size, rep));
+                for (0..kpool) |k| {
+                    pidx[@as(usize, ipu) * kpool + k] = @intCast(sq.cells.items[j + k].cell);
+                }
+
                 pool_end.appendAssumeCapacity(sq.cells.items[j + kpool - 1].pos);
             }
         }
-        mod.impl.assert(i_new == n_new, f, 878, "i_new == n_new");
+        mod.impl.assert(i_new == n_new, f, 910, "i_new == n_new");
+        mod.impl.assert(ip_all == st.n_pool_real and pool_end.items.len == st.n_pool_ub, f, 911, "ip_all == st.n_pool_real && pool_end.size() == st.n_pool_ub");
 
         // Padded entries re-pool cells whose pooled slot is never read (only
         // complete pools' reps are), each its own cell: entries sharing one
         // would write it from several threads in the scatter.
         if (n_new_g > n_new) {
-            const reps = std.heap.c_allocator.alloc(i64, pool_end.items.len) catch oom();
-            defer std.heap.c_allocator.free(reps);
-            for (reps, 0..) |*r, k| r.* = pcell[k];
-            std.sort.pdq(i64, reps, {}, std.sort.asc(i64));
-
             var pad_cell: i64 = 0;
             var i = n_new;
             while (i < n_new_g) : ({
                 i += 1;
                 pad_cell += 1;
             }) {
-                while (std.sort.binarySearch(i64, reps, pad_cell, orderI64) != null) pad_cell += 1;
-                mod.impl.assert(pad_cell < @as(i64, kv_size) * n_stream_kv, f, 891, "pad_cell < (int64_t) kv_size*n_stream_kv");
+                while (pad_cell < n_cells and is_rep.items[@intCast(pad_cell)] != 0) pad_cell += 1;
+                mod.impl.assert(pad_cell < n_cells, f, 921, "pad_cell < n_cells");
                 for (0..kpool) |k| nidx[@as(usize, i) * kpool + k] = @intCast(pad_cell);
                 nrep[i] = pad_cell;
             }
@@ -1526,10 +1557,6 @@ pub const HybridIdxContext = struct {
         return @alignCast(@fieldParentPtr("base", base));
     }
 };
-
-fn orderI64(a: i64, b: i64) std.math.Order {
-    return std.math.order(a, b);
-}
 
 // -----------------------------------------------------------------------------
 // Unit Tests

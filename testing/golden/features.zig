@@ -13,7 +13,7 @@ const builtin = @import("builtin");
 /// vectorizer's width -- so it is a different oracle, not a looser one.
 /// What decides is those three, not the model's name: `apple_a7` to
 /// `apple_a11` have neither `fullfp16` nor `dotprod` and the vectorizer's
-/// narrower interleave (`simd.strict_loop`), so they compute `generic`'s
+/// narrower interleave (`stdlib.strict.strict_loop`), so they compute `generic`'s
 /// bits; the A14 and later share the baseline's. The A12 and A13, with
 /// `fullfp16` and without the rest, match neither set.
 pub const golden_generic = builtin.cpu.arch == .aarch64 and

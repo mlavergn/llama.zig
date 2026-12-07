@@ -94,7 +94,7 @@ dist:
 #
 
 # The web UI bundle both llama-servers embed (-Dui; build/ui.zig): upstream's
-# tools/ui, built with npm by llama.cpp.zmake's `make ui` into its .ui/dist,
+# ui/apps/chat, built with npm by llama.cpp.zmake's `make ui` into its .ui/dist,
 # once. Delete that directory to rebuild it. `npm run build` is not
 # reproducible, so both sides of a gate always embed this one bundle.
 UI_DIST ?= llama.cpp.zmake/.ui/dist

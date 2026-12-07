@@ -115,7 +115,7 @@ open(OUT_DEV, "w").write(d)
 z = re.sub(r"/// Mirrors `fa_vec_tuned_table` \(ggml-metal-tuning\.cpp:\d+ @\w+\)",
            "/// Mirrors `fa_vec_tuned_table` (ggml-metal-tuning.cpp:%d @%s)" % (table_line, COMMIT), z)
 z = splice(z, r"^pub const fa_vec_tuned_table = \[_\]Entry\{\n", "};",
-           "".join("    .{ .key = .{ .family = %s, .dtype = c.GGML_TYPE_%s, .dk = %s, .dv = %s,"
+           "".join("    .{ .key = .{ .family = %s, .dtype = ggml.impl.ggml_c.GGML_TYPE_%s, .dk = %s, .dv = %s,"
                    " .ne11_b = %s, .ne01_b = %s }, .cfg = .{ .Q = %s, .NE = %s } },\n"
                    % (f, t, dk, dv, a, b, q, ne) for f, t, dk, dv, a, b, q, ne in rows), "the table")
 z = re.sub(r"std\.debug\.assert\(fa_vec_tuned_table\.len == \d+\);",

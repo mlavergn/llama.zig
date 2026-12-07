@@ -170,6 +170,10 @@ fn readInputs(a: std.mem.Allocator, j: *const json.Value) !common_chat.templates
             .defer_loading = t.size() > 3 and try (try t.atIndex(3)).get(bool),
         });
     }
+    var allowed: std.ArrayList([]const u8) = .empty;
+    if (j.contains("tool_choice_allowed")) {
+        for ((try j.at("tool_choice_allowed")).array.items) |*n| try allowed.append(a, try n.get([]const u8));
+    }
     var kwargs: std.ArrayList(common_chat.templates.KwArg) = .empty;
     for ((try j.at("kwargs")).array.items) |*k| {
         try kwargs.append(a, .{ .key = try (try k.atIndex(0)).get([]const u8), .value = try (try k.atIndex(1)).get([]const u8) });
@@ -182,7 +186,7 @@ fn readInputs(a: std.mem.Allocator, j: *const json.Value) !common_chat.templates
         .continue_final_message = @fromBackingInt(@intCast(try int(j, "continue"))),
         .use_jinja = try boolean(j, "use_jinja"),
         .tools = tools.items,
-        .tool_choice = @fromBackingInt(@intCast(try int(j, "tool_choice"))),
+        .tool_choice = .{ .mode = @fromBackingInt(@intCast(try int(j, "tool_choice"))), .allowed = allowed.items },
         .parallel_tool_calls = try boolean(j, "parallel"),
         .reasoning_format = @fromBackingInt(@intCast(try int(j, "reasoning_format"))),
         .enable_thinking = try boolean(j, "enable_thinking"),
@@ -368,18 +372,28 @@ fn tmplRecord(st: *State, a: std.mem.Allocator, r: *const json.Value) !void {
     try kv("tool_use_source", common_chat.templates.source(tp, "tool_use"));
     try flag("explicit", common_chat.templates.wasExplicit(tp));
     for ([_][]const u8{ "", "fr", "FR", "xx" }) |language| {
-        const asr = try common_chat.templates.getAsrPrompt(a, tp, language);
-        try kv("asr.system", asr.system);
-        try kv("asr.user", asr.user);
-        try flag("asr.has_language", asr.has_language);
+        // without, then with, the audio length and the user's context
+        for ([_]f64{ 0.0, 12.5 }, [_][]const u8{ "", "Alice, Bob" }) |audio_length, context| {
+            const asr = try common_chat.templates.getAsrPrompt(a, tp, language, audio_length, context);
+            try kv("asr.system", asr.system);
+            try kv("asr.user", asr.user);
+            try flag("asr.has_language", asr.has_language);
+            try flag("asr.has_context", asr.has_context);
+            try flag("asr.media_first", asr.media_first);
+            try flag("asr.needs_audio_length", asr.needs_audio_length);
+        }
     }
     try guarded(blk: {
-        const s = common_chat.templates.getTtsPrompt(a, tp, "Say this", "", "") catch |e| break :blk e;
+        const s = common_chat.templates.getTtsPrompt(a, tp, "Say this", "", "", null) catch |e| break :blk e;
         break :blk kv("tts", s);
     });
     try guarded(blk: {
-        const s = common_chat.templates.getTtsPrompt(a, tp, "Say \"that\"", "fr", "alice") catch |e| break :blk e;
+        const s = common_chat.templates.getTtsPrompt(a, tp, "Say \"that\"", "fr", "alice", null) catch |e| break :blk e;
         break :blk kv("tts", s);
+    });
+    try guarded(blk: {
+        const s = common_chat.templates.getSpeechSystemPrompt(a, tp, "fr", "alice") catch |e| break :blk e;
+        break :blk kv("speech_system", s);
     });
     try guarded(blk: {
         const b = common_chat.templates.supportEnableThinking(std.heap.c_allocator, tp) catch |e| break :blk e;
@@ -422,12 +436,43 @@ fn parseRecord(st: *State, a: std.mem.Allocator, r: *const json.Value) !void {
     var gen = try common_chat.input.Input.fromText(a, kept.params.generation_prompt);
     const params: common_chat.parse.ParserParams = .{ .format = kept.params.format, .generation_prompt = &gen };
     var input = try common_chat.input.Input.fromText(a, text);
+    // a tokenized reply and generation prompt, as a test's session had them
+    if (r.contains("tokens")) try setTokens(a, &input, try r.at("tokens"));
+    if (r.contains("gen_tokens")) try setTokens(a, &gen, try r.at("gen_tokens"));
     const arena: ?*const peg.Arena = if (kept.params.parser) |*p| p else null;
     try guarded(blk: {
         var m = common_chat.parse.pegParse(std.heap.c_allocator, arena, &input, partial, &params) catch |e| break :blk e;
         defer m.deinit(std.heap.c_allocator);
         break :blk showMsg(&m);
     });
+}
+
+/// `in.tokens = ...`: the record's tokens in place of the input's.
+fn setTokens(a: std.mem.Allocator, in: *common_chat.input.Input, v: *const json.Value) !void {
+    in.tokens.clearRetainingCapacity();
+    for (v.array.items) |*t| try in.tokens.append(a, @intCast(try t.get(i64)));
+}
+
+/// `common_chat_templates_set_specials` with the record's tokens.
+fn specialsRecord(st: *State, r: *const json.Value) !void {
+    const tp = st.tmpls.getPtr(try int(r, "t")) orelse return line("no_templates", .{});
+    const gpa = std.heap.c_allocator;
+    const t = try peg.arena.Tokens.initEmpty(gpa);
+    // `ids` and `tokens` filled apart, each with `emplace`, as the C++
+    for ((try r.at("ids")).array.items) |*e| {
+        const text = try t.mem.allocator().dupe(u8, try (try e.atIndex(0)).get([]const u8));
+        const gop = try t.ids.getOrPut(gpa, text);
+        if (!gop.found_existing) gop.value_ptr.* = @intCast(try (try e.atIndex(1)).get(i64));
+    }
+    for ((try r.at("tokens")).array.items) |*e| {
+        const id: i32 = @intCast(try (try e.atIndex(0)).get(i64));
+        const text = try t.mem.allocator().dupe(u8, try (try e.atIndex(1)).get([]const u8));
+        const gop = try t.tokens.getOrPut(gpa, id);
+        if (!gop.found_existing) gop.value_ptr.* = .{ .text = text, .attr = @intCast(try (try e.atIndex(2)).get(i64)) };
+    }
+    const n = t.ids.count();
+    common_chat.templates.setSpecials(tp, t);
+    try line("specials {d}", .{n});
 }
 
 fn cvRecord(a: std.mem.Allocator, r: *const json.Value) !void {
@@ -448,6 +493,8 @@ fn run(st: *State, a: std.mem.Allocator, n: usize, r: *const json.Value) !void {
         try tmplRecord(st, a, r);
     } else if (std.mem.eql(u8, op, "apply")) {
         try applyRecord(st, a, n, r);
+    } else if (std.mem.eql(u8, op, "specials")) {
+        try specialsRecord(st, r);
     } else if (std.mem.eql(u8, op, "parse")) {
         try parseRecord(st, a, r);
     } else if (std.mem.eql(u8, op, "diff")) {
@@ -469,10 +516,10 @@ fn run(st: *State, a: std.mem.Allocator, n: usize, r: *const json.Value) !void {
 const FILE = opaque {};
 
 /// Whether a record before the start of a resumed run rebuilds state the
-/// records after it read: templates, kept applies.
+/// records after it read: templates, their special tokens, kept applies.
 fn buildsState(r: *const json.Value) bool {
     const op = str(r, "op") catch return false;
-    if (std.mem.eql(u8, op, "tmpl")) return true;
+    if (std.mem.eql(u8, op, "tmpl") or std.mem.eql(u8, op, "specials")) return true;
     return std.mem.eql(u8, op, "apply") and r.contains("keep");
 }
 

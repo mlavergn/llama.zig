@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/mtmd-model.h` at v1.0.0 (`b1b770d90`) field for field. The tensor-pointer fields were extracted from the header
+//! Ports `llama.cpp/tools/mtmd/mtmd-model.h` at v1.1.0 (`171527522`) field for field. The tensor-pointer fields were extracted from the header
 //! mechanically, in the header's order, so a struct here reads against the
 //! C++ line by line; the rest is written by hand. Each declaration names
 //! what it ports and the line it began at.
@@ -11,16 +11,16 @@ const std = @import("std");
 const llama = @import("llama");
 const mod = @import("module.zig");
 
-/// Ports `ffn_op_type` (mtmd-model.h:34 @b1b770d90).
+/// Ports `ffn_op_type` (mtmd-model.h:34 @171527522).
 pub const FfnOpType = enum(c_int) { gelu, gelu_erf, silu, gelu_quick, relu_sqr };
 
-/// Ports `norm_type` (mtmd-model.h:42 @b1b770d90).
+/// Ports `norm_type` (mtmd-model.h:42 @171527522).
 pub const NormType = enum(c_int) { normal, rms };
 
-/// Ports `patch_merge_type` (mtmd-model.h:47 @b1b770d90).
+/// Ports `patch_merge_type` (mtmd-model.h:47 @171527522).
 pub const PatchMergeType = enum(c_int) { flat, spatial_unpad };
 
-/// Ports `resize_algo` (mtmd-model.h:54 @b1b770d90): the low bits
+/// Ports `resize_algo` (mtmd-model.h:54 @171527522): the low bits
 /// select the algorithm, Pillow-compatible (matching `PIL.Image.resize`);
 /// `flag_torch` matches torchvision's antialiased resize of `uint8` images on
 /// the CPU (int16 weights), bilinear and bicubic only. Non-exhaustive, because
@@ -45,7 +45,7 @@ pub const ResizeAlgo = enum(c_int) {
     }
 };
 
-/// Ports `pad_style` (mtmd-model.h:66 @b1b770d90): how `img_tool::resize`
+/// Ports `pad_style` (mtmd-model.h:66 @171527522): how `img_tool::resize`
 /// pads.
 pub const PadStyle = enum(c_int) {
     /// no padding; direct resize to target dimensions
@@ -59,7 +59,7 @@ pub const PadStyle = enum(c_int) {
 /// `std::unordered_set<int32_t>`, as far as the C++ uses it: membership.
 pub const IntSet = std.AutoHashMapUnmanaged(i32, void);
 
-/// Ports `mtmd_hparams` (mtmd-model.h:72 @b1b770d90).
+/// Ports `mtmd_hparams` (mtmd-model.h:72 @171527522).
 pub const Hparams = struct {
     image_size: i32 = 0,
     patch_size: i32 = 0,
@@ -152,10 +152,13 @@ pub const Hparams = struct {
     audio_proj_downsample_rate: i32 = 0,
     audio_proj_head_count: i32 = 0,
 
-    // audio pyramid (muse-spark): widths, folded samples and blocks per stage
+    // audio pyramid (muse-spark, vibevoice): widths, folded samples (vibevoice: conv strides) and blocks per stage
     audio_hidden_sizes: std.ArrayList(i32) = .empty,
     audio_patch_sizes: std.ArrayList(i32) = .empty,
     audio_depths: std.ArrayList(i32) = .empty,
+
+    // vibevoice: leading samples of a chunk that only feed the causal convs, at least their receptive field
+    audio_n_ctx: i32 = 0,
 
     // audio-to-mel preprocessor params
     audio_chunk_len: i32 = -1, // in seconds
@@ -183,6 +186,7 @@ pub const Hparams = struct {
 
     // name of the weight variant, some pipelines tune themselves on it
     gen_model_variant: []const u8 = "",
+    gen_default_voice: []const u8 = "",
 
     // sampling defaults of the generated audio: greedy, no top-k, no repetition penalty
     gen_temp: f32 = 0.0,
@@ -211,6 +215,9 @@ pub const Hparams = struct {
     wav_tfm_swa: i32 = 0, // pre_transformer's KV cache size, in frames
     wav_frame_stack: i32 = 0, // lfm3a codec: decoder positions per frame
 
+    // fish_s2_spkenc in a drama3_gen mmproj: backbone rows as drama3_gen builds them
+    spkenc_drama3_rows: bool = false,
+
     // mimo-v2.5: LLM-side connector (input_local_transformer)
     audio_local_n_layer: i32 = 0,
     audio_local_group_size: i32 = 0,
@@ -225,8 +232,17 @@ pub const Hparams = struct {
     custom_image_min_tokens: i32 = -1,
     custom_image_max_tokens: i32 = -1,
 
-    /// `pockettts_max_spk_seconds` (mtmd-model.h:211 @b1b770d90), a member of `mtmd_hparams`.
+    /// `pockettts_max_spk_seconds` (mtmd-model.h:215 @171527522), a member of `mtmd_hparams`.
     pub const pockettts_max_spk_seconds: i32 = 30;
+    /// `qwen3tts_max_ref_seconds` (mtmd-model.h:217 @171527522), a member of `mtmd_hparams`:
+    /// the reference encoder mask is dense, so cost is quadratic in the clip.
+    pub const qwen3tts_max_ref_seconds: i32 = 30;
+    /// `fish_s2_max_spk_seconds` (mtmd-model.h:219 @171527522), a member of `mtmd_hparams`:
+    /// the codec encoder runs at 44.1 kHz, memory grows with the clip.
+    pub const fish_s2_max_spk_seconds: i32 = 30;
+    /// `voxcpm2_max_spk_seconds` (mtmd-model.h:221 @171527522), a member of `mtmd_hparams`:
+    /// the AudioVAE encoder runs at 16 kHz, memory grows with the clip.
+    pub const voxcpm2_max_spk_seconds: i32 = 30;
 
     pub fn deinit(self: *Hparams) void {
         self.image_res_candidates.deinit(std.heap.c_allocator);
@@ -243,7 +259,7 @@ pub const Hparams = struct {
         self.audio_depths.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `audio_samples_per_token` (mtmd-model.h:168 @b1b770d90), a member of
+    /// Ports `audio_samples_per_token` (mtmd-model.h:168 @171527522), a member of
     /// `mtmd_hparams`: the audio pyramid's fold, every stage multiplied.
     pub fn audioSamplesPerToken(self: *const Hparams) i32 {
         var n: i64 = 1;
@@ -254,13 +270,13 @@ pub const Hparams = struct {
         return @intCast(n);
     }
 
-    /// Ports `set_image_resize_algo` (mtmd-model.h:246 @b1b770d90), a member of `mtmd_hparams`.
+    /// Ports `set_image_resize_algo` (mtmd-model.h:259 @171527522), a member of `mtmd_hparams`.
     pub fn setImageResizeAlgo(self: *Hparams, algo: ResizeAlgo, torch: bool) void {
-        mod.impl.ggmlAssert(!(torch and algo == .lanczos), "mtmd-model.h", 247, "!(torch && algo == RESIZE_ALGO_LANCZOS) && \"torchvision has no lanczos\"");
+        mod.impl.ggmlAssert(!(torch and algo == .lanczos), "mtmd-model.h", 260, "!(torch && algo == RESIZE_ALGO_LANCZOS) && \"torchvision has no lanczos\"");
         self.image_resize_algo = if (torch) @fromBackingInt(@backingInt(algo) | ResizeAlgo.flag_torch) else algo;
     }
 
-    /// Ports `set_limit_image_tokens` (mtmd-model.h:251 @b1b770d90), a member of `mtmd_hparams`.
+    /// Ports `set_limit_image_tokens` (mtmd-model.h:264 @171527522), a member of `mtmd_hparams`.
     pub fn setLimitImageTokens(self: *Hparams, n_tokens_min: c_int, n_tokens_max: c_int) void {
         const patch_area = self.patch_size * self.patch_size * self.n_merge * self.n_merge;
         self.image_min_pixels = (if (self.custom_image_min_tokens > 0) self.custom_image_min_tokens else n_tokens_min) * patch_area;
@@ -268,7 +284,7 @@ pub const Hparams = struct {
         self.warmup_image_size = @intFromFloat(@sqrt(@as(f64, @floatFromInt(self.image_max_pixels))));
     }
 
-    /// Ports `set_limit_image_tokens` (mtmd-model.h:259 @b1b770d90), a member of `mtmd_hparams`,
+    /// Ports `set_limit_image_tokens` (mtmd-model.h:272 @171527522), a member of `mtmd_hparams`,
     /// the overload the longest-edge preprocessor uses.
     pub fn setLimitImageTokensCustom(self: *Hparams) void {
         const patch_area = self.patch_size * self.patch_size * self.n_merge * self.n_merge;
@@ -276,11 +292,11 @@ pub const Hparams = struct {
         if (self.custom_image_max_tokens > 0) self.image_max_pixels = self.custom_image_max_tokens * patch_area;
     }
 
-    /// Ports `set_warmup_n_tokens` (mtmd-model.h:269 @b1b770d90), a member of `mtmd_hparams`:
+    /// Ports `set_warmup_n_tokens` (mtmd-model.h:282 @171527522), a member of `mtmd_hparams`:
     /// never more tokens than `custom_image_max_tokens` allows.
     pub fn setWarmupNTokens(self: *Hparams, n_tokens: c_int) void {
         var n_tok_per_side: c_int = @intFromFloat(@sqrt(@as(f64, @floatFromInt(n_tokens))));
-        mod.impl.ggmlAssert(n_tok_per_side * n_tok_per_side == n_tokens, "mtmd-model.h", 271, "n_tok_per_side * n_tok_per_side == n_tokens && \"n_tokens must be n*n\"");
+        mod.impl.ggmlAssert(n_tok_per_side * n_tok_per_side == n_tokens, "mtmd-model.h", 284, "n_tok_per_side * n_tok_per_side == n_tokens && \"n_tokens must be n*n\"");
         // do not warmup with more tokens than the max allowed
         if (self.custom_image_max_tokens > 0 and n_tokens > self.custom_image_max_tokens) {
             n_tok_per_side = @max(1, @as(c_int, @intFromFloat(@sqrt(@as(f64, @floatFromInt(self.custom_image_max_tokens))))));
@@ -288,20 +304,20 @@ pub const Hparams = struct {
         self.warmup_image_size = n_tok_per_side * self.patch_size * self.n_merge;
     }
 
-    /// Ports `is_global_attn` (mtmd-model.h:282 @b1b770d90), a member of `mtmd_hparams`, over
+    /// Ports `is_global_attn` (mtmd-model.h:295 @171527522), a member of `mtmd_hparams`, over
     /// `global_attn_indices`, the SAM ViT's {2, 5, 8, 11}.
     pub fn isGlobalAttn(self: *const Hparams, layer: i32) bool {
         _ = self;
         return layer == 2 or layer == 5 or layer == 8 or layer == 11;
     }
 
-    /// Ports `is_feature_layer` (mtmd-model.h:294 @b1b770d90), a member of `mtmd_hparams`.
+    /// Ports `is_feature_layer` (mtmd-model.h:307 @171527522), a member of `mtmd_hparams`.
     pub fn isFeatureLayer(self: *const Hparams, layer: i32) bool {
         return std.mem.indexOfScalar(i32, self.feature_layers.items, layer) != null;
     }
 };
 
-/// Ports `mtmd_layer` (mtmd-model.h:299 @b1b770d90).
+/// Ports `mtmd_layer` (mtmd-model.h:312 @171527522).
 pub const Layer = struct {
     // layernorm 1 (or layer input norm, or pre-attention norm)
     ln_1_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -424,7 +440,7 @@ pub const Layer = struct {
     }
 };
 
-/// Ports `mobilenetv5_block` (mtmd-model.h:436 @b1b770d90): the expanded
+/// Ports `mobilenetv5_block` (mtmd-model.h:449 @171527522): the expanded
 /// MobileNetV5 block of the Gemma3n vision encoder.
 pub const MobilenetV5Block = struct {
     // Stage 0 (Edge Residual)
@@ -456,7 +472,7 @@ pub const MobilenetV5Block = struct {
     attn_norm_w: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// Ports `yasa2_block` (mtmd-model.h:474 @b1b770d90).
+/// Ports `yasa2_block` (mtmd-model.h:487 @171527522).
 pub const Yasa2Block = struct {
     dw_w: ?*llama.impl.llama_c.ggml_tensor = null,
     dw_b: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -470,7 +486,7 @@ pub const Yasa2Block = struct {
     pw2_b: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// Ports `yasa2_stage` (mtmd-model.h:487 @b1b770d90).
+/// Ports `yasa2_stage` (mtmd-model.h:500 @171527522).
 pub const Yasa2Stage = struct {
     down_ln_w: ?*llama.impl.llama_c.ggml_tensor = null,
     down_ln_b: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -479,7 +495,7 @@ pub const Yasa2Stage = struct {
     blocks: std.ArrayList(Yasa2Block) = .empty,
 };
 
-/// Ports `qf_block` (mtmd-model.h:497 @b1b770d90): a QFormer projector block
+/// Ports `qf_block` (mtmd-model.h:510 @171527522): a QFormer projector block
 /// (Granite Speech, Granite4 Vision).
 pub const QfBlock = struct {
     qf_proj_query: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -493,10 +509,10 @@ pub const QfBlock = struct {
     qf_proj_layers: std.ArrayList(Layer) = .empty,
 };
 
-/// Ports `mtmd_seanet` (mtmd-model.h:512 @b1b770d90): the pocket-tts SEANet
+/// Ports `mtmd_seanet` (mtmd-model.h:525 @171527522): the pocket-tts SEANet
 /// stack, used in both directions.
 pub const Seanet = struct {
-    /// Ports `stage` (mtmd-model.h:514 @b1b770d90), a member of `mtmd_seanet`.
+    /// Ports `stage` (mtmd-model.h:527 @171527522), a member of `mtmd_seanet`.
     pub const Stage = struct {
         res_conv1_w: ?*llama.impl.llama_c.ggml_tensor = null,
         res_conv1_b: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -513,10 +529,20 @@ pub const Seanet = struct {
     stages: std.ArrayList(Stage) = .empty,
 };
 
-/// Ports `mtmd_flow_net` (mtmd-model.h:531 @b1b770d90): the pocket-tts
+/// Ports `mtmd_cnx_encoder` (mtmd-model.h:545 @171527522): the vibevoice-asr
+/// causal conv pyramid over the raw waveform; a stage is a strided conv then
+/// ConvNeXt blocks (RMS norm, depthwise conv, layer scale, then RMS norm,
+/// MLP, layer scale).
+pub const CnxEncoder = struct {
+    conv_w: std.ArrayList(?*llama.impl.llama_c.ggml_tensor) = .empty, // stem, one downsample conv per stage, head
+    conv_b: std.ArrayList(?*llama.impl.llama_c.ggml_tensor) = .empty,
+    blocks: std.ArrayList(Layer) = .empty, // ln_1, conv (depthwise), ls_1, ln_2, ffn_up, ffn_down, ls_2
+};
+
+/// Ports `mtmd_flow_net` (mtmd-model.h:552 @171527522): the pocket-tts
 /// flow-matching decoder (SimpleMLPAdaLN).
 pub const FlowNet = struct {
-    /// Ports `block` (mtmd-model.h:533 @b1b770d90), a member of `mtmd_flow_net`.
+    /// Ports `block` (mtmd-model.h:554 @171527522), a member of `mtmd_flow_net`.
     pub const Block = struct {
         norm_w: ?*llama.impl.llama_c.ggml_tensor = null,
         norm_b: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -528,7 +554,7 @@ pub const FlowNet = struct {
         ada_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `time_embd` (mtmd-model.h:545 @b1b770d90), a member of `mtmd_flow_net`.
+    /// Ports `time_embd` (mtmd-model.h:566 @171527522), a member of `mtmd_flow_net`.
     pub const TimeEmbd = struct {
         freqs: ?*llama.impl.llama_c.ggml_tensor = null,
         up_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -550,10 +576,10 @@ pub const FlowNet = struct {
     blocks: std.ArrayList(Block) = .empty,
 };
 
-/// Ports `mtmd_code2wav` (mtmd-model.h:567 @b1b770d90): qwen3tts RVQ codes
+/// Ports `mtmd_code2wav` (mtmd-model.h:588 @171527522): qwen3tts RVQ codes
 /// to raw PCM.
 pub const Code2Wav = struct {
-    /// Ports `upsample_block` (mtmd-model.h:569 @b1b770d90), a member of `mtmd_code2wav`.
+    /// Ports `upsample_block` (mtmd-model.h:590 @171527522), a member of `mtmd_code2wav`.
     pub const UpsampleBlock = struct {
         conv_w: ?*llama.impl.llama_c.ggml_tensor = null, // causal ConvTranspose1d, 2x
         conv_b: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -568,7 +594,7 @@ pub const Code2Wav = struct {
         gamma: ?*llama.impl.llama_c.ggml_tensor = null, // layer scale
     };
 
-    /// Ports `dac_res` (mtmd-model.h:584 @b1b770d90), a member of `mtmd_code2wav`.
+    /// Ports `dac_res` (mtmd-model.h:605 @171527522), a member of `mtmd_code2wav`.
     pub const DacRes = struct {
         act1_alpha: ?*llama.impl.llama_c.ggml_tensor = null,
         act1_beta: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -580,7 +606,7 @@ pub const Code2Wav = struct {
         conv2_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `dac_block` (mtmd-model.h:596 @b1b770d90), a member of `mtmd_code2wav`.
+    /// Ports `dac_block` (mtmd-model.h:617 @171527522), a member of `mtmd_code2wav`.
     pub const DacBlock = struct {
         snake_alpha: ?*llama.impl.llama_c.ggml_tensor = null,
         snake_beta: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -597,6 +623,12 @@ pub const Code2Wav = struct {
     quant_rest_in_w: ?*llama.impl.llama_c.ggml_tensor = null, // acoustic RVQ
     quant_rest_out_w: ?*llama.impl.llama_c.ggml_tensor = null,
     quant_rest_cb_w: ?*llama.impl.llama_c.ggml_tensor = null, // codebooks, merged 3D [15, vocab, dim]
+
+    // fish_s2 codec encoder: in_proj bias and l2-normalized codebooks for the nearest-entry search
+    quant_first_in_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    quant_rest_in_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    quant_first_cb_norm_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    quant_rest_cb_norm_w: ?*llama.impl.llama_c.ggml_tensor = null,
 
     pre_conv_w: ?*llama.impl.llama_c.ggml_tensor = null,
     pre_conv_b: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -619,11 +651,11 @@ pub const Code2Wav = struct {
     dac_post_conv_b: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// Ports `mtmd_chatterbox` (mtmd-model.h:634 @b1b770d90): chatterbox's
+/// Ports `mtmd_chatterbox` (mtmd-model.h:661 @171527522): chatterbox's
 /// flow encoder, CFM estimator, HiFT vocoder, S3 tokenizer and CAMPPlus
 /// speaker encoder.
 pub const Chatterbox = struct {
-    /// Ports `enc_layer` (mtmd-model.h:636 @b1b770d90), a member of `mtmd_chatterbox`:
+    /// Ports `enc_layer` (mtmd-model.h:663 @171527522), a member of `mtmd_chatterbox`:
     /// an espnet rel-pos conformer layer of the flow encoder.
     pub const EncLayer = struct {
         norm_mha_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -647,7 +679,7 @@ pub const Chatterbox = struct {
         ffn_2_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `causal_block` (mtmd-model.h:659 @b1b770d90), a member of `mtmd_chatterbox`:
+    /// Ports `causal_block` (mtmd-model.h:686 @171527522), a member of `mtmd_chatterbox`:
     /// conv k3 left padded + layer norm.
     pub const CausalBlock = struct {
         conv_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -656,7 +688,7 @@ pub const Chatterbox = struct {
         norm_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `resnet` (mtmd-model.h:667 @b1b770d90), a member of `mtmd_chatterbox`:
+    /// Ports `resnet` (mtmd-model.h:694 @171527522), a member of `mtmd_chatterbox`:
     /// a time conditioned resnet of the estimator.
     pub const Resnet = struct {
         block1: CausalBlock = .{},
@@ -667,7 +699,7 @@ pub const Chatterbox = struct {
         res_conv_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `tfm_block` (mtmd-model.h:677 @b1b770d90), a member of `mtmd_chatterbox`:
+    /// Ports `tfm_block` (mtmd-model.h:704 @171527522), a member of `mtmd_chatterbox`:
     /// a diffusers style transformer block of the estimator.
     pub const TfmBlock = struct {
         norm1_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -685,7 +717,7 @@ pub const Chatterbox = struct {
         ff_out_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `est_stage` (mtmd-model.h:694 @b1b770d90), a member of `mtmd_chatterbox`:
+    /// Ports `est_stage` (mtmd-model.h:721 @171527522), a member of `mtmd_chatterbox`:
     /// resnet, transformer stack, boundary causal conv (null on mid stages).
     pub const EstStage = struct {
         res: Resnet = .{},
@@ -694,7 +726,7 @@ pub const Chatterbox = struct {
         conv_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `hift_res_unit` (mtmd-model.h:702 @b1b770d90), a member of `mtmd_chatterbox`:
+    /// Ports `hift_res_unit` (mtmd-model.h:729 @171527522), a member of `mtmd_chatterbox`:
     /// a snake resblock unit of the hift vocoder.
     pub const HiftResUnit = struct {
         act1_alpha: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -705,12 +737,12 @@ pub const Chatterbox = struct {
         conv2_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `hift_res` (mtmd-model.h:710 @b1b770d90), a member of `mtmd_chatterbox`.
+    /// Ports `hift_res` (mtmd-model.h:737 @171527522), a member of `mtmd_chatterbox`.
     pub const HiftRes = struct {
         units: std.ArrayList(HiftResUnit) = .empty, // dilations 1/3/5 on conv1
     };
 
-    /// Ports `hift_up` (mtmd-model.h:715 @b1b770d90), a member of `mtmd_chatterbox`:
+    /// Ports `hift_up` (mtmd-model.h:742 @171527522), a member of `mtmd_chatterbox`:
     /// conv transpose, source injection, 3 resblocks.
     pub const HiftUp = struct {
         up_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -723,13 +755,13 @@ pub const Chatterbox = struct {
         res_2: HiftRes = .{},
     };
 
-    /// Ports `f0_conv` (mtmd-model.h:727 @b1b770d90), a member of `mtmd_chatterbox`.
+    /// Ports `f0_conv` (mtmd-model.h:754 @171527522), a member of `mtmd_chatterbox`.
     pub const F0Conv = struct {
         w: ?*llama.impl.llama_c.ggml_tensor = null,
         b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `s3tok_block` (mtmd-model.h:733 @b1b770d90), a member of `mtmd_chatterbox`:
+    /// Ports `s3tok_block` (mtmd-model.h:760 @171527522), a member of `mtmd_chatterbox`:
     /// neox rope on q/k, fsmn memory on v.
     pub const S3tokBlock = struct {
         attn_ln_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -750,7 +782,7 @@ pub const Chatterbox = struct {
         mlp_out_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `bn` (mtmd-model.h:753 @b1b770d90), a member of `mtmd_chatterbox`: a folded
+    /// Ports `bn` (mtmd-model.h:780 @171527522), a member of `mtmd_chatterbox`: a folded
     /// batchnorm (w/b stay null on the affine free variant).
     pub const Bn = struct {
         mean: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -759,7 +791,7 @@ pub const Chatterbox = struct {
         b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `spk_res2d` (mtmd-model.h:761 @b1b770d90), a member of `mtmd_chatterbox`: the
+    /// Ports `spk_res2d` (mtmd-model.h:788 @171527522), a member of `mtmd_chatterbox`: the
     /// shortcut is null on stride 1 blocks.
     pub const SpkRes2d = struct {
         conv1_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -770,7 +802,7 @@ pub const Chatterbox = struct {
         shortcut_bn: Bn = .{},
     };
 
-    /// Ports `spk_cam_layer` (mtmd-model.h:771 @b1b770d90), a member of `mtmd_chatterbox`.
+    /// Ports `spk_cam_layer` (mtmd-model.h:798 @171527522), a member of `mtmd_chatterbox`.
     pub const SpkCamLayer = struct {
         nl1_bn: Bn = .{},
         linear1_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -782,7 +814,7 @@ pub const Chatterbox = struct {
         ctx2_b: ?*llama.impl.llama_c.ggml_tensor = null,
     };
 
-    /// Ports `spk_cam_block` (mtmd-model.h:781 @b1b770d90), a member of `mtmd_chatterbox`.
+    /// Ports `spk_cam_block` (mtmd-model.h:808 @171527522), a member of `mtmd_chatterbox`.
     pub const SpkCamBlock = struct {
         layers: std.ArrayList(SpkCamLayer) = .empty,
         transit_bn: Bn = .{},
@@ -865,7 +897,263 @@ pub const Chatterbox = struct {
     spk_affine_b: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// Ports `mtmd_vocos` (mtmd-model.h:872 @b1b770d90): soprano's Vocos decoder.
+/// Ports `mtmd_zonos3_wav` (mtmd-model.h:900 @171527522): the zonos3 ZAC
+/// codec decoder (`a.gen.wav.*`).
+pub const Zonos3Wav = struct {
+    /// Ports `convnext` (mtmd-model.h:901 @171527522), a member of `mtmd_zonos3_wav`.
+    pub const Convnext = struct {
+        dw_w: ?*llama.impl.llama_c.ggml_tensor = null, // [K, C]
+        dw_b: ?*llama.impl.llama_c.ggml_tensor = null,
+        norm_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        norm_b: ?*llama.impl.llama_c.ggml_tensor = null,
+        pw1_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        pw1_b: ?*llama.impl.llama_c.ggml_tensor = null,
+        pw2_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        pw2_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    };
+    /// Ports `layer` (mtmd-model.h:911 @171527522), a member of `mtmd_zonos3_wav`.
+    pub const Layer = struct {
+        norm1_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        norm1_b: ?*llama.impl.llama_c.ggml_tensor = null,
+        qkv_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        wo_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        attn_scale: ?*llama.impl.llama_c.ggml_tensor = null,
+        norm2_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        norm2_b: ?*llama.impl.llama_c.ggml_tensor = null,
+        ffn1_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        ffn2_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        ffn_scale: ?*llama.impl.llama_c.ggml_tensor = null,
+    };
+    /// Ports `stage` (mtmd-model.h:923 @171527522), a member of `mtmd_zonos3_wav`.
+    pub const Stage = struct {
+        in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+        out_w: ?*llama.impl.llama_c.ggml_tensor = null, // nullptr in the last stage
+        layers: std.ArrayList(Zonos3Wav.Layer) = .empty,
+    };
+
+    sem_table: ?*llama.impl.llama_c.ggml_tensor = null, // folded through its out_proj
+    sem_bias: ?*llama.impl.llama_c.ggml_tensor = null,
+    sem: std.ArrayList(Convnext) = .empty,
+    sem_out_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    sem_out_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    res_table: ?*llama.impl.llama_c.ggml_tensor = null, // merged
+    res_bias: ?*llama.impl.llama_c.ggml_tensor = null, // [latent, n_codebooks - 1]
+
+    stages: std.ArrayList(Stage) = .empty,
+
+    head: std.ArrayList(Convnext) = .empty,
+    head_norm_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    head_norm_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    head_out_w: ?*llama.impl.llama_c.ggml_tensor = null, // both iSTFT branches
+    head_out_b: ?*llama.impl.llama_c.ggml_tensor = null,
+
+    // read on the host
+    mixer: std.ArrayList(f32) = .empty, // [2, fir_kernel]
+    resample: std.ArrayList(f32) = .empty, // [rs_new, rs_kernel_len]
+    fir_kernel: i64 = 0,
+    rs_new: i64 = 0,
+    rs_kernel_len: i64 = 0,
+};
+
+/// Ports `mtmd_tiny_voca` (mtmd-model.h:955 @171527522): tiny-voca's
+/// duration predictor and source-filter heads (graphs), and the small linear
+/// layers between the stacks (host). The prosody and acoustic stacks are
+/// loaded by libllama, see `mtmd_owned_llama_load`.
+pub const TinyVoca = struct {
+    /// Ports `g2p_gru` (mtmd-model.h:982 @171527522), a member of `mtmd_tiny_voca`.
+    pub const G2pGru = struct {
+        w_ih: std.ArrayList(f32) = .empty, // [3 * n_hidden, n_in]: reset, update, new
+        w_hh: std.ArrayList(f32) = .empty, // [3 * n_hidden, n_hidden]
+        b_ih: std.ArrayList(f32) = .empty,
+        b_hh: std.ArrayList(f32) = .empty,
+    };
+
+    dur_conv1_w: ?*llama.impl.llama_c.ggml_tensor = null, // [3, n_embd, n_pred]
+    dur_conv1_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    dur_norm1_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    dur_norm1_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    dur_conv2_w: ?*llama.impl.llama_c.ggml_tensor = null, // [3, n_pred, n_pred]
+    dur_conv2_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    dur_norm2_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    dur_norm2_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    dur_out_w: ?*llama.impl.llama_c.ggml_tensor = null, // [n_pred, 2]: log(1 + frames), pause logit
+    dur_out_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    harm_w: ?*llama.impl.llama_c.ggml_tensor = null, // [n_embd, n_cep_causal + n_cep_anti + harm_steps]
+    harm_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    noise_w: ?*llama.impl.llama_c.ggml_tensor = null, // [n_embd, n_noise_cep + noise_steps]
+    noise_b: ?*llama.impl.llama_c.ggml_tensor = null,
+
+    // read on the host, row-major as in the reference
+    token_class: std.ArrayList(f32) = .empty, // [n_vocab]: 0 = pause, 1 = consonant, 2 = vowel
+    frame_pos_w: std.ArrayList(f32) = .empty, // [n_embd, 3]
+    frame_pos_b: std.ArrayList(f32) = .empty, // [n_embd]
+    prosody_head_w: std.ArrayList(f32) = .empty, // [3, n_embd]: log(F0 / 200 Hz), voiced logit, energy
+    prosody_head_b: std.ArrayList(f32) = .empty,
+    prosody_proj_w: std.ArrayList(f32) = .empty, // [n_embd, 3]
+    prosody_proj_b: std.ArrayList(f32) = .empty,
+
+    // unknown-word model of the phonemizer, run on the host by mtmd_gen_audio_g2p(): letters -> CMUdict phonemes
+    // embedding (each letter takes n_slot positions), bidirectional GRU layers, CTC output read greedily
+    g2p_embd: std.ArrayList(f32) = .empty, // [n_letter + 1, n_width], row 0 unused
+    g2p_slot: std.ArrayList(f32) = .empty, // [n_slot, n_width]
+    g2p_layers: std.ArrayList(G2pGru) = .empty, // forward, reverse, for each layer
+    g2p_out_w: std.ArrayList(f32) = .empty, // [n_symbol + 1, 2 * n_hidden], output 0 is the CTC blank
+    g2p_out_b: std.ArrayList(f32) = .empty,
+    g2p_n_width: i64 = 0,
+    g2p_n_hidden: i64 = 0,
+};
+
+/// Ports `mtmd_snake_vae` (mtmd-model.h:998 @171527522): the snake-activated
+/// conv decoder of the DAC / Oobleck family (`a.gen.vae.*`): the yue2 VAE,
+/// the minimax_music3 vocoder.
+pub const SnakeVae = struct {
+    /// Ports `snake` (mtmd-model.h:1000 @171527522), a member of `mtmd_snake_vae`:
+    /// `x + beta * sin(alpha * x)^2`, alpha and beta folded at conversion.
+    pub const Snake = struct {
+        alpha: ?*llama.impl.llama_c.ggml_tensor = null,
+        beta: ?*llama.impl.llama_c.ggml_tensor = null,
+    };
+    /// Ports `res_unit` (mtmd-model.h:1004 @171527522), a member of `mtmd_snake_vae`.
+    pub const ResUnit = struct {
+        act1: Snake = .{},
+        conv1_w: ?*llama.impl.llama_c.ggml_tensor = null, // k = 7, dilated
+        conv1_b: ?*llama.impl.llama_c.ggml_tensor = null,
+        act2: Snake = .{},
+        conv2_w: ?*llama.impl.llama_c.ggml_tensor = null, // k = 1
+        conv2_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    };
+    /// Ports `block` (mtmd-model.h:1012 @171527522), a member of `mtmd_snake_vae`.
+    pub const Block = struct {
+        act: Snake = .{},
+        up_w: ?*llama.impl.llama_c.ggml_tensor = null, // ConvTranspose1d, k = 2 * stride
+        up_b: ?*llama.impl.llama_c.ggml_tensor = null,
+        res: std.ArrayList(ResUnit) = .empty,
+    };
+
+    in_proj_w: ?*llama.impl.llama_c.ggml_tensor = null, // optional k = 1 conv before conv_in
+    in_proj_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    in_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    blocks: std.ArrayList(Block) = .empty,
+    post: Snake = .{},
+    out_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    out_b: ?*llama.impl.llama_c.ggml_tensor = null, // optional
+
+    /// Ports `ratio` (mtmd-model.h:1029 @171527522), a member of
+    /// `mtmd_snake_vae`: output samples per latent frame.
+    pub fn ratio(self: *const SnakeVae) i64 {
+        var r: i64 = 1;
+        for (self.blocks.items) |blk| r *= @divTrunc(blk.up_w.?.ne[0], 2);
+        return r;
+    }
+
+    /// Ports `n_latent` (mtmd-model.h:1036 @171527522), a member of `mtmd_snake_vae`.
+    pub fn nLatent(self: *const SnakeVae) i64 {
+        return (self.in_proj_w orelse self.in_w).?.ne[1];
+    }
+};
+
+/// Ports `mtmd_yue2` (mtmd-model.h:1043 @171527522): the projections of the
+/// yue2 flow-matching NAR (`a.gen.nar.*`); the VAE is `Model.snake_vae`, the
+/// NAR transformer layers are loaded by libllama (`mtmd_yue2_nar_load`).
+pub const Yue2 = struct {
+    inp_w: ?*llama.impl.llama_c.ggml_tensor = null, // latent -> backbone embd
+    inp_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    out_w: ?*llama.impl.llama_c.ggml_tensor = null, // backbone hidden -> velocity
+    out_b: ?*llama.impl.llama_c.ggml_tensor = null,
+
+    // time embedder MLP, read on the host
+    time0_w: std.ArrayList(f32) = .empty, // [256, n_embd]
+    time0_b: std.ArrayList(f32) = .empty,
+    time2_w: std.ArrayList(f32) = .empty, // [n_embd, n_embd]
+    time2_b: std.ArrayList(f32) = .empty,
+};
+
+/// Ports `mtmd_music3` (mtmd-model.h:1058 @171527522): the minimax_music3
+/// condition encoder (`a.gen.cond.*`) and flow-matching DiT
+/// (`a.gen.flow.*`); the depth decoder is the generic `a.gen.code.*` layers,
+/// the vocoder is `Model.snake_vae`.
+pub const Music3 = struct {
+    cond_layer_w: ?*llama.impl.llama_c.ggml_tensor = null, // mix of the hidden states of a frame, softmax and scale folded in
+    cond_w: ?*llama.impl.llama_c.ggml_tensor = null, // k = 3 conv
+    cond_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    time_freq: ?*llama.impl.llama_c.ggml_tensor = null, // random Fourier features, 2 * pi folded in
+    time_in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    time_in_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    time_out_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    time_out_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    pre_w: ?*llama.impl.llama_c.ggml_tensor = null, // k = 1 conv over [latent, zeros, cond], residual
+    proj_in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    proj_out_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    post_w: ?*llama.impl.llama_c.ggml_tensor = null, // k = 1 conv, residual
+    dit: std.ArrayList(Layer) = .empty,
+};
+
+/// Ports `mtmd_voxcpm2` (mtmd-model.h:1077 @171527522): voxcpm2's LocEnc,
+/// LocDiT projections, FSQ, residual LM fusion, stop head and the causal
+/// AudioVAE; the LocDiT layers are `Model.layers`, the residual LM layers
+/// are loaded by libllama (`mtmd_voxcpm2_res_load`).
+pub const Voxcpm2 = struct {
+    rope_factors: ?*llama.impl.llama_c.ggml_tensor = null, // LongRoPE factors of LocEnc and LocDiT
+
+    // LocEnc: [special token, patch latents] -> output of the special token -> backbone input row
+    enc_layers: std.ArrayList(Layer) = .empty,
+    enc_special: ?*llama.impl.llama_c.ggml_tensor = null,
+    enc_in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    enc_in_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    enc_norm_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    enc_to_lm_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    enc_to_lm_b: ?*llama.impl.llama_c.ggml_tensor = null,
+
+    // LocDiT: [lm, res, time, cond patch, noisy patch] -> velocity of the noisy patch
+    dit_in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    dit_in_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    dit_cond_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    dit_cond_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    dit_out_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    dit_out_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    time0_w: ?*llama.impl.llama_c.ggml_tensor = null, // time_mlp, the constant dt term is folded into time1_b
+    time0_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    time1_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    time1_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    lm_to_dit_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    lm_to_dit_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    res_to_dit_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    res_to_dit_b: ?*llama.impl.llama_c.ggml_tensor = null,
+
+    // backbone hidden state: FSQ (audio rows), residual LM input, stop head
+    fsq_in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    fsq_in_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    fsq_out_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    fsq_out_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    fusion_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    fusion_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    stop_proj_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    stop_proj_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    stop_head_w: ?*llama.impl.llama_c.ggml_tensor = null,
+
+    // AudioVAE decoder (gen): depthwise conv, conv k = 1, upsample blocks with a sample-rate scale and bias, Snake, conv
+    dec_in_dw_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    dec_in_dw_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    dec_in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    dec_in_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    dec_sr_scale: std.ArrayList(?*llama.impl.llama_c.ggml_tensor) = .empty,
+    dec_sr_bias: std.ArrayList(?*llama.impl.llama_c.ggml_tensor) = .empty,
+    dec: std.ArrayList(Code2Wav.DacBlock) = .empty,
+    dec_post_alpha: ?*llama.impl.llama_c.ggml_tensor = null,
+    dec_post_beta: ?*llama.impl.llama_c.ggml_tensor = null,
+    dec_out_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    dec_out_b: ?*llama.impl.llama_c.ggml_tensor = null,
+
+    // AudioVAE encoder (spkenc): conv, downsample blocks (residual units, Snake, strided conv), fc_mu
+    enc_conv_in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    enc_conv_in_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    enc: std.ArrayList(Code2Wav.DacBlock) = .empty,
+    enc_mu_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    enc_mu_b: ?*llama.impl.llama_c.ggml_tensor = null,
+};
+
+/// Ports `mtmd_vocos` (mtmd-model.h:1137 @171527522): soprano's Vocos decoder.
 pub const Vocos = struct {
     input_w: ?*llama.impl.llama_c.ggml_tensor = null,
     input_b: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -878,7 +1166,7 @@ pub const Vocos = struct {
     blocks: std.ArrayList(Code2Wav.UpsampleBlock) = .empty,
 };
 
-/// Ports `clamp_info` (mtmd-model.h:1248 @b1b770d90), a member of `mtmd_model`: the clamp
+/// Ports `clamp_info` (mtmd-model.h:1538 @171527522), a member of `mtmd_model`: the clamp
 /// bounds of a Gemma4ClippableLinear.
 pub const ClampInfo = struct {
     inp_max: f32,
@@ -887,7 +1175,7 @@ pub const ClampInfo = struct {
     out_min: f32,
 };
 
-/// Ports `audio_patch` (mtmd-model.h:923 @b1b770d90), a member of `mtmd_model`:
+/// Ports `audio_patch` (mtmd-model.h:1189 @171527522), a member of `mtmd_model`:
 /// one patch embedder per audio pyramid stage (muse-spark).
 pub const AudioPatch = struct {
     proj_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -922,7 +1210,7 @@ pub const DevSizeMap = struct {
     }
 };
 
-/// Ports `mtmd_drama3_layer` (mtmd-model.h:864 @b1b770d90): the drama3
+/// Ports `mtmd_drama3_layer` (mtmd-model.h:891 @171527522): the drama3
 /// tower's extra tensors around the generic block.
 pub const Drama3Layer = struct {
     enorm_w: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -932,7 +1220,7 @@ pub const Drama3Layer = struct {
     out_norm_w: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// Ports `mtmd_model` (mtmd-model.h:885 @b1b770d90): the weights and hparams
+/// Ports `mtmd_model` (mtmd-model.h:1150 @171527522): the weights and hparams
 /// of one modality of an mmproj file, read-only once loaded. It
 /// owns its weights.
 pub const Model = struct {
@@ -964,8 +1252,17 @@ pub const Model = struct {
     // qwen3tts code2wav: RVQ codes -> raw PCM
     c2w: Code2Wav = .{},
     drama3_layers: std.ArrayList(Drama3Layer) = .empty,
+    zonos3: Zonos3Wav = .{},
+    yue2: Yue2 = .{},
+    voxcpm2: Voxcpm2 = .{},
+    music3: Music3 = .{},
+    snake_vae: SnakeVae = .{}, // yue2, minimax_music3
+    tiny_voca: TinyVoca = .{},
     // pocket-tts: SEANet stack, shared by the encoder (speaker path) and the decoder (gen path)
     seanet: Seanet = .{},
+
+    // vibevoice-asr: acoustic and semantic encoders
+    cnx_enc: [2]CnxEncoder = .{ .{}, .{} },
     // pocket-tts: flow-matching decoder, backbone hidden state -> next latent
     flow: FlowNet = .{},
     gen_tfm_layers: std.ArrayList(Layer) = .empty, // mimi decoder_transformer
@@ -975,6 +1272,7 @@ pub const Model = struct {
 
     // chatterbox tensors read on the host, see cbx_read_tensor(); keys owned
     cbx_tensors: std.StringHashMapUnmanaged(?*llama.impl.llama_c.ggml_tensor) = .empty,
+    zonos3_spk: std.StringHashMapUnmanaged(?*llama.impl.llama_c.ggml_tensor) = .empty, // a.spk.*, keys owned
     // predefined voices, no rows if the voice is named in the prompt (lfm3a)
     gen_voices: mod.impl.GenVoiceMap = .{},
     // soprano: Vocos decoder, hidden states -> STFT coefficients
@@ -1022,6 +1320,7 @@ pub const Model = struct {
 
     // embeddings
     class_embedding: ?*llama.impl.llama_c.ggml_tensor = null,
+    class_position_embedding: ?*llama.impl.llama_c.ggml_tensor = null,
     patch_embeddings_0: ?*llama.impl.llama_c.ggml_tensor = null,
     patch_embeddings_1: ?*llama.impl.llama_c.ggml_tensor = null, // additional patch kernel; interpretation is model-specific (Qwen2VL, Nemotron Omni)
     patch_bias: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -1192,7 +1491,9 @@ pub const Model = struct {
     mm_norm_pre_b: ?*llama.impl.llama_c.ggml_tensor = null,
     mm_norm_mid_w: ?*llama.impl.llama_c.ggml_tensor = null,
     // mimo-audio-tokenizer: post-transformer downsample + RVQ codebook
-    downsample_conv_w: ?*llama.impl.llama_c.ggml_tensor = null, // no bias
+    // higgs-audio: depthwise downsample conv of the projector
+    downsample_conv_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    downsample_conv_b: ?*llama.impl.llama_c.ggml_tensor = null, // higgs-audio only
     downsample_norm_w: ?*llama.impl.llama_c.ggml_tensor = null,
     downsample_norm_b: ?*llama.impl.llama_c.ggml_tensor = null,
     rvq_codebook: ?*llama.impl.llama_c.ggml_tensor = null, // merged 3D [n_q, max_bins, dim]
@@ -1221,9 +1522,17 @@ pub const Model = struct {
     gen_code_head_w: ?*llama.impl.llama_c.ggml_tensor = null, // per-codebook output head, merged 3D
     gen_code_out_embd_w: ?*llama.impl.llama_c.ggml_tensor = null, // codebook-0 embedding, fed back into the talker
     gen_code_norm_w: ?*llama.impl.llama_c.ggml_tensor = null, // final norm
+    gen_code_tok_embd_w: ?*llama.impl.llama_c.ggml_tensor = null, // fish_s2: input embedding shared by all codebooks
     // lfm3a depthformer (MaskGIT)
     gen_code_head_norm_w: ?*llama.impl.llama_c.ggml_tensor = null, // per-codebook norm before the tied head, merged 2D
     gen_code_mask_embd: ?*llama.impl.llama_c.ggml_tensor = null,
+
+    // qwen3tts reference encoder: reference clip -> RVQ codes, uses seanet and downsample_w too
+    ref_enc_layers: std.ArrayList(Layer) = .empty,
+    ref_quant_first_in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    ref_quant_first_cb: ?*llama.impl.llama_c.ggml_tensor = null,
+    ref_quant_rest_in_w: ?*llama.impl.llama_c.ggml_tensor = null,
+    ref_quant_rest_cb: ?*llama.impl.llama_c.ggml_tensor = null, // acoustic codebooks, merged 3D
     // qwen3tts code2wav: RVQ codes -> raw PCM
     // pocket-tts: SEANet stack, shared by the encoder (speaker path) and the decoder (gen path)
     // pocket-tts: voice latent -> backbone embd (speaker path)
@@ -1298,16 +1607,24 @@ pub const Model = struct {
         var it = self.cbx_tensors.keyIterator();
         while (it.next()) |k| std.heap.c_allocator.free(k.*);
         self.cbx_tensors.deinit(std.heap.c_allocator);
+        var it2 = self.zonos3_spk.keyIterator();
+        while (it2.next()) |k| std.heap.c_allocator.free(k.*);
+        self.zonos3_spk.deinit(std.heap.c_allocator);
         self.spk_sil_emb.deinit(std.heap.c_allocator);
         self.drama3_layers.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `audio_has_avgpool` (mtmd-model.h:1275 @b1b770d90), a member of `mtmd_model`.
-    pub fn audioHasAvgpool(self: *const Model) bool {
-        return self.proj_type == .qwen2a or self.proj_type == .voxtral or self.proj_type == .music_flamingo;
+    /// Ports `has_ref_encoder` (mtmd-model.h:1423 @171527522), a member of `mtmd_model`.
+    pub fn hasRefEncoder(self: *const Model) bool {
+        return self.ref_quant_rest_cb != null;
     }
 
-    /// Ports `audio_has_stack_frames` (mtmd-model.h:1281 @b1b770d90), a member of `mtmd_model`.
+    /// Ports `audio_has_avgpool` (mtmd-model.h:1565 @171527522), a member of `mtmd_model`.
+    pub fn audioHasAvgpool(self: *const Model) bool {
+        return self.proj_type == .qwen2a or self.proj_type == .higgs_audio or self.proj_type == .voxtral or self.proj_type == .music_flamingo;
+    }
+
+    /// Ports `audio_has_stack_frames` (mtmd-model.h:1572 @171527522), a member of `mtmd_model`.
     pub fn audioHasStackFrames(self: *const Model) bool {
         return self.proj_type == .ultravox or self.proj_type == .voxtral or self.proj_type == .meralion;
     }

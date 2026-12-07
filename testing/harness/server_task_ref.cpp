@@ -19,6 +19,7 @@
 #include "server-schema.h"
 #include "server-chat.h"
 #include "server-decision.h"
+#include "server-slot-sched.h"
 #include "chat.h"
 #include "common.h"
 #include "log.h"
@@ -844,7 +845,7 @@ static void run(const std::string & op, const std::string & payload) {
                         line("cur");
                     } else if (k == "load") {
                         server_tokens nt(o.at(1).get<std::vector<int>>(), false);
-                        const bool ok = cache.load(cur, nt, text_ctx, nullptr, 0);
+                        const bool ok = cache.load(cur, nt, {}, text_ctx, nullptr, 0);
                         line(std::string("load ") + (ok ? "1" : "0") + " " + toks_str(cur.tokens.get_text_tokens()));
                     }
                     std::string s = "cache " + std::to_string(cache.states.size()) + " " + std::to_string(cache.size()) + " " + std::to_string(cache.n_tokens()) + " " + std::to_string(cache.limit_size);
@@ -940,7 +941,10 @@ static void run(const std::string & op, const std::string & payload) {
                 return;
             }
             const json body = j.at("body");
-            const auto questions = dc.parse_questions(body);
+            // the server's audio encoder, which spoken questions need
+            const auto questions = dc.parse_questions(body, j.value("audio", true));
+            const size_t set_size = dc.set_size(questions);
+            line("set_size " + std::to_string(set_size));
             for (const auto & q : questions) {
                 std::string s = "q " + q.id + " " + std::to_string((int) q.type) + " " + q.instructions.dump();
                 for (const auto & o : q.options) s += " [" + o.key + "|" + o.description.dump() + "]";
@@ -969,12 +973,23 @@ static void run(const std::string & op, const std::string & payload) {
                 show_tokens("prompt", t.tokens);
             };
             int id = 100;
+            // the tasks as server-context.cpp's decision handler posts them: one for all the
+            // questions, one per packed set, or one per variant of each question
             if (dc.is_joint()) {
                 server_task t(SERVER_TASK_TYPE_DECISION);
                 t.id = id++;
                 dc.fill_task_joint(state, questions, files, nullptr, init_opt, t);
                 show_task(t);
                 tasks.push_back(std::move(t));
+            } else if (set_size > 0) {
+                for (size_t i = 0; i < questions.size(); i += set_size) {
+                    const std::vector<server_decision_question> set(questions.begin() + i, questions.begin() + std::min(questions.size(), i + set_size));
+                    server_task t(SERVER_TASK_TYPE_DECISION);
+                    t.id = id++;
+                    dc.fill_task_set(state, set, files, nullptr, init_opt, t);
+                    show_task(t);
+                    tasks.push_back(std::move(t));
+                }
             } else {
                 for (const auto & q : questions) {
                     for (size_t v = 0; v < dc.n_variants(q); v++) {
@@ -1002,12 +1017,22 @@ static void run(const std::string & op, const std::string & payload) {
             size_t i_task = 0;
             size_t i_score = 0;
             int n_answer = 0;
+            std::vector<float> set_scores;  // the packed set being read
             for (const auto & q : questions) {
                 std::vector<std::vector<float>> scores;
                 if (dc.is_joint()) {
                     auto all = take(n_out[0]);
                     scores.emplace_back(all.begin() + std::min(all.size(), i_score), all.begin() + std::min(all.size(), i_score + q.options.size()));
                     i_score += q.options.size();
+                } else if (set_size > 0) {
+                    // a set's scores, its questions' options in order, as the handler slices them
+                    if (i_score == 0) set_scores = take(i_task < n_out.size() ? n_out[i_task] : 0);
+                    scores.emplace_back(set_scores.begin() + std::min(set_scores.size(), i_score), set_scores.begin() + std::min(set_scores.size(), i_score + q.options.size()));
+                    i_score += q.options.size();
+                    if (i_score >= set_scores.size()) {
+                        i_task++;
+                        i_score = 0;
+                    }
                 } else {
                     for (size_t v = 0; v < dc.n_variants(q); v++) scores.push_back(take(n_out[i_task++]));
                 }

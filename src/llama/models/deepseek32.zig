@@ -8,8 +8,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/deepseek32.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_deepseek32`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/deepseek32.cpp` at v1.1.0
+//! (`171527522`): `llama_model_deepseek32`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` and
 //! `graph_mtp`.
 
@@ -17,7 +17,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_deepseek32`'s `load_arch_hparams` (models/deepseek32.cpp:6 @b1b770d90).
+/// Ports `llama_model_deepseek32`'s `load_arch_hparams` (models/deepseek32.cpp:6 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -63,7 +63,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_deepseek32`'s `load_arch_tensors` (models/deepseek32.cpp:46 @b1b770d90).
+/// Ports `llama_model_deepseek32`'s `load_arch_tensors` (models/deepseek32.cpp:46 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -178,7 +178,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // The graph
 
 /// Ports `llama_model_deepseek32`'s `build_arch_graph` (models/deepseek32.cpp:149
-/// @b1b770d90): the MTP draft head for that graph type, the main model
+/// @171527522): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(variant, model, b);
@@ -234,7 +234,7 @@ fn mlaKqScale(b: *const llama.graph.Builder, n_embd_head_k: i64) f32 {
 }
 
 /// Ports the constructor of `llama_model_deepseek32`'s `graph`
-/// (models/deepseek32.cpp:156 @b1b770d90), and with `v` GLM-DSA's.
+/// (models/deepseek32.cpp:156 @171527522), and with `v` GLM-DSA's.
 pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -509,46 +509,8 @@ pub fn lightningIndexer(
     indexer_weights = llama.impl.llama_c.ggml_scale(ctx, indexer_weights, 1.0 / stdlib.libm.sqrtfInt(n_embd_indexer_head * n_indexer_head));
     b.cb(indexer_weights, "indexer_weights", il);
 
-    var indexer_score: *llama.impl.llama_c.ggml_tensor = undefined;
-    if (b.cparams.fused_lid) {
-        indexer_score = llama.impl.llama_c.ggml_lightning_indexer(ctx, indexer_q, indexer_k, indexer_weights, inp_attn_dsa.self_attn_mask_lid.raw);
-        b.cb(indexer_score, "indexer_score", il);
-        b.res.addFusedNode(.{ .op = .lightning_indexer, .tensor = indexer_score, .il = il });
-    } else {
-        // The indexer's kq.
-        indexer_q = llama.impl.llama_c.ggml_permute(ctx, indexer_q, 0, 2, 1, 3);
-        b.cb(indexer_q, "indexer_q", il);
-        indexer_k = llama.impl.llama_c.ggml_permute(ctx, indexer_k, 0, 2, 1, 3);
-        b.cb(indexer_k, "indexer_k", il);
-
-        var indexer_kq: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, indexer_k, indexer_q);
-        b.cb(indexer_kq, "indexer_kq", il);
-
-        // ReLU requires contiguous tensors.
-        indexer_kq = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, indexer_kq, 2, 1, 0, 3));
-        b.cb(indexer_kq, "indexer_kq", il);
-
-        // ReLU.
-        indexer_score = llama.impl.llama_c.ggml_relu(ctx, indexer_kq);
-        b.cb(indexer_score, "indexer_score", il);
-
-        // Scores times the indexer weights.
-        indexer_score = llama.impl.llama_c.ggml_mul(ctx, indexer_score, indexer_weights);
-        b.cb(indexer_score, "indexer_score", il);
-
-        // Summed over the q heads.
-        indexer_score = llama.impl.llama_c.ggml_sum_rows(ctx, indexer_score);
-        b.cb(indexer_score, "indexer_score", il);
-
-        // Permuted to match the KQ mask.
-        indexer_score = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, indexer_score, 2, 1, 0, 3));
-        b.cb(indexer_score, "indexer_score", il);
-
-        // The indexer scores, masked.
-        const indexer_kq_mask = inp_attn_dsa.self_attn_mask_lid.raw;
-        indexer_score = llama.impl.llama_c.ggml_add(ctx, indexer_score, indexer_kq_mask);
-        b.cb(indexer_score, "indexer_score", il);
-    }
+    const indexer_score: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_lightning_indexer(ctx, indexer_q, indexer_k, indexer_weights, inp_attn_dsa.self_attn_mask_lid.raw);
+    b.cb(indexer_score, "indexer_score", il);
 
     // The indices of the top k indexer scores.
     const n_top_k: u32 = if (indexer_score.ne[0] < n_indexer_top_k) @intCast(indexer_score.ne[0]) else n_indexer_top_k;
@@ -572,14 +534,11 @@ pub fn buildMoe(b: *const llama.graph.Builder, layer: *const llama.model.Layer, 
         .gating_op = @fromBackingInt(@intCast(hp.expert_gating_func)),
         .probs_in = null,
         .gate_up_exps = layer.ffn_gate_up_exps,
-        .up_exps_s = layer.ffn_up_exps_s,
-        .gate_exps_s = layer.ffn_gate_exps_s,
-        .down_exps_s = layer.ffn_down_exps_s,
     }, il);
 }
 
 /// Ports the constructor of `llama_model_deepseek32`'s `graph_mtp`
-/// (models/deepseek32.cpp:481 @b1b770d90): the `LLM_GRAPH_TYPE_DECODER_MTP`
+/// (models/deepseek32.cpp:440 @171527522): the `LLM_GRAPH_TYPE_DECODER_MTP`
 /// draft head, the DeepSeek family's NextN/MTP layer -- `enorm(embed) +
 /// hnorm(prev_hidden)`, concatenated, through `eh_proj`, then a whole
 /// decoder block of dense MLA and the sigmoid-gated MoE with its shared
@@ -781,6 +740,15 @@ pub fn buildGraphMtp(comptime v: Variant, model: *const llama.model.Model, b: *c
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_deepseek32`'s `lid_k_hdmd` (src/models/models.h:1300
+/// @171527522): whether the lightning indexer keys take a Hadamard
+/// transform.
+///
+/// Return: true.
+pub fn lidKHdmd(_: *const llama.model.Model) bool {
+    return true;
 }
 
 // -----------------------------------------------------------------------------

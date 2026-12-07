@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/xing4-0.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/xing4-0.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_xing4_0`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph` with `build_hc_pre`, `build_hc_sinkhorn`
 //! and `build_hc_post`, its `graph_mtp`, and the file's static helpers.
@@ -20,23 +20,23 @@ const src = "models/xing4-0.cpp";
 // -----------------------------------------------------------------------------
 // Helpers
 
-/// Ports `xing4_0_elem_offset` (models/xing4-0.cpp:7 @b1b770d90): the byte
+/// Ports `xing4_0_elem_offset` (models/xing4-0.cpp:7 @171527522): the byte
 /// offset of element `i` along a row.
 fn elemOffset(t: *const llama.impl.llama_c.ggml_tensor, i: i64) usize {
     return llama.impl.llama_c.ggml_row_size(t.type, i);
 }
 
-/// Ports `xing4_0_view_1d` (models/xing4-0.cpp:11 @b1b770d90).
+/// Ports `xing4_0_view_1d` (models/xing4-0.cpp:11 @171527522).
 fn view1d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_1d(ctx, t, ne0, elemOffset(t, j0));
 }
 
-/// Ports `xing4_0_view_2d` (models/xing4-0.cpp:15 @b1b770d90).
+/// Ports `xing4_0_view_2d` (models/xing4-0.cpp:15 @171527522).
 fn view2d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, ne1: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_2d(ctx, t, ne0, ne1, t.nb[1], elemOffset(t, j0));
 }
 
-/// Ports `xing4_0_hc_mean` (models/xing4-0.cpp:25 @b1b770d90): the mean
+/// Ports `xing4_0_hc_mean` (models/xing4-0.cpp:25 @171527522): the mean
 /// over the hyper-connection streams, `[n_embd, hc, n_tokens]` to
 /// `[n_embd, n_tokens]`.
 fn hcMean(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
@@ -50,7 +50,7 @@ fn hcMean(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_ten
     return llama.impl.llama_c.ggml_scale(ctx, acc, 1.0 / @as(f32, @floatFromInt(hc)));
 }
 
-/// Ports `xing4_0_hc_affine` (models/xing4-0.cpp:35 @b1b770d90).
+/// Ports `xing4_0_hc_affine` (models/xing4-0.cpp:35 @171527522).
 fn hcAffine(ctx: *llama.impl.llama_c.ggml_context, x_: *llama.impl.llama_c.ggml_tensor, scale: *llama.impl.llama_c.ggml_tensor, base: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     var x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, x_, scale);
     x = llama.impl.llama_c.ggml_add(ctx, x, base);
@@ -60,7 +60,7 @@ fn hcAffine(ctx: *llama.impl.llama_c.ggml_context, x_: *llama.impl.llama_c.ggml_
 // -----------------------------------------------------------------------------
 // Loading
 
-/// Ports `llama_model_xing4_0`'s `load_arch_hparams` (models/xing4-0.cpp:45 @b1b770d90).
+/// Ports `llama_model_xing4_0`'s `load_arch_hparams` (models/xing4-0.cpp:45 @171527522).
 ///
 /// Parameters:
 /// - `self`: the model whose hyperparameters are filled.
@@ -112,7 +112,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     }
 }
 
-/// Ports `llama_model_xing4_0`'s `load_arch_tensors` (models/xing4-0.cpp:79 @b1b770d90).
+/// Ports `llama_model_xing4_0`'s `load_arch_tensors` (models/xing4-0.cpp:79 @171527522).
 ///
 /// Parameters:
 /// - `self`: the model whose tensors are created.
@@ -232,7 +232,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // The graph
 
 /// Ports `llama_model_xing4_0`'s `build_arch_graph` (models/xing4-0.cpp:188
-/// @b1b770d90): the MTP draft head for that graph type, the main model
+/// @171527522): the MTP draft head for that graph type, the main model
 /// otherwise.
 ///
 /// Parameters:
@@ -256,7 +256,7 @@ fn mlaKqScale(b: *const llama.graph.Builder, n_embd_head_k: i64) f32 {
 }
 
 /// Ports the constructor of `llama_model_xing4_0`'s `graph_mtp`
-/// (models/xing4-0.cpp:195 @b1b770d90).
+/// (models/xing4-0.cpp:195 @171527522).
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -445,7 +445,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 }
 
 /// Ports the overload of `llama_model_xing4_0`'s graph's `build_hc_pre`
-/// that takes the weights (models/xing4-0.cpp:415 @b1b770d90): the
+/// that takes the weights (models/xing4-0.cpp:415 @171527522): the
 /// streams' weighted sum, `[n_embd, hc, n_tokens]` by `[hc, n_tokens]`.
 fn buildHcPreWeighted(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, weights: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -474,7 +474,7 @@ fn buildHcPreWeighted(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml
 }
 
 /// Ports `llama_model_xing4_0`'s graph's `build_hc_sinkhorn`
-/// (models/xing4-0.cpp:444 @b1b770d90). `comb` is `[src_hc, dst_hc,
+/// (models/xing4-0.cpp:444 @171527522). `comb` is `[src_hc, dst_hc,
 /// n_tokens]`; unlike DeepSeek-V4's, no epsilon is added after the
 /// softmax, which keeps the reference kernel's semantics.
 fn buildHcSinkhorn(b: *const llama.graph.Builder, comb_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -524,7 +524,7 @@ const HcPre = struct {
 };
 
 /// Ports `llama_model_xing4_0`'s graph's `build_hc_pre`
-/// (models/xing4-0.cpp:481 @b1b770d90): a hyper-connection's mixes, and the
+/// (models/xing4-0.cpp:481 @171527522): a hyper-connection's mixes, and the
 /// streams collapsed with their pre weights.
 fn buildHcPre(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, hc_fn: *llama.impl.llama_c.ggml_tensor, hc_scale: *llama.impl.llama_c.ggml_tensor, hc_base: *llama.impl.llama_c.ggml_tensor, il: c_int) HcPre {
     const ctx = b.ctx0;
@@ -587,7 +587,7 @@ fn buildHcPre(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor,
 }
 
 /// Ports `llama_model_xing4_0`'s graph's `build_hc_post`
-/// (models/xing4-0.cpp:545 @b1b770d90): the block's output spread over the
+/// (models/xing4-0.cpp:545 @171527522): the block's output spread over the
 /// streams by `post`, plus the residual streams mixed by `comb`, read as
 /// `comb[src, dst]` (DeepSeek-V4 reads `comb[dst, src]`).
 fn buildHcPost(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, residual: *llama.impl.llama_c.ggml_tensor, post: *llama.impl.llama_c.ggml_tensor, comb: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -631,7 +631,7 @@ fn buildHcPost(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor
 }
 
 /// Ports the constructor of `llama_model_xing4_0`'s `graph`
-/// (models/xing4-0.cpp:591 @b1b770d90).
+/// (models/xing4-0.cpp:591 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -831,6 +831,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_xing4_0`'s `graph_nodes_per_tensor` (src/models/models.h:1499
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
 }
 
 // -----------------------------------------------------------------------------

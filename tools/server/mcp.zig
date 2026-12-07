@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-mcp.cpp` and
-//! `llama.cpp/tools/server/server-mcp.h` (llama.cpp v1.0.0, `b1b770d90`):
+//! `llama.cpp/tools/server/server-mcp.h` (llama.cpp v1.1.0, `171527522`):
 //! `server_mcp_server_config`, `server_mcp_tool_def`,
 //! `server_mcp_transport`, `server_mcp_stdio` and `server_mcp`, with the
 //! file's static helpers. Each declaration names what it ports and the line
@@ -65,7 +65,7 @@ const win = struct {
 };
 
 /// One chunk off a child pipe, as the `_WIN32` arm of `mcp_pump_ndjson`
-/// (server-mcp.cpp:27 @b1b770d90) reads it: what `PeekNamedPipe` says is there, read
+/// (server-mcp.cpp:29 @171527522) reads it: what `PeekNamedPipe` says is there, read
 /// with `ReadFile`, after a `poll_ms` sleep when nothing is.
 ///
 /// Return: the bytes read, 0 for nothing yet, or null once the pipe broke,
@@ -111,7 +111,7 @@ const StringPipe = mod.common.Pipe([]u8);
 // -----------------------------------------------------------------------------
 // the NDJSON pump
 
-/// Ports `mcp_pump_ndjson` (server-mcp.cpp:27 @b1b770d90): reads NDJSON lines
+/// Ports `mcp_pump_ndjson` (server-mcp.cpp:29 @171527522): reads NDJSON lines
 /// from a child pipe, calling `on_line` per line until `running` clears, EOF
 /// or an error, or `on_line` returns false. Polled, not blocking: a
 /// grandchild can inherit the pipe's write end and hold it open.
@@ -176,7 +176,7 @@ fn pumpNdjson(f: ?std.Io.File, running: *std.atomic.Value(bool), ctx: anytype, c
     }
 }
 
-/// Ports `mcp_write_all` (server-mcp.cpp:526 @b1b770d90): writes all of
+/// Ports `mcp_write_all` (server-mcp.cpp:556 @171527522): writes all of
 /// `data` to the child's stdin, non-blocking and polled so teardown never
 /// hangs. On `_WIN32` the pipe is set `PIPE_NOWAIT` and a full one is
 /// waited out in 10 ms sleeps, as no writable-wait exists for it.
@@ -231,7 +231,7 @@ fn writeAll(f: ?std.Io.File, data: []const u8, running: *std.atomic.Value(bool))
 // -----------------------------------------------------------------------------
 // configuration
 
-/// Ports `server_mcp_server_config` (server-mcp.h:19 @b1b770d90): one entry
+/// Ports `server_mcp_server_config` (server-mcp.h:19 @171527522): one entry
 /// of `mcpServers`. Strings are owned by `gpa` and live as long as the
 /// manager.
 pub const ServerConfig = struct {
@@ -266,7 +266,7 @@ pub const ServerConfig = struct {
         return false;
     }
 
-    /// Ports `server_mcp_server_config`'s `parse_from_json` (server-mcp.cpp:136 @b1b770d90).
+    /// Ports `server_mcp_server_config`'s `parse_from_json` (server-mcp.cpp:138 @171527522).
     pub fn parseFromJson(out: *std.ArrayList(ServerConfig), json_str: []const u8) !void {
         var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
         defer arena.deinit();
@@ -274,7 +274,7 @@ pub const ServerConfig = struct {
         return parseCursorFormat(out, &j);
     }
 
-    /// Ports `server_mcp_server_config`'s `parse_cursor_format` (server-mcp.cpp:140 @b1b770d90):
+    /// Ports `server_mcp_server_config`'s `parse_cursor_format` (server-mcp.cpp:142 @171527522):
     /// a missing `mcpServers` yields nothing; an entry without a `command`
     /// is skipped with a warning.
     pub fn parseCursorFormat(out: *std.ArrayList(ServerConfig), j: *const json.Value) !void {
@@ -306,7 +306,7 @@ pub const ServerConfig = struct {
     }
 };
 
-/// Ports `server_mcp_tool_def` (server-mcp.h:33 @b1b770d90): a tool an MCP
+/// Ports `server_mcp_tool_def` (server-mcp.h:33 @171527522): a tool an MCP
 /// server advertises. Owned by `gpa`.
 pub const ToolDef = struct {
     server_name: []const u8,
@@ -328,10 +328,10 @@ pub const ToolDef = struct {
 // -----------------------------------------------------------------------------
 // the transport
 
-/// Ports `MCP_PROTOCOL_VERSION` (server-mcp.cpp:180 @b1b770d90).
+/// Ports `MCP_PROTOCOL_VERSION` (server-mcp.cpp:182 @171527522).
 const protocol_version = "2024-11-05";
 
-/// Ports `rpc_error_message` (server-mcp.cpp:182 @b1b770d90).
+/// Ports `rpc_error_message` (server-mcp.cpp:184 @171527522).
 ///
 /// Return: borrowed from `resp`, or a literal.
 fn rpcErrorMessage(resp: *const json.Value) ![]const u8 {
@@ -343,16 +343,56 @@ fn rpcErrorMessage(resp: *const json.Value) ![]const u8 {
     return "unknown error";
 }
 
-/// Ports `mcp_result_to_response` (server-mcp.cpp:197 @b1b770d90): the text
-/// parts of `result.content[]` joined, and an `isError` result surfaced.
+/// Ports `mcp_media_part_to_data_uri` (server-mcp.cpp:198 @171527522): an
+/// MCP image or audio part as a single-line base64 data URI (wrapped base64
+/// is joined).
+///
+/// Return: owned by `a`; empty without a MIME type or data.
+fn mediaPartToDataUri(a: std.mem.Allocator, part: *const json.Value) ![]const u8 {
+    const mime = try part.value("mimeType", []const u8, "");
+    const raw = try part.value("data", []const u8, "");
+    var data: std.ArrayList(u8) = .empty;
+    for (raw) |c| {
+        if (!std.ascii.isWhitespace(c)) try data.append(a, c);
+    }
+    if (mime.len == 0 or data.items.len == 0) {
+        return "";
+    }
+    return std.mem.concat(a, u8, &.{ "data:", mime, ";base64,", data.items });
+}
+
+/// Ports `mcp_content_part_to_text` (server-mcp.cpp:209 @171527522): one
+/// MCP content part as text; unsupported part types render as an empty
+/// string.
+///
+/// Return: owned by `a` or borrowed from `part`.
+fn contentPartToText(a: std.mem.Allocator, part: *const json.Value) ![]const u8 {
+    if (!part.isObject()) {
+        return "";
+    }
+    const ty = try part.value("type", []const u8, "");
+    if (std.mem.eql(u8, ty, "text")) {
+        return part.value("text", []const u8, "");
+    }
+    if (std.mem.eql(u8, ty, "image") or std.mem.eql(u8, ty, "audio")) {
+        return mediaPartToDataUri(a, part);
+    }
+    return "";
+}
+
+/// Ports `mcp_result_to_response` (server-mcp.cpp:225 @171527522): the text
+/// parts of `result.content[]` joined, media parts rendered as data URI
+/// lines, and an `isError` result surfaced.
 fn resultToResponse(a: std.mem.Allocator, result: *const json.Value) !json.Value {
     var text: std.ArrayList(u8) = .empty;
     if (result.contains("content") and (try result.at("content")).isArray()) {
         for ((try result.at("content")).array.items) |*part| {
-            if (part.isObject() and std.mem.eql(u8, try part.value("type", []const u8, ""), "text")) {
-                if (text.items.len != 0) try text.append(a, '\n');
-                try text.appendSlice(a, try part.value("text", []const u8, ""));
+            const piece = try contentPartToText(a, part);
+            if (piece.len == 0) {
+                continue;
             }
+            if (text.items.len != 0) try text.append(a, '\n');
+            try text.appendSlice(a, piece);
         }
     }
     var o = mod.common.Obj.init(a);
@@ -374,8 +414,8 @@ fn rpcError(a: std.mem.Allocator, msg: []const u8) !json.Value {
     return o.done();
 }
 
-/// Ports `server_mcp_transport` (server-mcp.h:50 @b1b770d90) and
-/// `server_mcp_stdio` (server-mcp.h:95 @b1b770d90): one MCP server session
+/// Ports `server_mcp_transport` (server-mcp.h:50 @171527522) and
+/// `server_mcp_stdio` (server-mcp.h:95 @171527522): one MCP server session
 /// over a child's standard streams.
 ///
 ///   caller --send_rpc--> to_server   --[writer]--> framing --> server
@@ -410,7 +450,7 @@ pub const Transport = struct {
     /// The `shared_ptr`'s count.
     refs: std.atomic.Value(u32) = .init(1),
 
-    /// Ports the constructor of `server_mcp_stdio` (server-mcp.cpp:450 @b1b770d90).
+    /// Ports the constructor of `server_mcp_stdio` (server-mcp.cpp:480 @171527522).
     ///
     /// Return: a transport with one reference; `release` frees it.
     pub fn create(config: *const ServerConfig) !*Transport {
@@ -433,7 +473,7 @@ pub const Transport = struct {
     }
 
     /// Drops a reference; the last runs the destructor
-    /// (`~server_mcp_stdio`, server-mcp.cpp:457 @b1b770d90): the pumps
+    /// (`~server_mcp_stdio`, server-mcp.cpp:487 @171527522): the pumps
     /// joined, the child reaped.
     pub fn release(self: *Transport) void {
         if (self.refs.fetchSub(1, .seq_cst) != 1) return;
@@ -460,7 +500,7 @@ pub const Transport = struct {
         self.last_error.print(std.heap.c_allocator, fmt, args) catch {};
     }
 
-    /// Ports `server_mcp_transport`'s `send_rpc` (server-mcp.cpp:215 @b1b770d90): the
+    /// Ports `server_mcp_transport`'s `send_rpc` (server-mcp.cpp:245 @171527522): the
     /// reply, or an `{"error": ...}`; a request abandoned to a stop or the
     /// deadline is cancelled on the server. Assumes `rpc_mutex` is held.
     fn sendRpc(self: *Transport, a: std.mem.Allocator, request: *const json.Value, should_stop: ?StopFn) !json.Value {
@@ -510,8 +550,8 @@ pub const Transport = struct {
         return rpcError(a, "transport closed");
     }
 
-    /// Ports `server_mcp_transport`'s `notify_cancelled` (server-mcp.cpp:259
-    /// @b1b770d90): MCP cancellation, a notification that lets the server
+    /// Ports `server_mcp_transport`'s `notify_cancelled` (server-mcp.cpp:289
+    /// @171527522): MCP cancellation, a notification that lets the server
     /// abandon work nobody waits for anymore (e.g. a slow tool call after
     /// the client dropped the connection). The spec forbids cancelling
     /// `initialize`. Assumes `rpc_mutex` is held.
@@ -534,7 +574,7 @@ pub const Transport = struct {
         if (!(try self.to_server.write(dumped))) std.heap.c_allocator.free(dumped);
     }
 
-    /// Ports `server_mcp_transport`'s `ensure_init` (server-mcp.cpp:271 @b1b770d90): the
+    /// Ports `server_mcp_transport`'s `ensure_init` (server-mcp.cpp:301 @171527522): the
     /// `initialize` handshake, once. Assumes `rpc_mutex` is held.
     fn ensureInit(self: *Transport, a: std.mem.Allocator, should_stop: ?StopFn) !bool {
         if (self.initialized) return true;
@@ -572,7 +612,7 @@ pub const Transport = struct {
         return true;
     }
 
-    /// Ports `server_mcp_transport`'s `list_tools` (server-mcp.cpp:300 @b1b770d90): the
+    /// Ports `server_mcp_transport`'s `list_tools` (server-mcp.cpp:330 @171527522): the
     /// server's tools, asked once and cached.
     ///
     /// Return: copies, owned by the caller (`freeDefs`).
@@ -613,7 +653,7 @@ pub const Transport = struct {
         return cloneDefs(self.tools.items);
     }
 
-    /// Ports `server_mcp_transport`'s `call_tool` (server-mcp.cpp:332 @b1b770d90): the
+    /// Ports `server_mcp_transport`'s `call_tool` (server-mcp.cpp:362 @171527522): the
     /// `tools/call` result in the `/tools` shape, or an `{"error": ...}`.
     ///
     /// Return: allocated by `a`.
@@ -648,7 +688,7 @@ pub const Transport = struct {
         return o.done();
     }
 
-    /// Ports `server_mcp_stdio`'s `start` (server-mcp.cpp:461 @b1b770d90): spawns the
+    /// Ports `server_mcp_stdio`'s `start` (server-mcp.cpp:491 @171527522): spawns the
     /// child and its three pumps.
     pub fn start(self: *Transport) bool {
         const config = self.config;
@@ -690,19 +730,19 @@ pub const Transport = struct {
         return true;
     }
 
-    /// Ports `server_mcp_stdio`'s `close` (server-mcp.cpp:492 @b1b770d90): blocking and
+    /// Ports `server_mcp_stdio`'s `close` (server-mcp.cpp:522 @171527522): blocking and
     /// idempotent.
     pub fn close(self: *Transport) void {
         self.joinPumps();
     }
 
-    /// Ports `server_mcp_stdio`'s `is_alive` (server-mcp.cpp:496 @b1b770d90): never
+    /// Ports `server_mcp_stdio`'s `is_alive` (server-mcp.cpp:526 @171527522): never
     /// blocks behind an in-flight `send_rpc()`.
     pub fn isAlive(self: *Transport) bool {
         return self.running.load(.seq_cst);
     }
 
-    /// Ports `server_mcp_stdio`'s `diagnostics` (server-mcp.cpp:500 @b1b770d90): the last
+    /// Ports `server_mcp_stdio`'s `diagnostics` (server-mcp.cpp:530 @171527522): the last
     /// RPC error and the tail of the child's stderr.
     ///
     /// Return: owned by `a`.
@@ -723,7 +763,7 @@ pub const Transport = struct {
         return out.items;
     }
 
-    /// Ports `server_mcp_stdio`'s `reader_loop` (server-mcp.cpp:516 @b1b770d90).
+    /// Ports `server_mcp_stdio`'s `reader_loop` (server-mcp.cpp:546 @171527522).
     fn readerLoop(self: *Transport) void {
         const P = struct {
             fn onLine(t: *Transport, line: []u8) bool {
@@ -738,7 +778,7 @@ pub const Transport = struct {
         self.from_server.closeWrite(); // EOF to any waiting caller
     }
 
-    /// Ports `server_mcp_stdio`'s `writer_loop` (server-mcp.cpp:592 @b1b770d90).
+    /// Ports `server_mcp_stdio`'s `writer_loop` (server-mcp.cpp:622 @171527522).
     fn writerLoop(self: *Transport) void {
         const Stop = struct {
             fn f(ctx: *anyopaque) bool {
@@ -761,7 +801,7 @@ pub const Transport = struct {
         self.from_server.closeWrite(); // wake any caller waiting for a reply
     }
 
-    /// Ports `server_mcp_stdio`'s `errlog_loop` (server-mcp.cpp:606 @b1b770d90): drains
+    /// Ports `server_mcp_stdio`'s `errlog_loop` (server-mcp.cpp:636 @171527522): drains
     /// stderr (an undrained pipe blocks the child), logging it and keeping a
     /// bounded tail for when the server dies.
     fn errlogLoop(self: *Transport) void {
@@ -791,7 +831,7 @@ pub const Transport = struct {
         pumpNdjson(self.proc.?.stderrFile(), &self.running, self, P.onLine);
     }
 
-    /// Ports `server_mcp_stdio`'s `join_pumps` (server-mcp.cpp:622 @b1b770d90).
+    /// Ports `server_mcp_stdio`'s `join_pumps` (server-mcp.cpp:652 @171527522).
     fn joinPumps(self: *Transport) void {
         const proc = self.proc orelse return;
         self.running.store(false, .seq_cst);
@@ -814,7 +854,7 @@ pub const Transport = struct {
     }
 };
 
-/// Ports `mcp_resolve_command` (server-mcp.cpp:367 @b1b770d90): on `_WIN32`
+/// Ports `mcp_resolve_command` (server-mcp.cpp:397 @171527522): on `_WIN32`
 /// the command as `SearchPathA` finds it -- exactly, already extensioned,
 /// or as an `.exe` on `PATH` -- else with each `PATHEXT` extension in turn
 /// (`.COM;.EXE;.BAT;.CMD` when unset), else as given, for the spawn to
@@ -848,7 +888,7 @@ fn resolveCommand(a: std.mem.Allocator, command: []const u8) ![]const u8 {
     return command; // give up and let subprocess.h report the spawn error
 }
 
-/// Ports `mcp_parent_env` (server-mcp.cpp:414 @b1b770d90): the process's
+/// Ports `mcp_parent_env` (server-mcp.cpp:444 @171527522): the process's
 /// environment, `KEY=VALUE` -- on `_WIN32` the block
 /// `GetEnvironmentStringsW` returns, each string through
 /// `wstring_to_utf8`; elsewhere the C library's, as `stdlib.env` copied it.
@@ -874,7 +914,7 @@ fn parentEnv(a: std.mem.Allocator) ![]const []const u8 {
     return env.items;
 }
 
-/// Ports `mcp_build_env` (server-mcp.cpp:435 @b1b770d90): the parent's
+/// Ports `mcp_build_env` (server-mcp.cpp:465 @171527522): the parent's
 /// environment (`mcp_parent_env`) with the configured overrides applied,
 /// `KEY=VALUE`.
 fn buildEnv(a: std.mem.Allocator, config: *const ServerConfig) ![]const []const u8 {
@@ -910,13 +950,13 @@ pub fn freeDefs(defs: []ToolDef) void {
 // -----------------------------------------------------------------------------
 // server_mcp
 
-/// Ports `MCP_COOLDOWN_SECONDS` (server-mcp.cpp:645 @b1b770d90).
+/// Ports `MCP_COOLDOWN_SECONDS` (server-mcp.cpp:675 @171527522).
 const cooldown_seconds = 5;
-/// Ports `MCP_WARMUP_TIMEOUT_SECONDS` (server-mcp.cpp:646 @b1b770d90): caps
+/// Ports `MCP_WARMUP_TIMEOUT_SECONDS` (server-mcp.cpp:676 @171527522): caps
 /// per-server tool discovery at startup.
 const warmup_timeout_seconds = 10;
 
-/// Ports `server_mcp` (server-mcp.h:133 @b1b770d90): the configured servers,
+/// Ports `server_mcp` (server-mcp.h:133 @171527522): the configured servers,
 /// a live transport per server spawned on first use, and the tools
 /// discovered at startup. Declare it before the HTTP context, so it
 /// outlives every `/tools` handler.
@@ -935,7 +975,7 @@ pub const Mcp = struct {
         return struct { name: []const u8, value: V };
     }
 
-    /// Ports `server_mcp`'s destructor (server-mcp.cpp:648 @b1b770d90): shuts
+    /// Ports `server_mcp`'s destructor (server-mcp.cpp:678 @171527522): shuts
     /// down, then closes every transport.
     pub fn deinit(self: *Mcp) void {
         self.shutdown();
@@ -959,19 +999,19 @@ pub const Mcp = struct {
         self.registry.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `server_mcp`'s `create_transport` (server-mcp.cpp:664 @b1b770d90): the
+    /// Ports `server_mcp`'s `create_transport` (server-mcp.cpp:694 @171527522): the
     /// only place that names a concrete transport.
     fn createTransport(cfg: *const ServerConfig) !*Transport {
         return Transport.create(cfg);
     }
 
-    /// Ports `server_mcp`'s `shutdown` (server-mcp.cpp:668 @b1b770d90): flips the cancel
+    /// Ports `server_mcp`'s `shutdown` (server-mcp.cpp:698 @171527522): flips the cancel
     /// flag so in-flight calls return. Idempotent.
     pub fn shutdown(self: *Mcp) void {
         self.stopping.store(true, .seq_cst);
     }
 
-    /// Ports `server_mcp`'s `find_config` (server-mcp.cpp:672 @b1b770d90).
+    /// Ports `server_mcp`'s `find_config` (server-mcp.cpp:702 @171527522).
     fn findConfig(self: *const Mcp, name: []const u8) ?*const ServerConfig {
         for (self.configs.items) |*cfg| {
             if (std.mem.eql(u8, cfg.name, name)) return cfg;
@@ -979,7 +1019,7 @@ pub const Mcp = struct {
         return null;
     }
 
-    /// Ports `server_mcp`'s `empty` (server-mcp.h:144 @b1b770d90): true until
+    /// Ports `server_mcp`'s `empty` (server-mcp.h:144 @171527522): true until
     /// `start` has parsed a server.
     pub fn empty(self: *const Mcp) bool {
         return self.configs.items.len == 0;
@@ -1009,7 +1049,7 @@ pub const Mcp = struct {
         }
     }
 
-    /// Ports `server_mcp`'s `start` (server-mcp.cpp:681 @b1b770d90): parses the
+    /// Ports `server_mcp`'s `start` (server-mcp.cpp:711 @171527522): parses the
     /// configuration (file and inline JSON), then spawns each server once,
     /// lists its tools and shuts it down. Throws on a parse error; a spawn
     /// failure is logged.
@@ -1069,7 +1109,7 @@ pub const Mcp = struct {
         self.registry = discovered;
     }
 
-    /// Ports `server_mcp`'s `list_tools` (server-mcp.cpp:739 @b1b770d90).
+    /// Ports `server_mcp`'s `list_tools` (server-mcp.cpp:769 @171527522).
     ///
     /// Return: copies, owned by the caller (`freeDefs`).
     pub fn listTools(self: *Mcp) ![]ToolDef {
@@ -1078,7 +1118,7 @@ pub const Mcp = struct {
         return cloneDefs(self.registry.items);
     }
 
-    /// Ports `server_mcp`'s `call_tool` (server-mcp.cpp:744 @b1b770d90): lazily
+    /// Ports `server_mcp`'s `call_tool` (server-mcp.cpp:774 @171527522): lazily
     /// (re)spawns the transport; the MCP result or an `{"error": ...}`.
     /// `should_stop` is or-ed with the manager's cancel flag.
     ///
@@ -1103,7 +1143,7 @@ pub const Mcp = struct {
         return transport.callTool(a, tool_name, arguments, .{ .ctx = &stop, .f = Stop.f });
     }
 
-    /// Ports `server_mcp`'s `get_or_create` (server-mcp.cpp:759 @b1b770d90): the live
+    /// Ports `server_mcp`'s `get_or_create` (server-mcp.cpp:789 @171527522): the live
     /// transport, respawned when its child died; null during the cooldown
     /// after a failed spawn, or during shutdown.
     ///

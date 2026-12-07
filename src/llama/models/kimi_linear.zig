@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/kimi-linear.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_kimi_linear`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/kimi-linear.cpp` at v1.1.0
+//! (`171527522`): `llama_model_kimi_linear`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, `causal_conv1d`, and its
 //! `graph`. `models.h` also declares `build_kda_autoregressive` and
 //! `build_kda_chunking` on that `graph`; neither is defined upstream, and
@@ -16,7 +16,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_kimi_linear`'s `load_arch_hparams` (models/kimi-linear.cpp:4 @b1b770d90).
+/// Ports `llama_model_kimi_linear`'s `load_arch_hparams` (models/kimi-linear.cpp:4 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -50,7 +50,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_kimi_linear`'s `load_arch_tensors` (models/kimi-linear.cpp:34 @b1b770d90).
+/// Ports `llama_model_kimi_linear`'s `load_arch_tensors` (models/kimi-linear.cpp:34 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -185,12 +185,12 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_kimi_linear`'s `build_arch_graph` (models/kimi-linear.cpp:169 @b1b770d90).
+/// Ports `llama_model_kimi_linear`'s `build_arch_graph` (models/kimi-linear.cpp:169 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports `causal_conv1d` (models/kimi-linear.cpp:175 @b1b770d90): the short
+/// Ports `causal_conv1d` (models/kimi-linear.cpp:175 @171527522): the short
 /// convolution of one of Q (`qkv` 0), K (1) or V (2), its projection in
 /// front, its slice of the conv state in front of the input, and the last
 /// `d_conv - 1` columns written back.
@@ -245,7 +245,7 @@ fn causalConv1d(gf: *llama.impl.llama_c.ggml_cgraph, ctx: *llama.impl.llama_c.gg
 }
 
 /// Ports the constructor of `llama_model_kimi_linear`'s `graph`
-/// (models/kimi-linear.cpp:234 @b1b770d90).
+/// (models/kimi-linear.cpp:234 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -552,6 +552,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     cur = llama.impl.llama_c.ggml_mul_mat(ctx, model.output, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_kimi_linear`'s `graph_nodes_per_tensor` (src/models/models.h:3497
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
 }
 
 // -----------------------------------------------------------------------------

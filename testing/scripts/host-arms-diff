@@ -34,7 +34,7 @@
 #   HOST_ARMS_OUT=<dir> keeps both transcripts.
 #   WIN_X86=1   build both sides for the Windows laptop and run there; it
 #               builds its own libraries, under zig-out/win-host/
-#   X86_CPU, X86_AGENT, ZIGLINK   as testing/scripts/win-target takes them
+#   X86_CPU, X86_AGENT, WIN_TARGET, ZIGLINK   as testing/scripts/win-target takes them
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
@@ -43,7 +43,7 @@ cd "$ROOT" || exit 2
 
 if [ -n "${WIN_X86:-}" ]; then
     X86_CPU="${X86_CPU:-x86_64_v3}"
-    TARGET=x86_64-windows-gnu
+    TARGET="${WIN_TARGET:-x86_64-windows-gnu}"
     out="$ROOT/zig-out/win-host/$X86_CPU"
     mkdir -p "$out"
     (cd llama.cpp.zmake && zig build lib --release=fast -Dtarget="$TARGET" -Dcpu="$X86_CPU" -p "$out/ref") \

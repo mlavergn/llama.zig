@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.0.0, `b1b770d90`), the
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), the
 //! 2- through 6-bit super-block sections at lines 889-2313 plus `q8_K` at
 //! 2766. Each function names the C function it replaces and the line it began
 //! at.
@@ -35,7 +35,7 @@ const ggml = @import("../module.zig");
 // -----------------------------------------------------------------------------
 // q2_K -- 2 bits per weight, 16 sub-blocks of 16
 
-/// Ports `quantize_row_q2_K_ref` (ggml-quants.c:900 @b1b770d90).
+/// Ports `quantize_row_q2_K_ref` (ggml-quants.c:900 @171527522).
 ///
 /// Three passes: fit each sub-block's scale and min, quantize those 16 pairs
 /// against the block maxima into 4 bits each, then requantize the weights
@@ -115,7 +115,7 @@ pub fn quantize_row_q2_K_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.Q2_K
     }
 }
 
-/// Ports `dequantize_row_q2_K` (ggml-quants.c:970 @b1b770d90).
+/// Ports `dequantize_row_q2_K` (ggml-quants.c:970 @171527522).
 pub fn dequantize_row_q2_K(x: [*c]const ggml.quants.blocks.Q2_K, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -160,7 +160,7 @@ pub fn dequantize_row_q2_K(x: [*c]const ggml.quants.blocks.Q2_K, y_in: [*c]f32, 
 // -----------------------------------------------------------------------------
 // q3_K -- 3 bits per weight, 16 sub-blocks of 16
 
-/// Ports `quantize_row_q3_K_ref` (ggml-quants.c:1239 @b1b770d90).
+/// Ports `quantize_row_q3_K_ref` (ggml-quants.c:1239 @171527522).
 ///
 /// Symmetric, so there is no min. The 16 sub-block scales are signed 6-bit
 /// values biased by 32, split across `scales[0..12]`: the low four bits in the
@@ -252,7 +252,7 @@ pub fn quantize_row_q3_K_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.Q3_K
     }
 }
 
-/// Ports `dequantize_row_q3_K` (ggml-quants.c:1315 @b1b770d90).
+/// Ports `dequantize_row_q3_K` (ggml-quants.c:1315 @171527522).
 ///
 /// Reassembles the 6-bit scales with the same word-at-a-time trick the C uses:
 /// the twelve bytes are read as four `u32`s and the high bits shuffled in
@@ -321,7 +321,7 @@ pub fn dequantize_row_q3_K(x: [*c]const ggml.quants.blocks.Q3_K, y_in: [*c]f32, 
 // gets. The shared parts are factored out below rather than written twice.
 
 /// The scale and min fitting `quantize_row_q4_K_ref` and
-/// `quantize_row_q5_K_ref` share (ggml-quants.c:1467, 1654 @b1b770d90) --
+/// `quantize_row_q5_K_ref` share (ggml-quants.c:1467, 1654 @171527522) --
 /// the `for (int j = 0; j < QK_K/32; ++j)` loop in each, at :1470 and
 /// :1657.
 ///
@@ -357,7 +357,7 @@ fn fitScalesK(
 
 /// Packs eight 6-bit scale/min pairs into twelve bytes, as
 /// `quantize_row_q4_K_ref` and `quantize_row_q5_K_ref` both do
-/// (ggml-quants.c:1467, 1654 @b1b770d90).
+/// (ggml-quants.c:1467, 1654 @171527522).
 ///
 /// The first four pairs go in whole; the last four have their low nibble in
 /// `scales[j+4]` and their top two bits stolen into the *high* bits of an
@@ -382,7 +382,7 @@ fn packScalesK(scales_out: [*]u8, scales: *const [ggml.impl.ggml_c.QK_K / 32]f32
     }
 }
 
-/// Ports `quantize_row_q4_K_ref` (ggml-quants.c:1467 @b1b770d90).
+/// Ports `quantize_row_q4_K_ref` (ggml-quants.c:1467 @171527522).
 pub fn quantize_row_q4_K_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.Q4_K, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -426,7 +426,7 @@ pub fn quantize_row_q4_K_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.Q4_K
     }
 }
 
-/// Ports `dequantize_row_q4_K` (ggml-quants.c:1539 @b1b770d90).
+/// Ports `dequantize_row_q4_K` (ggml-quants.c:1539 @171527522).
 pub fn dequantize_row_q4_K(x: [*c]const ggml.quants.blocks.Q4_K, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -462,7 +462,7 @@ pub fn dequantize_row_q4_K(x: [*c]const ggml.quants.blocks.Q4_K, y_in: [*c]f32, 
     }
 }
 
-/// Ports `quantize_row_q5_K_ref` (ggml-quants.c:1654 @b1b770d90).
+/// Ports `quantize_row_q5_K_ref` (ggml-quants.c:1654 @171527522).
 pub fn quantize_row_q5_K_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.Q5_K, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -528,7 +528,7 @@ pub fn quantize_row_q5_K_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.Q5_K
     }
 }
 
-/// Ports `dequantize_row_q5_K` (ggml-quants.c:1741 @b1b770d90).
+/// Ports `dequantize_row_q5_K` (ggml-quants.c:1741 @171527522).
 pub fn dequantize_row_q5_K(x: [*c]const ggml.quants.blocks.Q5_K, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -576,7 +576,7 @@ pub fn dequantize_row_q5_K(x: [*c]const ggml.quants.blocks.Q5_K, y_in: [*c]f32, 
 // -----------------------------------------------------------------------------
 // q6_K -- 6 bits per weight, 16 sub-blocks of 16, symmetric
 
-/// Ports `quantize_row_q6_K_ref` (ggml-quants.c:1879 @b1b770d90).
+/// Ports `quantize_row_q6_K_ref` (ggml-quants.c:1879 @171527522).
 ///
 /// The most accurate K-quant: no min, and the sub-block scales are full signed
 /// bytes rather than packed 6-bit fields. Each weight is four low bits in `ql`
@@ -654,7 +654,7 @@ pub fn quantize_row_q6_K_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.Q6_K
     }
 }
 
-/// Ports `dequantize_row_q6_K` (ggml-quants.c:1949 @b1b770d90).
+/// Ports `dequantize_row_q6_K` (ggml-quants.c:1949 @171527522).
 pub fn dequantize_row_q6_K(x: [*c]const ggml.quants.blocks.Q6_K, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -691,7 +691,7 @@ pub fn dequantize_row_q6_K(x: [*c]const ggml.quants.blocks.Q6_K, y_in: [*c]f32, 
 // -----------------------------------------------------------------------------
 // q8_K -- the activation side of the K-quant dot products
 
-/// Ports `quantize_row_q8_K_ref` (ggml-quants.c:2784 @b1b770d90).
+/// Ports `quantize_row_q8_K_ref` (ggml-quants.c:2784 @171527522).
 ///
 /// Never a stored weight format: this is what an activation is quantized into
 /// before a dot product against a K-quant weight. Hence the `f32` scale rather
@@ -740,7 +740,7 @@ pub fn quantize_row_q8_K_ref(x_in: [*c]const f32, y: [*c]ggml.quants.blocks.Q8_K
     }
 }
 
-/// Ports `dequantize_row_q8_K` (ggml-quants.c:2823 @b1b770d90).
+/// Ports `dequantize_row_q8_K` (ggml-quants.c:2823 @171527522).
 pub fn dequantize_row_q8_K(x: [*c]const ggml.quants.blocks.Q8_K, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));

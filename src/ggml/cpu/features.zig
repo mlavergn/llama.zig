@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.0.0, `b1b770d90`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
 //! the arch-feature state at line 92, the predicates at line 3660, and
 //! `ggml_cpu_init` at line 3884. Each declaration names the C it replaces and
 //! the line it began at.
@@ -41,7 +41,7 @@ inline fn armHas(comptime name: []const u8) bool {
 }
 
 /// Ports `struct ggml_arm_arch_features_type` and the `ggml_arm_arch_features`
-/// instance (ggml-cpu.c:95 @b1b770d90).
+/// instance (ggml-cpu.c:95 @171527522).
 ///
 /// Exported because it is a file-scope non-static in the C, and therefore part
 /// of the translation unit's symbol contract even though only `ggml_cpu_init`
@@ -52,7 +52,7 @@ pub const ArmArchFeatures = extern struct {
 
 pub export var ggml_arm_arch_features: ArmArchFeatures = .{ .sve_cnt = 0 };
 
-/// Ports `ggml_cpu_disable_fusion` (ggml-cpu.c:3074 @b1b770d90).
+/// Ports `ggml_cpu_disable_fusion` (ggml-cpu.c:3110 @171527522).
 ///
 /// Written once by `ggml_cpu_init` and read-only afterwards, so no
 /// synchronisation -- the C says the same in a comment on the same line.
@@ -77,92 +77,92 @@ inline fn x86Has(comptime name: []const u8) bool {
     );
 }
 
-/// Ports `ggml_cpu_has_avx` (ggml-cpu.c:3650 @b1b770d90).
+/// Ports `ggml_cpu_has_avx` (ggml-cpu.c:3686 @171527522).
 pub fn ggml_cpu_has_avx() callconv(.c) c_int {
     return @intFromBool(x86Has("avx"));
 }
 
-/// Ports `ggml_cpu_has_avx_vnni` (ggml-cpu.c:3658 @b1b770d90).
+/// Ports `ggml_cpu_has_avx_vnni` (ggml-cpu.c:3694 @171527522).
 pub fn ggml_cpu_has_avx_vnni() callconv(.c) c_int {
     return @intFromBool(x86Has("avxvnni"));
 }
 
-/// Ports `ggml_cpu_has_avx2` (ggml-cpu.c:3666 @b1b770d90).
+/// Ports `ggml_cpu_has_avx2` (ggml-cpu.c:3702 @171527522).
 pub fn ggml_cpu_has_avx2() callconv(.c) c_int {
     return @intFromBool(x86Has("avx2"));
 }
 
-/// Ports `ggml_cpu_has_avx512` (ggml-cpu.c:3674 @b1b770d90).
+/// Ports `ggml_cpu_has_avx512` (ggml-cpu.c:3710 @171527522).
 pub fn ggml_cpu_has_avx512() callconv(.c) c_int {
     return @intFromBool(x86Has("avx512f"));
 }
 
-/// Ports `ggml_cpu_has_avx512_vbmi` (ggml-cpu.c:3682 @b1b770d90).
+/// Ports `ggml_cpu_has_avx512_vbmi` (ggml-cpu.c:3718 @171527522).
 pub fn ggml_cpu_has_avx512_vbmi() callconv(.c) c_int {
     return @intFromBool(x86Has("avx512vbmi"));
 }
 
-/// Ports `ggml_cpu_has_avx512_vnni` (ggml-cpu.c:3690 @b1b770d90).
+/// Ports `ggml_cpu_has_avx512_vnni` (ggml-cpu.c:3726 @171527522).
 pub fn ggml_cpu_has_avx512_vnni() callconv(.c) c_int {
     return @intFromBool(x86Has("avx512vnni"));
 }
 
-/// Ports `ggml_cpu_has_avx512_bf16` (ggml-cpu.c:3698 @b1b770d90).
+/// Ports `ggml_cpu_has_avx512_bf16` (ggml-cpu.c:3734 @171527522).
 pub fn ggml_cpu_has_avx512_bf16() callconv(.c) c_int {
     return @intFromBool(x86Has("avx512bf16"));
 }
 
-/// Ports `ggml_cpu_has_amx_int8` (ggml-cpu.c:3706 @b1b770d90).
+/// Ports `ggml_cpu_has_amx_int8` (ggml-cpu.c:3742 @171527522).
 pub fn ggml_cpu_has_amx_int8() callconv(.c) c_int {
     return @intFromBool(x86Has("amx_int8"));
 }
 
-/// Ports `ggml_cpu_has_bmi2` (ggml-cpu.c:3714 @b1b770d90).
+/// Ports `ggml_cpu_has_bmi2` (ggml-cpu.c:3750 @171527522).
 pub fn ggml_cpu_has_bmi2() callconv(.c) c_int {
     return @intFromBool(x86Has("bmi2"));
 }
 
-/// Ports `ggml_cpu_has_fma` (ggml-cpu.c:3722 @b1b770d90). The x86 `__FMA__`, not ARM's.
+/// Ports `ggml_cpu_has_fma` (ggml-cpu.c:3758 @171527522). The x86 `__FMA__`, not ARM's.
 pub fn ggml_cpu_has_fma() callconv(.c) c_int {
     return @intFromBool(x86Has("fma"));
 }
 
-/// Ports `ggml_cpu_has_f16c` (ggml-cpu.c:3754 @b1b770d90).
+/// Ports `ggml_cpu_has_f16c` (ggml-cpu.c:3790 @171527522).
 pub fn ggml_cpu_has_f16c() callconv(.c) c_int {
     return @intFromBool(x86Has("f16c"));
 }
 
-/// Ports `ggml_cpu_has_sse3` (ggml-cpu.c:3786 @b1b770d90).
+/// Ports `ggml_cpu_has_sse3` (ggml-cpu.c:3822 @171527522).
 pub fn ggml_cpu_has_sse3() callconv(.c) c_int {
     return @intFromBool(x86Has("sse3"));
 }
 
-/// Ports `ggml_cpu_has_ssse3` (ggml-cpu.c:3794 @b1b770d90).
+/// Ports `ggml_cpu_has_ssse3` (ggml-cpu.c:3830 @171527522).
 pub fn ggml_cpu_has_ssse3() callconv(.c) c_int {
     return @intFromBool(x86Has("ssse3"));
 }
 
-/// Ports `ggml_cpu_has_vsx` (ggml-cpu.c:3802 @b1b770d90), POWER9.
+/// Ports `ggml_cpu_has_vsx` (ggml-cpu.c:3838 @171527522), POWER9.
 pub fn ggml_cpu_has_vsx() callconv(.c) c_int {
     return 0;
 }
 
-/// Ports `ggml_cpu_has_vxe` (ggml-cpu.c:3810 @b1b770d90), s390x.
+/// Ports `ggml_cpu_has_vxe` (ggml-cpu.c:3846 @171527522), s390x.
 pub fn ggml_cpu_has_vxe() callconv(.c) c_int {
     return 0;
 }
 
-/// Ports `ggml_cpu_has_wasm_simd` (ggml-cpu.c:3770 @b1b770d90).
+/// Ports `ggml_cpu_has_wasm_simd` (ggml-cpu.c:3806 @171527522).
 pub fn ggml_cpu_has_wasm_simd() callconv(.c) c_int {
     return 0;
 }
 
-/// Ports `ggml_cpu_has_riscv_v` (ggml-cpu.c:3738 @b1b770d90).
+/// Ports `ggml_cpu_has_riscv_v` (ggml-cpu.c:3774 @171527522).
 pub fn ggml_cpu_has_riscv_v() callconv(.c) c_int {
     return 0;
 }
 
-/// Ports `ggml_cpu_get_rvv_vlen` (ggml-cpu.c:3746 @b1b770d90).
+/// Ports `ggml_cpu_get_rvv_vlen` (ggml-cpu.c:3782 @171527522).
 pub fn ggml_cpu_get_rvv_vlen() callconv(.c) c_int {
     return 0;
 }
@@ -170,7 +170,7 @@ pub fn ggml_cpu_get_rvv_vlen() callconv(.c) c_int {
 // -----------------------------------------------------------------------------
 // ARM
 
-/// Ports `ggml_cpu_has_arm_fma` (ggml-cpu.c:3730 @b1b770d90).
+/// Ports `ggml_cpu_has_arm_fma` (ggml-cpu.c:3766 @171527522).
 ///
 /// The C tests `__ARM_FEATURE_FMA`, which clang defines whenever the ARM
 /// floating-point unit is available -- always, on AArch64.
@@ -178,34 +178,34 @@ pub fn ggml_cpu_has_arm_fma() callconv(.c) c_int {
     return @intFromBool(armHas("fp_armv8"));
 }
 
-/// Ports `ggml_cpu_has_fp16_va` (ggml-cpu.c:3762 @b1b770d90).
+/// Ports `ggml_cpu_has_fp16_va` (ggml-cpu.c:3798 @171527522).
 ///
 /// `__ARM_FEATURE_FP16_VECTOR_ARITHMETIC`, which clang ties to FullFP16.
 pub fn ggml_cpu_has_fp16_va() callconv(.c) c_int {
     return @intFromBool(armHas("fullfp16"));
 }
 
-/// Ports `ggml_cpu_has_neon` (ggml-cpu.c:3818 @b1b770d90).
+/// Ports `ggml_cpu_has_neon` (ggml-cpu.c:3854 @171527522).
 pub fn ggml_cpu_has_neon() callconv(.c) c_int {
     return @intFromBool(armHas("neon"));
 }
 
-/// Ports `ggml_cpu_has_dotprod` (ggml-cpu.c:3826 @b1b770d90).
+/// Ports `ggml_cpu_has_dotprod` (ggml-cpu.c:3862 @171527522).
 pub fn ggml_cpu_has_dotprod() callconv(.c) c_int {
     return @intFromBool(armHas("dotprod"));
 }
 
-/// Ports `ggml_cpu_has_sve` (ggml-cpu.c:3834 @b1b770d90).
+/// Ports `ggml_cpu_has_sve` (ggml-cpu.c:3870 @171527522).
 pub fn ggml_cpu_has_sve() callconv(.c) c_int {
     return @intFromBool(armHas("sve"));
 }
 
-/// Ports `ggml_cpu_has_matmul_int8` (ggml-cpu.c:3842 @b1b770d90).
+/// Ports `ggml_cpu_has_matmul_int8` (ggml-cpu.c:3878 @171527522).
 pub fn ggml_cpu_has_matmul_int8() callconv(.c) c_int {
     return @intFromBool(armHas("i8mm"));
 }
 
-/// Ports `ggml_cpu_get_sve_cnt` (ggml-cpu.c:3850 @b1b770d90).
+/// Ports `ggml_cpu_get_sve_cnt` (ggml-cpu.c:3886 @171527522).
 ///
 /// Zero unless SVE is compiled in, in which case `ggml_cpu_init` has filled
 /// it from `svcntb()`.
@@ -214,12 +214,12 @@ pub fn ggml_cpu_get_sve_cnt() callconv(.c) c_int {
     return ggml_arm_arch_features.sve_cnt;
 }
 
-/// Ports `ggml_cpu_has_sme` (ggml-cpu.c:3858 @b1b770d90).
+/// Ports `ggml_cpu_has_sme` (ggml-cpu.c:3894 @171527522).
 pub fn ggml_cpu_has_sme() callconv(.c) c_int {
     return @intFromBool(armHas("sme"));
 }
 
-/// Ports `ggml_cpu_has_sme2` (ggml-cpu.c:3866 @b1b770d90).
+/// Ports `ggml_cpu_has_sme2` (ggml-cpu.c:3902 @171527522).
 pub fn ggml_cpu_has_sme2() callconv(.c) c_int {
     return @intFromBool(armHas("sme2"));
 }
@@ -227,7 +227,7 @@ pub fn ggml_cpu_has_sme2() callconv(.c) c_int {
 // -----------------------------------------------------------------------------
 // Build configuration
 
-/// Ports `ggml_cpu_has_llamafile` (ggml-cpu.c:3778 @b1b770d90).
+/// Ports `ggml_cpu_has_llamafile` (ggml-cpu.c:3814 @171527522).
 ///
 /// Not a CPU question at all: `GGML_USE_LLAMAFILE` is a build flag, and
 /// `build/llamacpp.zig` passes it. Kept true to match, and asserted against
@@ -251,7 +251,7 @@ pub const use_llamafile = !armHas("sve") and !armHas("i8mm");
 /// section `ggml_cpu_init` takes.
 var is_first_call = true;
 
-/// Ports `ggml_cpu_init` (ggml-cpu.c:3874 @b1b770d90).
+/// Ports `ggml_cpu_init` (ggml-cpu.c:3910 @171527522).
 ///
 /// Fills the lookup tables and reads `GGML_CPU_DISABLE_FUSION`, once per
 /// process. `ggml_graph_compute` calls it on every graph, so the guard is what
@@ -293,7 +293,7 @@ pub fn ggml_cpu_init() callconv(.c) void {
     ggml.threading.ggml_critical_section_end();
 }
 
-/// Ports `ggml_init_arm_arch_features` (ggml-cpu.c:741 @b1b770d90).
+/// Ports `ggml_init_arm_arch_features` (ggml-cpu.c:741 @171527522).
 ///
 /// Empty on this build: the C reads `svcntb()` only under
 /// `__ARM_FEATURE_SVE`, and takes the empty arm at line 735 otherwise.

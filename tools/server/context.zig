@@ -4,8 +4,8 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-context.cpp` and
-//! `llama.cpp/tools/server/server-context.h` (llama.cpp v1.0.0,
-//! `b1b770d90`) up to the public `server_context` and `get_meta`:
+//! `llama.cpp/tools/server/server-context.h` (llama.cpp v1.1.0,
+//! `171527522`) up to the public `server_context` and `get_meta`:
 //! `server_output_limits`, `server_sample_and_accept_synth`, `slot_state`,
 //! `server_batch`, `server_slot`, `process_mtmd_chunk`,
 //! `server_context_impl` and `server_context`. The routes and the response
@@ -50,7 +50,7 @@ pub const TaskQueue = mod.queue.Queue(mod.task.Task);
 pub const ResultQueue = mod.queue.Response(*mod.result.Result);
 pub const Reader = mod.queue.ResponseReader(mod.task.Task, *mod.result.Result, mod.task.TaskResultState);
 
-/// Ports `HTTP_POLLING_SECONDS` (server-context.cpp:46 @b1b770d90).
+/// Ports `HTTP_POLLING_SECONDS` (server-context.cpp:47 @171527522).
 pub const http_polling_seconds: c_int = 1;
 
 // -----------------------------------------------------------------------------
@@ -68,7 +68,7 @@ fn ggmlAbort(comptime line: c_int, comptime fmt: [*:0]const u8, args: anytype) n
 }
 
 /// Ports `SLT_DBG`, `SLT_TRC`, `SLT_INF`, `SLT_WRN` and `SLT_ERR`
-/// (server-common.h:28, 29, 30, 31, 32 @b1b770d90): the message prefixed
+/// (server-common.h:29, 30, 31, 32, 33 @171527522): the message prefixed
 /// with the calling function's name, the slot's id and its task's.
 fn slt(comptime level: mod.common.SrvLevel, comptime func: []const u8, slot: *const Slot, comptime fmt: []const u8, args: anytype) void {
     const f = "slot %12.*s: id %2d | task %d | " ++ fmt;
@@ -146,7 +146,7 @@ pub fn whatOf(e: anyerror) []const u8 {
 // -----------------------------------------------------------------------------
 // free functions
 
-/// Ports `server_output_limits` (server-context.cpp:48 @b1b770d90): the
+/// Ports `server_output_limits` (server-context.cpp:49 @171527522): the
 /// context's output buffer, sized for every slot verifying a full draft.
 fn serverOutputLimits(params: *const tools_common.params.Params) tools_common.speculative.OutputLimits {
     if (params.mmproj.path.len != 0) {
@@ -172,7 +172,7 @@ fn serverOutputLimits(params: *const tools_common.params.Params) tools_common.sp
     return result;
 }
 
-/// Ports `server_accept_replay` (server-context.cpp:71 @b1b770d90): a
+/// Ports `server_accept_replay` (server-context.cpp:72 @171527522): a
 /// checkpoint restore dropped tokens the target had accepted -- re-accept
 /// them rather than verify again.
 ///
@@ -184,7 +184,7 @@ fn acceptReplay(
     idxs: []const i32,
     draft: []const llama.impl.llama_c.llama_token,
 ) ![]llama.impl.llama_c.llama_token {
-    ggmlAssert(idxs.len == draft.len + 1, 76, "idxs.size() == draft.size() + 1");
+    ggmlAssert(idxs.len == draft.len + 1, 77, "idxs.size() == draft.size() + 1");
 
     var result: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
     errdefer result.deinit(a);
@@ -204,7 +204,7 @@ fn acceptReplay(
     return result.toOwnedSlice(a);
 }
 
-/// Ports `server_sample_and_accept_synth` (server-context.cpp:97 @b1b770d90):
+/// Ports `server_sample_and_accept_synth` (server-context.cpp:98 @171527522):
 /// synthetic draft verification for benchmarking -- accept draft tokens at
 /// random instead of by match with the target; on replay the draft was
 /// already accepted before a context checkpoint restore, so repeat the same
@@ -221,8 +221,8 @@ fn sampleAndAcceptSynth(
     rng: *stdlib.libcxx.Mt19937,
     is_replay: bool,
 ) ![]llama.impl.llama_c.llama_token {
-    ggmlAssert(idxs.len == draft.len + 1, 105, "idxs.size() == draft.size() + 1");
-    ggmlAssert(synth_probs.len >= draft.len, 106, "synth_probs.size() >= draft.size()");
+    ggmlAssert(idxs.len == draft.len + 1, 106, "idxs.size() == draft.size() + 1");
+    ggmlAssert(synth_probs.len >= draft.len, 107, "synth_probs.size() >= draft.size()");
 
     var result: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
     errdefer result.deinit(a);
@@ -255,7 +255,7 @@ fn sampleAndAcceptSynth(
     return result.toOwnedSlice(a);
 }
 
-/// Ports `slot_state` (server-context.cpp:140 @b1b770d90). State diagram:
+/// Ports `slot_state` (server-context.cpp:141 @171527522). State diagram:
 /// https://github.com/ggml-org/llama.cpp/pull/9283
 pub const SlotState = enum {
     idle,
@@ -269,11 +269,11 @@ pub const SlotState = enum {
 // -----------------------------------------------------------------------------
 // server_batch
 
-/// Ports `server_batch` (server-context.cpp:151 @b1b770d90): the entries of
+/// Ports `server_batch` (server-context.cpp:152 @171527522): the entries of
 /// one iteration, tokens and embeddings, rendered a sub-batch at a time into
 /// `view`.
 pub const Batch = struct {
-    /// Ports `server_batch`'s `token` (server-context.cpp:154 @b1b770d90).
+    /// Ports `server_batch`'s `token` (server-context.cpp:155 @171527522).
     pub const Tok = struct {
         id_slot: i32,
         token: llama.impl.llama_c.llama_token,
@@ -281,6 +281,7 @@ pub const Batch = struct {
         output: bool,
         is_prompt: bool, // for stats tracking
         decision_order: i32 = 0,
+        decision_group: i32 = 0,
         i_embd: i32 = -1, // row in embd, -1 if this is a token
     };
 
@@ -306,7 +307,7 @@ pub const Batch = struct {
         self.embd.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `server_batch`'s `init` (server-context.cpp:176 @b1b770d90).
+    /// Ports `server_batch`'s `init` (server-context.cpp:178 @171527522).
     fn init(self: *Batch, ctx: ?*llama.impl.llama_c.llama_context, n_tokens_alloc: i32, n_embd: i32) !void {
         self.n_tokens_alloc = n_tokens_alloc;
         self.n_embd = n_embd;
@@ -315,7 +316,7 @@ pub const Batch = struct {
         try self.tokens.ensureTotalCapacity(std.heap.c_allocator, @intCast(n_tokens_alloc));
     }
 
-    /// Ports `server_batch`'s `add` (server-context.cpp:183 @b1b770d90), a token.
+    /// Ports `server_batch`'s `add` (server-context.cpp:185 @171527522), a token.
     fn add(self: *Batch, id_slot: i32, token: llama.impl.llama_c.llama_token, pos: llama.impl.llama_c.llama_pos, output: bool, is_prompt: bool) !bool {
         if (@as(i32, @intCast(self.tokens.items.len)) >= self.n_tokens_alloc) {
             return false;
@@ -324,7 +325,7 @@ pub const Batch = struct {
         return true;
     }
 
-    /// Ports `server_batch`'s `add_embd` (server-context.cpp:192 @b1b770d90):
+    /// Ports `server_batch`'s `add_embd` (server-context.cpp:194 @171527522):
     /// `embd_in` has `n_embd` values, `pos` has GGML_MROPE_SECTIONS values.
     fn addEmbd(self: *Batch, id_slot: i32, embd_in: [*]const f32, pos: *const [llama.impl.llama_c.GGML_MROPE_SECTIONS]llama.impl.llama_c.llama_pos, output: bool, is_prompt: bool) !bool {
         if (@as(i32, @intCast(self.tokens.items.len)) >= self.n_tokens_alloc) {
@@ -337,12 +338,12 @@ pub const Batch = struct {
         return true;
     }
 
-    /// Ports `server_batch`'s `has_embd` (server-context.cpp:202 @b1b770d90).
+    /// Ports `server_batch`'s `has_embd` (server-context.cpp:204 @171527522).
     fn hasEmbd(self: *const Batch) bool {
         return self.embd.items.len != 0;
     }
 
-    /// Ports `server_batch`'s `clear` (server-context.cpp:206 @b1b770d90).
+    /// Ports `server_batch`'s `clear` (server-context.cpp:208 @171527522).
     fn clear(self: *Batch) void {
         self.tokens.clearRetainingCapacity();
         self.embd.clearRetainingCapacity();
@@ -352,15 +353,15 @@ pub const Batch = struct {
         self.alora_disabled_id = 0;
     }
 
-    /// Ports `server_batch`'s `size` (server-context.cpp:215 @b1b770d90).
+    /// Ports `server_batch`'s `size` (server-context.cpp:217 @171527522).
     fn size(self: *const Batch) i32 {
         return @intCast(self.tokens.items.len);
     }
 
-    /// Ports `server_batch`'s `truncate` (server-context.cpp:220 @b1b770d90):
+    /// Ports `server_batch`'s `truncate` (server-context.cpp:222 @171527522):
     /// remove the entries after the first `n`.
     fn truncate(self: *Batch, n: i32) void {
-        ggmlAssert(n >= 0 and n <= self.size(), 221, "n >= 0 && n <= size()");
+        ggmlAssert(n >= 0 and n <= self.size(), 223, "n >= 0 && n <= size()");
         var i = n;
         while (i < self.size()) : (i += 1) {
             const t = &self.tokens.items[@intCast(i)];
@@ -372,24 +373,30 @@ pub const Batch = struct {
         self.tokens.shrinkRetainingCapacity(@intCast(n));
     }
 
-    /// Ports `server_batch`'s `set_output` (server-context.cpp:231 @b1b770d90).
+    /// Ports `server_batch`'s `set_output` (server-context.cpp:233 @171527522).
     fn setOutput(self: *Batch, idx: i32, output: bool) void {
-        ggmlAssert(idx >= 0 and idx < self.size(), 232, "idx >= 0 && idx < (int32_t)tokens.size()");
+        ggmlAssert(idx >= 0 and idx < self.size(), 234, "idx >= 0 && idx < (int32_t)tokens.size()");
         self.tokens.items[@intCast(idx)].output = output;
     }
 
-    /// Ports `server_batch`'s `set_decision_order` (server-context.cpp:236 @b1b770d90).
+    /// Ports `server_batch`'s `set_decision_order` (server-context.cpp:238 @171527522).
     fn setDecisionOrder(self: *Batch, idx: i32, order: i32) void {
-        ggmlAssert(idx >= 0 and idx < self.size(), 237, "idx >= 0 && idx < (int32_t)tokens.size()");
+        ggmlAssert(idx >= 0 and idx < self.size(), 239, "idx >= 0 && idx < (int32_t)tokens.size()");
         self.tokens.items[@intCast(idx)].decision_order = order;
     }
 
-    /// Ports `server_batch`'s `render` (server-context.cpp:242 @b1b770d90):
+    /// Ports `server_batch`'s `set_decision_group` (server-context.cpp:243 @171527522).
+    fn setDecisionGroup(self: *Batch, idx: i32, group: i32) void {
+        ggmlAssert(idx >= 0 and idx < self.size(), 244, "idx >= 0 && idx < (int32_t)tokens.size()");
+        self.tokens.items[@intCast(idx)].decision_group = group;
+    }
+
+    /// Ports `server_batch`'s `render` (server-context.cpp:249 @171527522):
     /// the sub-batch `[off, off + n_tokens)` into `view`; index `i` in `view`
     /// is index `off + i` here.
     fn render(self: *Batch, off: i32, n_tokens: i32) void {
-        ggmlAssert(off >= 0 and off < self.size(), 243, "off >= 0 && off < size()");
-        ggmlAssert(n_tokens > 0 and off + n_tokens <= self.size(), 244, "n_tokens > 0 && off + n_tokens <= size()");
+        ggmlAssert(off >= 0 and off < self.size(), 250, "off >= 0 && off < size()");
+        ggmlAssert(n_tokens > 0 and off + n_tokens <= self.size(), 251, "n_tokens > 0 && off + n_tokens <= size()");
 
         const n_embd: usize = @intCast(self.n_embd);
         self.view.clear();
@@ -403,6 +410,7 @@ pub const Batch = struct {
                 _ = self.view.add(t.token, t.pos[0], t.id_slot, t.output);
             }
             self.view.tokens.items[self.view.tokens.items.len - 1].decision_order = t.decision_order;
+            self.view.tokens.items[self.view.tokens.items.len - 1].decision_group = t.decision_group;
         }
     }
 };
@@ -415,7 +423,7 @@ fn clearDraftQ(q: *tools_common.speculative.Candidates) void {
     tools_common.speculative.truncateCandidates(q, 0);
 }
 
-/// Ports `server_slot`'s `tts_ctx` (server-context.cpp:271 @b1b770d90): the
+/// Ports `server_slot`'s `tts_ctx` (server-context.cpp:279 @171527522): the
 /// generation state of a TTS slot.
 const TtsCtx = struct {
     ctx: ?*mtmd.helper_gen.GenAudio = null,
@@ -427,6 +435,13 @@ const TtsCtx = struct {
 
     fn isSupported(self: *const TtsCtx) bool {
         return self.ctx != null;
+    }
+
+    /// Ports `gen_audio`'s `max_frames` (mtmd-helper.h:473 @171527522): the
+    /// caller's limit if > 0, else the limit of the model.
+    fn maxFrames(self: *const TtsCtx, n_predict: i32) i32 {
+        const n_model = mtmd.helper_gen.mtmd_helper_gen_audio_max_frames(self.ctx);
+        return if (n_predict > 0) n_predict else if (n_model > 0) n_model else std.math.maxInt(i32);
     }
 
     fn reset(self: *TtsCtx) void {
@@ -445,7 +460,7 @@ const TtsCtx = struct {
     }
 };
 
-/// Ports `server_slot` (server-context.cpp:259 @b1b770d90): one client's
+/// Ports `server_slot` (server-context.cpp:267 @171527522): one client's
 /// sequence -- its task, its prompt in the KV cache, its sampler.
 pub const Slot = struct {
     id: c_int = 0,
@@ -512,7 +527,7 @@ pub const Slot = struct {
     // state
     state: SlotState = .idle,
 
-    prompt: mod.task.ServerPrompt = .{ .tokens = .{} },
+    prompt: mod.slot_sched.ServerPrompt = .{ .tokens = .{} },
 
     lora: []tools_common.params.LoraInfo = &.{},
     alora_invocation_start: i32 = -1,
@@ -583,11 +598,13 @@ pub const Slot = struct {
         return &self.task.?;
     }
 
-    /// Ports `server_slot`'s `prompt_save` (server-context.cpp:343 @b1b770d90).
-    fn promptSave(self: *const Slot, prompt_cache: *mod.task.PromptCache) !bool {
+    /// Ports `server_slot`'s `prompt_save` (server-context.cpp:351 @171527522).
+    fn promptSave(self: *const Slot, prompt_cache: *mod.slot_sched.PromptCache) !bool {
         if (self.prompt.tokens.size() == 0) {
             return false;
         }
+
+        const t_start = llama.impl.llama_c.ggml_time_us();
 
         const cur_size_tgt = llama.api.state.llama_state_seq_get_size_ext(self.ctx_tgt, self.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_NONE);
         const cur_size_dft: usize = if (self.ctx_dft != null) llama.api.state.llama_state_seq_get_size_ext(self.ctx_dft, self.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_NONE) else 0;
@@ -610,12 +627,14 @@ pub const Slot = struct {
             return false;
         }
 
+        slt(.trc, "prompt_save", self, "prompt cache save took %.2f ms\n", .{@as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_start)) / 1000.0});
+
         return true;
     }
 
-    /// Ports `server_slot`'s `prompt_load` (server-context.cpp:372 @b1b770d90).
-    fn promptLoad(self: *Slot, prompt_cache: *mod.task.PromptCache, tokens: *const mod.tokens.ServerTokens) !bool {
-        const res = try prompt_cache.load(&self.prompt, tokens, self.ctx_tgt, self.ctx_dft, self.id);
+    /// Ports `server_slot`'s `prompt_load` (server-context.cpp:384 @171527522).
+    fn promptLoad(self: *Slot, prompt_cache: *mod.slot_sched.PromptCache, tokens: *const mod.tokens.ServerTokens, lora_new: []const tools_common.params.LoraInfo) !bool {
+        const res = try prompt_cache.load(&self.prompt, tokens, lora_new, self.ctx_tgt, self.ctx_dft, self.id);
         if (!res) {
             slt(.wrn, "prompt_load", self, "%s", .{@as([*:0]const u8, "failed to load prompt from cache\n")});
         }
@@ -623,7 +642,7 @@ pub const Slot = struct {
         return res;
     }
 
-    /// Ports `server_slot`'s `prompt_clear` (server-context.cpp:381 @b1b770d90).
+    /// Ports `server_slot`'s `prompt_clear` (server-context.cpp:393 @171527522).
     fn promptClear(self: *Slot) void {
         slt(.trc, "prompt_clear", self, "clearing prompt with %zu tokens\n", .{self.prompt.tokens.size()});
 
@@ -632,7 +651,7 @@ pub const Slot = struct {
         self.prompt.clear();
     }
 
-    /// Ports `server_slot`'s `reset` (server-context.cpp:425 @b1b770d90).
+    /// Ports `server_slot`'s `reset` (server-context.cpp:437 @171527522).
     fn reset(self: *Slot) void {
         slt(.dbg, "reset", self, "%s", .{@as([*:0]const u8, "\n")});
 
@@ -688,7 +707,7 @@ pub const Slot = struct {
         self.rt = null;
     }
 
-    /// Ports `server_slot`'s `init_sampler` (server-context.cpp:473 @b1b770d90).
+    /// Ports `server_slot`'s `init_sampler` (server-context.cpp:485 @171527522).
     fn initSampler(self: *const Slot) void {
         if (self.smpl) |s| s.reset();
 
@@ -712,15 +731,15 @@ pub const Slot = struct {
         });
     }
 
-    /// Ports `server_slot`'s `need_embd` (server-context.cpp:497 @b1b770d90).
+    /// Ports `server_slot`'s `need_embd` (server-context.cpp:509 @171527522).
     fn needEmbd(self: *const Slot) bool {
-        ggmlAssert(self.task != null, 498, "task");
+        ggmlAssert(self.task != null, 510, "task");
         return self.taskRef().needEmbd();
     }
 
-    /// Ports `server_slot`'s `can_split` (server-context.cpp:502 @b1b770d90).
+    /// Ports `server_slot`'s `can_split` (server-context.cpp:514 @171527522).
     fn canSplit(self: *const Slot) bool {
-        ggmlAssert(self.task != null, 503, "task");
+        ggmlAssert(self.task != null, 515, "task");
         // a decision over a non-causal context reads the whole prompt in one batch
         if (self.taskRef().type == .decision and !llama.api.context.llama_get_causal_attn(self.ctx_tgt)) {
             return false;
@@ -749,9 +768,9 @@ pub const Slot = struct {
         return false;
     }
 
-    /// Ports `server_slot`'s `can_batch_with` (server-context.cpp:532 @b1b770d90).
+    /// Ports `server_slot`'s `can_batch_with` (server-context.cpp:544 @171527522).
     fn canBatchWith(self: *const Slot, other_slot: *const Slot) bool {
-        ggmlAssert(self.task != null, 533, "task");
+        ggmlAssert(self.task != null, 545, "task");
 
         // a joint decision head reads the whole batch
         if (self.taskRef().decision.order.items.len != 0 or other_slot.taskRef().decision.order.items.len != 0) {
@@ -769,35 +788,35 @@ pub const Slot = struct {
             mod.common.areLoraEqual(self.lora, other_slot.lora);
     }
 
-    /// Ports `server_slot`'s `n_remaining` (server-context.cpp:552 @b1b770d90):
+    /// Ports `server_slot`'s `n_remaining` (server-context.cpp:564 @171527522):
     /// -1 if the generation is limitless.
     fn nRemaining(self: *const Slot) i32 {
         return if (self.n_predict_max == -1) -1 else self.n_predict_max - @as(i32, @truncate(@as(i64, @bitCast(self.stats.n_gen))));
     }
 
-    /// Ports `server_slot`'s `has_budget` (server-context.cpp:556 @b1b770d90).
+    /// Ports `server_slot`'s `has_budget` (server-context.cpp:568 @171527522).
     fn hasBudget(self: *const Slot) bool {
         return self.n_predict_max == -1 or self.nRemaining() > 0;
     }
 
-    /// Ports `server_slot`'s `is_processing` (server-context.cpp:560 @b1b770d90).
+    /// Ports `server_slot`'s `is_processing` (server-context.cpp:572 @171527522).
     pub fn isProcessing(self: *const Slot) bool {
         return self.state != .idle;
     }
 
-    /// Ports `server_slot`'s `can_speculate` (server-context.cpp:564 @b1b770d90).
+    /// Ports `server_slot`'s `can_speculate` (server-context.cpp:576 @171527522).
     fn canSpeculate(self: *const Slot) bool {
         return self.spec != null;
     }
 
-    /// Ports `server_slot`'s `use_spec_rejection` (server-context.cpp:569
-    /// @b1b770d90): at temp 0 both p and q are point masses, so rejection is
+    /// Ports `server_slot`'s `use_spec_rejection` (server-context.cpp:581
+    /// @171527522): at temp 0 both p and q are point masses, so rejection is
     /// the same as sample-and-match.
     fn useSpecRejection(self: *const Slot) bool {
         return self.task != null and self.taskRef().params.sampling.temp > 0.0;
     }
 
-    /// Ports `server_slot`'s `add_token` (server-context.cpp:573 @b1b770d90).
+    /// Ports `server_slot`'s `add_token` (server-context.cpp:585 @171527522).
     fn addToken(self: *Slot, token: *const mod.task.CompletionTokenOutput) !void {
         if (!self.isProcessing()) {
             slt(.wrn, "add_token", self, "%s", .{@as([*:0]const u8, "slot is not processing\n")});
@@ -807,9 +826,9 @@ pub const Slot = struct {
         try self.generated_token_probs.append(std.heap.c_allocator, try token.clone(self.probs_arena.allocator()));
     }
 
-    /// Ports `server_slot`'s `get_n_draft_max` (server-context.cpp:582 @b1b770d90).
+    /// Ports `server_slot`'s `get_n_draft_max` (server-context.cpp:594 @171527522).
     fn getNDraftMax(self: *const Slot) i32 {
-        ggmlAssert(self.task != null, 583, "task");
+        ggmlAssert(self.task != null, 595, "task");
 
         if (!self.canSpeculate()) {
             return 0;
@@ -829,8 +848,8 @@ pub const Slot = struct {
         return n_draft_max;
     }
 
-    /// Ports `server_slot`'s `handle_last_sampled_token` (server-context.cpp:604
-    /// @b1b770d90): the sampled token of this slot into the batch, and the
+    /// Ports `server_slot`'s `handle_last_sampled_token` (server-context.cpp:616
+    /// @171527522): the sampled token of this slot into the batch, and the
     /// speculative draft tokens if any.
     fn handleLastSampledToken(self: *Slot, batch: *Batch) !void {
         const func = "handle_last_sampled_token";
@@ -843,7 +862,7 @@ pub const Slot = struct {
 
             if (self.inp_embd.items.len != 0) {
                 const n_rows: i32 = @divTrunc(@as(i32, @intCast(self.inp_embd.items.len)), batch.n_embd);
-                ggmlAssert(@as(i32, @intCast(self.inp_embd.items.len)) == n_rows * batch.n_embd, 614, "(int32_t) inp_embd.size() == n_rows * batch.n_embd");
+                ggmlAssert(@as(i32, @intCast(self.inp_embd.items.len)) == n_rows * batch.n_embd, 626, "(int32_t) inp_embd.size() == n_rows * batch.n_embd");
                 self.i_batch = batch.size() + n_rows - 1;
                 var i: i32 = 0;
                 while (i < n_rows) : (i += 1) {
@@ -870,7 +889,7 @@ pub const Slot = struct {
                 self.sampled, self.prompt.tokens.size(), self.spec_draft.items.len, self.prompt.tokens.posNext(-1),
             });
 
-            ggmlAssert(self.spec_i_batch.items.len == 0, 638, "spec_i_batch.empty()");
+            ggmlAssert(self.spec_i_batch.items.len == 0, 650, "spec_i_batch.empty()");
 
             try self.spec_i_batch.append(std.heap.c_allocator, batch.size());
             for (0..self.spec_draft.items.len) |i| {
@@ -887,16 +906,16 @@ pub const Slot = struct {
             }
         }
 
-        ggmlAssert(add_ok, 653, "add_ok && \"batch must be large enough to hold the sampled and draft tokens\"");
+        ggmlAssert(add_ok, 665, "add_ok && \"batch must be large enough to hold the sampled and draft tokens\"");
 
         try self.prompt.tokens.pushBackToken(tok_track);
         try self.prompt.tokens.insert(self.spec_draft.items);
     }
 
-    /// Ports `server_slot`'s `release` (server-context.cpp:659 @b1b770d90).
+    /// Ports `server_slot`'s `release` (server-context.cpp:671 @171527522).
     fn release(self: *Slot) !void {
         if (self.isProcessing()) {
-            ggmlAssert(self.task != null, 661, "task");
+            ggmlAssert(self.task != null, 673, "task");
 
             slt(.inf, "release", self, "stop processing: n_tokens = %d, truncated = %d\n", .{ self.prompt.nTokens(), @as(c_int, @intFromBool(self.truncated)) });
 
@@ -928,16 +947,20 @@ pub const Slot = struct {
         }
     }
 
-    /// Ports `server_slot`'s `find_stopping_strings` (server-context.cpp:688
-    /// @b1b770d90).
+    /// Ports `server_slot`'s `find_stopping_strings` (server-context.cpp:700
+    /// @171527522).
     ///
     /// Return: the position of the earliest stop word, or null.
     fn findStoppingStrings(self: *Slot, text: []const u8, last_token_size: usize, is_full_stop: bool) !?usize {
-        ggmlAssert(self.task != null, 689, "task");
+        ggmlAssert(self.task != null, 701, "task");
 
         var stop_pos: ?usize = null;
 
         for (self.taskRef().params.antiprompt) |word| {
+            if (word.len == 0) {
+                continue;
+            }
+
             var pos: ?usize = undefined;
 
             if (is_full_stop) {
@@ -964,7 +987,7 @@ pub const Slot = struct {
         return stop_pos;
     }
 
-    /// Ports `server_slot`'s `print_timings_tg` (server-context.cpp:719 @b1b770d90).
+    /// Ports `server_slot`'s `print_timings_tg` (server-context.cpp:735 @171527522).
     fn printTimingsTg(self: *Slot) void {
         if (self.stats.n_gen < 100) {
             return;
@@ -985,7 +1008,7 @@ pub const Slot = struct {
         slt(.inf, "print_timings_tg", self, "n_gen = %6d, tg = %6.2f t/s, tg_3s = %6.2f t/s\n", .{ @as(c_int, @intCast(self.stats.n_gen)), n_gen_second, n_gen_second_win });
     }
 
-    /// Ports `server_slot`'s `print_timings_pp` (server-context.cpp:739 @b1b770d90).
+    /// Ports `server_slot`'s `print_timings_pp` (server-context.cpp:755 @171527522).
     fn printTimingsPp(self: *const Slot) void {
         const t_prompt_total = self.stats.tPromptMs();
 
@@ -1002,7 +1025,7 @@ pub const Slot = struct {
         });
     }
 
-    /// Ports `server_slot`'s `print_timings` (server-context.cpp:753 @b1b770d90).
+    /// Ports `server_slot`'s `print_timings` (server-context.cpp:769 @171527522).
     fn printTimings(self: *const Slot) !void {
         const func = "print_timings";
         const t_prompt_total = self.stats.tPromptMs();
@@ -1059,7 +1082,7 @@ pub const Slot = struct {
         tools_common.speculative.printStats(self.spec);
     }
 
-    /// Ports `server_slot`'s `to_json` (server-context.cpp:811 @b1b770d90).
+    /// Ports `server_slot`'s `to_json` (server-context.cpp:827 @171527522).
     ///
     /// Return: owned by `a`.
     fn toJson(self: *const Slot, a: std.mem.Allocator, only_metrics: bool) !json.Value {
@@ -1098,8 +1121,8 @@ pub const Slot = struct {
         return res.done();
     }
 
-    /// Ports `server_slot`'s `copy_prompt_to` (server-context.cpp:848
-    /// @b1b770d90): the other slot continues from the tokens processed so far.
+    /// Ports `server_slot`'s `copy_prompt_to` (server-context.cpp:864
+    /// @171527522): the other slot continues from the tokens processed so far.
     fn copyPromptTo(self: *const Slot, other: *Slot) !void {
         self.mem.seqRm(other.id, -1, -1);
         self.mem.seqCp(self.id, other.id, -1, -1);
@@ -1110,9 +1133,9 @@ pub const Slot = struct {
         other.prompt = p;
     }
 
-    /// Ports `server_slot`'s `copy_state_to` (server-context.cpp:855 @b1b770d90).
+    /// Ports `server_slot`'s `copy_state_to` (server-context.cpp:871 @171527522).
     fn copyStateTo(self: *const Slot, other: *Slot) !void {
-        ggmlAssert(self.state == .done_prompt, 856, "state == SLOT_STATE_DONE_PROMPT");
+        ggmlAssert(self.state == .done_prompt, 872, "state == SLOT_STATE_DONE_PROMPT");
 
         self.mem.seqRm(other.id, -1, -1);
         self.mem.seqCp(self.id, other.id, -1, -1);
@@ -1129,7 +1152,7 @@ pub const Slot = struct {
     }
 };
 
-/// Ports `string_find_partial_stop` (common/common.h:895 @b1b770d90): where
+/// Ports `string_find_partial_stop` (common/common.h:905 @171527522): where
 /// a prefix of `stop` ends `str`.
 fn stringFindPartialStop(str: []const u8, stop: []const u8) ?usize {
     if (str.len != 0 and stop.len != 0) {
@@ -1147,7 +1170,7 @@ fn stringFindPartialStop(str: []const u8, stop: []const u8) ?usize {
     return null;
 }
 
-/// Ports `encode_mtmd_chunk` (server-context.cpp:872 @b1b770d90): encode
+/// Ports `encode_mtmd_chunk` (server-context.cpp:888 @171527522): encode
 /// the mtmd chunk at `idx`, batched with as many of the next chunks as
 /// possible.
 ///
@@ -1161,7 +1184,7 @@ fn encodeMtmdChunk(slot: *const Slot, mbatch: *?*mtmd.mtmd.Batch, idx: usize) !i
     if (mbatch.*) |b| mtmd.mtmd.mtmd_batch_free(b);
     mbatch.* = mtmd.mtmd.mtmd_batch_init(mctx.?);
     var res = mtmd.mtmd.mtmd_batch_add_chunk(mbatch.*.?, chunk);
-    ggmlAssert(res == 0, 879, "res == 0"); // we should never have an empty batch
+    ggmlAssert(res == 0, 895, "res == 0"); // we should never have an empty batch
 
     // try batching as much as possible
     var n_added: c_int = 1;
@@ -1187,13 +1210,13 @@ fn encodeMtmdChunk(slot: *const Slot, mbatch: *?*mtmd.mtmd.Batch, idx: usize) !i
     return 0;
 }
 
-/// Ports `process_mtmd_chunk` (server-context.cpp:913 @b1b770d90): the media
+/// Ports `process_mtmd_chunk` (server-context.cpp:929 @171527522): the media
 /// chunk at `idx` encoded -- with the media chunks after it batched in --
 /// and decoded into the slot's sequence. The caller updates the prompt.
 ///
 /// Return: 0 on success.
 fn processMtmdChunk(slot: *const Slot, mbatch: *?*mtmd.mtmd.Batch, idx: usize, n_tokens_out: *usize) !i32 {
-    ggmlAssert(slot.mctx != null, 914, "slot.mctx");
+    ggmlAssert(slot.mctx != null, 930, "slot.mctx");
     const input_tokens = &slot.taskRef().tokens;
     const chunk = try input_tokens.findChunk(idx);
     var res: i32 = 0;
@@ -1272,7 +1295,7 @@ fn processMtmdChunk(slot: *const Slot, mbatch: *?*mtmd.mtmd.Batch, idx: usize, n
     return TryDecode.run(slot, mbatch, chunk, idx, n_tokens_out);
 }
 
-/// Ports `add_mtmd_chunk` (server-context.cpp:990 @b1b770d90): an encoded
+/// Ports `add_mtmd_chunk` (server-context.cpp:1006 @171527522): an encoded
 /// mtmd chunk added to the batch of the text tokens, instead of decoded on
 /// its own like `processMtmdChunk`; `embd` is the encoder's output for it.
 ///
@@ -1305,10 +1328,10 @@ fn addMtmdChunk(slot: *const Slot, chunk: ?*const mtmd.mtmd.InputChunk, embd: [*
 // -----------------------------------------------------------------------------
 // server_state
 
-/// Ports `server_state` (server-common.h:794 @b1b770d90).
+/// Ports `server_state` (server-common.h:812 @171527522).
 pub const ServerState = enum { downloading, measuring, loading, ready, sleeping };
 
-/// Ports `server_state_to_str` (server-common.h:802 @b1b770d90).
+/// Ports `server_state_to_str` (server-common.h:820 @171527522).
 pub fn serverStateToStr(state: ServerState) []const u8 {
     return switch (state) {
         .downloading => "downloading",
@@ -1319,7 +1342,7 @@ pub fn serverStateToStr(state: ServerState) []const u8 {
     };
 }
 
-/// `server_state_callback_t` (server-context.h:62 @b1b770d90): set only by
+/// `server_state_callback_t` (server-context.h:63 @171527522): set only by
 /// a child of router mode (step 7); the default is upstream's no-op lambda.
 pub const StateCallback = struct {
     ctx: ?*anyopaque = null,
@@ -1330,7 +1353,7 @@ pub const StateCallback = struct {
     }
 };
 
-/// Ports `server_context_meta` (server-context.h:16 @b1b770d90): what the
+/// Ports `server_context_meta` (server-context.h:17 @171527522): what the
 /// routes read without touching the context, valid during sleep.
 pub const Meta = struct {
     build_info: []const u8,
@@ -1383,7 +1406,7 @@ pub const Meta = struct {
 // -----------------------------------------------------------------------------
 // server_context_impl
 
-/// Ports `load_progress_data` (server-context.cpp:1172 @b1b770d90), a member
+/// Ports `load_progress_data` (server-context.cpp:1190 @171527522), a member
 /// of `server_context_impl`.
 const LoadProgress = struct {
     ctx: *Impl,
@@ -1392,7 +1415,7 @@ const LoadProgress = struct {
     t_last_load_progress_ms: i64 = 0,
 };
 
-/// Ports `server_context_impl` (server-context.cpp:1019 @b1b770d90).
+/// Ports `server_context_impl` (server-context.cpp:1035 @171527522).
 pub const Impl = struct {
     // only use these pointers outside of this class:
     //  - when not in sleeping state
@@ -1451,6 +1474,9 @@ pub const Impl = struct {
     // if swa_full is enabled, this is set to 0 to simulate a non-SWA model
     n_swa: i32 = 0,
 
+    // n_swa for server_prompt::get_reuse(): 0 with a recurrent state, which holds one position only
+    n_swa_reuse: i32 = 0,
+
     // slots / clients
     slots: []Slot = &.{},
 
@@ -1460,7 +1486,7 @@ pub const Impl = struct {
 
     n_empty_consecutive: c_int = 0,
 
-    prompt_cache: ?*mod.task.PromptCache = null,
+    prompt_cache: ?*mod.slot_sched.PromptCache = null,
 
     metrics: mod.common.Metrics = .{},
 
@@ -1472,8 +1498,7 @@ pub const Impl = struct {
 
     json_ui_settings: json.Value = json.Value.emptyObject(),
 
-    // Necessary similarity of prompt for slot selection
-    slot_prompt_similarity: f32 = 0.0,
+    slot_sched: mod.slot_sched.SlotSched = .{},
 
     model_name: []const u8 = "", // name of the loaded model, to be used by API
     model_aliases: []const []const u8 = &.{}, // additional names for the model
@@ -1484,17 +1509,17 @@ pub const Impl = struct {
     /// What the lifetime of the server owns: names, templates, settings.
     arena: std.heap.ArenaAllocator = std.heap.ArenaAllocator.init(std.heap.c_allocator),
 
-    /// Ports `has_cap_tts` (server-context.cpp:1037 @b1b770d90), a member of `server_context_impl`.
+    /// Ports `has_cap_tts` (server-context.cpp:1053 @171527522), a member of `server_context_impl`.
     pub fn hasCapTts(self: *const Impl) bool {
         return self.mtmd_cap.audio_gen;
     }
 
-    /// Ports `has_cap_chat` (server-context.cpp:1041 @b1b770d90), a member of `server_context_impl`.
+    /// Ports `has_cap_chat` (server-context.cpp:1057 @171527522), a member of `server_context_impl`.
     pub fn hasCapChat(self: *const Impl) bool {
         return self.mtmd_cap.chat;
     }
 
-    /// Ports the constructor of `server_context_impl` (server-context.cpp:1055 @b1b770d90).
+    /// Ports the constructor of `server_context_impl` (server-context.cpp:1071 @171527522).
     pub fn init(self: *Impl) !void {
         self.* = .{
             .queue_tasks = TaskQueue.init(std.heap.c_allocator),
@@ -1504,7 +1529,7 @@ pub const Impl = struct {
         mtmd.helper.mtmd_helper_log_set(tools_common.common.defaultLogCallback, null);
     }
 
-    /// Ports the destructor of `server_context_impl` (server-context.cpp:1059 @b1b770d90).
+    /// Ports the destructor of `server_context_impl` (server-context.cpp:1075 @171527522).
     pub fn deinit(self: *Impl) void {
         if (!self.sleeping) {
             // destroy() is already called when entering sleeping state
@@ -1527,17 +1552,17 @@ pub const Impl = struct {
         self.arena.deinit();
     }
 
-    /// Ports `server_context_impl`'s `get_metrics` (server-context.cpp:1067 @b1b770d90).
+    /// Ports `server_context_impl`'s `get_metrics` (server-context.cpp:1083 @171527522).
     pub fn getMetrics(self: *const Impl, a: std.mem.Allocator) !mod.common.Metrics {
         return self.metrics.clone(a);
     }
 
-    /// Ports `server_context_impl`'s `reset_metrics_bucket` (server-context.cpp:1071 @b1b770d90).
+    /// Ports `server_context_impl`'s `reset_metrics_bucket` (server-context.cpp:1087 @171527522).
     pub fn resetMetricsBucket(self: *Impl) void {
         self.metrics.resetBucket();
     }
 
-    /// Ports `server_context_impl`'s `destroy` (server-context.cpp:1138 @b1b770d90).
+    /// Ports `server_context_impl`'s `destroy` (server-context.cpp:1156 @171527522).
     fn destroy(self: *Impl) void {
         tools_common.speculative.free(self.spec);
         self.spec = null;
@@ -1557,9 +1582,9 @@ pub const Impl = struct {
         self.mctx = null;
     }
 
-    /// Ports `server_context_impl`'s `handle_sleeping_state` (server-context.cpp:1154 @b1b770d90).
+    /// Ports `server_context_impl`'s `handle_sleeping_state` (server-context.cpp:1172 @171527522).
     fn handleSleepingState(self: *Impl, new_state: bool) !void {
-        ggmlAssert(self.sleeping != new_state, 1155, "sleeping != new_state");
+        ggmlAssert(self.sleeping != new_state, 1173, "sleeping != new_state");
         if (new_state) {
             const empty: json.Value = .null;
             self.callback_state.call(.sleeping, &empty);
@@ -1569,13 +1594,13 @@ pub const Impl = struct {
         } else {
             mod.common.srv(.inf, "handle_sleeping_state", "%s", .{@as([*:0]const u8, "server is exiting sleeping state\n")});
             if (!try self.loadModel(&self.params_base)) {
-                ggmlAbort(1166, "failed to reload model after sleeping", .{});
+                ggmlAbort(1184, "failed to reload model after sleeping", .{});
             }
         }
         self.sleeping = new_state;
     }
 
-    /// Ports `server_context_impl`'s `load_progress_callback` (server-context.cpp:1179 @b1b770d90).
+    /// Ports `server_context_impl`'s `load_progress_callback` (server-context.cpp:1197 @171527522).
     fn loadProgressCallback(progress: f32, user_data: ?*anyopaque) callconv(.c) bool {
         const d: *LoadProgress = @ptrCast(@alignCast(user_data.?));
         // always emit the first and final sample; throttle the rest to one per 200ms
@@ -1604,8 +1629,8 @@ pub const Impl = struct {
         return true;
     }
 
-    /// Ports `server_context_impl`'s `load_model` (server-context.cpp:1206
-    /// @b1b770d90): load the model and initialize llama_context; this may
+    /// Ports `server_context_impl`'s `load_model` (server-context.cpp:1224
+    /// @171527522): load the model and initialize llama_context; this may
     /// also be called to resume from sleeping state.
     pub fn loadModel(self: *Impl, params: *tools_common.params.Params) !bool {
         const func = "load_model";
@@ -1819,6 +1844,8 @@ pub const Impl = struct {
         }
 
         self.mtmd_cap = mtmd.helper.mtmd_helper_get_capabilities(self.model_tgt, self.mctx);
+        // the helper only knows about the built-in video decoder
+        self.mtmd_cap.video = self.mtmd_cap.video or (self.mtmd_cap.vision and self.init_opt.video_params.decoder != null);
 
         if (!llama.api.context.llama_memory_can_shift(llama.api.context.llama_get_memory(self.ctx_tgt))) {
             if (self.params_base.ctx_shift) {
@@ -1841,8 +1868,11 @@ pub const Impl = struct {
 
         self.n_swa = if (self.params_base.swa_full) 0 else llama.api.model.llama_model_n_swa(self.model_tgt);
 
+        // the min position of a hybrid memory is the position of its recurrent state, not the start of the SWA window
+        self.n_swa_reuse = if (llama.api.model.llama_model_is_recurrent(self.model_tgt) or llama.api.model.llama_model_is_hybrid(self.model_tgt)) 0 else self.n_swa;
+
         // Necessary similarity of prompt for slot selection
-        self.slot_prompt_similarity = self.params_base.slot_prompt_similarity;
+        self.slot_sched.slot_prompt_similarity = self.params_base.slot_prompt_similarity;
 
         const n_ctx_train = llama.api.model.llama_model_n_ctx_train(self.model_tgt);
 
@@ -1937,6 +1967,10 @@ pub const Impl = struct {
 
             if (self.hasCapTts()) {
                 slot.tts.ctx = mtmd.helper_gen.mtmd_helper_gen_audio_init(self.ctx_tgt, self.mctx.?);
+                if (!slot.tts.isSupported()) {
+                    mod.common.srv(.err, func, "%s", .{@as([*:0]const u8, "the context cannot run the audio generation of this model\n")});
+                    return false;
+                }
             }
 
             slt(.trc, func, slot, "new slot, n_ctx = %d\n", .{slot.n_ctx});
@@ -2000,8 +2034,8 @@ pub const Impl = struct {
                 pc.deinit();
                 std.heap.c_allocator.destroy(pc);
             }
-            const pc = try std.heap.c_allocator.create(mod.task.PromptCache);
-            pc.* = mod.task.PromptCache.init(std.heap.c_allocator, self.params_base.cache_ram_mib, @intCast(self.n_ctx));
+            const pc = try std.heap.c_allocator.create(mod.slot_sched.PromptCache);
+            pc.* = mod.slot_sched.PromptCache.init(std.heap.c_allocator, self.params_base.cache_ram_mib, @intCast(self.n_ctx));
             self.prompt_cache = pc;
         } else {
             mod.common.srv(.trc, func, "%s", .{@as([*:0]const u8, "prompt cache is disabled - use `--cache-ram N` to enable it\n")});
@@ -2014,15 +2048,7 @@ pub const Impl = struct {
             mod.common.srv(.trc, func, "%s", .{@as([*:0]const u8, "context checkpoints disabled\n")});
         }
 
-        if (self.params_base.model_alias.items.items.len != 0) {
-            // backward compat: use first alias as model name
-            self.model_name = self.params_base.model_alias.items.items[0];
-        } else if (self.params_base.model.getName().len != 0) {
-            self.model_name = self.params_base.model.getName();
-        } else {
-            // fallback: derive model name from file name
-            self.model_name = std.fs.path.basename(self.params_base.model.path);
-        }
+        self.model_name = try mod.common.serverGetModelName(a, &self.params_base);
 
         self.model_aliases = self.params_base.model_alias.items.items;
         self.model_tags = self.params_base.model_tags.items.items;
@@ -2041,7 +2067,7 @@ pub const Impl = struct {
     }
 
     /// The `has_mmproj && fit_params` block of `load_model`
-    /// (server-context.cpp:1206 @b1b770d90): the projector's worst-case
+    /// (server-context.cpp:1224 @171527522): the projector's worst-case
     /// memory added to the fit's target margin, per device.
     fn addMmprojMemory(self: *Impl, mmproj_usage: *const mtmd.mtmd.MemoryUsage, t_elapsed: i64) !void {
         const func = "load_model";
@@ -2052,7 +2078,7 @@ pub const Impl = struct {
             mod.common.srv(.trc, func, "[mtmd] estimated worst-case memory usage of mmproj is %.2f MiB (took %.2f ms)\n", .{
                 @as(f64, @floatFromInt(total)) / (1024.0 * 1024.0), @as(f64, @floatFromInt(t_elapsed)) / 1000.0,
             });
-            ggmlAssert(self.params_base.fit_params_target.items.len != 0, 1283, "!params_base.fit_params_target.empty()");
+            ggmlAssert(self.params_base.fit_params_target.items.len != 0, 1301, "!params_base.fit_params_target.empty()");
             for (mmproj_mem.items.items) |e| {
                 const dev = e.dev;
                 const sz = e.size;
@@ -2079,16 +2105,16 @@ pub const Impl = struct {
         return stdlib.num.atoi(v);
     }
 
-    /// Ports `server_context_impl`'s `init` (server-context.cpp:1647
-    /// @b1b770d90): unlike `load_model`, this is only called once during
+    /// Ports `server_context_impl`'s `init` (server-context.cpp:1665
+    /// @171527522): unlike `load_model`, this is only called once during
     /// initialization.
     fn initServer(self: *Impl) !bool {
         const func = "init";
         const a = self.arena.allocator();
-        ggmlAssert(self.ctx_tgt != null, 1648, "ctx_tgt   != nullptr");
-        ggmlAssert(self.model_tgt != null, 1649, "model_tgt != nullptr");
+        ggmlAssert(self.ctx_tgt != null, 1666, "ctx_tgt   != nullptr");
+        ggmlAssert(self.model_tgt != null, 1667, "model_tgt != nullptr");
 
-        ggmlAssert(!self.sleeping, 1651, "!sleeping");
+        ggmlAssert(!self.sleeping, 1669, "!sleeping");
 
         // wiring up server queues
         self.queue_tasks.onCallbacks(self, onNewTask, onUpdateSlots);
@@ -2205,7 +2231,7 @@ pub const Impl = struct {
     }
 
     /// The `try` block of `init`'s chat-template section
-    /// (server-context.cpp:1647 @b1b770d90): `common_chat_templates_init`,
+    /// (server-context.cpp:1665 @171527522): `common_chat_templates_init`,
     /// the example's trace line, and whether thinking is on.
     fn initTemplates(self: *Impl, enable_thinking: *bool) !bool {
         const func = "init";
@@ -2251,8 +2277,8 @@ pub const Impl = struct {
         };
     }
 
-    /// Ports `server_context_impl`'s `get_slot_by_id` (server-context.cpp:1774
-    /// @b1b770d90): an out-of-bounds id wraps around.
+    /// Ports `server_context_impl`'s `get_slot_by_id` (server-context.cpp:1792
+    /// @171527522): an out-of-bounds id wraps around.
     fn getSlotById(self: *Impl, id_slot_in: c_int) ?*Slot {
         const n: c_int = @intCast(self.slots.len);
         const id_slot = @rem(id_slot_in, n);
@@ -2266,7 +2292,7 @@ pub const Impl = struct {
         return null;
     }
 
-    /// Ports `server_context_impl`'s `get_slot_by_cmpl_id` (server-context.cpp:1787 @b1b770d90).
+    /// Ports `server_context_impl`'s `get_slot_by_cmpl_id` (server-context.cpp:1805 @171527522).
     fn getSlotByCmplId(self: *Impl, cmpl_id: []const u8) ?*Slot {
         if (cmpl_id.len == 0) {
             return null;
@@ -2281,119 +2307,82 @@ pub const Impl = struct {
         return null;
     }
 
-    /// Ports `server_context_impl`'s `get_available_slot` (server-context.cpp:1801 @b1b770d90).
-    fn getAvailableSlot(self: *Impl, task: *const mod.task.Task) !?*Slot {
-        const func = "get_available_slot";
-        var ret: ?*Slot = null;
-
-        var update_cache = false;
-
-        // if a specific slot is requested, use it (still goes through cache update logic below)
-        if (task.id_slot != -1) {
-            ret = self.getSlotById(task.id_slot);
-            if (ret) |r| {
-                // a busy slot is returned untouched, the caller defers the task
-                if (r.isProcessing()) {
-                    return r;
-                }
-
-                slt(.inf, func, r, "selected slot by id (%d)\n", .{task.id_slot});
-            }
+    /// Ports `server_context_impl`'s `get_slot_infos` (server-context.cpp:1819
+    /// @171527522): what the scheduler needs to know about each slot.
+    ///
+    /// Return: owned by `a`, borrowing the slots' prompts and tasks.
+    fn getSlotInfos(self: *const Impl, a: std.mem.Allocator) ![]mod.slot_sched.SlotInfo {
+        const res = try a.alloc(mod.slot_sched.SlotInfo, self.slots.len);
+        for (self.slots, 0..) |*slot, i| {
+            res[i] = .{ .id = slot.id, .task = if (slot.task) |*t| t else null, .is_processing = slot.isProcessing(), .t_last_used = slot.t_last_used, .prompt = &slot.prompt };
         }
-
-        // find the slot that has at least n% prompt similarity
-        if (self.slot_prompt_similarity != 0.0) {
-            var f_sim_best: f32 = 0;
-
-            for (self.slots) |*slot| {
-                if (task.id_slot != -1 and slot.id != task.id_slot) {
-                    continue;
-                }
-
-                // skip the slot if it is not available
-                if (slot.isProcessing()) {
-                    slt(.trc, func, slot, " - skipping, is_processing = %d\n", .{@as(c_int, @intFromBool(slot.isProcessing()))});
-                    continue;
-                }
-
-                const toks = &slot.prompt.tokens;
-
-                // skip the slot if it does not contains cached tokens
-                if (toks.empty()) {
-                    slt(.trc, func, slot, "%s", .{@as([*:0]const u8, " - skipping, slot is empty\n")});
-                    continue;
-                }
-
-                // fraction of the Longest Common Prefix length with respect to the input prompt length
-                const lcp_len = try toks.getCommonPrefix(&task.tokens);
-                const f_sim_cur: f32 = @as(f32, @floatFromInt(lcp_len)) / @as(f32, @floatFromInt(task.tokens.size()));
-
-                slt(.trc, func, slot, " - checking sim = %.3f (%zu/%zu) > %.3f\n", .{ @as(f64, f_sim_cur), lcp_len, task.tokens.size(), @as(f64, self.slot_prompt_similarity) });
-
-                // select the current slot if the criteria match
-                if (f_sim_cur > f_sim_best and f_sim_cur > self.slot_prompt_similarity) {
-                    f_sim_best = f_sim_cur;
-
-                    ret = slot;
-                }
-            }
-
-            if (ret) |r| {
-                const f_keep: f32 = (f_sim_best * @as(f32, @floatFromInt(task.tokens.size()))) / @as(f32, @floatFromInt(r.prompt.tokens.size()));
-
-                if (task.id_slot == -1) {
-                    slt(.inf, func, r, "selected slot by LCP similarity, f_sim_best = %.3f (> %.3f thold), f_keep = %.3f\n", .{ @as(f64, f_sim_best), @as(f64, self.slot_prompt_similarity), @as(f64, f_keep) });
-                }
-
-                // if we are about to lose a large portion of the existing context - save it in the prompt cache
-                if (f_keep < 0.5) {
-                    update_cache = true;
-                }
-            }
-        }
-
-        // find an empty slot, or the one that has been least recently used
-        if (ret == null) {
-            const free_slots = try self.getFreeSlots(std.heap.c_allocator, 1, -1);
-            defer std.heap.c_allocator.free(free_slots);
-
-            if (free_slots.len != 0) {
-                ret = free_slots[0];
-
-                slt(.inf, func, ret.?, "selected slot by LRU, n_tokens = %d, t_last = %lld\n", .{ ret.?.prompt.nTokens(), @as(c_longlong, ret.?.t_last_used) });
-
-                update_cache = true;
-            }
-        }
-
-        if (ret) |r| {
-            update_cache = update_cache and self.prompt_cache != null;
-
-            // cache prompts only for the tasks that reuse them
-            update_cache = update_cache and !task.isStateless();
-
-            if (update_cache) {
-                mod.common.srv(.trc, func, "%s", .{@as([*:0]const u8, "updating prompt cache\n")});
-
-                const t_start = llama.impl.llama_c.ggml_time_us();
-
-                _ = try r.promptSave(self.prompt_cache.?);
-
-                if (!try r.promptLoad(self.prompt_cache.?, &task.tokens)) {
-                    r.promptClear();
-                }
-
-                self.prompt_cache.?.update();
-
-                mod.common.srv(.trc, func, "prompt cache update took %.2f ms\n", .{@as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_start)) / 1000.0});
-            }
-        }
-
-        return ret;
+        return res;
     }
 
-    /// Ports `server_context_impl`'s `try_clear_idle_slots` (server-context.cpp:1915
-    /// @b1b770d90): true if at least one slot has been cleared.
+    /// Ports `server_context_impl`'s `cache_idle_slots` (server-context.cpp:1828
+    /// @171527522): save idle slots (except `id_slot_keep`) to the prompt
+    /// cache; with a unified KV cache, also clear them.
+    fn cacheIdleSlots(self: *Impl, id_slot_keep: i32) !void {
+        const func = "cache_idle_slots";
+        if (!self.params_base.cache_idle_slots) {
+            return;
+        }
+
+        for (self.slots) |*slot| {
+            if (slot.id != id_slot_keep and !slot.isProcessing()) {
+                slt(.trc, func, slot, "%s", .{@as([*:0]const u8, "saving idle slot to prompt cache\n")});
+
+                if (try slot.promptSave(self.prompt_cache.?)) {
+                    slt(.dbg, func, slot, "%s", .{@as([*:0]const u8, "__TEST_TAG_CACHE_IDLE_SLOT__\n")});
+                    self.prompt_cache.?.update();
+                }
+
+                if (self.params_base.kv_unified) {
+                    // [TAG_IDLE_SLOT_CLEAR]
+                    slot.promptClear();
+                }
+            }
+        }
+    }
+
+    /// Ports `server_context_impl`'s `update_prompt_cache` (server-context.cpp:1851
+    /// @171527522): saves the slot's prompt to the cache and loads the best
+    /// match for `task`; call only when the task is sure to launch on the
+    /// slot.
+    fn updatePromptCache(self: *Impl, slot: *Slot, task: *const mod.task.Task) !void {
+        const func = "update_prompt_cache";
+        mod.common.srv(.trc, func, "%s", .{@as([*:0]const u8, "updating prompt cache\n")});
+
+        const t_start = llama.impl.llama_c.ggml_time_us();
+
+        _ = try slot.promptSave(self.prompt_cache.?);
+
+        const lora = try self.getTaskLora(task);
+        defer std.heap.c_allocator.free(lora);
+
+        if (!try slot.promptLoad(self.prompt_cache.?, &task.tokens, lora)) {
+            slot.promptClear();
+
+            // with a unified KV cache, the restore can fail because idle slots still hold the cells it needs
+            // the cache entry is kept on failure, so free those slots and retry once
+            if (self.params_base.kv_unified and self.params_base.cache_idle_slots) {
+                try self.cacheIdleSlots(slot.id);
+
+                slt(.inf, func, slot, "%s", .{@as([*:0]const u8, "retrying prompt restore after clearing idle slots\n")});
+
+                if (!try slot.promptLoad(self.prompt_cache.?, &task.tokens, lora)) {
+                    slot.promptClear();
+                }
+            }
+        }
+
+        self.prompt_cache.?.update();
+
+        mod.common.srv(.trc, func, "prompt cache update took %.2f ms\n", .{@as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_start)) / 1000.0});
+    }
+
+    /// Ports `server_context_impl`'s `try_clear_idle_slots` (server-context.cpp:1886
+    /// @171527522): true if at least one slot has been cleared.
     fn tryClearIdleSlots(self: *Impl) bool {
         var res = false;
 
@@ -2421,7 +2410,7 @@ pub const Impl = struct {
         return res;
     }
 
-    /// Ports `server_context_impl`'s `construct_lora_list` (server-context.cpp:1942 @b1b770d90).
+    /// Ports `server_context_impl`'s `construct_lora_list` (server-context.cpp:1913 @171527522).
     ///
     /// Return: owned by `gpa`.
     fn constructLoraList(self: *const Impl, config: *const mod.common.LoraMap) ![]tools_common.params.LoraInfo {
@@ -2438,34 +2427,40 @@ pub const Impl = struct {
         return output;
     }
 
-    /// Ports `server_context_impl`'s `launch_slot_with_task` (server-context.cpp:1955
-    /// @b1b770d90). Takes the task: it ends in the slot, or is dropped.
+    /// Ports `server_context_impl`'s `get_task_lora` (server-context.cpp:1927
+    /// @171527522): the per-request lora if given, otherwise the global
+    /// config.
+    ///
+    /// Return: owned by the C allocator.
+    fn getTaskLora(self: *const Impl, task: *const mod.task.Task) ![]tools_common.params.LoraInfo {
+        return if (task.params.lora.entries.items.len == 0)
+            try std.heap.c_allocator.dupe(tools_common.params.LoraInfo, self.params_base.lora_adapters.items)
+        else
+            try self.constructLoraList(&task.params.lora);
+    }
+
+    /// Ports `server_context_impl`'s `launch_slot_with_task` (server-context.cpp:1931
+    /// @171527522). Takes the task: it ends in the slot, or is dropped.
     fn launchSlotWithTask(self: *Impl, slot: *Slot, task_in: mod.task.Task) !bool {
         const func = "launch_slot_with_task";
         var task = task_in;
         var moved = false;
         defer if (!moved) task.deinit(std.heap.c_allocator);
 
-        // process per-request lora adapters
-        if (task.params.lora.entries.items.len != 0) {
-            const task_loras = try self.constructLoraList(&task.params.lora);
-            if (!mod.common.areLoraEqual(task_loras, slot.lora)) {
-                // if lora has changed, check to see if the cache should be cleared
-                if (mod.common.loraShouldClearCache(slot.lora, task_loras)) {
-                    slt(.trc, func, slot, "clearing cache for lora change. %zu loras -> %zu loras\n", .{ slot.lora.len, task.params.lora.entries.items.len });
-                    slot.prompt.clear();
-                } else {
-                    slt(.trc, func, slot, "keeping cache for alora. %zu target loras\n", .{task_loras.len});
-                }
-                std.heap.c_allocator.free(slot.lora);
-                slot.lora = task_loras;
+        const task_loras = try self.getTaskLora(&task);
+
+        // the state can come from the prompt cache, so it is compared with its own lora config, not with the one of the last task
+        if (!mod.common.areLoraEqual(task_loras, slot.prompt.lora.items)) {
+            // if lora has changed, check to see if the cache should be cleared
+            if (mod.common.loraShouldClearCache(slot.prompt.lora.items, task_loras)) {
+                slt(.trc, func, slot, "clearing cache for lora change. %zu loras -> %zu loras\n", .{ slot.prompt.lora.items.len, task_loras.len });
+                slot.prompt.clear();
             } else {
-                std.heap.c_allocator.free(task_loras);
+                slt(.trc, func, slot, "keeping cache for alora. %zu target loras\n", .{task_loras.len});
             }
-        } else {
-            std.heap.c_allocator.free(slot.lora);
-            slot.lora = try std.heap.c_allocator.dupe(tools_common.params.LoraInfo, self.params_base.lora_adapters.items);
         }
+        std.heap.c_allocator.free(slot.lora);
+        slot.lora = task_loras;
 
         // if using alora, make sure it's only a single one requested and active
         var alora_invocation_start: usize = task.tokens.size();
@@ -2517,6 +2512,8 @@ pub const Impl = struct {
             }
         }
 
+        try slot.prompt.setLora(slot.lora);
+
         if (!task.tokens.validate(self.ctx_tgt)) {
             try self.sendErrorTask(&task, "Prompt contains invalid tokens", .invalid_request);
             return false;
@@ -2531,14 +2528,19 @@ pub const Impl = struct {
         }
 
         if (task.type == .tts) {
-            ggmlAssert(self.hasCapTts(), 2029, "has_cap_tts()"); // should already checked in route handler
+            ggmlAssert(self.hasCapTts(), 2004, "has_cap_tts()"); // should already checked in route handler
             if (!slot.tts.isSupported()) {
                 slot.tts.ctx = mtmd.helper_gen.mtmd_helper_gen_audio_init(self.ctx_tgt, slot.mctx.?);
             }
             // mtmd_helper always re-eval the whole prompt
             slot.promptClear();
             task.tts_inp.data.seq_id = slot.id;
-            if (mtmd.helper_gen.mtmd_helper_gen_audio_set_input(slot.tts.ctx.?, task.tts_inp.get()) != 0) {
+            const ret = mtmd.helper_gen.mtmd_helper_gen_audio_set_input(slot.tts.ctx.?, task.tts_inp.get());
+            if (ret == 2) {
+                try self.sendErrorTask(&task, "invalid TTS input: the model may not support \"speed\", \"loudness\", \"cfg_scale\" or \"flow_steps\", see the server log", .invalid_request);
+                return false;
+            }
+            if (ret != 0) {
                 try self.sendErrorTask(&task, "failed to process TTS prompt", .server);
                 return false;
             }
@@ -2662,7 +2664,7 @@ pub const Impl = struct {
         return true;
     }
 
-    /// Ports `server_context_impl`'s `process_token` (server-context.cpp:2141 @b1b770d90).
+    /// Ports `server_context_impl`'s `process_token` (server-context.cpp:2121 @171527522).
     ///
     /// Return: whether the slot continues.
     fn processToken(self: *Impl, result: *mod.task.CompletionTokenOutput, slot: *Slot, a: std.mem.Allocator) !bool {
@@ -2798,7 +2800,7 @@ pub const Impl = struct {
         return slot.has_next_token; // continue
     }
 
-    /// Ports `server_context_impl`'s `populate_token_probs` (server-context.cpp:2270 @b1b770d90).
+    /// Ports `server_context_impl`'s `populate_token_probs` (server-context.cpp:2250 @171527522).
     fn populateTokenProbs(self: *const Impl, slot: *const Slot, result: *mod.task.CompletionTokenOutput, post_sampling: bool, special: bool, idx: c_int, a: std.mem.Allocator) !void {
         const n_probs_request: usize = @intCast(@max(slot.taskRef().params.sampling.n_probs, 0));
         var probs: std.ArrayList(mod.task.CompletionTokenOutput.ProbInfo) = .empty;
@@ -2859,17 +2861,17 @@ pub const Impl = struct {
         result.probs = probs.items;
     }
 
-    /// Ports `server_context_impl`'s `send_error` (server-context.cpp:2327 @b1b770d90), over a task.
+    /// Ports `server_context_impl`'s `send_error` (server-context.cpp:2307 @171527522), over a task.
     fn sendErrorTask(self: *Impl, task: *const mod.task.Task, err: []const u8, ty: mod.common.ErrorType) !void {
         try self.sendError(task.id, err, ty, 0, 0);
     }
 
-    /// Ports `server_context_impl`'s `send_error` (server-context.cpp:2331 @b1b770d90), over a slot.
+    /// Ports `server_context_impl`'s `send_error` (server-context.cpp:2311 @171527522), over a slot.
     fn sendErrorSlot(self: *Impl, slot: *const Slot, err: []const u8, ty: mod.common.ErrorType) !void {
         try self.sendError(slot.taskRef().id, err, ty, slot.taskRef().nTokens(), slot.n_ctx);
     }
 
-    /// Ports `server_context_impl`'s `send_error` (server-context.cpp:2335 @b1b770d90).
+    /// Ports `server_context_impl`'s `send_error` (server-context.cpp:2315 @171527522).
     fn sendError(self: *Impl, id_task: c_int, err: []const u8, ty: mod.common.ErrorType, n_prompt_tokens: i32, n_ctx: i32) !void {
         {
             const z = mod.common.dupZ(err);
@@ -2878,7 +2880,7 @@ pub const Impl = struct {
         }
 
         if (ty == .exceed_context_size) {
-            ggmlAssert(n_ctx > 0 and n_prompt_tokens > 0, 2339, "n_ctx > 0 && n_prompt_tokens > 0");
+            ggmlAssert(n_ctx > 0 and n_prompt_tokens > 0, 2319, "n_ctx > 0 && n_prompt_tokens > 0");
         }
 
         const res = try mod.result.Result.create(std.heap.c_allocator, .err);
@@ -2892,7 +2894,7 @@ pub const Impl = struct {
         try self.queue_results.send(res);
     }
 
-    /// Ports `server_context_impl`'s `send_partial_response` (server-context.cpp:2352 @b1b770d90).
+    /// Ports `server_context_impl`'s `send_partial_response` (server-context.cpp:2332 @171527522).
     fn sendPartialResponse(self: *Impl, slot: *Slot, tkn: *const mod.task.CompletionTokenOutput, is_progress: bool, is_begin: bool) !void {
         const res = try mod.result.Result.create(std.heap.c_allocator, .cmpl_partial);
         errdefer res.destroy(std.heap.c_allocator);
@@ -2940,7 +2942,7 @@ pub const Impl = struct {
         try self.queue_results.send(res);
     }
 
-    /// Ports `server_context_impl`'s `send_tts_result` (server-context.cpp:2395 @b1b770d90).
+    /// Ports `server_context_impl`'s `send_tts_result` (server-context.cpp:2375 @171527522).
     fn sendTtsResult(self: *Impl, slot: *const Slot, sample_rate: i32, data: [*c]const u8, data_len: usize, final: bool) !void {
         const res = try mod.result.Result.create(std.heap.c_allocator, .tts);
         errdefer res.destroy(std.heap.c_allocator);
@@ -2954,7 +2956,7 @@ pub const Impl = struct {
         try self.queue_results.send(res);
     }
 
-    /// Ports `server_context_impl`'s `send_final_response` (server-context.cpp:2407 @b1b770d90).
+    /// Ports `server_context_impl`'s `send_final_response` (server-context.cpp:2387 @171527522).
     fn sendFinalResponse(self: *Impl, slot: *Slot) !void {
         const res = try mod.result.Result.create(std.heap.c_allocator, .cmpl_final);
         errdefer res.destroy(std.heap.c_allocator);
@@ -3025,7 +3027,7 @@ pub const Impl = struct {
         try self.queue_results.send(res);
     }
 
-    /// Ports `server_context_impl`'s `send_embedding` (server-context.cpp:2470 @b1b770d90).
+    /// Ports `server_context_impl`'s `send_embedding` (server-context.cpp:2450 @171527522).
     fn sendEmbedding(self: *Impl, slot: *const Slot, batch: *const tools_common.common.Batch) !void {
         const res = try mod.result.Result.create(std.heap.c_allocator, .embd);
         errdefer res.destroy(std.heap.c_allocator);
@@ -3082,8 +3084,8 @@ pub const Impl = struct {
         try self.queue_results.send(res);
     }
 
-    /// Ports `server_context_impl`'s `send_decision` (server-context.cpp:2515
-    /// @b1b770d90): the raw model output of each option -- the logits of the
+    /// Ports `server_context_impl`'s `send_decision` (server-context.cpp:2495
+    /// @171527522): the raw model output of each option -- the logits of the
     /// labels, the scores of a joint head, or the embeddings at the markers.
     fn sendDecision(self: *Impl, slot: *const Slot, batch: *const tools_common.common.Batch, i_batch: i32) !void {
         const func = "send_decision";
@@ -3107,32 +3109,31 @@ pub const Impl = struct {
             }
             try scores.appendSlice(ra, embd.?[0..@intCast(llama.api.model.llama_model_n_embd_out(self.model_tgt))]);
         } else if (decision.labels.items.len != 0) {
-            const logits = llama.api.context.llama_get_logits_ith(slot.ctx_tgt, i_batch);
-            if (logits == null) {
-                res.destroy(std.heap.c_allocator);
-                try self.sendErrorSlot(slot, "failed to get logits", .server);
-                return;
-            }
             const n_vocab = llama.api.vocab.llama_vocab_n_tokens(self.vocab);
-            for (decision.labels.items) |label| {
-                ggmlAssert(label >= 0 and label < n_vocab, 2538, "label >= 0 && label < n_vocab");
-                try scores.append(ra, logits.?[@intCast(label)]);
-            }
-            if (decision.label_groups.items.len != 0) {
-                var grouped: std.ArrayList(f32) = .empty;
-                var i: usize = 0;
-                for (decision.label_groups.items) |n| {
-                    ggmlAssert(n > 0 and i + @as(usize, @intCast(n)) <= scores.items.len, 2545, "n > 0 && i + n <= res->scores.size()");
-                    // std::max_element: the first of the largest
-                    const group = scores.items[i .. i + @as(usize, @intCast(n))];
-                    var largest: usize = 0;
-                    for (group[1..], 1..) |v, k| {
-                        if (group[largest] < v) largest = k;
-                    }
-                    try grouped.append(ra, group[largest]);
-                    i += @intCast(n);
+            const n_out: usize = if (decision.label_groups.items.len == 0) decision.labels.items.len else decision.label_groups.items.len;
+            ggmlAssert(decision.label_pos.items.len == 0 or decision.label_pos.items.len == n_out, 2513, "decision.label_pos.empty() || decision.label_pos.size() == n_out");
+            var i: usize = 0;
+            for (0..n_out) |o| {
+                const i_out: i32 = if (decision.label_pos.items.len == 0) i_batch else i_batch - (t.nTokens() - 1 - decision.label_pos.items[o]);
+                const logits = llama.api.context.llama_get_logits_ith(slot.ctx_tgt, i_out);
+                if (logits == null) {
+                    res.destroy(std.heap.c_allocator);
+                    try self.sendErrorSlot(slot, "failed to get logits", .server);
+                    return;
                 }
-                scores = grouped;
+                // `size_t n = label_groups[o]`
+                const n: usize = if (decision.label_groups.items.len == 0) 1 else @bitCast(@as(isize, decision.label_groups.items[o]));
+                ggmlAssert(n > 0 and i +% n <= decision.labels.items.len, 2523, "n > 0 && i + n <= decision.labels.size()");
+                var score: f32 = -std.math.inf(f32);
+                for (i..i + n) |j| {
+                    const label = decision.labels.items[j];
+                    ggmlAssert(label >= 0 and label < n_vocab, 2526, "decision.labels[j] >= 0 && decision.labels[j] < n_vocab");
+                    // std::max(score, x)
+                    const v = logits.?[@intCast(label)];
+                    if (score < v) score = v;
+                }
+                try scores.append(ra, score);
+                i += n;
             }
         } else {
             // the outputs of this slot in this batch are the last tokens of the prompt
@@ -3166,7 +3167,7 @@ pub const Impl = struct {
             const n_embd_out = llama.api.model.llama_model_n_embd_out(self.model_tgt);
             const n_pointer = @divTrunc(n_embd_out, 2);
             const embd_q: [*c]const f32 = if (decision.pointer >= 0) GetEmbd.run(slot.ctx_tgt, idx.items, pos_first, decision.pointer) else null;
-            ggmlAssert(decision.column >= 0 and decision.column < n_embd_out, 2578, "decision.column >= 0 && decision.column < n_embd_out");
+            ggmlAssert(decision.column >= 0 and decision.column < n_embd_out, 2559, "decision.column >= 0 && decision.column < n_embd_out");
 
             for (decision.markers.items) |marker| {
                 const embd = GetEmbd.run(slot.ctx_tgt, idx.items, pos_first, marker);
@@ -3202,7 +3203,7 @@ pub const Impl = struct {
         try self.queue_results.send(res);
     }
 
-    /// Ports `server_context_impl`'s `send_rerank` (server-context.cpp:2603 @b1b770d90).
+    /// Ports `server_context_impl`'s `send_rerank` (server-context.cpp:2584 @171527522).
     fn sendRerank(self: *Impl, slot: *const Slot, batch: *const tools_common.common.Batch) !void {
         const res = try mod.result.Result.create(std.heap.c_allocator, .rerank);
         errdefer res.destroy(std.heap.c_allocator);
@@ -3238,8 +3239,8 @@ pub const Impl = struct {
         try self.queue_results.send(res);
     }
 
-    /// Ports `server_context_impl`'s `tokenize_cli_input` (server-context.cpp:2639
-    /// @b1b770d90): the input of a task set by the CLI. Unreached by the
+    /// Ports `server_context_impl`'s `tokenize_cli_input` (server-context.cpp:2620
+    /// @171527522): the input of a task set by the CLI. Unreached by the
     /// HTTP server, which tokenizes on its own threads.
     fn tokenizeCliInput(self: *Impl, task: *mod.task.Task) !bool {
         const a = try task.arenaAlloc(std.heap.c_allocator);
@@ -3271,35 +3272,25 @@ pub const Impl = struct {
         return true;
     }
 
-    /// Ports `server_context_impl`'s `get_free_slots` (server-context.cpp:2657 @b1b770d90):
-    /// idle slots that lose the least by being reused: empty slots first, then the least
-    /// recently used ones.
+    /// Ports `server_context_impl`'s `get_free_slots` (server-context.cpp:2637
+    /// @171527522): the scheduler's choice of idle slots.
+    ///
+    /// Return: owned by `a`.
     fn getFreeSlots(self: *Impl, a: std.mem.Allocator, n_slots_needed: usize, exclude_id_slot: c_int) ![]*Slot {
         var free_slots: std.ArrayList(*Slot) = .empty;
         errdefer free_slots.deinit(a);
-        for (self.slots) |*slot| {
-            if (!slot.isProcessing() and slot.id != exclude_id_slot) {
-                try free_slots.append(a, slot);
-            }
+        const infos = try self.getSlotInfos(a);
+        defer a.free(infos);
+        const ids = try self.slot_sched.getFreeSlots(a, infos, n_slots_needed, exclude_id_slot);
+        defer a.free(ids);
+        for (ids) |id| {
+            try free_slots.append(a, self.getSlotById(id).?);
         }
-
-        // std::stable_sort: empty slots first, then the least recently used
-        std.mem.sort(*Slot, free_slots.items, {}, struct {
-            fn lt(_: void, x: *Slot, y: *Slot) bool {
-                if ((x.prompt.nTokens() == 0) != (y.prompt.nTokens() == 0)) {
-                    return x.prompt.nTokens() == 0;
-                }
-                return x.t_last_used < y.t_last_used;
-            }
-        }.lt);
-
-        free_slots.shrinkRetainingCapacity(@min(free_slots.items.len, n_slots_needed));
-
         return free_slots.toOwnedSlice(a);
     }
 
     /// The `release_slots` lambda of `launch_slots_with_parent_task`
-    /// (server-context.cpp:2678 @b1b770d90).
+    /// (server-context.cpp:2646 @171527522).
     fn releaseSlotsOf(self: *Impl, id_parent: c_int) !void {
         for (self.slots) |*slot| {
             if (slot.isProcessing() and (slot.taskRef().id == id_parent or slot.taskRef().id_parent == id_parent)) {
@@ -3309,14 +3300,14 @@ pub const Impl = struct {
     }
 
     /// Ports `server_context_impl`'s `launch_slots_with_parent_task`
-    /// (server-context.cpp:2678 @b1b770d90): launch multiple slots for
+    /// (server-context.cpp:2646 @171527522): launch multiple slots for
     /// parent + child tasks.
     fn launchSlotsWithParentTask(self: *Impl, parent_slot: *Slot, child_slots: []*Slot, parent_task_in: mod.task.Task) !bool {
         const func = "launch_slots_with_parent_task";
         var parent_task = parent_task_in;
-        ggmlAssert(!parent_slot.isProcessing(), 2679, "!parent_slot.is_processing()");
-        ggmlAssert(parent_task.isParent(), 2680, "parent_task.is_parent()");
-        ggmlAssert(child_slots.len == parent_task.child_tasks.items.len, 2681, "child_slots.size() == parent_task.child_tasks.size()");
+        ggmlAssert(!parent_slot.isProcessing(), 2647, "!parent_slot.is_processing()");
+        ggmlAssert(parent_task.isParent(), 2648, "parent_task.is_parent()");
+        ggmlAssert(child_slots.len == parent_task.child_tasks.items.len, 2649, "child_slots.size() == parent_task.child_tasks.size()");
 
         const id_parent = parent_task.id;
 
@@ -3353,8 +3344,8 @@ pub const Impl = struct {
         return true;
     }
 
-    /// Ports `server_context_impl`'s `create_checkpoint` (server-context.cpp:2728
-    /// @b1b770d90). `n_tokens_cur`: the number of tokens added to the batch
+    /// Ports `server_context_impl`'s `create_checkpoint` (server-context.cpp:2696
+    /// @171527522). `n_tokens_cur`: the number of tokens added to the batch
     /// for the current slot.
     fn createCheckpoint(self: *Impl, slot: *Slot, n_tokens_cur: i64, pos_min: llama.impl.llama_c.llama_pos, pos_max: llama.impl.llama_c.llama_pos) !void {
         const func = "create_checkpoint";
@@ -3443,7 +3434,7 @@ pub const Impl = struct {
     // checkpoints are appended to the slot save file, after the llama state payload
     // they cannot be recreated from the final state alone (a recurrent state cannot be rewound)
 
-    /// Ports `SLOT_CKPT_MAGIC` and `SLOT_CKPT_VERSION` (server-context.cpp:2799, 2800 @b1b770d90).
+    /// Ports `SLOT_CKPT_MAGIC` and `SLOT_CKPT_VERSION` (server-context.cpp:2767, 2768 @171527522).
     const slot_ckpt_magic: u32 = 0x504b4353; // "SCKP"
     const slot_ckpt_version: u32 = 1;
 
@@ -3462,7 +3453,7 @@ pub const Impl = struct {
         pos: u64,
     };
 
-    /// Ports `ckpt_read` (server-context.cpp:2802 @b1b770d90).
+    /// Ports `ckpt_read` (server-context.cpp:2770 @171527522).
     fn ckptRead(f: *InFile, dst: []u8, n_read: *usize) bool {
         if (dst.len != 0) {
             if (!stdlib.file.readAt(stdlib.file.defaultIo(), f.f, dst, f.pos)) return false;
@@ -3476,7 +3467,7 @@ pub const Impl = struct {
         return ckptRead(f, std.mem.asBytes(dst), n_read);
     }
 
-    /// Ports `ckpt_read_buf` (server-context.cpp:2811 @b1b770d90). `buf` is
+    /// Ports `ckpt_read_buf` (server-context.cpp:2779 @171527522). `buf` is
     /// replaced by a `gpa` allocation the caller owns.
     fn ckptReadBuf(f: *InFile, buf: *[]u8, n_avail: usize, n_read: *usize) !bool {
         var n: u64 = 0;
@@ -3489,7 +3480,7 @@ pub const Impl = struct {
         return n == 0 or ckptRead(f, buf.*, n_read);
     }
 
-    /// Ports `ckpt_write` (server-context.cpp:2821 @b1b770d90).
+    /// Ports `ckpt_write` (server-context.cpp:2789 @171527522).
     fn ckptWrite(out: *OutFile, src: []const u8, n_written: *usize) void {
         if (out.ok and src.len != 0) {
             out.out.write(src) catch {
@@ -3503,7 +3494,7 @@ pub const Impl = struct {
         ckptWrite(out, std.mem.asBytes(src), n_written);
     }
 
-    /// Ports `ckpt_write_buf` (server-context.cpp:2827 @b1b770d90).
+    /// Ports `ckpt_write_buf` (server-context.cpp:2795 @171527522).
     fn ckptWriteBuf(out: *OutFile, buf: []const u8, n_written: *usize) void {
         const n: u64 = buf.len;
         ckptWriteVal(u64, out, &n, n_written);
@@ -3547,8 +3538,8 @@ pub const Impl = struct {
         return .{ .f = .{ .f = f, .pos = offset }, .n_avail = @intCast(file_size - offset) }; // bytes after the llama state payload
     }
 
-    /// Ports `server_context_impl`'s `save_slot_checkpoints` (server-context.cpp:2836
-    /// @b1b770d90): false if the appendix could not be written completely.
+    /// Ports `server_context_impl`'s `save_slot_checkpoints` (server-context.cpp:2804
+    /// @171527522): false if the appendix could not be written completely.
     fn saveSlotCheckpoints(self: *const Impl, filepath: []const u8, slot: *const Slot, n_written: *usize) !bool {
         _ = self;
         const func = "save_slot_checkpoints";
@@ -3587,8 +3578,8 @@ pub const Impl = struct {
         return true;
     }
 
-    /// Ports `server_context_impl`'s `load_slot_checkpoints` (server-context.cpp:2872
-    /// @b1b770d90).
+    /// Ports `server_context_impl`'s `load_slot_checkpoints` (server-context.cpp:2840
+    /// @171527522).
     ///
     /// Return: the number of bytes consumed, 0 if there is no usable appendix.
     fn loadSlotCheckpoints(self: *const Impl, filepath: []const u8, offset: usize, slot: *Slot) !usize {
@@ -3677,12 +3668,12 @@ pub const Impl = struct {
     // the live draft state follows the checkpoints: the full draft context and the speculative state
     // the llama state payload holds the target context only
 
-    /// Ports `SLOT_DRAFT_MAGIC` and `SLOT_DRAFT_VERSION` (server-context.cpp:2933, 2934 @b1b770d90).
+    /// Ports `SLOT_DRAFT_MAGIC` and `SLOT_DRAFT_VERSION` (server-context.cpp:2901, 2902 @171527522).
     const slot_draft_magic: u32 = 0x54464453; // "SDFT"
     const slot_draft_version: u32 = 1;
 
-    /// Ports `server_context_impl`'s `save_slot_draft` (server-context.cpp:2937
-    /// @b1b770d90): false if the draft state could not be written completely.
+    /// Ports `server_context_impl`'s `save_slot_draft` (server-context.cpp:2905
+    /// @171527522): false if the draft state could not be written completely.
     fn saveSlotDraft(self: *const Impl, filepath: []const u8, slot: *const Slot, n_written: *usize) !bool {
         const func = "save_slot_draft";
         n_written.* = 0;
@@ -3718,8 +3709,8 @@ pub const Impl = struct {
         return true;
     }
 
-    /// Ports `server_context_impl`'s `load_slot_draft` (server-context.cpp:2971
-    /// @b1b770d90): the draft starts empty unless the file holds a draft
+    /// Ports `server_context_impl`'s `load_slot_draft` (server-context.cpp:2939
+    /// @171527522): the draft starts empty unless the file holds a draft
     /// state that fits the draft context.
     ///
     /// Return: the number of bytes consumed, 0 if there is no usable draft state.
@@ -3769,8 +3760,8 @@ pub const Impl = struct {
         return n_read;
     }
 
-    /// Ports `server_context_impl`'s `process_single_task` (server-context.cpp:3013
-    /// @b1b770d90): false declines the task, offered again after the decode is
+    /// Ports `server_context_impl`'s `process_single_task` (server-context.cpp:2981
+    /// @171527522): false declines the task, offered again after the decode is
     /// done; otherwise the task is taken.
     fn processSingleTask(self: *Impl, task: *mod.task.Task, is_yielding: bool) !bool {
         const func = "process_single_task";
@@ -3803,7 +3794,15 @@ pub const Impl = struct {
 
                 const id_task = owned.id;
 
-                const slot_opt = try self.getAvailableSlot(&owned);
+                const plan = sel: {
+                    const infos = try self.getSlotInfos(std.heap.c_allocator);
+                    defer std.heap.c_allocator.free(infos);
+                    const lora = try self.getTaskLora(&owned);
+                    defer std.heap.c_allocator.free(lora);
+                    break :sel try self.slot_sched.select(infos, &owned, lora, self.prompt_cache);
+                };
+
+                const slot_opt: ?*Slot = if (plan.id_slot == -1) null else self.getSlotById(plan.id_slot);
 
                 //
                 // slot scheduling logic
@@ -3825,17 +3824,26 @@ pub const Impl = struct {
                     break :blk;
                 }
 
+                var child_slots: []*Slot = &.{};
+                defer std.heap.c_allocator.free(child_slots);
                 if (owned.isParent()) {
                     // try getting free slots for all child tasks
                     const n_child_tasks = owned.child_tasks.items.len;
-                    const child_slots = try self.getFreeSlots(std.heap.c_allocator, n_child_tasks, slot.id);
-                    defer std.heap.c_allocator.free(child_slots);
+                    child_slots = try self.getFreeSlots(std.heap.c_allocator, n_child_tasks, slot.id);
                     if (child_slots.len < n_child_tasks) {
                         mod.common.srv(.dbg, func, "not enough free slots for child tasks, n_free = %zu, n_children = %zu, defer task, id_task = %d\n", .{ child_slots.len, n_child_tasks, id_task });
                         moved = true;
                         try self.queue_tasks.deferTask(owned);
                         break :blk;
                     }
+                }
+
+                // the task is not deferred past this point
+                if (plan.update_cache and self.prompt_cache != null) {
+                    try self.updatePromptCache(slot, &owned);
+                }
+
+                if (owned.isParent()) {
                     moved = true;
                     if (!try self.launchSlotsWithParentTask(slot, child_slots, owned)) {
                         mod.common.srv(.err, func, "failed to launch slot with parent task, id_task = %d\n", .{id_task});
@@ -3849,23 +3857,7 @@ pub const Impl = struct {
                     }
                 }
 
-                if (self.params_base.cache_idle_slots) {
-                    for (self.slots) |*s| {
-                        if (!s.isProcessing()) {
-                            slt(.trc, func, s, "%s", .{@as([*:0]const u8, "saving idle slot to prompt cache\n")});
-
-                            if (try s.promptSave(self.prompt_cache.?)) {
-                                slt(.dbg, func, s, "%s", .{@as([*:0]const u8, "__TEST_TAG_CACHE_IDLE_SLOT__\n")});
-                                self.prompt_cache.?.update();
-                            }
-
-                            if (self.params_base.kv_unified) {
-                                // [TAG_IDLE_SLOT_CLEAR]
-                                s.promptClear();
-                            }
-                        }
-                    }
-                }
+                try self.cacheIdleSlots(-1);
             },
             .cancel => {
                 // release slot linked with the task id
@@ -3904,7 +3896,7 @@ pub const Impl = struct {
                 } else if (slot.rt) |rt| {
                     // a cancel acts now, everything else runs after what is already queued
                     if (owned.params.control_action == .response_cancel) {
-                        rt.cancel();
+                        try rt.cancel();
                     } else {
                         try rt.push(&owned);
                     }
@@ -4011,7 +4003,7 @@ pub const Impl = struct {
                 };
                 defer std.heap.c_allocator.free(packed_bytes);
 
-                ggmlAssert(packed_bytes.len % @sizeOf(llama.impl.llama_c.llama_token) == 0, 3254, "packed.size() % sizeof(llama_token) == 0");
+                ggmlAssert(packed_bytes.len % @sizeOf(llama.impl.llama_c.llama_token) == 0, 3217, "packed.size() % sizeof(llama_token) == 0");
                 const path_z = try std.heap.c_allocator.dupeSentinel(u8, filepath, 0);
                 defer std.heap.c_allocator.free(path_z);
                 const nwrite = llama.api.state.llama_state_seq_save_file(self.ctx_tgt, path_z.ptr, slot.id, @ptrCast(@alignCast(packed_bytes.ptr)), packed_bytes.len / @sizeOf(llama.impl.llama_c.llama_token));
@@ -4165,7 +4157,7 @@ pub const Impl = struct {
     }
 
     /// The `try` block of the `SLOT_RESTORE` arm of `process_single_task`
-    /// (server-context.cpp:3013 @b1b770d90).
+    /// (server-context.cpp:2981 @171527522).
     ///
     /// Return: the bytes read.
     fn restoreSlot(self: *Impl, slot: *Slot, filepath: []const u8) !usize {
@@ -4200,7 +4192,7 @@ pub const Impl = struct {
         return nread;
     }
 
-    /// The pass test of `iterate` (server-context.cpp:3427 @b1b770d90), a
+    /// The pass test of `iterate` (server-context.cpp:3390 @171527522), a
     /// member of `server_context_impl`, over every slot: two passes, the parent and plain
     /// slots first and the child slots second, so a parent is visited before
     /// its children. `for (0..2) |pass| for (self.slots) |*slot| if
@@ -4210,8 +4202,8 @@ pub const Impl = struct {
         return is_child == (pass == 1);
     }
 
-    /// Ports `iterate` and `iterate` (server-context.cpp:3427, 3445
-    /// @b1b770d90), the two overloads in server_context_impl: an exception
+    /// Ports `iterate` and `iterate` (server-context.cpp:3390, 3408
+    /// @171527522), the two overloads in server_context_impl: an exception
     /// from one slot's step is that slot's error.
     fn slotException(self: *Impl, slot: *Slot, e: anyerror) void {
         const msg = std.heap.c_allocator.dupe(u8, whatOf(e)) catch "std::bad_alloc";
@@ -4231,7 +4223,7 @@ pub const Impl = struct {
         };
     }
 
-    /// Ports `server_context_impl`'s `abort_all_slots` (server-context.cpp:3457 @b1b770d90).
+    /// Ports `server_context_impl`'s `abort_all_slots` (server-context.cpp:3420 @171527522).
     fn abortAllSlots(self: *Impl, reason: []const u8) !void {
         for (self.slots) |*slot| {
             if (slot.isProcessing()) {
@@ -4241,8 +4233,8 @@ pub const Impl = struct {
         }
     }
 
-    /// Ports `server_context_impl`'s `slot_audio_step` (server-context.cpp:3498
-    /// @b1b770d90): fill `slot.inp_embd` with the next rows of the audio
+    /// Ports `server_context_impl`'s `slot_audio_step` (server-context.cpp:3461
+    /// @171527522): fill `slot.inp_embd` with the next rows of the audio
     /// stream.
     ///
     /// Return: false if the slot has nothing to decode now.
@@ -4316,7 +4308,7 @@ pub const Impl = struct {
         return false;
     }
 
-    /// Ports `server_context_impl`'s `update_slots` (server-context.cpp:3558 @b1b770d90).
+    /// Ports `server_context_impl`'s `update_slots` (server-context.cpp:3521 @171527522).
     fn updateSlots(self: *Impl) !void {
         const func = "update_slots";
         // check if all slots are idle
@@ -4384,7 +4376,7 @@ pub const Impl = struct {
             try self.abortAllSlots(std.fmt.bufPrint(&buf, "process_realtime_slots() failed: {s}", .{msg}) catch &buf);
         };
 
-        ggmlAssert(self.batch.slot_batched != null or self.batch.size() == 0, 3627, "batch.slot_batched || batch.size() == 0");
+        ggmlAssert(self.batch.slot_batched != null or self.batch.size() == 0, 3590, "batch.slot_batched || batch.size() == 0");
 
         if (self.batch.slot_batched) |slot_batched| {
             // TODO @ngxson : alora handling is too messy, need to refactor it to be more clear and maintainable
@@ -4447,7 +4439,7 @@ pub const Impl = struct {
     }
 
     /// Ports `server_context_impl`'s `process_realtime_slots`
-    /// (server-context.cpp:3690 @b1b770d90): realtime conversations
+    /// (server-context.cpp:3653 @171527522): realtime conversations
     /// (SERVER_TASK_TYPE_REALTIME) drive their own decode loop, see
     /// `realtime.RealtimeSlot`.
     fn processRealtimeSlots(self: *Impl) !void {
@@ -4470,7 +4462,7 @@ pub const Impl = struct {
         slot.audio_wait = rt.isIdle();
     }
 
-    /// Ports `server_context_impl`'s `process_tts_slots` (server-context.cpp:3704 @b1b770d90).
+    /// Ports `server_context_impl`'s `process_tts_slots` (server-context.cpp:3667 @171527522).
     fn processTtsSlots(self: *Impl) !void {
         for (0..2) |pass| for (self.slots) |*slot| {
             if (!inPass(slot, pass)) continue;
@@ -4503,7 +4495,7 @@ pub const Impl = struct {
             return;
         }
 
-        const n_predict: i32 = if (slot.n_predict_max > 0) slot.n_predict_max else 512;
+        const n_predict: i32 = slot.tts.maxFrames(slot.n_predict_max);
         if (slot.tts.stop or slot.tts.n_decoded >= n_predict) {
             var sample_rate: i32 = 0;
             var data: [*c]const u8 = null;
@@ -4552,8 +4544,8 @@ pub const Impl = struct {
         }
     }
 
-    /// The context-shift step of `pre_decode` (server-context.cpp:3779
-    /// @b1b770d90), one slot.
+    /// The context-shift step of `pre_decode` (server-context.cpp:3742
+    /// @171527522), one slot.
     fn contextShift(self: *Impl, slot: *Slot) !void {
         if (slot.task) |*t| {
             if (t.type == .tts or t.type == .realtime) {
@@ -4573,7 +4565,7 @@ pub const Impl = struct {
             if (self.mctx != null) {
                 // we should never reach this because params_base.ctx_shift is automatically disabled if mmproj is loaded
                 // we don't support ctx_shift because an image chunk may contains multiple tokens
-                ggmlAbort(3799, "not supported by multimodal", .{});
+                ggmlAbort(3762, "not supported by multimodal", .{});
             }
 
             if (slot.taskRef().isParent() or slot.taskRef().isChild()) {
@@ -4605,7 +4597,7 @@ pub const Impl = struct {
             // add generated tokens to cache
             // ref: https://github.com/ggml-org/llama.cpp/pull/16818#discussion_r2473269481
             {
-                ggmlAssert(!slot.prompt.tokens.has_mtmd, 3831, "!slot.prompt.tokens.has_mtmd");
+                ggmlAssert(!slot.prompt.tokens.has_mtmd, 3794, "!slot.prompt.tokens.has_mtmd");
 
                 const new_tokens = try std.heap.c_allocator.dupe(llama.impl.llama_c.llama_token, slot.prompt.tokens.getTokens()); // copy
                 defer std.heap.c_allocator.free(new_tokens);
@@ -4626,8 +4618,8 @@ pub const Impl = struct {
         }
     }
 
-    /// The drafting step of `pre_decode` (server-context.cpp:3779
-    /// @b1b770d90), one slot: whether it generates in this batch, and
+    /// The drafting step of `pre_decode` (server-context.cpp:3742
+    /// @171527522), one slot: whether it generates in this batch, and
     /// whether it drafts first.
     fn selectGenerating(self: *Impl, slot: *Slot, generating: *std.ArrayList(*Slot), drafting: *std.ArrayList(*Slot)) !void {
         if (slot.state != .generating or slot.taskRef().type == .tts or slot.taskRef().type == .realtime) {
@@ -4656,7 +4648,7 @@ pub const Impl = struct {
             const n_draft_max = slot.getNDraftMax();
 
             if (n_draft_max > 0) {
-                ggmlAssert(slot.canSpeculate(), 3885, "slot.can_speculate()");
+                ggmlAssert(slot.canSpeculate(), 3848, "slot.can_speculate()");
 
                 // stale candidates: a replay never reads them, a new draft refills them
                 clearDraftQ(&slot.spec_draft_q);
@@ -4664,10 +4656,10 @@ pub const Impl = struct {
                 if (slot.spec_draft.items.len != 0) {
                     // we have a previous (partial) draft to reuse
                     if (use_ckpt_tgt) {
-                        ggmlAssert(!slot.spec_ckpt.empty(), 3893, "!slot.spec_ckpt.empty()");
+                        ggmlAssert(!slot.spec_ckpt.empty(), 3856, "!slot.spec_ckpt.empty()");
                     }
                 } else {
-                    ggmlAssert(slot.spec_i_batch.items.len == 0, 3896, "slot.spec_i_batch.empty()");
+                    ggmlAssert(slot.spec_i_batch.items.len == 0, 3859, "slot.spec_i_batch.empty()");
 
                     slot.spec_ckpt.updatePos(
                         slot.prompt.nTokens(),
@@ -4702,8 +4694,8 @@ pub const Impl = struct {
         }
     }
 
-    /// The checkpoint step of `pre_decode` (server-context.cpp:3779
-    /// @b1b770d90), one drafting slot.
+    /// The checkpoint step of `pre_decode` (server-context.cpp:3742
+    /// @171527522), one drafting slot.
     fn draftCheckpoint(self: *Impl, slot: *Slot) !void {
         const draft = &slot.spec_draft;
         const ckpt = &slot.spec_ckpt;
@@ -4715,11 +4707,11 @@ pub const Impl = struct {
 
         if (self.ctx_dft != null) {
             if (use_ckpt_dft_full) {
-                ggmlAssert(ckpt.loadDft(self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 3948, "ckpt.load_dft(ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
+                ggmlAssert(ckpt.loadDft(self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 3911, "ckpt.load_dft(ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
             }
 
             if (!llama.api.context.llama_memory_seq_rm(llama.api.context.llama_get_memory(self.ctx_dft), slot.id, ckpt.pos_max + 1, -1)) {
-                ggmlAbort(3952, "failed to remove sequence %d\n", .{slot.id});
+                ggmlAbort(3915, "failed to remove sequence %d\n", .{slot.id});
             }
         }
 
@@ -4748,8 +4740,8 @@ pub const Impl = struct {
         tools_common.speculative.draft(self.spec);
     }
 
-    /// Ports `server_context_impl`'s `pre_decode` (server-context.cpp:3779
-    /// @b1b770d90): context shifts, drafts, and the batch -- the sampled and
+    /// Ports `server_context_impl`'s `pre_decode` (server-context.cpp:3742
+    /// @171527522): context shifts, drafts, and the batch -- the sampled and
     /// drafted tokens, then pending prompts up to `n_batch`.
     fn preDecode(self: *Impl) !void {
         // apply context-shift if needed
@@ -4814,7 +4806,7 @@ pub const Impl = struct {
         }
     };
 
-    /// The prompt step of `pre_decode` (server-context.cpp:3779 @b1b770d90),
+    /// The prompt step of `pre_decode` (server-context.cpp:3742 @171527522),
     /// one slot: a new prompt's cache reuse and checkpoint restore, then its
     /// next tokens into the batch.
     fn batchPrompt(self: *Impl, slot: *Slot, n_batch: i32, n_ubatch: i32, add_ok: *bool) !void {
@@ -4963,14 +4955,14 @@ pub const Impl = struct {
 
                         // reuse chunks from the cached prompt by shifting their KV cache in the new position
                         if (can_cache_reuse and n_cache_reuse > 0) {
-                            ggmlAssert(!slot.prompt.tokens.has_mtmd, 4154, "!slot.prompt.tokens.has_mtmd");
+                            ggmlAssert(!slot.prompt.tokens.has_mtmd, 4117, "!slot.prompt.tokens.has_mtmd");
 
                             var head_c: usize = @intCast(n_past); // cache
                             var head_p: usize = @intCast(n_past); // current prompt
 
                             if (self.mctx != null) {
                                 // we should never reach this
-                                ggmlAbort(4161, "not supported by multimodal", .{});
+                                ggmlAbort(4124, "not supported by multimodal", .{});
                             }
 
                             slt(.dbg, func, slot, "trying to reuse chunks with size > %d, n_past = %d\n", .{ n_cache_reuse, n_past });
@@ -5021,18 +5013,11 @@ pub const Impl = struct {
                     // ref: https://github.com/ggml-org/llama.cpp/pull/24110
                     const has_new_tokens = (n_past < slot.taskRef().nTokens());
 
-                    // the first evaluated token attends to the positions > pos_eval - n_swa, so a SWA state
-                    // starting at pos_eval - n_swa + 1 is enough, while a state without SWA must end before pos_eval
-                    const pos_eval: llama.impl.llama_c.llama_pos = pos_next - @as(i32, if (has_new_tokens) 0 else 1);
-
-                    // a state or a checkpoint is useful when its pos_min is below this threshold
-                    const pos_min_thold: i32 = @max(0, if (self.n_swa > 0) pos_eval - self.n_swa + 2 else pos_eval);
-
                     if (n_past > 0 and n_past <= slot.prompt.nTokens()) {
                         const pos_min = llama.api.context.llama_memory_seq_pos_min(llama.api.context.llama_get_memory(self.ctx_tgt), slot.id);
                         if (pos_min == -1) {
                             slt(.err, func, slot, "n_past = %d, slot.prompt.tokens.size() = %d, seq_id = %d, pos_min = %d\n", .{ n_past, @as(c_int, @intCast(slot.prompt.tokens.size())), slot.id, pos_min });
-                            ggmlAbort(4225, "pos_min == -1, but n_past > 0 - should not happen: https://github.com/ggml-org/llama.cpp/pull/13833#discussion_r2116181237", .{});
+                            ggmlAbort(4181, "pos_min == -1, but n_past > 0 - should not happen: https://github.com/ggml-org/llama.cpp/pull/13833#discussion_r2116181237", .{});
                         }
 
                         // when the prompt prefix does not match, print the tokens around the mismatch
@@ -5041,61 +5026,35 @@ pub const Impl = struct {
                             try self.printPrefixMismatch(slot, n_past);
                         }
 
-                        if (pos_min >= pos_min_thold) {
-                            // search for a context checkpoint
-                            var found: ?*mod.task.PromptCheckpoint = null;
+                        var reuse = slot.prompt.getReuse(n_past, has_new_tokens, self.n_swa_reuse, pos_min);
+
+                        if (reuse.ckpt) |cur| {
+                            // restore the context checkpoint
+                            if (!cur.loadTgt(self.ctx_tgt, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) or
+                                !cur.loadDft(self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY))
                             {
-                                var k = slot.prompt.checkpoints.items.len;
-                                while (k > 0) : (k -= 1) {
-                                    const cur = &slot.prompt.checkpoints.items[k - 1].ck;
-                                    // guarantee that a checkpoint will result in at least one token being processed [TAG_PROMPT_LOGITS]
-                                    slt(.trc, func, slot, "checking checkpoint with [%d, %d] against %d...\n", .{ cur.pos_min, cur.pos_max, pos_min_thold });
-                                    // workaround for [TAG_CHECKPOINTS_FIX_POS_MIN]
-                                    if (cur.pos_max > pos_next) {
-                                        continue;
-                                    }
-                                    if (cur.pos_min < pos_min_thold or cur.pos_min == 0) {
-                                        found = cur;
-                                        break;
-                                    }
+                                if (cur.id_task != -1) {
+                                    ggmlAbort(4236, "failed to restore context checkpoint\n", .{});
                                 }
-                            }
-
-                            var do_reset = found == null;
-
-                            if (!do_reset) {
-                                const it = found.?;
-                                // restore the context checkpoint
-                                if (!it.loadTgt(self.ctx_tgt, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) or
-                                    !it.loadDft(self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY))
-                                {
-                                    if (it.id_task != -1) {
-                                        ggmlAbort(4297, "failed to restore context checkpoint\n", .{});
-                                    }
-                                    // restored from a slot file, not guaranteed to load - fall back to full prompt re-processing
-                                    slt(.wrn, func, slot, "%s", .{@as([*:0]const u8, "failed to load context checkpoint restored from a slot file\n")});
-                                    do_reset = true;
-                                }
-                            }
-
-                            if (!do_reset) {
-                                const it = found.?;
+                                // restored from a slot file, not guaranteed to load - fall back to full prompt re-processing
+                                slt(.wrn, func, slot, "%s", .{@as([*:0]const u8, "failed to load context checkpoint restored from a slot file\n")});
+                                reuse = .{};
+                            } else {
                                 // restore the draft's speculative state
-                                tools_common.speculative.setState(self.spec, slot.id, it.data_spec);
+                                tools_common.speculative.setState(self.spec, slot.id, cur.data_spec);
 
-                                pos_next = @min(pos_next, @max(it.pos_min + 1, it.pos_max));
-                                n_past = @intCast(@min(slot.prompt.tokens.sizeUpToPos(pos_next), @as(usize, @intCast(it.n_tokens))));
                                 slt(.trc, func, slot, "restored context checkpoint (pos_min = %d, pos_max = %d, n_tokens = %lld, n_past = %d, size = %.3f MiB)\n", .{
-                                    it.pos_min, it.pos_max, @as(c_longlong, it.n_tokens), n_past, @as(f64, @as(f32, @floatFromInt(it.size())) / 1024 / 1024),
+                                    cur.pos_min, cur.pos_max, @as(c_longlong, cur.n_tokens), reuse.n_past, @as(f64, @as(f32, @floatFromInt(cur.size())) / 1024 / 1024),
                                 });
                             }
-
-                            if (do_reset) {
-                                slt(.trc, func, slot, "forcing full prompt re-processing due to lack of cache data (likely due to SWA or hybrid/recurrent memory, see %s)\n", .{@as([*:0]const u8, "https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055")});
-                                pos_next = 0;
-                                n_past = 0;
-                            }
                         }
+
+                        if (reuse.n_past == 0 and reuse.ckpt == null) {
+                            slt(.trc, func, slot, "forcing full prompt re-processing due to lack of cache data (likely due to SWA or hybrid/recurrent memory, see %s)\n", .{@as([*:0]const u8, "https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055")});
+                        }
+
+                        pos_next = reuse.pos_next;
+                        n_past = reuse.n_past;
                     }
 
                     {
@@ -5144,7 +5103,9 @@ pub const Impl = struct {
 
             if (!slot.canSplit()) {
                 // cannot fit the prompt in the current batch - will try next iter
-                if (batch.size() + slot.taskRef().nTokens() > n_batch) {
+                // with non-causal attention the whole batch must fit in one ubatch, see llama_decode
+                const n_batch_max: i32 = if (llama.api.context.llama_get_causal_attn(self.ctx_tgt)) n_batch else @min(n_batch, n_ubatch);
+                if (batch.size() + slot.taskRef().nTokens() > n_batch_max) {
                     return;
                 }
             }
@@ -5187,7 +5148,7 @@ pub const Impl = struct {
                 slt(.dbg, func, slot, "processing pre-alora tokens without the adapter (n_tokens = %d, alora_invocation_start = %d)\n", .{ slot.prompt.nTokens(), slot.alora_invocation_start });
                 const enabled_loras = try mod.common.loraGetEnabledIds(std.heap.c_allocator, slot.lora);
                 defer std.heap.c_allocator.free(enabled_loras);
-                ggmlAssert(enabled_loras.len == 1, 4409, "enabled_loras.size() == 1");
+                ggmlAssert(enabled_loras.len == 1, 4344, "enabled_loras.size() == 1");
                 alora_scale.* = slot.lora[enabled_loras[0]].scale;
                 slot.lora[enabled_loras[0]].scale = 0.0;
                 alora_disabled_id.* = enabled_loras[0];
@@ -5293,6 +5254,9 @@ pub const Impl = struct {
                 if (slot.taskRef().decision.order.items.len != 0) {
                     batch.setDecisionOrder(batch.size() - 1, slot.taskRef().decision.order.items[@intCast(slot.prompt.nTokens())]);
                 }
+                if (slot.taskRef().decision.group.items.len != 0) {
+                    batch.setDecisionGroup(batch.size() - 1, slot.taskRef().decision.group.items[@intCast(slot.prompt.nTokens())]);
+                }
                 try slot.prompt.tokens.pushBackToken(cur_tok);
 
                 // break at the last user message, or at user messages at least min step past the last checkpoint
@@ -5342,10 +5306,15 @@ pub const Impl = struct {
             if (slot.prompt.nTokens() == slot.taskRef().nTokens()) {
                 slot.state = .done_prompt;
 
-                ggmlAssert(batch.size() > 0, 4572, "batch.size() > 0");
+                ggmlAssert(batch.size() > 0, 4510, "batch.size() > 0");
 
                 // extract the logits only for the last token
                 batch.setOutput(batch.size() - 1, true);
+
+                // and at the answer of each packed question
+                for (slot.taskRef().decision.label_pos.items) |pos| {
+                    batch.setOutput(batch.size() - slot.taskRef().nTokens() + pos, true);
+                }
 
                 slot.stats.n_gen = 0;
                 slot.i_batch = batch.size() - 1;
@@ -5392,8 +5361,8 @@ pub const Impl = struct {
         }
     }
 
-    /// The `slots_debug` block of `pre_decode` (server-context.cpp:3779
-    /// @b1b770d90): the tokens around a prefix mismatch.
+    /// The `slots_debug` block of `pre_decode` (server-context.cpp:3742
+    /// @171527522): the tokens around a prefix mismatch.
     fn printPrefixMismatch(self: *Impl, slot: *Slot, n_past: i32) !void {
         const func = "operator()";
         var tmp = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -5461,8 +5430,8 @@ pub const Impl = struct {
         }
     };
 
-    /// Ports `server_context_impl`'s `use_mixed_batch` (server-context.cpp:4624
-    /// @b1b770d90): the mtmd chunks go in the batch as embeddings beside the
+    /// Ports `server_context_impl`'s `use_mixed_batch` (server-context.cpp:4567
+    /// @171527522): the mtmd chunks go in the batch as embeddings beside the
     /// text tokens. See https://github.com/ggml-org/llama.cpp/pull/29969
     fn useMixedBatch(self: *const Impl) bool {
         return llama.api.context.llama_get_memory(self.ctx_tgt) == null or !llama.api.context.llama_get_causal_attn(self.ctx_tgt);
@@ -5478,8 +5447,8 @@ pub const Impl = struct {
         }
     };
 
-    /// Ports `server_context_impl`'s `add_prompt_mixed` (server-context.cpp:4631
-    /// @b1b770d90): the rest of the prompt into the batch, the mtmd chunks as
+    /// Ports `server_context_impl`'s `add_prompt_mixed` (server-context.cpp:4574
+    /// @171527522): the rest of the prompt into the batch, the mtmd chunks as
     /// embeddings next to the text tokens; the caller makes sure that it fits.
     ///
     /// Return: false on error, the slot is then released.
@@ -5494,9 +5463,12 @@ pub const Impl = struct {
 
             if (cur_tok != mod.common.token_null) {
                 const add_ok = try self.batch.add(slot.id, cur_tok, slot.prompt.tokens.posNext(-1), slot.needEmbd(), true);
-                ggmlAssert(add_ok, 4645, "add_ok");
+                ggmlAssert(add_ok, 4588, "add_ok");
                 if (slot.taskRef().decision.order.items.len != 0) {
                     self.batch.setDecisionOrder(self.batch.size() - 1, slot.taskRef().decision.order.items[cur_token_idx]);
+                }
+                if (slot.taskRef().decision.group.items.len != 0) {
+                    self.batch.setDecisionGroup(self.batch.size() - 1, slot.taskRef().decision.group.items[cur_token_idx]);
                 }
                 try slot.prompt.tokens.pushBackToken(cur_tok);
                 continue;
@@ -5527,8 +5499,8 @@ pub const Impl = struct {
         return true;
     }
 
-    /// Ports `server_context_impl`'s `decode` (server-context.cpp:4682
-    /// @b1b770d90): true on success, false to retry with a smaller batch;
+    /// Ports `server_context_impl`'s `decode` (server-context.cpp:4628
+    /// @171527522): true on success, false to retry with a smaller batch;
     /// an error is fatal.
     fn decode(self: *Impl, n_batch: *i32, off: i32) !bool {
         const func = "decode";
@@ -5541,7 +5513,7 @@ pub const Impl = struct {
 
             self.n_empty_consecutive += 1;
             if (self.n_empty_consecutive > 3) {
-                ggmlAbort(4691, "fatal error - please provide logs and repro in %s\n", .{@as([*:0]const u8, "https://github.com/ggml-org/llama.cpp/pull/20277")});
+                ggmlAbort(4637, "fatal error - please provide logs and repro in %s\n", .{@as([*:0]const u8, "https://github.com/ggml-org/llama.cpp/pull/20277")});
             }
 
             return true; // nothing to decode
@@ -5651,9 +5623,9 @@ pub const Impl = struct {
                     if (child.state == .wait_other and slot.taskRef().id == child.taskRef().id_parent) {
                         slt(.trc, func, slot, " - copying state to child %d\n", .{child.id});
 
-                        ggmlAssert(child.state == .wait_other, 4808, "child->state == SLOT_STATE_WAIT_OTHER");
+                        ggmlAssert(child.state == .wait_other, 4754, "child->state == SLOT_STATE_WAIT_OTHER");
                         // children with their own prompt are started at the end of the shared prefix
-                        ggmlAssert(slot.taskRef().n_tokens_shared == 0, 4810, "slot.task->n_tokens_shared == 0");
+                        ggmlAssert(slot.taskRef().n_tokens_shared == 0, 4756, "slot.task->n_tokens_shared == 0");
 
                         try slot.copyStateTo(child);
                         child.state = .done_prompt;
@@ -5665,7 +5637,7 @@ pub const Impl = struct {
         return true;
     }
 
-    /// The `accept_special_token` lambda of `post_decode` (server-context.cpp:4821 @b1b770d90).
+    /// The `accept_special_token` lambda of `post_decode` (server-context.cpp:4767 @171527522).
     fn acceptSpecialToken(self: *const Impl, slot: *const Slot, token: llama.impl.llama_c.llama_token) bool {
         if (self.params_base.special) return true;
         for (slot.taskRef().params.sampling.preserved_tokens.items) |t| {
@@ -5674,8 +5646,8 @@ pub const Impl = struct {
         return false;
     }
 
-    /// The sampling step of `post_decode` (server-context.cpp:4821
-    /// @b1b770d90), one slot.
+    /// The sampling step of `post_decode` (server-context.cpp:4767
+    /// @171527522), one slot.
     fn sampleSlot(self: *Impl, slot: *Slot, off: i32, n_batch_tokens: i32, a: std.mem.Allocator) !void {
         const batch_view = &self.batch.view;
         // optionally send prompt processing progress
@@ -5714,7 +5686,7 @@ pub const Impl = struct {
                 return;
             }
 
-            ggmlAssert(slot.taskRef().needSampling(), 4878, "slot.task->need_sampling()");
+            ggmlAssert(slot.taskRef().needSampling(), 4824, "slot.task->need_sampling()");
 
             // prompt evaluated for next-token prediction
             slot.state = .generating;
@@ -5774,8 +5746,8 @@ pub const Impl = struct {
         slot.printTimingsTg();
     }
 
-    /// The speculative step of `post_decode` (server-context.cpp:4821
-    /// @b1b770d90), one slot: the main model samples and accepts. A
+    /// The speculative step of `post_decode` (server-context.cpp:4767
+    /// @171527522), one slot: the main model samples and accepts. A
     /// recurrent target restores its checkpoint when the draft is longer
     /// than its snapshots cover, however much of it was accepted.
     fn acceptDraft(self: *Impl, slot: *Slot, a: std.mem.Allocator) !void {
@@ -5789,7 +5761,7 @@ pub const Impl = struct {
         // save the original draft size
         const n_draft = slot.spec_draft.items.len;
 
-        ggmlAssert(n_draft > 0, 4951, "n_draft > 0");
+        ggmlAssert(n_draft > 0, 4897, "n_draft > 0");
 
         // batch indices of the draft tokens, used to get the token probabilities below
         var spec_i_batch = slot.spec_i_batch;
@@ -5801,8 +5773,8 @@ pub const Impl = struct {
             const smpl_save = slot.smpl.?.clone();
             defer smpl_save.destroy();
 
-            ggmlAssert(spec_i_batch.items.len == n_draft + 1, 4960, "spec_i_batch.size() == n_draft + 1");
-            ggmlAssert(slot.spec_draft_q.items.len == 0 or (slot.spec_draft_q.items.len == slot.spec_draft.items.len), 4961, "slot.spec_draft_q.empty() || (slot.spec_draft_q.size() == slot.spec_draft.size())");
+            ggmlAssert(spec_i_batch.items.len == n_draft + 1, 4906, "spec_i_batch.size() == n_draft + 1");
+            ggmlAssert(slot.spec_draft_q.items.len == 0 or (slot.spec_draft_q.items.len == slot.spec_draft.items.len), 4907, "slot.spec_draft_q.empty() || (slot.spec_draft_q.size() == slot.spec_draft.size())");
             const synth_probs = tools_common.speculative.getSynthProbs(self.spec);
 
             // drafters that fill no distribution fall back here
@@ -5822,7 +5794,7 @@ pub const Impl = struct {
                 accepted = try slot.smpl.?.sampleAndAcceptNIdxs(a, slot.ctx_tgt, spec_i_batch.items, slot.spec_draft.items, false);
             }
 
-            ggmlAssert(accepted.len >= 1, 4981, "accepted.size() >= 1");
+            ggmlAssert(accepted.len >= 1, 4927, "accepted.size() >= 1");
 
             const n_rollback: u32 = @intCast(slot.spec_draft.items.len + 1 - accepted.len);
 
@@ -5846,10 +5818,10 @@ pub const Impl = struct {
 
                     slt(.dbg, func, slot, "restoring speculative checkpoint (pos_min = %d, pos_max = %d, size = %zu)\n", .{ ckpt.pos_min, ckpt.pos_max, ckpt.size() });
 
-                    ggmlAssert(ckpt.loadTgt(slot.ctx_tgt, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 5005, "ckpt.load_tgt(slot.ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
+                    ggmlAssert(ckpt.loadTgt(slot.ctx_tgt, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 4951, "ckpt.load_tgt(slot.ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
 
                     if (slot.ctx_dft != null) {
-                        ggmlAssert(ckpt.loadDft(slot.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 5008, "ckpt.load_dft(slot.ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
+                        ggmlAssert(ckpt.loadDft(slot.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 4954, "ckpt.load_dft(slot.ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
                     }
 
                     slot.mem.seqRm(slot.id, ckpt.pos_max + 1, -1);
@@ -5935,7 +5907,7 @@ pub const Impl = struct {
         slt(.dbg, func, slot, "accepted %d/%d draft tokens, new n_tokens = %d\n", .{ @as(c_int, @intCast(n_accepted)), @as(c_int, @intCast(n_draft)), slot.prompt.nTokens() });
     }
 
-    /// Ports `server_context_impl`'s `post_decode` (server-context.cpp:4821 @b1b770d90).
+    /// Ports `server_context_impl`'s `post_decode` (server-context.cpp:4767 @171527522).
     fn postDecode(self: *Impl, n_batch_tokens: i32, off: i32) !void {
         var tmp = std.heap.ArenaAllocator.init(std.heap.c_allocator);
         defer tmp.deinit();
@@ -5965,8 +5937,8 @@ pub const Impl = struct {
         };
     }
 
-    /// Ports `server_context_impl`'s `n_ctx_slot` (server-context.cpp:5090
-    /// @b1b770d90): context size of a single slot, capped by
+    /// Ports `server_context_impl`'s `n_ctx_slot` (server-context.cpp:5036
+    /// @171527522): context size of a single slot, capped by
     /// --kv-unified-per-slot and by the training context of the model.
     pub fn nCtxSlot(self: *const Impl) c_int {
         var res: c_int = @intCast(llama.api.context.llama_n_ctx_seq(self.ctx_tgt));
@@ -5982,15 +5954,15 @@ pub const Impl = struct {
     // metrics helpers
     //
 
-    /// Ports `server_context_impl`'s `metrics_pre_decode` (server-context.cpp:5109
-    /// @b1b770d90): call before submitting a decode, so that the queued
+    /// Ports `server_context_impl`'s `metrics_pre_decode` (server-context.cpp:5055
+    /// @171527522): call before submitting a decode, so that the queued
     /// prompt stats can be timed.
     fn metricsPreDecode(self: *Impl) void {
         self.t_decode_start = llama.impl.llama_c.ggml_time_us();
     }
 
-    /// Ports `server_context_impl`'s `metrics_queue_prompt` (server-context.cpp:5114
-    /// @b1b770d90): the batch is submitted, but its compute may not be done yet.
+    /// Ports `server_context_impl`'s `metrics_queue_prompt` (server-context.cpp:5060
+    /// @171527522): the batch is submitted, but its compute may not be done yet.
     fn metricsQueuePrompt(self: *Impl, n_tokens: u64) void {
         if (n_tokens == 0) {
             return;
@@ -6001,8 +5973,8 @@ pub const Impl = struct {
         self.n_prompt_queued += n_tokens;
     }
 
-    /// Ports `server_context_impl`'s `metrics_flush_prompt` (server-context.cpp:5125
-    /// @b1b770d90): call only after the context is synchronized, otherwise
+    /// Ports `server_context_impl`'s `metrics_flush_prompt` (server-context.cpp:5071
+    /// @171527522): call only after the context is synchronized, otherwise
     /// the time is meaningless.
     fn metricsFlushPrompt(self: *Impl) void {
         if (self.n_prompt_queued == 0) {
@@ -6012,8 +5984,8 @@ pub const Impl = struct {
         self.n_prompt_queued = 0;
     }
 
-    /// Ports `server_context_impl`'s `metrics_post_decode` (server-context.cpp:5134
-    /// @b1b770d90): `has_output` is computed by the caller, which also
+    /// Ports `server_context_impl`'s `metrics_post_decode` (server-context.cpp:5080
+    /// @171527522): `has_output` is computed by the caller, which also
     /// already synchronized the context if it is set.
     fn metricsPostDecode(self: *Impl, off: i32, n_tokens: i32, has_output: bool) void {
         self.metrics.n_decode += 1;
@@ -6065,8 +6037,8 @@ pub const Impl = struct {
         }
     }
 
-    /// Ports `server_context_impl`'s `metrics_flush_idle` (server-context.cpp:5183
-    /// @b1b770d90): flush any queued prompt metrics if all slots are now idle.
+    /// Ports `server_context_impl`'s `metrics_flush_idle` (server-context.cpp:5129
+    /// @171527522): flush any queued prompt metrics if all slots are now idle.
     fn metricsFlushIdle(self: *Impl) void {
         if (self.n_prompt_queued == 0) {
             return;
@@ -6076,7 +6048,7 @@ pub const Impl = struct {
         self.metricsFlushPrompt();
     }
 
-    /// Ports `server_context_impl`'s `metrics_on_prediction` (server-context.cpp:5192 @b1b770d90).
+    /// Ports `server_context_impl`'s `metrics_on_prediction` (server-context.cpp:5138 @171527522).
     fn metricsOnPrediction(self: *Impl, slot: *const Slot) !void {
         const t_us: u64 = @bitCast(slot.stats.tGenUs());
         const n = slot.stats.n_gen;
@@ -6102,19 +6074,19 @@ pub const Impl = struct {
 };
 
 /// The function-local `static const int checkpoint_offsets[]` of
-/// `pre_decode` (server-context.cpp:3779 @b1b770d90): set from the first
+/// `pre_decode` (server-context.cpp:3742 @171527522): set from the first
 /// call's `n_ubatch`.
 var checkpoint_offsets: ?[2]i32 = null;
 
 // -----------------------------------------------------------------------------
 // server_context
 
-/// Ports `server_context` (server-context.h:64 @b1b770d90): the public face
+/// Ports `server_context` (server-context.h:65 @171527522): the public face
 /// of `Impl`.
 pub const ServerContext = struct {
     impl: *Impl,
 
-    /// Ports the constructor of `server_context` (server-context.cpp:5220 @b1b770d90).
+    /// Ports the constructor of `server_context` (server-context.cpp:5166 @171527522).
     pub fn init() !ServerContext {
         const impl = try std.heap.c_allocator.create(Impl);
         errdefer std.heap.c_allocator.destroy(impl);
@@ -6127,41 +6099,51 @@ pub const ServerContext = struct {
         std.heap.c_allocator.destroy(self.impl);
     }
 
-    /// Ports `server_context`'s `load_model` (server-context.cpp:5223
-    /// @b1b770d90): load the model and initialize llama_context.
+    /// Ports `server_context`'s `load_model` (server-context.cpp:5169
+    /// @171527522): load the model and initialize llama_context.
     ///
     /// Return: true on success.
     pub fn loadModel(self: *ServerContext, params: *tools_common.params.Params) !bool {
         return self.impl.loadModel(params);
     }
 
-    /// Ports `server_context`'s `start_loop` (server-context.cpp:5227
-    /// @b1b770d90): blocks the main thread until termination.
+    /// Ports `server_context`'s `start_loop` (server-context.cpp:5173
+    /// @171527522): blocks the main thread until termination.
     pub fn startLoop(self: *ServerContext) !void {
         const params = &self.impl.params_base;
         try self.impl.queue_tasks.startLoop(@as(i64, params.sleep_idle_seconds) * 1000);
     }
 
-    /// Ports `server_context`'s `terminate` (server-context.cpp:5232
-    /// @b1b770d90): unblocks `startLoop`.
+    /// Ports `server_context`'s `terminate` (server-context.cpp:5178
+    /// @171527522): unblocks `startLoop`.
     pub fn terminate(self: *ServerContext) void {
         self.impl.queue_tasks.terminate();
     }
 
-    /// Ports `server_context`'s `get_llama_context` (server-context.cpp:5236
-    /// @b1b770d90): null while sleeping.
+    /// Ports `server_context`'s `get_llama_context` (server-context.cpp:5182
+    /// @171527522): null while sleeping.
     pub fn getLlamaContext(self: *const ServerContext) ?*llama.impl.llama_c.llama_context {
         return self.impl.ctx_tgt;
     }
 
-    /// Ports `server_context`'s `set_state_callback` (server-context.cpp:5331
-    /// @b1b770d90): set before `loadModel`.
+    /// Ports `server_context`'s `set_state_callback` (server-context.cpp:5277
+    /// @171527522): set before `loadModel`.
     pub fn setStateCallback(self: *ServerContext, callback: StateCallback) void {
         self.impl.callback_state = callback;
     }
 
-    /// Ports `server_context`'s `get_meta` (server-context.cpp:5244
-    /// @b1b770d90): read-only metadata, after `loadModel`.
+    /// Ports `server_context`'s `set_video_decoder` (server-context.cpp:5281
+    /// @171527522): decode video with a custom decoder instead of ffmpeg;
+    /// set before `loadModel`.
+    ///
+    /// Parameters:
+    /// - `decoder`: borrowed; must outlive the server.
+    pub fn setVideoDecoder(self: *ServerContext, decoder: @FieldType(mtmd.helper.VideoInitParams, "decoder")) void {
+        self.impl.init_opt.video_params.decoder = decoder;
+    }
+
+    /// Ports `server_context`'s `get_meta` (server-context.cpp:5190
+    /// @171527522): read-only metadata, after `loadModel`.
     ///
     /// Return: strings owned by `a`, or by the context for its lifetime.
     pub fn getMeta(self: *const ServerContext, a: std.mem.Allocator) !Meta {

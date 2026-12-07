@@ -19,8 +19,12 @@
 //! (`testing/harness/peg_rec.h`, `ref_peg_upstream`) together with the inputs they
 //! parse; random descriptions over every builder call; chat grammars in the
 //! shapes upstream's templates take, over random tools; and Gemma 4- and
-//! MiniMax-M3-shaped grammars for their mappers. The inputs: the recorded ones, strings derived from
-//! the grammar itself, and both mutated.
+//! MiniMax-M3-shaped grammars for their mappers. A description may open
+//! with the builder's special tokens (`TOKENS`): upstream's tests build
+//! some, a quarter of the random ones and the Gemma 4 ones have one. The
+//! inputs: the recorded ones, strings derived from the grammar itself, and
+//! both mutated; under special tokens each again with its tokens
+//! (`MODE_TOKENS`), what the token parsers and token delimiters match.
 //!
 //! The reference runs in forked children, a batch at a time: a
 //! left-recursive grammar recurses until the stack runs out, upstream and
@@ -110,8 +114,8 @@ const Op = enum(u8) {
     atomic,
     tag,
     gbnf,
-    ac,
-    ac_one,
+    through,
+    through_one,
     op_plus,
     op_shl,
     op_or,
@@ -146,9 +150,17 @@ const Op = enum(u8) {
     std_json_tools,
     std_constructed_tools,
     py_style_tools,
+    through_lit,
+    until_p,
+    trigger_rule_sr,
+    token,
+    token_set,
     set_root,
     _,
 };
+/// not a call: the builder's special tokens, first in a description built
+/// with some (`PEG_TOKENS`)
+const TOKENS: u8 = 0xFD;
 const BODY_END: u8 = 0xFE;
 const NO_SLOT: u32 = 0xFFFFFFFF;
 
@@ -157,6 +169,8 @@ const MODE_LENIENT: u8 = 2;
 const MODE_PREFIXES: u8 = 4;
 const MODE_DEBUG: u8 = 8;
 const MODE_TAGGED: u8 = 16;
+/// the input carries its tokens, one per byte, parsed with them
+const MODE_TOKENS: u8 = 32;
 
 /// A description being written: every call, its slot the call's ordinal.
 const Desc = struct {
@@ -272,7 +286,47 @@ const Desc = struct {
         _ = self.op(.set_root);
         self.u32_(a);
     }
+    /// The special tokens the builder is made with: first, before any call.
+    fn tokens(self: *Desc, table: []const TokenEntry) void {
+        self.byte(TOKENS);
+        self.u32_(@intCast(table.len));
+        for (table) |t| {
+            self.str(t.text);
+            self.i32_(t.id);
+        }
+        self.u32_(@intCast(table.len));
+        for (table) |t| {
+            self.i32_(t.id);
+            self.str(t.text);
+            self.i32_(8); // LLAMA_TOKEN_ATTR_CONTROL
+        }
+    }
+    fn token(self: *Desc, piece: []const u8) u32 {
+        return self.strOp(.token, piece);
+    }
+    fn untilP(self: *Desc, delimiter: u32) u32 {
+        return self.un(.until_p, delimiter);
+    }
+    fn throughOne(self: *Desc, content: u32, delimiter: u32) u32 {
+        return self.bin(.through_one, content, delimiter);
+    }
+    fn triggerRuleSr(self: *Desc, name: []const u8, start: u32, rest: u32) u32 {
+        const w = self.op(.trigger_rule_sr);
+        self.str(name);
+        self.u32_(start);
+        self.u32_(rest);
+        return w;
+    }
 };
+
+const TokenEntry = struct { text: []const u8, id: i32 };
+
+/// The special tokens random descriptions are sometimes built with.
+const random_tokens = [_]TokenEntry{ .{ .text = "<a>", .id = 1 }, .{ .text = "<b>", .id = 2 }, .{ .text = "<|tool|>", .id = 3 }, .{ .text = "</x>", .id = 4 } };
+/// Token pieces: the registered ones, and two that are not.
+const token_pieces = [_][]const u8{ "<a>", "<b>", "<|tool|>", "</x>", "<c>", "x" };
+/// A regular token: the id each run of plain text starts with.
+const plain_token: i32 = 1000;
 
 // -----------------------------------------------------------------------------
 // The port's interpreter
@@ -529,15 +583,48 @@ const Interp = struct {
                 const g = r.str();
                 if (exec) self.put(me, try b.gbnf(try self.get(s), g));
             },
-            .ac => {
+            .through => {
                 const s = r.u32_();
-                const v = r.strs(self.scratch);
-                if (exec) self.put(me, try b.ac(try self.get(s), v));
+                const k = r.u32_();
+                const pairs = self.scratch.alloc([2]u32, k) catch oom();
+                for (pairs) |*pr| pr.* = .{ r.u32_(), r.u32_() };
+                const opt = r.byte() != 0;
+                if (!exec) return;
+                const branches = self.scratch.alloc(peg.arena.UntilBranch, k) catch oom();
+                for (pairs, branches) |pr, *br| br.* = .{
+                    .delimiter = try self.get(pr[0]),
+                    .rest = if (pr[1] == NO_SLOT) peg.invalid_parser_id else try self.get(pr[1]),
+                };
+                self.put(me, try b.through(try self.get(s), branches, opt));
             },
-            .ac_one => {
+            .through_one => {
                 const s = r.u32_();
-                const d = r.str();
-                if (exec) self.put(me, try b.acOne(try self.get(s), d));
+                const dl = r.u32_();
+                if (exec) self.put(me, try b.throughOne(try self.get(s), try self.get(dl)));
+            },
+            .through_lit => {
+                const s = r.u32_();
+                const dl = r.str();
+                if (exec) self.put(me, try b.throughLit(try self.get(s), dl));
+            },
+            .until_p => {
+                const s = r.u32_();
+                if (exec) self.put(me, try b.untilParser(try self.get(s)));
+            },
+            .trigger_rule_sr => {
+                const name = r.str();
+                const sa = r.u32_();
+                const sb = r.u32_();
+                if (exec) self.put(me, try b.triggerRuleStartRest(name, try self.get(sa), try self.get(sb)));
+            },
+            .token => {
+                const piece = r.str();
+                if (exec) self.put(me, try b.token(piece));
+            },
+            .token_set => {
+                const v = r.strs(self.scratch);
+                const neg = r.byte() != 0;
+                if (exec) self.put(me, try b.tokenSet(v, neg));
             },
             .op_plus, .op_shl, .op_or, .op_plus_assign, .op_or_assign => {
                 const sa = r.u32_();
@@ -612,6 +699,7 @@ const Interp = struct {
                 o.gen_call_id_key = r.str();
                 o.parameters_order = r.strs(self.scratch);
                 o.accept_openai_wrapper = r.byte() != 0;
+                o.tool_choice = .{ .mode = @fromBackingInt(@as(c_int, r.byte())), .allowed = r.strs(self.scratch) };
                 if (!exec) return;
                 var v = json.parse(std.heap.smp_allocator, tools) catch |e| return peg.errors.fromJson(e);
                 defer v.deinit(std.heap.smp_allocator);
@@ -640,10 +728,11 @@ const Interp = struct {
                 const tools = r.str();
                 const par = r.byte() != 0;
                 const lit = r.byte() != 0;
+                const undeclared = r.byte() != 0;
                 if (!exec) return;
                 var v = json.parse(std.heap.smp_allocator, tools) catch |e| return peg.errors.fromJson(e);
                 defer v.deinit(std.heap.smp_allocator);
-                self.put(me, try cb.pythonStyleToolCalls(&v, par, lit));
+                self.put(me, try cb.pythonStyleToolCalls(&v, par, lit, undeclared));
             },
             .set_root => {
                 const s = r.u32_();
@@ -654,16 +743,55 @@ const Interp = struct {
     }
 };
 
+/// The special tokens a description opens with (`TOKENS`), as
+/// `tokens_from` in peg_ref.cpp reads them; null when it has none.
+///
+/// Return: the table, freed with `destroy`; `r` is left past it.
+fn readTokens(r: *Reader) ?*peg.arena.Tokens {
+    if (r.i >= r.buf.len or r.buf[r.i] != TOKENS) return null;
+    _ = r.byte();
+    const gpa = std.heap.smp_allocator;
+    const t = peg.arena.Tokens.initEmpty(gpa) catch oom();
+    // `ids` and `tokens` filled apart, each with `emplace`, as the C++
+    for (0..r.u32_()) |_| {
+        const text = t.mem.allocator().dupe(u8, r.str()) catch oom();
+        const id = r.i32_();
+        const gop = t.ids.getOrPut(gpa, text) catch oom();
+        if (!gop.found_existing) gop.value_ptr.* = id;
+    }
+    for (0..r.u32_()) |_| {
+        const id = r.i32_();
+        const text = t.mem.allocator().dupe(u8, r.str()) catch oom();
+        const attr = r.i32_();
+        const gop = t.tokens.getOrPut(gpa, id) catch oom();
+        if (!gop.found_existing) gop.value_ptr.* = .{ .text = text, .attr = attr };
+    }
+    return t;
+}
+
+/// An arena and the special tokens it borrows.
+const Built = struct {
+    arena: peg.Arena,
+    tokens: ?*peg.arena.Tokens,
+
+    fn deinit(self: *Built) void {
+        self.arena.deinit();
+        if (self.tokens) |t| t.destroy();
+    }
+};
+
 /// A description through the port's builder, built.
-fn portBuild(ops: []const u8) peg.Error!peg.Arena {
-    var cb = try common_chat.chat_peg.ChatBuilder.init(std.heap.smp_allocator);
+fn portBuild(ops: []const u8) peg.Error!Built {
+    var r: Reader = .{ .buf = ops };
+    const tokens = readTokens(&r);
+    errdefer if (tokens) |t| t.destroy();
+    var cb = try common_chat.chat_peg.ChatBuilder.initTokens(std.heap.smp_allocator, tokens);
     defer cb.deinit();
     var scratch = std.heap.ArenaAllocator.init(std.heap.smp_allocator);
     defer scratch.deinit();
     var it: Interp = .{ .cb = &cb, .scratch = scratch.allocator() };
-    var r: Reader = .{ .buf = ops };
     while (r.i < ops.len) try it.step(&r, true);
-    return cb.build();
+    return .{ .arena = try cb.build(), .tokens = tokens };
 }
 
 // -----------------------------------------------------------------------------
@@ -729,8 +857,8 @@ fn mapperText(ctx: *peg.ParseContext, result: *const peg.ParseResult, kind: comm
     return msgText(&m);
 }
 
-fn parseRecords(arena: *const peg.Arena, input: []const u8, flags: u32, comptime tag: []const u8, tag_args: anytype, out: *Records) void {
-    var ctx = peg.ParseContext.init(std.heap.smp_allocator, input, flags) catch oom();
+fn parseRecords(arena: *const peg.Arena, input: []const u8, tokens: []const i32, flags: u32, comptime tag: []const u8, tag_args: anytype, out: *Records) void {
+    var ctx = peg.ParseContext.initTokens(std.heap.smp_allocator, input, tokens, flags) catch oom();
     defer ctx.deinit();
     const result = arena.parse(&ctx, 0) catch |e| {
         const t = errText(e);
@@ -794,11 +922,11 @@ fn dumpRoot(a: *const peg.Arena) anyerror![]u8 {
 
 /// One case through the port: the same records `run_case` writes.
 fn runPortCase(kind: u8, text: []const u8, inputs: []const Input, out: *Records) void {
-    var arena_opt: ?peg.Arena = null;
-    defer if (arena_opt) |*a| a.deinit();
+    var built_opt: ?Built = null;
+    defer if (built_opt) |*bt| bt.deinit();
     _ = kind;
-    if (portBuild(text)) |a| {
-        arena_opt = a;
+    if (portBuild(text)) |bt| {
+        built_opt = bt;
         rec(out, "B:ok", .{});
     } else |e| {
         const t = errText(e);
@@ -806,7 +934,7 @@ fn runPortCase(kind: u8, text: []const u8, inputs: []const Input, out: *Records)
         rec(out, "B:E:{s}", .{t});
     }
     defer rec(out, "\x01", .{});
-    const a = &(arena_opt orelse return);
+    const a = &(built_opt orelse return).arena;
     rec(out, "N:{d}", .{a.size()});
     const d = guardText(dumpRoot(a));
     defer std.heap.smp_allocator.free(d);
@@ -822,20 +950,21 @@ fn runPortCase(kind: u8, text: []const u8, inputs: []const Input, out: *Records)
     rec(out, "L:{s}", .{l});
     for (inputs) |in| {
         rec(out, "I:{s}", .{in.text});
-        if (in.modes & MODE_FULL != 0) parseRecords(a, in.text, peg.Flags.none, "P0:", .{}, out);
-        if (in.modes & MODE_LENIENT != 0) parseRecords(a, in.text, peg.Flags.lenient, "P1:", .{}, out);
-        if (in.modes & MODE_LENIENT != 0) parseRecords(a, in.text, peg.Flags.lenient | peg.Flags.complete, "P2:", .{}, out);
+        const toks = in.tokens;
+        if (in.modes & MODE_FULL != 0) parseRecords(a, in.text, toks, peg.Flags.none, "P0:", .{}, out);
+        if (in.modes & MODE_LENIENT != 0) parseRecords(a, in.text, toks, peg.Flags.lenient, "P1:", .{}, out);
+        if (in.modes & MODE_LENIENT != 0) parseRecords(a, in.text, toks, peg.Flags.lenient | peg.Flags.complete, "P2:", .{}, out);
         if (in.modes & MODE_PREFIXES != 0) {
             const stride: usize = if (in.text.len <= 160) 1 else in.text.len / 120;
             var k: usize = 0;
-            while (k < in.text.len) : (k += stride) parseRecords(a, in.text[0..k], peg.Flags.lenient, "Q{d}:", .{k}, out);
+            while (k < in.text.len) : (k += stride) parseRecords(a, in.text[0..k], toks[0..@min(k, toks.len)], peg.Flags.lenient, "Q{d}:", .{k}, out);
         }
         if (in.modes & MODE_DEBUG != 0) {
             debug_buf.clearRetainingCapacity();
             const prev = peg.errors.stderr_sink;
             peg.errors.stderr_sink = captureDebug;
             defer peg.errors.stderr_sink = prev;
-            var ctx = peg.ParseContext.init(std.heap.smp_allocator, in.text, peg.Flags.lenient | peg.Flags.debug) catch oom();
+            var ctx = peg.ParseContext.initTokens(std.heap.smp_allocator, in.text, toks, peg.Flags.lenient | peg.Flags.debug) catch oom();
             defer ctx.deinit();
             const res = if (a.parse(&ctx, 0)) |r| resultText(r) else |e| blk: {
                 const t = errText(e);
@@ -859,7 +988,9 @@ fn runPortCase(kind: u8, text: []const u8, inputs: []const Input, out: *Records)
 // -----------------------------------------------------------------------------
 // Cases
 
-const Input = struct { text: []const u8, modes: u8 };
+/// One input; `tokens`, with `MODE_TOKENS`, one per byte as a
+/// `common_peg_parse_context` takes them.
+const Input = struct { text: []const u8, modes: u8, tokens: []const i32 = &.{} };
 
 const Case = struct {
     label: []const u8,
@@ -884,6 +1015,11 @@ fn caseProgram(c: Case, id: u32, prog: *std.ArrayList(u8)) void {
         prog.appendSlice(std.heap.smp_allocator, std.mem.asBytes(&m)) catch oom();
         prog.appendSlice(std.heap.smp_allocator, in.text) catch oom();
         prog.append(std.heap.smp_allocator, in.modes) catch oom();
+        if (in.modes & MODE_TOKENS != 0) {
+            const t: u32 = @intCast(in.tokens.len);
+            prog.appendSlice(std.heap.smp_allocator, std.mem.asBytes(&t)) catch oom();
+            prog.appendSlice(std.heap.smp_allocator, std.mem.sliceAsBytes(in.tokens)) catch oom();
+        }
     }
 }
 
@@ -1004,9 +1140,9 @@ const class_pool = [_][]const u8{
 };
 
 const name_pool = [_][]const u8{
-    "a",             "b",     "value",    "x y",     "r!",   "tool-call", "json-value",
-    "gemma4-string", "",      "\xc3\x9c", "rule_1",  "a.b",  "number",    "list",
-    "content",       "space", "root",     "until-3", "ac-2", "x-y",       "tool-get",
+    "a",             "b",     "value",    "x y",     "r!",     "tool-call", "json-value",
+    "gemma4-string", "",      "\xc3\x9c", "rule_1",  "a.b",    "number",    "list",
+    "content",       "space", "root",     "until-3", "a-rest", "x-y",       "tool-get",
 };
 
 const tag_pool = [_][]const u8{
@@ -1107,7 +1243,7 @@ fn sub(d: *Desc, depth: usize, avail: *std.ArrayList(u32)) u32 {
 fn genExprInner(d: *Desc, depth: usize, avail: *std.ArrayList(u32)) u32 {
     const leafy = depth > 4 or chance(30);
     if (leafy) {
-        return switch (below(24)) {
+        return switch (below(25)) {
             0, 1, 2, 3, 4 => d.lit(randomStr()),
             5, 6 => blk: {
                 const mm = pick(MinMax, &minmax_pool);
@@ -1144,10 +1280,21 @@ fn genExprInner(d: *Desc, depth: usize, avail: *std.ArrayList(u32)) u32 {
             },
             21 => d.strOp(.optspace, pick([]const u8, &.{ "  <a> ", "<b>", "   ", "", "\n<x>\t", " x\xc3\xa9 " })),
             22 => d.leaf(pick(Op, &.{ .seq_empty, .choice_empty })),
+            23 => blk: {
+                if (chance(60)) break :blk d.token(pick([]const u8, &token_pieces));
+                const w = d.op(.token_set);
+                const k = 1 + below(3);
+                const v = std.heap.smp_allocator.alloc([]const u8, k) catch oom();
+                // a negated set may only name registered tokens: mostly those
+                for (v) |*x| x.* = if (chance(85)) random_tokens[below(random_tokens.len)].text else pick([]const u8, &token_pieces);
+                d.strs(v);
+                d.byte(@intFromBool(chance(50)));
+                break :blk w;
+            },
             else => d.lit(randomStr()),
         };
     }
-    switch (below(30)) {
+    switch (below(32)) {
         0, 1, 2, 3 => {
             const k = 1 + below(4);
             var v: [4]u32 = undefined;
@@ -1206,20 +1353,39 @@ fn genExprInner(d: *Desc, depth: usize, avail: *std.ArrayList(u32)) u32 {
         },
         18 => {
             const a = sub(d, depth, avail);
-            if (chance(40)) {
-                const w = d.op(.ac_one);
-                d.u32_(a);
-                d.str(randomStr());
-                return w;
+            switch (below(3)) {
+                0 => {
+                    const w = d.op(.through_lit);
+                    d.u32_(a);
+                    d.str(randomStr());
+                    return w;
+                },
+                1 => return d.throughOne(a, genDelimiter(d, depth, avail)),
+                else => {
+                    const k = below(4);
+                    var dl: [3]u32 = undefined;
+                    var rs: [3]u32 = undefined;
+                    const first = randomStr();
+                    for (0..k) |i| {
+                        // now and then the first delimiter again: branches
+                        // must not share one
+                        dl[i] = if (i == 0 and chance(50)) d.lit(first) else if (i > 0 and chance(15)) d.lit(first) else genDelimiter(d, depth, avail);
+                        rs[i] = if (chance(50)) sub(d, depth, avail) else NO_SLOT;
+                    }
+                    const w = d.op(.through);
+                    d.u32_(a);
+                    d.u32_(@intCast(k));
+                    for (0..k) |i| {
+                        d.u32_(dl[i]);
+                        d.u32_(rs[i]);
+                    }
+                    d.byte(@intFromBool(chance(40)));
+                    return w;
+                },
             }
-            const w = d.op(.ac);
-            d.u32_(a);
-            const k = below(4);
-            const v = std.heap.smp_allocator.alloc([]const u8, k) catch oom();
-            for (v) |*s| s.* = randomStr();
-            d.strs(v);
-            return w;
         },
+        30 => return d.untilP(genDelimiter(d, depth, avail)),
+        31 => return d.triggerRuleSr(nameStr(), genDelimiter(d, depth, avail), sub(d, depth, avail)),
         19 => {
             const a = sub(d, depth, avail);
             const w = d.op(.schema);
@@ -1258,6 +1424,20 @@ fn genExprInner(d: *Desc, depth: usize, avail: *std.ArrayList(u32)) u32 {
     }
 }
 
+/// A delimiter for `until`, `through` and a trigger rule's start: mostly
+/// what they accept (literals, tokens, sequences and choices of them, tags
+/// and atomics around them), now and then anything.
+fn genDelimiter(d: *Desc, depth: usize, avail: *std.ArrayList(u32)) u32 {
+    switch (below(10)) {
+        0, 1, 2, 3 => return d.lit(randomStr()),
+        4 => return d.token(pick([]const u8, &token_pieces)),
+        5 => return d.seq(&.{ d.lit(randomStr()), d.lit(randomStr()) }),
+        6 => return d.choice(&.{ d.lit(randomStr()), d.token(pick([]const u8, &token_pieces)) }),
+        7 => return d.tag(strPool(&tag_pool), d.bin(.op_plus, d.lit(randomStr()), d.un(.atomic, d.lit(randomStr())))),
+        else => return sub(d, depth, avail),
+    }
+}
+
 fn genToolsCall(d: *Desc) u32 {
     const tools = genTools();
     switch (below(3)) {
@@ -1277,6 +1457,10 @@ fn genToolsCall(d: *Desc) u32 {
             const orders = [_][]const []const u8{ &.{}, &.{ "id", "name", "arguments" }, &.{ "arguments", "name" }, &.{"tool_call_id"}, &.{ "name", "x", "arguments" } };
             d.strs(orders[below(orders.len)]);
             d.byte(@intFromBool(chance(30)));
+            // tool_choice: its mode, and now and then the tools it allows
+            d.byte(pick(u8, &.{ 0, 0, 1, 2 }));
+            const allowed = [_][]const []const u8{ &.{}, &.{}, &.{"get_weather"}, &.{ "search", "x" }, &.{"missing"} };
+            d.strs(allowed[below(allowed.len)]);
             return w;
         },
         1 => {
@@ -1299,6 +1483,8 @@ fn genToolsCall(d: *Desc) u32 {
             d.str(tools);
             d.byte(@intFromBool(chance(50)));
             d.byte(@intFromBool(chance(50)));
+            // allow_undeclared: any name, any arguments
+            d.byte(@intFromBool(chance(30)));
             return w;
         },
     }
@@ -1307,6 +1493,7 @@ fn genToolsCall(d: *Desc) u32 {
 /// A random description: expressions, a root.
 fn genRandom() []const u8 {
     var d: Desc = .{};
+    if (chance(25)) d.tokens(&random_tokens);
     var avail: std.ArrayList(u32) = .empty;
     defer avail.deinit(std.heap.smp_allocator);
     const n = 1 + below(3);
@@ -1342,10 +1529,18 @@ fn genChat() []const u8 {
     return d.buf.items;
 }
 
+/// The special tokens of a Gemma 4 vocabulary the grammar names.
+const gemma4_tokens = [_]TokenEntry{
+    .{ .text = "<|turn>", .id = 10 },      .{ .text = "<|channel>", .id = 11 },   .{ .text = "<channel|>", .id = 12 },
+    .{ .text = "<|tool_call>", .id = 13 }, .{ .text = "<tool_call|>", .id = 14 },
+};
+
 /// The value grammar of `common/parsers/gemma4.cpp`, its rules named as
-/// the gemma4 mapper reads them.
+/// the gemma4 mapper reads them, and its tool calls: a trigger rule from
+/// the call's start token, scanned for.
 fn genGemma4() []const u8 {
     var d: Desc = .{};
+    d.tokens(&gemma4_tokens);
     _ = d.rule("gemma4-string-content", d.strOp(.until, "<|\"|>"), false);
     _ = d.rule("gemma4-string", d.bin(.op_plus, d.bin(.op_plus, d.lit("<|\"|>"), d.strOp(.ref, "gemma4-string-content")), d.lit("<|\"|>")), false);
     _ = d.rule("gemma4-bool", d.leaf(.json_bool), false);
@@ -1390,21 +1585,18 @@ fn genGemma4() []const u8 {
         const t = d.un(.tool, d.seq(&.{ opn, d.un(.tool_args, d.strOp(.ref, "gemma4-dict")) }));
         tool_choice = d.bin(.op_or_assign, tool_choice, d.rule(std.fmt.allocPrint(std.heap.smp_allocator, "tool-{s}", .{name}) catch oom(), t, false));
     }
-    const call = d.plusLit(d.litPlus("<|tool_call>call:", tool_choice), "<tool_call|>");
-    const tool_call = blk: {
-        const rep = d.repeat(call, 0, if (chance(50)) -1 else 1);
-        const w = d.op(.trigger_rule);
-        d.str("tool-call");
-        d.u32_(rep);
-        break :blk w;
-    };
-    const content = d.rule("content", d.un(.content, blk: {
-        const w = d.op(.until_one_of);
-        d.strs(&.{ "<|channel>", "<|tool_call>" });
-        break :blk w;
-    }), false);
-    const thought = d.un(.optional, d.seq(&.{ d.lit("<|channel>thought"), d.leaf(.space), d.un(.reasoning, d.strOp(.until, "<channel|>")), d.lit("<channel|>") }));
-    const root = d.seq(&.{ thought, content, tool_call, d.leaf(.end) });
+    const channel_start = d.token("<|channel>");
+    const channel_end = d.token("<channel|>");
+    const tool_call_start = d.token("<|tool_call>");
+    const tool_call_rest = d.bin(.op_plus, d.bin(.op_plus, d.lit("call:"), tool_choice), d.token("<tool_call|>"));
+    const tool_call = d.rule("tool-call", d.bin(.op_plus, tool_call_start, tool_call_rest), false);
+    const more = if (chance(50)) d.un(.zero_or_more, tool_call) else d.leaf(.eps);
+    const tool_calls = d.triggerRuleSr("tool-calls", tool_call_start, d.bin(.op_plus, tool_call_rest, more));
+    const scan = d.rule("scan-to-toolcall", d.untilP(tool_call_start), false);
+    const content = d.rule("content", d.un(.content, d.untilP(d.choice(&.{ channel_start, channel_end, tool_call_start }))), false);
+    const thought = d.un(.optional, d.seq(&.{ channel_start, d.lit("thought"), d.leaf(.space), d.un(.reasoning, d.untilP(channel_end)), channel_end }));
+    const message = d.rule("message", d.bin(.op_plus, thought, content), false);
+    const root = d.seq(&.{ d.un(.zero_or_more, message), scan, d.un(.optional, tool_calls), d.leaf(.end) });
     d.setRoot(root);
     return d.buf.items;
 }
@@ -1415,14 +1607,8 @@ fn genMinimax() []const u8 {
     var d: Desc = .{};
     const NS = "mm:";
     const close_s = NS ++ "</v>";
-    const str_val = blk: {
-        const v = d.un(.tool_arg_string_value, d.strOp(.until, close_s));
-        const body = d.bin(.op_plus, v, d.un(.tool_arg_close, d.lit(close_s)));
-        const w = d.op(.ac_one);
-        d.u32_(body);
-        d.str(close_s);
-        break :blk w;
-    };
+    // minimax-m3.cpp's value_of for a string: through its close tag
+    const str_val = d.throughOne(d.un(.tool_arg_string_value, d.strOp(.until, close_s)), d.un(.tool_arg_close, d.lit(close_s)));
     const num_val = d.bin(.op_plus, d.un(.tool_arg_value, d.leaf(.json_number)), d.un(.tool_arg_close, d.lit(close_s)));
     const elem = d.un(.tool_arg, d.bin(.op_plus, d.un(.tool_arg_open, d.bin(.op_plus, d.bin(.op_plus, d.lit(NS ++ "<"), d.un(.tool_arg_name, d.chars("[a-z]", 1, -1))), d.lit(">"))), d.choice(&.{ num_val, str_val })));
     const item = d.tag("tool-arg-item", d.bin(.op_plus, d.lit("<item>"), d.choice(&.{ num_val, str_val })));
@@ -1447,6 +1633,9 @@ fn derive(arena: *const peg.Arena, id: peg.ParserId, depth: usize, out: *std.Arr
     switch (p.*) {
         .epsilon, .start, .end, .and_, .not_ => {},
         .literal => |l| out.appendSlice(std.heap.smp_allocator, l) catch oom(),
+        .token => |t| out.appendSlice(std.heap.smp_allocator, t.piece) catch oom(),
+        // any token outside the set: plain text is one
+        .token_not => out.appendSlice(std.heap.smp_allocator, pick([]const u8, &.{ "q", "hello", "<c>" })) catch oom(),
         .sequence => |c| for (c) |x| derive(arena, x, depth + 1, out),
         .choice => |c| if (c.len > 0) derive(arena, c[if (depth > 12) 0 else below(c.len)], depth + 1, out),
         .repetition => |r| {
@@ -1482,13 +1671,25 @@ fn derive(arena: *const peg.Arena, id: peg.ParserId, depth: usize, out: *std.Arr
                 if (std.mem.indexOfScalar(u8, s, dl) == null) out.appendSlice(std.heap.smp_allocator, s) catch oom();
             }
         },
-        .until => |ds| {
+        .until => |u| {
+            if (u.include) {
+                // `through`: the content, then one branch's delimiter and rest
+                if (u.content != peg.invalid_parser_id) derive(arena, u.content, depth + 1, out);
+                if (u.branches.len == 0 or (u.optional and chance(30))) return;
+                const br = u.branches[below(u.branches.len)];
+                derive(arena, br.delimiter, depth + 1, out);
+                if (br.rest != peg.invalid_parser_id) derive(arena, br.rest, depth + 1, out);
+                return;
+            }
             const parts = [_][]const u8{ "hello", "x", " ", "\xe6\x97\xa5\xe6\x9c\xac", "a\nb", "{\"k\": 1}", "{\"k\": \"\\\"{\"", "\x0b" };
             const s = pick([]const u8, &parts);
             var ok = true;
-            for (ds) |dl| if (dl.len > 0 and std.mem.indexOf(u8, s, dl) != null) {
-                ok = false;
-            };
+            for (u.branches) |br| {
+                var dl: std.ArrayList(u8) = .empty;
+                defer dl.deinit(std.heap.smp_allocator);
+                derive(arena, br.delimiter, depth + 1, &dl);
+                if (dl.items.len > 0 and std.mem.indexOf(u8, s, dl.items) != null) ok = false;
+            }
             if (ok) out.appendSlice(std.heap.smp_allocator, s) catch oom();
         },
         .schema => |s| derive(arena, s.child, depth + 1, out),
@@ -1497,7 +1698,6 @@ fn derive(arena: *const peg.Arena, id: peg.ParserId, depth: usize, out: *std.Arr
         .atomic => |c| derive(arena, c, depth + 1, out),
         .tag => |t| derive(arena, t.child, depth + 1, out),
         .gbnf => |g| derive(arena, g.child, depth + 1, out),
-        .ac => |a| derive(arena, a.child, depth + 1, out),
     }
 }
 
@@ -1538,18 +1738,19 @@ fn modesFor(text: []const u8, arena_size: usize) u8 {
 /// port's build of it, and both mutated.
 fn inputsFor(ops: []const u8, given: []const []const u8, n_derived: usize, n_mutated: usize) []Input {
     var list: std.ArrayList(Input) = .empty;
-    var arena_opt: ?peg.Arena = portBuild(ops) catch blk: {
+    var built_opt: ?Built = portBuild(ops) catch blk: {
         if (harness_msg) |m| {
             std.heap.smp_allocator.free(m);
             harness_msg = null;
         }
         break :blk null;
     };
-    defer if (arena_opt) |*a| a.deinit();
+    defer if (built_opt) |*bt| bt.deinit();
+    const arena_opt: ?*peg.Arena = if (built_opt) |*bt| &bt.arena else null;
     const size = if (arena_opt) |a| a.size() else 0;
     var texts: std.ArrayList([]const u8) = .empty;
     for (given) |g| texts.append(std.heap.smp_allocator, g) catch oom();
-    if (arena_opt) |*a| {
+    if (arena_opt) |a| {
         if (a.root != peg.invalid_parser_id) {
             for (0..n_derived) |_| {
                 var out: std.ArrayList(u8) = .empty;
@@ -1565,7 +1766,48 @@ fn inputsFor(ops: []const u8, given: []const []const u8, n_derived: usize, n_mut
     }
     if (texts.items.len == 0) texts.append(std.heap.smp_allocator, randomStr()) catch oom();
     for (texts.items) |t| list.append(std.heap.smp_allocator, .{ .text = t, .modes = modesFor(t, size) }) catch oom();
+    // with special tokens, each input again as a model's tokens: what the
+    // token parsers and a token delimiter match
+    if (built_opt) |bt| if (bt.tokens) |table| {
+        for (texts.items) |t| list.append(std.heap.smp_allocator, .{
+            .text = t,
+            .modes = (modesFor(t, size) & ~MODE_TAGGED) | MODE_TOKENS,
+            .tokens = tokenize(t, table),
+        }) catch oom();
+    };
     return list.items;
+}
+
+/// `text` as a model's tokens, one entry per byte: each special token of
+/// `table` (longest first) its id where it starts, each run of other text
+/// one regular token, -1 (`LLAMA_TOKEN_NULL`) inside a token.
+fn tokenize(text: []const u8, table: *const peg.arena.Tokens) []const i32 {
+    const out = std.heap.smp_allocator.alloc(i32, text.len) catch oom();
+    var i: usize = 0;
+    var in_plain = false;
+    while (i < text.len) {
+        var best_len: usize = 0;
+        var best_id: i32 = -1;
+        var it = table.ids.iterator();
+        while (it.next()) |e| {
+            const k = e.key_ptr.*;
+            if (k.len > best_len and std.mem.startsWith(u8, text[i..], k)) {
+                best_len = k.len;
+                best_id = e.value_ptr.*;
+            }
+        }
+        if (best_len > 0) {
+            out[i] = best_id;
+            @memset(out[i + 1 .. i + best_len], -1);
+            i += best_len;
+            in_plain = false;
+        } else {
+            out[i] = if (in_plain) -1 else plain_token;
+            in_plain = true;
+            i += 1;
+        }
+    }
+    return out;
 }
 
 // -----------------------------------------------------------------------------
@@ -1574,7 +1816,12 @@ fn inputsFor(ops: []const u8, given: []const []const u8, n_derived: usize, n_mut
 const required_phrases = [_][]const u8{
     "input is nested more than 64 levels deep",
     "B:E:RE:Rule not found: ",
-    "RE:ac parser requires at least one delimiter",
+    "IA:a delimiter may only be a sequence of literals, tokens, and choices of them",
+    "IA:delimiter must not match the empty string",
+    " must not share a delimiter",
+    "RE:through requires at least one branch",
+    "IA:token is not registered with the builder: ",
+    "RE:trigger rule without a start in a scanning grammar: ",
     "RE:No root parser set",
     "OR:vector",
     "JE:[json.exception.type_error.316]",
@@ -1590,7 +1837,9 @@ const required_phrases = [_][]const u8{
     "Not(",
     "Atomic(",
     "Gbnf(",
-    "Ac(",
+    "Token(",
+    "TokenNot(",
+    ", optional)",
     "Any",
     "Space",
     "CharRepeat(",
@@ -1601,7 +1850,9 @@ const required_phrases = [_][]const u8{
     "Tag(",
     "[cycle]",
     "until-",
-    "ac-",
+    "-rest-0 ::=",
+    "-rest ::=",
+    "trigger ::=",
     "need_more_input",
     "SEQ -> NEED_MORE",
     "REPEAT -> NEED_MORE (not enough",

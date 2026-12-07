@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.0.0,
-//! `b1b770d90`), the `__ARM_NEON` arms of the dot products at lines 3631,
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.1.0,
+//! `171527522`), the `__ARM_NEON` arms of the dot products at lines 3631,
 //! 3693, 3767, 3864, 3926, 4036, 4102 and 4256. Each function names the C it
 //! replaces and the line it began at.
 //!
@@ -72,7 +72,7 @@ inline fn grid4x4(grid: [*]const u32, g0: usize, g1: usize, g2: usize, g3: usize
     return @bitCast(v);
 }
 
-/// Ports `keven_signs_q2xs` (arch/arm/quants.c:3598 @b1b770d90), read as `uint64_t *`.
+/// Ports `keven_signs_q2xs` (arch/arm/quants.c:3828 @171527522), read as `uint64_t *`.
 ///
 /// Entry `i` has `-1` in byte `j` where bit `j` of `i` is set, for `j` in
 /// 0..6, and byte 7 set so the eight bytes multiply to `+1`.
@@ -100,8 +100,8 @@ inline fn signs16(a: usize, b: usize) ggml.cpu.quants.arch.neon.i8x16 {
     );
 }
 
-/// Ports `k_mask1` (arch/arm/quants.c:3785 @b1b770d90) and `k_mask2`
-/// (arch/arm/quants.c:3789 @b1b770d90), shared by `iq2_s`
+/// Ports `k_mask1` (arch/arm/quants.c:4015 @171527522) and `k_mask2`
+/// (arch/arm/quants.c:4019 @171527522), shared by `iq2_s`
 /// and `iq3_s`.
 ///
 /// `mask1` broadcasts each of four sign bytes across eight lanes; `mask2`
@@ -142,7 +142,7 @@ inline fn dotv2(a0: ggml.cpu.quants.arch.neon.i8x16, b0: ggml.cpu.quants.arch.ne
     return ggml.cpu.quants.arch.neon.addvq_s32(ggml.cpu.quants.arch.neon.ggml_vdotq_s32(ggml.cpu.quants.arch.neon.ggml_vdotq_s32(zero, a0, b0), a1, b1));
 }
 
-/// Ports `ggml_vec_dot_iq2_xxs_q8_K` (arch/arm/quants.c:3634 @b1b770d90).
+/// Ports `ggml_vec_dot_iq2_xxs_q8_K` (arch/arm/quants.c:3864 @171527522).
 pub fn ggml_vec_dot_iq2_xxs_q8_K(
     n: c_int,
     s: [*c]f32,
@@ -207,7 +207,7 @@ pub fn ggml_vec_dot_iq2_xxs_q8_K(
     s[0] = 0.25 * sumf;
 }
 
-/// Ports `ggml_vec_dot_iq2_xs_q8_K` (arch/arm/quants.c:3696 @b1b770d90).
+/// Ports `ggml_vec_dot_iq2_xs_q8_K` (arch/arm/quants.c:3926 @171527522).
 ///
 /// Unlike `iq2_xxs`, the scales are integers, so the whole super-block
 /// accumulates in `i32` lanes with `vmlaq_s32` and only the epilogue is float.
@@ -292,7 +292,7 @@ pub fn ggml_vec_dot_iq2_xs_q8_K(
     s[0] = 0.125 * sumf;
 }
 
-/// Ports `ggml_vec_dot_iq2_s_q8_K` (arch/arm/quants.c:3770 @b1b770d90).
+/// Ports `ggml_vec_dot_iq2_s_q8_K` (arch/arm/quants.c:4000 @171527522).
 ///
 /// Ten-bit grid indices -- eight in `qs`, two more shifted out of `qh` -- and
 /// signs from a bit field rather than the parity table.
@@ -376,7 +376,7 @@ pub fn ggml_vec_dot_iq2_s_q8_K(
     s[0] = 0.125 * sumf;
 }
 
-/// Ports `ggml_vec_dot_iq3_xxs_q8_K` (arch/arm/quants.c:3867 @b1b770d90).
+/// Ports `ggml_vec_dot_iq3_xxs_q8_K` (arch/arm/quants.c:4097 @171527522).
 ///
 /// The grid is 32-bit here, so four entries fill one vector -- see `grid4x4`.
 pub fn ggml_vec_dot_iq3_xxs_q8_K(
@@ -449,13 +449,13 @@ pub fn ggml_vec_dot_iq3_xxs_q8_K(
     s[0] = 0.5 * sumf;
 }
 
-/// Ports `k_shift` (arch/arm/quants.c:3955 @b1b770d90), `iq3_s`'s index builder.
+/// Ports `k_shift` (arch/arm/quants.c:4185 @171527522), `iq3_s`'s index builder.
 ///
 /// Eight *descending* shifts, so `qh`'s bit `j` lands at position 8 for lane
 /// `j` -- which the `& 256` then keeps.
 const k_shift_iq3s: ggml.cpu.quants.arch.neon.i16x8 = .{ 8, 7, 6, 5, 4, 3, 2, 1 };
 
-/// Ports `ggml_vec_dot_iq3_s_q8_K` (arch/arm/quants.c:3929 @b1b770d90).
+/// Ports `ggml_vec_dot_iq3_s_q8_K` (arch/arm/quants.c:4159 @171527522).
 pub fn ggml_vec_dot_iq3_s_q8_K(
     n: c_int,
     s: [*c]f32,
@@ -539,7 +539,7 @@ pub fn ggml_vec_dot_iq3_s_q8_K(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_iq1_s_q8_K` (arch/arm/quants.c:4039 @b1b770d90).
+/// Ports `ggml_vec_dot_iq1_s_q8_K` (arch/arm/quants.c:4269 @171527522).
 ///
 /// The grid values are already signed, so there is no sign field. Instead a
 /// per-group `delta` of `+/-1` weights the right operand's group sums --
@@ -614,7 +614,7 @@ pub fn ggml_vec_dot_iq1_s_q8_K(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_iq1_m_q8_K` (arch/arm/quants.c:4105 @b1b770d90).
+/// Ports `ggml_vec_dot_iq1_m_q8_K` (arch/arm/quants.c:4335 @171527522).
 ///
 /// Like `iq1_s`, but the delta is per *quarter*-group and comes from a table of
 /// four sign patterns indexed by two bits of `qh`. The scale is scattered
@@ -725,7 +725,7 @@ pub fn ggml_vec_dot_iq1_m_q8_K(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_iq4_xs_q8_K` (arch/arm/quants.c:4259 @b1b770d90).
+/// Ports `ggml_vec_dot_iq4_xs_q8_K` (arch/arm/quants.c:4489 @171527522).
 ///
 /// Four-bit indices into `kvalues_iq4nl`, with six-bit scales biased by 32 and
 /// split between `scales_l` and `scales_h`. Note the two halves of a pair take

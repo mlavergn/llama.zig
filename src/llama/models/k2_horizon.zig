@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/k2-horizon.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/k2-horizon.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_k2_horizon`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph` and `graph::build_routed_value`, and the
 //! file's `k2_horizon_group_rms_norm`. The class is declared in
@@ -17,15 +17,13 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-// Mirrors the declaration of `llama_model_k2_horizon` (src/models/models.h:3126 @b1b770d90).
+// Mirrors the declaration of `llama_model_k2_horizon` (src/models/models.h:3556 @171527522).
 
-/// Ports `llama_model_k2_horizon`'s `load_arch_hparams` (models/k2-horizon.cpp:3 @b1b770d90).
+/// Ports `llama_model_k2_horizon`'s `load_arch_hparams` (models/k2-horizon.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
 
-    if (try meta.getKey(f32, .rope_scaling_yarn_beta_fast, false, exc)) |v| hp.yarn_beta_fast = v;
-    if (try meta.getKey(f32, .rope_scaling_yarn_beta_slow, false, exc)) |v| hp.yarn_beta_slow = v;
     hp.f_norm_rms_eps = (try meta.getKey(f32, .attention_layernorm_rms_eps, true, exc)).?;
     if (try meta.getKey(u32, .attention_groupnorm_groups, false, exc)) |v| hp.n_norm_groups = v;
     if (hp.n_norm_groups == 0) {
@@ -50,11 +48,11 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     if (try meta.getKey(u32, .attention_value_expert_count, false, exc)) |v| hp.n_value_expert = v;
     if (try meta.getKey(u32, .attention_value_expert_used_count, false, exc)) |v| hp.n_value_expert_used = v;
     if (hp.n_value_expert > 0) {
-        llama.impl.assert(hp.n_value_expert <= llama.hparams.max_experts, "models/k2-horizon.cpp", 30, "hparams.n_value_expert <= LLAMA_MAX_EXPERTS");
-        llama.impl.assert(hp.n_value_expert_used > 0, "models/k2-horizon.cpp", 31, "hparams.n_value_expert_used > 0");
-        llama.impl.assert(hp.n_value_expert_used <= hp.n_value_expert, "models/k2-horizon.cpp", 32, "hparams.n_value_expert_used <= hparams.n_value_expert");
+        llama.impl.assert(hp.n_value_expert <= llama.hparams.max_experts, "models/k2-horizon.cpp", 28, "hparams.n_value_expert <= LLAMA_MAX_EXPERTS");
+        llama.impl.assert(hp.n_value_expert_used > 0, "models/k2-horizon.cpp", 29, "hparams.n_value_expert_used > 0");
+        llama.impl.assert(hp.n_value_expert_used <= hp.n_value_expert, "models/k2-horizon.cpp", 30, "hparams.n_value_expert_used <= hparams.n_value_expert");
     } else {
-        llama.impl.assert(hp.n_value_expert_used == 0, "models/k2-horizon.cpp", 34, "hparams.n_value_expert_used == 0");
+        llama.impl.assert(hp.n_value_expert_used == 0, "models/k2-horizon.cpp", 32, "hparams.n_value_expert_used == 0");
     }
 
     self.type = switch (hp.nLayer()) {
@@ -70,7 +68,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_k2_horizon`'s `load_arch_tensors` (models/k2-horizon.cpp:51 @b1b770d90).
+/// Ports `llama_model_k2_horizon`'s `load_arch_tensors` (models/k2-horizon.cpp:49 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -144,15 +142,15 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_k2_horizon`'s `build_arch_graph` (models/k2-horizon.cpp:119 @b1b770d90).
+/// Ports `llama_model_k2_horizon`'s `build_arch_graph` (models/k2-horizon.cpp:117 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports `k2_horizon_group_rms_norm` (models/k2-horizon.cpp:124 @b1b770d90): an RMS
+/// Ports `k2_horizon_group_rms_norm` (models/k2-horizon.cpp:122 @171527522): an RMS
 /// norm over `n_groups` equal slices of `ne[0]`, then one full-width weight.
 fn groupRmsNorm(ctx: *llama.impl.llama_c.ggml_context, cur_: *llama.impl.llama_c.ggml_tensor, weight: ?*llama.impl.llama_c.ggml_tensor, n_groups: i64, eps: f32) *llama.impl.llama_c.ggml_tensor {
-    llama.impl.assert(n_groups > 0 and @rem(cur_.ne[0], n_groups) == 0, "models/k2-horizon.cpp", 125, "n_groups > 0 && cur->ne[0] % n_groups == 0");
+    llama.impl.assert(n_groups > 0 and @rem(cur_.ne[0], n_groups) == 0, "models/k2-horizon.cpp", 123, "n_groups > 0 && cur->ne[0] % n_groups == 0");
 
     const n_embd = cur_.ne[0];
     const n_tokens = cur_.ne[1];
@@ -165,7 +163,7 @@ fn groupRmsNorm(ctx: *llama.impl.llama_c.ggml_context, cur_: *llama.impl.llama_c
 }
 
 /// Ports `llama_model_k2_horizon::graph`'s `build_routed_value`
-/// (models/k2-horizon.cpp:138 @b1b770d90): MoVA, which routes each token to
+/// (models/k2-horizon.cpp:136 @171527522): MoVA, which routes each token to
 /// `n_value_expert_used` value experts, V = sum_k w_k * silu(W_k x).
 fn buildRoutedValue(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -183,7 +181,7 @@ fn buildRoutedValue(b: *const llama.graph.Builder, layer: *const llama.model.Lay
     switch (gating) {
         .softmax => probs = llama.impl.llama_c.ggml_soft_max(ctx, logits),
         .sigmoid => probs = llama.impl.llama_c.ggml_sigmoid(ctx, logits),
-        else => llama.impl.abort("models/k2-horizon.cpp", 151, "unsupported K2 Horizon value-router gating function"),
+        else => llama.impl.abort("models/k2-horizon.cpp", 149, "unsupported K2 Horizon value-router gating function"),
     }
 
     // The bias only affects which experts are selected, not their weights.
@@ -218,7 +216,7 @@ fn buildRoutedValue(b: *const llama.graph.Builder, layer: *const llama.model.Lay
     b.cb(selected_experts, "v_moe_topk", il);
     b.cb(weights, "v_moe_weights", il);
 
-    var values = b.buildLoraMmId(layer.attn_v_exps.?, llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd, 1, n_tokens), selected_experts, null);
+    var values = b.buildLoraMmId(layer.attn_v_exps.?, llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd, 1, n_tokens), selected_experts);
     values = llama.impl.llama_c.ggml_silu(ctx, values);
     values = llama.impl.llama_c.ggml_mul(ctx, values, weights);
     b.cb(values, "v_moe_weighted", il);
@@ -250,12 +248,12 @@ fn buildRoutedValue(b: *const llama.graph.Builder, layer: *const llama.model.Lay
 }
 
 /// Ports the constructor of `llama_model_k2_horizon`'s `graph`
-/// (models/k2-horizon.cpp:213 @b1b770d90).
+/// (models/k2-horizon.cpp:211 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/k2-horizon.cpp", 215, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/k2-horizon.cpp", 213, "n_embd_head == hparams.n_embd_head_k()");
 
     const n_norm_groups: i64 = hp.n_norm_groups;
 

@@ -359,6 +359,9 @@ const cases = [_]Case{
     .{ .name = "gpu sgd head", .filter = .head, .optimizer = llama.impl.llama_c.GGML_OPT_OPTIMIZER_TYPE_SGD, .n_gpu_layers = -1 },
     .{ .name = "gpu adamw head, one ubatch per batch", .filter = .head, .optimizer = llama.impl.llama_c.GGML_OPT_OPTIMIZER_TYPE_ADAMW, .n_gpu_layers = -1, .n_batch = 64, .n_ubatch = 64 },
     .{ .name = "cpu adamw head", .filter = .head, .optimizer = llama.impl.llama_c.GGML_OPT_OPTIMIZER_TYPE_ADAMW, .n_gpu_layers = 0 },
+    // An abort case through v1.0.0 (the reference aborted); it trains at
+    // v1.1.0, so it is compared as a run.
+    .{ .name = "gpu adamw attn_q", .filter = .attn_q, .optimizer = llama.impl.llama_c.GGML_OPT_OPTIMIZER_TYPE_ADAMW, .n_gpu_layers = -1 },
     .{ .name = "cpu sgd output, n_ctx_train 128", .filter = .output, .optimizer = llama.impl.llama_c.GGML_OPT_OPTIMIZER_TYPE_SGD, .n_gpu_layers = 0, .n_ctx_train = 128, .idata_split = 3 },
     // No case has n_ubatch == n_ctx, the training graph that reads the
     // ubatch's own K and V: on this hybrid model upstream then aborts in

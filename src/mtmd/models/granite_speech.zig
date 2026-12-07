@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/granite-speech.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names what it ports and the line it
+//! Ports `llama.cpp/tools/mtmd/models/granite-speech.cpp` at v1.1.0
+//! (`171527522`). Each declaration names what it ports and the line it
 //! began at.
 
 const std = @import("std");
@@ -12,7 +12,7 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `build` (granite-speech.cpp:5 @b1b770d90), a member of
+/// Ports `build` (granite-speech.cpp:5 @171527522), a member of
 /// `mtmd_graph_granite_speech`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;

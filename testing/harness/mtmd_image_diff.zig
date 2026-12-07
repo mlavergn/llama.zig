@@ -347,6 +347,9 @@ fn extraSizes(kind: mtmd.image.Kind) []const [2]c_int {
         // unscaled (the copy path), edges under one patch and a scale that
         // truncates an edge to 0 (the max then keeps it at 1)
         .kimik25 => &.{ .{ 9000, 20 }, .{ 20, 9000 }, .{ 7168, 14 }, .{ 8192, 16 }, .{ 28, 28 }, .{ 56, 84 }, .{ 13, 13 }, .{ 1, 1 }, .{ 9000, 1 }, .{ 1, 9000 }, .{ 2048, 1536 } },
+        // edges under one alignment, just past one, exactly on it, and images
+        // past the pixel budget (the only path that resizes)
+        .inkling2v => &.{ .{ 1, 1 }, .{ 13, 13 }, .{ 29, 57 }, .{ 32, 64 }, .{ 33, 65 }, .{ 9000, 20 }, .{ 20, 9000 }, .{ 2000, 1500 } },
         else => &.{},
     };
 }
@@ -561,6 +564,18 @@ fn variants(kind: mtmd.image.Kind, out: *std.ArrayList(struct { RefHparams, mtmd
                 h.image_resize_pad = 1;
                 h.image_pad_color = .{ 200, 100, 50, 0 };
                 try out.append(std.heap.c_allocator, .{ h, if (ps == 14) .kimik25 else .kimik31, "kimik25" });
+            };
+        },
+        .inkling2v => {
+            // patch 14 and 16, merges 1 and 2, no budget, one below the test
+            // sizes and one above, each resize algorithm and torchvision's
+            for ([_]i32{ 14, 16 }) |ps| for ([_]i32{ 1, 2 }) |merge| for ([_]i32{ 0, 64, 4096 }) |mt| for ([_]i32{ 0, 1, 2, mtmd.model.ResizeAlgo.flag_torch | 1 }) |algo| {
+                var h = base;
+                h.patch_size = ps;
+                h.n_merge = merge;
+                h.image_max_pixels = if (mt == 0) -1 else mt * ps * ps * merge * merge;
+                h.image_resize_algo = algo;
+                try out.append(std.heap.c_allocator, .{ h, .inkling2v, "inkling2v" });
             };
         },
         .muse_glimmer => {

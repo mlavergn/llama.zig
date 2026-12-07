@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/imatrix-loader.cpp` and the struct and keys of
-//! `common/imatrix-loader.h` (v1.0.0, `b1b770d90`). Each declaration names
+//! `common/imatrix-loader.h` (v1.1.0, `171527522`). Each declaration names
 //! what it ports and the line it began at.
 //!
 //! # `std::map` order
@@ -19,28 +19,37 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
 /// `LLM_KV_IMATRIX_DATASETS`, `LLM_KV_IMATRIX_CHUNK_COUNT`, `LLM_KV_IMATRIX_CHUNK_SIZE`
-/// (imatrix-loader.h:8, 9, 10 @b1b770d90).
+/// (imatrix-loader.h:8, 9, 10 @171527522).
 pub const kv_datasets = "imatrix.datasets";
 pub const kv_chunk_count = "imatrix.chunk_count";
 pub const kv_chunk_size = "imatrix.chunk_size";
 /// `LLM_KV_IMATRIX_STATS_SCHEMA`, `LLM_KV_IMATRIX_N_LAYER_NEXTN`
-/// (imatrix-loader.h:11, 12 @b1b770d90).
+/// (imatrix-loader.h:11, 12 @171527522).
 pub const kv_stats_schema = "imatrix.stats_schema";
 pub const kv_n_layer_nextn = "imatrix.n_layer_nextn";
 
-/// Ports `common_imatrix_entry` (imatrix-loader.h:14 @b1b770d90).
+/// Ports `common_imatrix_entry` (imatrix-loader.h:14 @171527522).
 pub const Entry = struct {
     sums: std.ArrayList(f32) = .empty,
     activations: std.ArrayList(f32) = .empty,
     counts: std.ArrayList(i64) = .empty,
+    stats: std.ArrayList(f32) = .empty,
 };
 
-/// Ports `common_imatrix` (imatrix-loader.h:20 @b1b770d90).
+/// The stats order `common_imatrix_load` (imatrix-loader.cpp:82 @171527522)
+/// assumes for a file without `imatrix.stats_schema`.
+pub const default_stats_schema = [_][]const u8{
+    "sum_sq", "mean", "elements", "std_deviation", "skewness", "kurtosis", "gain", "h_norm", "l2_dist", "cossim", "pearson", "covariance",
+};
+
+/// Ports `common_imatrix` (imatrix-loader.h:21 @171527522).
 pub const Imatrix = struct {
     allocator: std.mem.Allocator,
     /// `entries`, by name.
     entries: std.StringHashMapUnmanaged(Entry) = .empty,
     datasets: std.ArrayList([]const u8) = .empty,
+    /// Owned copies of the names of each entry's `stats` columns.
+    stats_schema: std.ArrayList([]const u8) = .empty,
     chunk_count: i32 = 0,
     chunk_size: i32 = 0,
     n_layer_nextn: i32 = 0,
@@ -59,10 +68,13 @@ pub const Imatrix = struct {
             kv.value_ptr.sums.deinit(self.allocator);
             kv.value_ptr.activations.deinit(self.allocator);
             kv.value_ptr.counts.deinit(self.allocator);
+            kv.value_ptr.stats.deinit(self.allocator);
         }
         self.entries.deinit(self.allocator);
         for (self.datasets.items) |d| self.allocator.free(d);
         self.datasets.deinit(self.allocator);
+        for (self.stats_schema.items) |d| self.allocator.free(d);
+        self.stats_schema.deinit(self.allocator);
     }
 
     /// `entries[name]`: the entry, made empty if it was not there.
@@ -114,7 +126,7 @@ const In = struct {
     }
 };
 
-/// Ports `common_imatrix_load_legacy` (imatrix-loader.cpp:10 @b1b770d90).
+/// Ports `common_imatrix_load_legacy` (imatrix-loader.cpp:10 @171527522).
 fn loadLegacy(fname: [:0]const u8, imatrix: *Imatrix) !bool {
     const func = "common_imatrix_load_legacy";
     const std_io = stdlib.file.defaultIo();
@@ -192,7 +204,7 @@ fn loadLegacy(fname: [:0]const u8, imatrix: *Imatrix) !bool {
     return true;
 }
 
-/// Ports `common_imatrix_load` (imatrix-loader.cpp:82 @b1b770d90).
+/// Ports `common_imatrix_load` (imatrix-loader.cpp:82 @171527522).
 ///
 /// Parameters:
 /// - `fname`: a GGUF imatrix, or the legacy format if it does not parse as one.
@@ -236,8 +248,32 @@ pub fn load(fname: [:0]const u8, imatrix: *Imatrix) !bool {
     imatrix.chunk_size = if (chunk_size_key != -1) @bitCast(llama.impl.llama_c.gguf_get_val_u32(ctx_gguf, chunk_size_key)) else 0;
     imatrix.n_layer_nextn = if (nextn_key != -1) @bitCast(llama.impl.llama_c.gguf_get_val_u32(ctx_gguf, nextn_key)) else 0;
 
+    const schema_idx = llama.impl.llama_c.gguf_find_key(ctx_gguf, kv_stats_schema);
+    for (imatrix.stats_schema.items) |d| a.free(d);
+    imatrix.stats_schema.clearRetainingCapacity();
+    if (schema_idx != -1 and llama.impl.llama_c.gguf_get_kv_type(ctx_gguf, schema_idx) == llama.impl.llama_c.GGUF_TYPE_ARRAY and
+        llama.impl.llama_c.gguf_get_arr_type(ctx_gguf, schema_idx) == llama.impl.llama_c.GGUF_TYPE_STRING)
+    {
+        const n_schema = llama.impl.llama_c.gguf_get_arr_n(ctx_gguf, schema_idx);
+        var i: usize = 0;
+        while (i < n_schema) : (i += 1) {
+            try imatrix.stats_schema.append(a, try a.dupe(u8, std.mem.span(llama.impl.llama_c.gguf_get_arr_str(ctx_gguf, schema_idx, i))));
+        }
+    } else {
+        if (schema_idx != -1) {
+            mod.log.wrn("%s: %s in %s is not an array of strings, using the default order\n", .{ func, kv_stats_schema.ptr, fname.ptr });
+        }
+
+        for (default_stats_schema) |d| try imatrix.stats_schema.append(a, try a.dupe(u8, d));
+    }
+
     // `sums_counts_for`: name -> `sum_tensors`, walked in name order.
-    const Pair = struct { in_sum: ?*llama.impl.llama_c.ggml_tensor = null, sums: ?*llama.impl.llama_c.ggml_tensor = null, counts: ?*llama.impl.llama_c.ggml_tensor = null };
+    const Pair = struct {
+        in_sum: ?*llama.impl.llama_c.ggml_tensor = null,
+        sums: ?*llama.impl.llama_c.ggml_tensor = null,
+        counts: ?*llama.impl.llama_c.ggml_tensor = null,
+        stats: ?*llama.impl.llama_c.ggml_tensor = null,
+    };
     var sums_counts_for: std.StringArrayHashMapUnmanaged(Pair) = .empty;
     defer {
         for (sums_counts_for.keys()) |k| a.free(k);
@@ -270,6 +306,13 @@ pub fn load(fname: [:0]const u8, imatrix: *Imatrix) !bool {
                 gop.value_ptr.* = .{};
             }
             gop.value_ptr.counts = t;
+        } else if (stdlib.strings.removeSuffix(name, ".stats")) |base| {
+            const gop = try sums_counts_for.getOrPut(a, base);
+            if (!gop.found_existing) {
+                gop.key_ptr.* = try a.dupe(u8, base);
+                gop.value_ptr.* = .{};
+            }
+            gop.value_ptr.stats = t;
         }
     }
 
@@ -285,6 +328,7 @@ pub fn load(fname: [:0]const u8, imatrix: *Imatrix) !bool {
         const in_sum = sc.in_sum;
         const in_sum2 = sc.sums;
         const counts = sc.counts;
+        const stats = sc.stats;
 
         if (in_sum2 == null or counts == null or (in_sum != null and llama.impl.llama_c.ggml_nelements(in_sum) != llama.impl.llama_c.ggml_nelements(in_sum2))) {
             mod.log.err("%s: mismatched sums and counts for %.*s\n", .{ func, @as(c_int, @intCast(name.len)), name.ptr });
@@ -315,6 +359,15 @@ pub fn load(fname: [:0]const u8, imatrix: *Imatrix) !bool {
                 const act_data: [*]const f32 = @ptrCast(@alignCast(t.*.data));
                 try e.activations.resize(a, nval);
                 @memcpy(e.activations.items, act_data[0..nval]);
+            }
+        }
+
+        if (stats) |t| {
+            if (t.*.type == llama.impl.llama_c.GGML_TYPE_F32) {
+                const n_stats: usize = @intCast(llama.impl.llama_c.ggml_nelements(t));
+                const stats_data: [*]const f32 = @ptrCast(@alignCast(t.*.data));
+                try e.stats.resize(a, n_stats);
+                @memcpy(e.stats.items, stats_data[0..n_stats]);
             }
         }
     }

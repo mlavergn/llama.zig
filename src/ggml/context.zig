@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.0.0, `b1b770d90`), roughly
+//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.1.0, `171527522`), roughly
 //! lines 1267-1283 and 1608-2026. Each function names the C function it
 //! replaces and the line it began at.
 //!
@@ -36,7 +36,7 @@ fn printf(comptime fmt: [*:0]const u8, args: anytype) void {
 /// rather than returning null in that case, and the difference is observable.
 const debug_build = builtin.mode == .debug;
 
-/// Ports `struct ggml_context` (ggml.c:990 @b1b770d90).
+/// Ports `struct ggml_context` (ggml.c:992 @171527522).
 ///
 /// Opaque to callers -- only a pointer crosses the ABI -- but the layout still
 /// has to match, because a context created by C code may be freed by this code
@@ -53,7 +53,7 @@ pub const Context = extern struct {
     objects_end: ?*mod.impl.Object,
 };
 
-/// Ports `GGML_ASSERT_ALIGNED` (ggml.c:1612 @b1b770d90).
+/// Ports `GGML_ASSERT_ALIGNED` (ggml.c:1622 @171527522).
 inline fn assertAligned(ptr: ?*const anyopaque) void {
     std.debug.assert(@intFromPtr(ptr) % mod.impl.ggml_c.GGML_MEM_ALIGN == 0);
 }
@@ -64,7 +64,7 @@ var is_first_call = true;
 // -----------------------------------------------------------------------------
 // Context lifecycle
 
-/// Ports `ggml_init` (ggml.c:1617 @b1b770d90).
+/// Ports `ggml_init` (ggml.c:1627 @171527522).
 ///
 /// A caller may supply its own buffer, in which case the context does not own
 /// it and will not free it. Passing `mem_size` of 0 is allowed and rounds up to
@@ -107,7 +107,7 @@ pub fn ggml_init(params: mod.impl.ggml_c.struct_ggml_init_params) callconv(.c) ?
     return ctx;
 }
 
-/// Ports `ggml_reset` (ggml.c:1659 @b1b770d90).
+/// Ports `ggml_reset` (ggml.c:1669 @171527522).
 ///
 /// Drops every object without freeing memory, so the context can be refilled.
 /// Any tensor pointer handed out before this is invalid afterwards.
@@ -118,40 +118,40 @@ pub fn ggml_reset(ctx_opt: ?*Context) callconv(.c) void {
     ctx.objects_end = null;
 }
 
-/// Ports `ggml_free` (ggml.c:1669 @b1b770d90).
+/// Ports `ggml_free` (ggml.c:1679 @171527522).
 pub fn ggml_free(ctx_opt: ?*Context) callconv(.c) void {
     const ctx = ctx_opt orelse return;
     if (ctx.mem_buffer_owned) mod.runtime.ggml_aligned_free(ctx.mem_buffer, ctx.mem_size);
     std.c.free(ctx);
 }
 
-/// Ports `ggml_used_mem` (ggml.c:1681 @b1b770d90).
+/// Ports `ggml_used_mem` (ggml.c:1691 @171527522).
 pub fn ggml_used_mem(ctx: *const Context) callconv(.c) usize {
     const end = ctx.objects_end orelse return 0;
     return end.offs + end.size;
 }
 
-/// Ports `ggml_get_no_alloc` (ggml.c:1685 @b1b770d90).
+/// Ports `ggml_get_no_alloc` (ggml.c:1695 @171527522).
 pub fn ggml_get_no_alloc(ctx: *Context) callconv(.c) bool {
     return ctx.no_alloc;
 }
 
-/// Ports `ggml_set_no_alloc` (ggml.c:1689 @b1b770d90).
+/// Ports `ggml_set_no_alloc` (ggml.c:1699 @171527522).
 pub fn ggml_set_no_alloc(ctx: *Context, no_alloc: bool) callconv(.c) void {
     ctx.no_alloc = no_alloc;
 }
 
-/// Ports `ggml_get_mem_buffer` (ggml.c:1693 @b1b770d90).
+/// Ports `ggml_get_mem_buffer` (ggml.c:1703 @171527522).
 pub fn ggml_get_mem_buffer(ctx: *const Context) callconv(.c) ?*anyopaque {
     return ctx.mem_buffer;
 }
 
-/// Ports `ggml_get_mem_size` (ggml.c:1697 @b1b770d90).
+/// Ports `ggml_get_mem_size` (ggml.c:1707 @171527522).
 pub fn ggml_get_mem_size(ctx: *const Context) callconv(.c) usize {
     return ctx.mem_size;
 }
 
-/// Ports `ggml_get_max_tensor_size` (ggml.c:1701 @b1b770d90).
+/// Ports `ggml_get_max_tensor_size` (ggml.c:1711 @171527522).
 pub fn ggml_get_max_tensor_size(ctx: *const Context) callconv(.c) usize {
     var max_size: usize = 0;
     var tensor = ggml_get_first_tensor(ctx);
@@ -164,7 +164,7 @@ pub fn ggml_get_max_tensor_size(ctx: *const Context) callconv(.c) usize {
 // -----------------------------------------------------------------------------
 // Object allocation
 
-/// Ports `ggml_new_object` (ggml.c:1714 @b1b770d90).
+/// Ports `ggml_new_object` (ggml.c:1724 @171527522).
 ///
 /// Appends an object header at the end of the pool. The overflow checks are
 /// not theoretical: `size` comes from tensor dimensions, which callers compute
@@ -221,7 +221,7 @@ pub fn newObject(ctx: *Context, obj_type: mod.impl.ggml_c.enum_ggml_object_type,
     return obj_new;
 }
 
-/// Ports `ggml_new_buffer` (ggml.c:1914 @b1b770d90).
+/// Ports `ggml_new_buffer` (ggml.c:1924 @171527522).
 pub fn ggml_new_buffer(ctx: *Context, nbytes: usize) callconv(.c) ?*anyopaque {
     const obj = newObject(ctx, mod.impl.ggml_c.GGML_OBJECT_TYPE_WORK_BUFFER, nbytes) orelse return null;
     const mem_buffer: [*]u8 = @ptrCast(ctx.mem_buffer.?);
@@ -231,7 +231,7 @@ pub fn ggml_new_buffer(ctx: *Context, nbytes: usize) callconv(.c) ?*anyopaque {
 // -----------------------------------------------------------------------------
 // Tensor creation
 
-/// Ports `ggml_new_tensor_impl` (ggml.c:1772 @b1b770d90).
+/// Ports `ggml_new_tensor_impl` (ggml.c:1782 @171527522).
 ///
 /// The single place tensors come from. A view shares its base tensor's data
 /// rather than allocating; views of views are collapsed onto the ultimate base
@@ -347,43 +347,43 @@ pub fn newTensorImpl(
     return result;
 }
 
-/// Ports `ggml_new_tensor` (ggml.c:1869 @b1b770d90).
+/// Ports `ggml_new_tensor` (ggml.c:1879 @171527522).
 pub fn ggml_new_tensor(ctx: *Context, t: mod.impl.ggml_c.enum_ggml_type, n_dims: c_int, ne: [*]const i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return newTensorImpl(ctx, t, n_dims, ne, null, null, 0);
 }
 
-/// Ports `ggml_new_tensor_1d` (ggml.c:1877 @b1b770d90).
+/// Ports `ggml_new_tensor_1d` (ggml.c:1887 @171527522).
 pub fn ggml_new_tensor_1d(ctx: *Context, t: mod.impl.ggml_c.enum_ggml_type, ne0: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     var ne = [_]i64{ne0};
     return ggml_new_tensor(ctx, t, 1, &ne);
 }
 
-/// Ports `ggml_new_tensor_2d` (ggml.c:1884 @b1b770d90).
+/// Ports `ggml_new_tensor_2d` (ggml.c:1894 @171527522).
 pub fn ggml_new_tensor_2d(ctx: *Context, t: mod.impl.ggml_c.enum_ggml_type, ne0: i64, ne1: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ ne0, ne1 };
     return ggml_new_tensor(ctx, t, 2, &ne);
 }
 
-/// Ports `ggml_new_tensor_3d` (ggml.c:1893 @b1b770d90).
+/// Ports `ggml_new_tensor_3d` (ggml.c:1903 @171527522).
 pub fn ggml_new_tensor_3d(ctx: *Context, t: mod.impl.ggml_c.enum_ggml_type, ne0: i64, ne1: i64, ne2: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ ne0, ne1, ne2 };
     return ggml_new_tensor(ctx, t, 3, &ne);
 }
 
-/// Ports `ggml_new_tensor_4d` (ggml.c:1903 @b1b770d90).
+/// Ports `ggml_new_tensor_4d` (ggml.c:1913 @171527522).
 pub fn ggml_new_tensor_4d(ctx: *Context, t: mod.impl.ggml_c.enum_ggml_type, ne0: i64, ne1: i64, ne2: i64, ne3: i64) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     const ne = [_]i64{ ne0, ne1, ne2, ne3 };
     return ggml_new_tensor(ctx, t, 4, &ne);
 }
 
-/// Ports `ggml_dup_tensor` (ggml.c:1920 @b1b770d90).
+/// Ports `ggml_dup_tensor` (ggml.c:1930 @171527522).
 ///
 /// Same type and shape, fresh storage. Not a copy: the data is uninitialised.
 pub fn ggml_dup_tensor(ctx: *Context, src: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
     return ggml_new_tensor(ctx, src.type, mod.impl.ggml_c.GGML_MAX_DIMS, &src.ne);
 }
 
-/// Ports `ggml_view_tensor` (ggml.c:1988 @b1b770d90).
+/// Ports `ggml_view_tensor` (ggml.c:1998 @171527522).
 ///
 /// Shares `src`'s data and copies its strides, so the view sees the same
 /// layout rather than a contiguous reinterpretation.
@@ -396,7 +396,7 @@ pub fn ggml_view_tensor(ctx: *Context, src: *mod.impl.ggml_c.ggml_tensor) callco
 // -----------------------------------------------------------------------------
 // Walking a context
 
-/// Ports `ggml_get_first_tensor` (ggml.c:1997 @b1b770d90).
+/// Ports `ggml_get_first_tensor` (ggml.c:2007 @171527522).
 pub fn ggml_get_first_tensor(ctx: *const Context) callconv(.c) ?*mod.impl.ggml_c.ggml_tensor {
     const mem_buffer: [*]u8 = @ptrCast(ctx.mem_buffer.?);
     var obj = ctx.objects_begin;
@@ -408,7 +408,7 @@ pub fn ggml_get_first_tensor(ctx: *const Context) callconv(.c) ?*mod.impl.ggml_c
     return null;
 }
 
-/// Ports `ggml_get_next_tensor` (ggml.c:2013 @b1b770d90).
+/// Ports `ggml_get_next_tensor` (ggml.c:2023 @171527522).
 ///
 /// Steps back from the tensor to its object header, which sits immediately
 /// before it, then follows the list. Only valid for a tensor this context
@@ -425,7 +425,7 @@ pub fn ggml_get_next_tensor(ctx: *const Context, tensor: *mod.impl.ggml_c.ggml_t
     return null;
 }
 
-/// Ports `ggml_get_tensor` (ggml.c:2030 @b1b770d90).
+/// Ports `ggml_get_tensor` (ggml.c:2040 @171527522).
 pub fn ggml_get_tensor(ctx: *Context, name: [*:0]const u8) callconv(.c) ?*mod.impl.ggml_c.ggml_tensor {
     const mem_buffer: [*]u8 = @ptrCast(ctx.mem_buffer.?);
     var obj = ctx.objects_begin;
@@ -440,7 +440,7 @@ pub fn ggml_get_tensor(ctx: *Context, name: [*:0]const u8) callconv(.c) ?*mod.im
 // -----------------------------------------------------------------------------
 // Tensor accessors
 
-/// Ports `ggml_unravel_index` (ggml.c:1924 @b1b770d90).
+/// Ports `ggml_unravel_index` (ggml.c:1934 @171527522).
 ///
 /// Turns a flat element index into per-dimension indices. Any output pointer
 /// may be null, which callers use to ask for only the dimensions they need.
@@ -467,23 +467,23 @@ pub fn ggml_unravel_index(
     if (out3) |p| p.* = idx3;
 }
 
-/// Ports `ggml_get_data` (ggml.c:1948 @b1b770d90).
+/// Ports `ggml_get_data` (ggml.c:1958 @171527522).
 pub fn ggml_get_data(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) ?*anyopaque {
     return tensor.data;
 }
 
-/// Ports `ggml_get_data_f32` (ggml.c:1952 @b1b770d90).
+/// Ports `ggml_get_data_f32` (ggml.c:1962 @171527522).
 pub fn ggml_get_data_f32(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) ?[*]f32 {
     std.debug.assert(tensor.type == mod.impl.ggml_c.GGML_TYPE_F32);
     return @ptrCast(@alignCast(tensor.data));
 }
 
-/// Ports `ggml_get_name` (ggml.c:1967 @b1b770d90).
+/// Ports `ggml_get_name` (ggml.c:1977 @171527522).
 pub fn ggml_get_name(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) [*:0]const u8 {
     return @ptrCast(&tensor.name);
 }
 
-/// Ports `ggml_set_name` (ggml.c:1971 @b1b770d90).
+/// Ports `ggml_set_name` (ggml.c:1981 @171527522).
 ///
 /// Truncates rather than failing when the name does not fit, and always
 /// terminates.
@@ -498,7 +498,7 @@ pub fn ggml_set_name(tensor: *mod.impl.ggml_c.ggml_tensor, name: [*:0]const u8) 
     return tensor;
 }
 
-/// Ports `ggml_format_name` (ggml.c:1980 @b1b770d90).
+/// Ports `ggml_format_name` (ggml.c:1990 @171527522).
 ///
 /// Where Zig cannot define a variadic function (`impl.zig_varargs`) this is
 /// `src/ggml/varargs.c`'s, reached through the header's declaration.
@@ -514,7 +514,7 @@ pub fn formatName(tensor: *mod.impl.ggml_c.ggml_tensor, fmt: [*:0]const u8, ...)
 // -----------------------------------------------------------------------------
 // Debug printing
 
-/// Ports `ggml_print_object` (ggml.c:1279 @b1b770d90).
+/// Ports `ggml_print_object` (ggml.c:1289 @171527522).
 pub fn ggml_print_object(obj: *const mod.impl.Object) callconv(.c) void {
     printf("%s: type = %d, offset = %zu, size = %zu, next = %p\n", .{
         @as([*:0]const u8, "ggml_print_object"),
@@ -525,7 +525,7 @@ pub fn ggml_print_object(obj: *const mod.impl.Object) callconv(.c) void {
     });
 }
 
-/// Ports `ggml_print_objects` (ggml.c:1284 @b1b770d90).
+/// Ports `ggml_print_objects` (ggml.c:1294 @171527522).
 pub fn ggml_print_objects(ctx: *const Context) callconv(.c) void {
     printf("%s: objects in context %p:\n", .{ @as([*:0]const u8, "ggml_print_objects"), ctx });
     var obj = ctx.objects_begin;

@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/conv2d.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/conv2d.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/conv2d.cuh` at v1.1.0 (`171527522`). The
 //! kernels -- `conv2d_kernel`, `conv2d_pad_f16`, `conv2d_implicit_gemm_f16`
 //! and `conv2d_reduce_split_k` -- stay CUDA.
 //!
@@ -20,10 +20,10 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `CUDA_CONV2D_BLOCK_SIZE` (conv2d.cuh:4 @b1b770d90).
+/// Ports `CUDA_CONV2D_BLOCK_SIZE` (conv2d.cuh:4 @171527522).
 const block_size = 256;
 
-/// Ports `conv_params` (conv2d.cu:5 @b1b770d90), passed to the kernel by
+/// Ports `conv_params` (conv2d.cu:5 @171527522), passed to the kernel by
 /// value.
 const ConvParams = extern struct {
     IW: i64,
@@ -44,8 +44,8 @@ const ConvParams = extern struct {
     TOTAL: i64,
 };
 
-/// Ports `conv2d_cuda` (conv2d.cu:110 @b1b770d90), reached through
-/// `conv2d_cuda_f16` and `conv2d_cuda_f32` (conv2d.cu:326, 330 @b1b770d90).
+/// Ports `conv2d_cuda` (conv2d.cu:110 @171527522), reached through
+/// `conv2d_cuda_f16` and `conv2d_cuda_f32` (conv2d.cu:336, 340 @171527522).
 fn conv2dCuda(comptime T: type, X_D: ?*const anyopaque, K_D: ?*const anyopaque, Y_D: ?*anyopaque, P: ConvParams, st: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const blocks: c_int = @truncate(@divTrunc(P.TOTAL + block_size - 1, block_size));
     ggml.cuda.kernels.launch(ggml.cuda.kernels.get("conv2d", ggml.cuda.kernels.tmpl("conv2d_kernel", &.{ ggml.cuda.kernels.typeName(T), "whcn_layout" })), .{
@@ -56,9 +56,9 @@ fn conv2dCuda(comptime T: type, X_D: ?*const anyopaque, K_D: ?*const anyopaque, 
     }, .{ X_D, K_D, Y_D, P });
 }
 
-/// Ports `conv2d_launch_implicit_gemm` (conv2d.cu:309 @b1b770d90): the 3x3
+/// Ports `conv2d_launch_implicit_gemm` (conv2d.cu:314 @171527522): the 3x3
 /// and 1x1 kernels have their sizes as template arguments, the rest read
-/// them from `params`.
+/// them from `params` and divide by them through fastdiv values.
 fn conv2dLaunchImplicitGemm(
     comptime use_mma: bool,
     input: ?*const anyopaque,
@@ -71,7 +71,9 @@ fn conv2dLaunchImplicitGemm(
     stream: ggml.cuda.common.cuda_c.cudaStream_t,
 ) void {
     const lp: ggml.cuda.kernels.LaunchParams = .{ .grid = grid, .block = block, .shmem = 0, .stream = stream };
-    const args = .{ input, weight, output, params, split_k };
+    const kw_fd = ggml.cuda.common.initFastdivValues(@bitCast(params.KW));
+    const kwkh_fd = ggml.cuda.common.initFastdivValues(@bitCast(params.KW * params.KH));
+    const args = .{ input, weight, output, params, split_k, kw_fd, kwkh_fd };
     const mma = comptime ggml.cuda.kernels.boolean(use_mma);
     if (params.KW == 3 and params.KH == 3) {
         ggml.cuda.kernels.launch(ggml.cuda.kernels.get("conv2d", ggml.cuda.kernels.tmpl("conv2d_implicit_gemm_f16", &.{ ggml.cuda.kernels.int(3), ggml.cuda.kernels.int(3), mma })), lp, args);
@@ -82,7 +84,7 @@ fn conv2dLaunchImplicitGemm(
     }
 }
 
-/// Ports `ggml_cuda_op_conv2d` (conv2d.cu:334 @b1b770d90).
+/// Ports `ggml_cuda_op_conv2d` (conv2d.cu:344 @171527522).
 pub fn opConv2d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const kernel = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const input = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -154,7 +156,8 @@ pub fn opConv2d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
     const padded_h: i64 = IH + 2 * @as(i64, PD_Y);
     const padded_fits = padded_w > 0 and padded_w <= limit and padded_h > 0 and padded_h <= limit and
         padded_w * padded_h <= limit and IC * B <= @divTrunc(limit, padded_w * padded_h);
-    if (kernel.type == ggml.impl.ggml_c.GGML_TYPE_F16 and (use_mma or use_blas or use_simt) and (use_blas or !small_conv) and
+    const kernel_ok = kernel.type == ggml.impl.ggml_c.GGML_TYPE_F16 or kernel.type == ggml.impl.ggml_c.GGML_TYPE_F32;
+    if (kernel_ok and (use_mma or use_blas or use_simt) and (use_blas or !small_conv) and
         ggml.types.ggml_nelements(input) <= limit and ggml.types.ggml_nelements(kernel) <= limit and total <= limit and padded_fits and
         PD_X >= 0 and PD_Y >= 0 and ST_X > 0 and ST_Y > 0 and DL_X > 0 and DL_Y > 0 and
         (OW - 1) * ST_X + (KW - 1) * DL_X < padded_w and (OH - 1) * ST_Y + (KH - 1) * DL_Y < padded_h and
@@ -176,6 +179,14 @@ pub fn opConv2d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
                 .shmem = 0,
                 .stream = st,
             }, .{ X_D, @as(?*anyopaque, x_half.get()), @as(c_int, @truncate(IW)), @as(c_int, @truncate(IH)), pw, ph, PD_X, PD_Y, padded_total });
+        }
+        // F32 kernels take the same path: stage them once as F16, like the input, and still accumulate in F32.
+        var k_half = ggml.cuda.common.PoolAlloc(ggml.cuda.kernels.half).init(ctx.pool());
+        defer k_half.deinit();
+        var K_H: ?*const anyopaque = K_D;
+        if (kernel.type == ggml.impl.ggml_c.GGML_TYPE_F32) {
+            K_H = @ptrCast(k_half.alloc(@intCast(ggml.types.ggml_nelements(kernel))));
+            ggml.cuda.convert.getToFp16(ggml.impl.ggml_c.GGML_TYPE_F32).?(K_D, k_half.get(), ggml.types.ggml_nelements(kernel), st);
         }
         const padded_params: ConvParams = .{
             .IW = pw,
@@ -215,7 +226,7 @@ pub fn opConv2d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
                     xh + @as(usize, @intCast(@as(i64, n) * IC * positions)),
                     ggml.cuda.common.cuda_c.CUDA_R_16F,
                     positions,
-                    K_D,
+                    K_H,
                     ggml.cuda.common.cuda_c.CUDA_R_16F,
                     @as(c_int, @truncate(IC)),
                     &beta,
@@ -224,7 +235,7 @@ pub fn opConv2d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
                     positions,
                     ggml.cuda.common.cuda_c.CUBLAS_COMPUTE_32F,
                     ggml.cuda.common.cuda_c.CUBLAS_GEMM_DEFAULT_TENSOR_OP,
-                ), "cublasGemmEx(cublas_h, CUBLAS_OP_N, CUBLAS_OP_N, positions, int(OC), int(IC), &alpha, x_half.get() + int64_t(n) * IC * positions, CUDA_R_16F, positions, K_D, CUDA_R_16F, int(IC), &beta, Y_D + int64_t(n) * OC * positions, CUDA_R_32F, positions, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP)", @src());
+                ), "cublasGemmEx(cublas_h, CUBLAS_OP_N, CUBLAS_OP_N, positions, int(OC), int(IC), &alpha, x_half.get() + int64_t(n) * IC * positions, CUDA_R_16F, positions, K_H, CUDA_R_16F, int(IC), &beta, Y_D + int64_t(n) * OC * positions, CUDA_R_32F, positions, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP)", @src());
             }
             return;
         }
@@ -246,9 +257,9 @@ pub fn opConv2d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
             .z = @truncate(@as(u64, @bitCast(B * split_k))),
         };
         if (use_mma) {
-            conv2dLaunchImplicitGemm(true, x_half.get(), K_D, result, padded_params, split_k, grid, block, st);
+            conv2dLaunchImplicitGemm(true, x_half.get(), K_H, result, padded_params, split_k, grid, block, st);
         } else {
-            conv2dLaunchImplicitGemm(false, x_half.get(), K_D, result, padded_params, split_k, grid, block, st);
+            conv2dLaunchImplicitGemm(false, x_half.get(), K_H, result, padded_params, split_k, grid, block, st);
         }
         if (split_k > 1) {
             ggml.cuda.kernels.launch(ggml.cuda.kernels.get("conv2d", "conv2d_reduce_split_k"), .{

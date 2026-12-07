@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-context.cpp` (v1.0.0, `b1b770d90`):
+//! Ported from `llama.cpp/src/llama-context.cpp` (v1.1.0, `171527522`):
 //! `llama_set_param` and `llama_context`'s `opt_init`, `opt_epoch_iter` and
 //! `opt_epoch`. They are methods of `llama_context` in the C++; here they
 //! are free functions over `*Context`, the same split as
@@ -28,7 +28,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 
-/// Mirrors `ctx_type_to_graph_type` (llama-context.cpp:113 @b1b770d90),
+/// Mirrors `ctx_type_to_graph_type` (llama-context.cpp:113 @171527522),
 /// which `context.zig` keeps file-private.
 fn ctxTypeToGraphType(ctx_type: mod.impl.llama_c.enum_llama_context_type) mod.graph.GraphType {
     return switch (ctx_type) {
@@ -38,7 +38,7 @@ fn ctxTypeToGraphType(ctx_type: mod.impl.llama_c.enum_llama_context_type) mod.gr
     };
 }
 
-/// Ports `llama_set_param` (llama-context.cpp:4174 @b1b770d90).
+/// Ports `llama_set_param` (llama-context.cpp:4170 @171527522).
 ///
 /// Parameters:
 /// - `tensor`: a weight, or null.
@@ -69,7 +69,7 @@ fn setLayerParams(comptime T: type, layer: *T, param_filter: mod.impl.llama_c.ll
     }
 }
 
-/// Ports `opt_init` (llama-context.cpp:4190 @b1b770d90), a method of
+/// Ports `opt_init` (llama-context.cpp:4186 @171527522), a method of
 /// `llama_context`.
 ///
 /// Parameters:
@@ -80,12 +80,12 @@ fn setLayerParams(comptime T: type, layer: *T, param_filter: mod.impl.llama_c.ll
 ///
 /// Return: nothing.
 pub fn optInit(self: *mod.context.Context, model: *mod.model.Model, lopt_params: mod.impl.llama_c.struct_llama_opt_params) void {
-    mod.impl.assert(self.opt_ctx == null, "llama-context.cpp", 4191, "!opt_ctx");
+    mod.impl.assert(self.opt_ctx == null, "llama-context.cpp", 4187, "!opt_ctx");
     model.hparams.n_ctx_train = if (lopt_params.n_ctx_train > 0) lopt_params.n_ctx_train else self.nCtx();
     const n_batch = @min(self.nBatch(), model.hparams.n_ctx_train);
     const n_ubatch = @min(self.nUbatch(), n_batch);
-    mod.impl.assert(model.hparams.n_ctx_train % n_batch == 0, "llama-context.cpp", 4195, "model->hparams.n_ctx_train % n_batch == 0");
-    mod.impl.assert(n_batch % n_ubatch == 0, "llama-context.cpp", 4196, "n_batch % n_ubatch == 0");
+    mod.impl.assert(model.hparams.n_ctx_train % n_batch == 0, "llama-context.cpp", 4191, "model->hparams.n_ctx_train % n_batch == 0");
+    mod.impl.assert(n_batch % n_ubatch == 0, "llama-context.cpp", 4192, "n_batch % n_ubatch == 0");
 
     if (self.cparams.flash_attn) {
         mod.impl.logInfo("%s: disabling flash attention, FLASH_ATTN_EXT has no backward pass\n", .{"opt_init"});
@@ -104,7 +104,7 @@ pub fn optInit(self: *mod.context.Context, model: *mod.model.Model, lopt_params:
     // escapes `llama_opt_init`, so it terminates.
     self.sched_need_reserve = true;
     var exc: mod.impl.Exception = .{};
-    self.schedReserve(&exc) catch exc.terminate("llama-context.cpp", 4212);
+    self.schedReserve(&exc) catch exc.terminate("llama-context.cpp", 4208);
 
     var opt_params = mod.impl.llama_c.ggml_opt_default_params(self.sched, mod.impl.llama_c.GGML_OPT_LOSS_TYPE_CROSS_ENTROPY);
     opt_params.opt_period = @intCast(n_batch / n_ubatch);
@@ -135,7 +135,7 @@ pub fn optInit(self: *mod.context.Context, model: *mod.model.Model, lopt_params:
     for (model.layers) |*layer| setLayerParams(mod.model.Layer, layer, param_filter, param_filter_ud);
 }
 
-/// Ports `opt_epoch_iter` (llama-context.cpp:4247 @b1b770d90), a method of
+/// Ports `opt_epoch_iter` (llama-context.cpp:4243 @171527522), a method of
 /// `llama_context`.
 ///
 /// Runs one datapoint — a context's worth of tokens — through the model in
@@ -148,7 +148,8 @@ pub fn optInit(self: *mod.context.Context, model: *mod.model.Model, lopt_params:
 /// - `result`: accumulates each evaluation.
 /// - `tokens`: the datapoint's `n_ctx` input tokens.
 /// - `labels_sparse`: the token each position should predict.
-/// - `batch`: a batch of `n_batch` tokens to fill.
+/// - `batch`: an extended batch of the context, refilled with each
+///   `n_batch` tokens.
 /// - `callback`: called after each evaluation; may be null.
 /// - `train`: backward passes and optimizer steps, or forward only.
 /// - `idata_in_loop`: ubatches of this section before this datapoint.
@@ -162,7 +163,7 @@ fn optEpochIter(
     result: mod.impl.llama_c.ggml_opt_result_t,
     tokens: []const mod.impl.llama_c.llama_token,
     labels_sparse: []const mod.impl.llama_c.llama_token,
-    batch: *mod.impl.llama_c.llama_batch,
+    batch: *mod.batch.BatchExt,
     callback: mod.impl.llama_c.ggml_opt_epoch_callback,
     train: bool,
     idata_in_loop: i64,
@@ -170,7 +171,7 @@ fn optEpochIter(
     t_loop_start: i64,
 ) void {
     const func = "opt_epoch_iter";
-    mod.impl.assert(self.opt_ctx != null, "llama-context.cpp", 4258, "opt_ctx");
+    mod.impl.assert(self.opt_ctx != null, "llama-context.cpp", 4254, "opt_ctx");
     const n_ctx: u32 = self.model.hparams.n_ctx_train;
     const n_batch = @min(self.nBatch(), n_ctx);
     const n_ubatch = @min(self.nUbatch(), n_batch);
@@ -180,24 +181,21 @@ fn optEpochIter(
 
     var pos_ctx: u32 = 0;
     while (pos_ctx < n_ctx) : (pos_ctx += n_batch) {
-        batch.n_tokens = @intCast(n_batch);
+        batch.clear();
         for (0..n_batch) |pos_batch| {
-            batch.token[pos_batch] = tokens[pos_ctx + pos_batch];
-            batch.pos[pos_batch] = @intCast(pos_ctx + pos_batch);
-            batch.n_seq_id[pos_batch] = 1;
-            batch.seq_id[pos_batch][0] = 0;
-            batch.logits[pos_batch] = 1;
-        }
-
-        // the C++'s TODO: use llama_batch_ext here
-        {
-            const compat = self.batchExtCreate();
-            defer compat.destroy();
-            mod.batch.compatInit(compat, batch.*, 0);
-            if (!self.balloc.initBatch(compat, &self.model.vocab, true)) {
+            const idx = batch.addToken(0);
+            const pos: mod.impl.llama_c.llama_pos = @intCast(pos_ctx + pos_batch);
+            if (idx < 0 or !batch.setTokenId(idx, tokens[pos_ctx + pos_batch])) {
                 mod.impl.logError("%s: failed to initialize batch\n", .{func});
                 return;
             }
+            _ = batch.setTokenPos(idx, &pos);
+            _ = batch.setOutput(idx, true);
+        }
+
+        if (!self.balloc.initBatch(batch, &self.model.vocab, true)) {
+            mod.impl.logError("%s: failed to initialize batch\n", .{func});
+            return;
         }
 
         const n_tokens_all = self.balloc.getNTokens();
@@ -219,7 +217,7 @@ fn optEpochIter(
         // reserve output buffer
         if (self.outputReserve(@intCast(n_outputs_all)) < n_outputs_all) {
             mod.impl.logError("%s: could not reserve space for batch with %d outputs\n", .{ func, n_outputs_all });
-            mod.impl.abort("llama-context.cpp", 4301, "TODO: handle this error");
+            mod.impl.abort("llama-context.cpp", 4296, "TODO: handle this error");
         }
 
         var pos_batch: u32 = 0;
@@ -261,12 +259,12 @@ fn optEpochIter(
             res.setInputs(ubatch);
             {
                 const labels: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_opt_labels(self.opt_ctx);
-                mod.impl.assert(labels.ne[1] == n_ubatch, "llama-context.cpp", 4342, "labels->ne[1] == n_ubatch");
+                mod.impl.assert(labels.ne[1] == n_ubatch, "llama-context.cpp", 4337, "labels->ne[1] == n_ubatch");
                 _ = mod.impl.llama_c.ggml_set_zero(labels);
                 const onef: f32 = 1.0;
                 for (0..n_ubatch) |pos_ubatch| {
                     const ilabel = pos_ctx + pos_batch + pos_ubatch;
-                    mod.impl.assert(labels_sparse[ilabel] < labels.ne[0], "llama-context.cpp", 4347, "labels_sparse[ilabel] < labels->ne[0]");
+                    mod.impl.assert(labels_sparse[ilabel] < labels.ne[0], "llama-context.cpp", 4342, "labels_sparse[ilabel] < labels->ne[0]");
                     const off: usize = @intCast(@as(i64, @intCast(pos_ubatch)) * labels.ne[0] + labels_sparse[ilabel]);
                     mod.impl.llama_c.ggml_backend_tensor_set(labels, &onef, off * @sizeOf(f32), @sizeOf(f32));
                 }
@@ -284,7 +282,7 @@ fn optEpochIter(
     }
 }
 
-/// Ports `opt_epoch` (llama-context.cpp:4363 @b1b770d90), a method of
+/// Ports `opt_epoch` (llama-context.cpp:4358 @171527522), a method of
 /// `llama_context`.
 ///
 /// Parameters:
@@ -311,13 +309,13 @@ pub fn optEpoch(
     const n_ubatch = @min(self.cparams.n_ubatch, n_batch);
     const ndata = mod.impl.llama_c.ggml_opt_dataset_ndata(dataset);
 
-    mod.impl.assert(idata_split >= 0, "llama-context.cpp", 4375, "idata_split >= 0");
-    mod.impl.assert(idata_split <= ndata, "llama-context.cpp", 4376, "idata_split <= ndata");
+    mod.impl.assert(idata_split >= 0, "llama-context.cpp", 4370, "idata_split >= 0");
+    mod.impl.assert(idata_split <= ndata, "llama-context.cpp", 4371, "idata_split <= ndata");
 
     const ubatch_per_ctx: u32 = n_ctx / n_ubatch;
 
-    var batch = mod.batch.batchInit(@intCast(n_batch), 0, 1);
-    defer mod.batch.batchFree(batch);
+    const batch = self.batchExtCreate();
+    defer batch.destroy();
     const tokens = std.heap.c_allocator.alloc(mod.impl.llama_c.llama_token, n_ctx) catch oom();
     defer std.heap.c_allocator.free(tokens);
     const labels_sparse = std.heap.c_allocator.alloc(mod.impl.llama_c.llama_token, n_ctx) catch oom();
@@ -334,7 +332,7 @@ pub fn optEpoch(
         const idata_in_loop = idata * ubatch_per_ctx;
 
         mod.impl.llama_c.ggml_opt_dataset_get_batch_host(dataset, tokens.ptr, n_ctx * @sizeOf(mod.impl.llama_c.llama_token), labels_sparse.ptr, idata);
-        optEpochIter(self, dataset, result_train, tokens, labels_sparse, &batch, callback_train, train, idata_in_loop, ndata_in_loop, t_loop_start);
+        optEpochIter(self, dataset, result_train, tokens, labels_sparse, batch, callback_train, train, idata_in_loop, ndata_in_loop, t_loop_start);
     }
 
     t_loop_start = mod.impl.llama_c.ggml_time_us();
@@ -344,7 +342,7 @@ pub fn optEpoch(
         const idata_in_loop = (idata - idata_split) * ubatch_per_ctx;
 
         mod.impl.llama_c.ggml_opt_dataset_get_batch_host(dataset, tokens.ptr, n_ctx * @sizeOf(mod.impl.llama_c.llama_token), labels_sparse.ptr, idata);
-        optEpochIter(self, dataset, result_eval, tokens, labels_sparse, &batch, callback_eval, train, idata_in_loop, ndata_in_loop, t_loop_start);
+        optEpochIter(self, dataset, result_eval, tokens, labels_sparse, batch, callback_eval, train, idata_in_loop, ndata_in_loop, t_loop_start);
     }
 }
 

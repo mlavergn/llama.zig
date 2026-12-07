@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/clover-moe.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/clover-moe.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_clover_moe`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_clover_moe`'s `load_arch_hparams` (models/clover-moe.cpp:4 @b1b770d90).
+/// Ports `llama_model_clover_moe`'s `load_arch_hparams` (models/clover-moe.cpp:4 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -68,7 +68,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_clover_moe`'s `load_arch_tensors` (models/clover-moe.cpp:55 @b1b770d90).
+/// Ports `llama_model_clover_moe`'s `load_arch_tensors` (models/clover-moe.cpp:55 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     _ = ml;
     const hp = &self.hparams;
@@ -143,13 +143,13 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // -----------------------------------------------------------------------------
 // The graph
 
-/// Ports `llama_model_clover_moe`'s `build_arch_graph` (models/clover-moe.cpp:115 @b1b770d90).
+/// Ports `llama_model_clover_moe`'s `build_arch_graph` (models/clover-moe.cpp:115 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
     buildGraph(model, b);
 }
 
-/// Ports the constructor of `llama_model_clover_moe`'s `graph` (models/clover-moe.cpp:119 @b1b770d90).
+/// Ports the constructor of `llama_model_clover_moe`'s `graph` (models/clover-moe.cpp:119 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -218,7 +218,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_logits = cur;
 }
 
-/// Ports `llama_model_clover_moe::graph`'s `build_qkvz` (models/clover-moe.cpp:190 @b1b770d90).
+/// Ports `llama_model_clover_moe::graph`'s `build_qkvz` (models/clover-moe.cpp:190 @171527522).
 fn buildQkvz(model: *const llama.model.Model, b: *const llama.graph.Builder, input: *llama.impl.llama_c.ggml_tensor, il: c_int) struct { *llama.impl.llama_c.ggml_tensor, *llama.impl.llama_c.ggml_tensor } {
     const layer = &model.layers[@intCast(il)];
     const n_seqs: i64 = b.ubatch.n_seqs;
@@ -234,14 +234,14 @@ fn buildQkvz(model: *const llama.model.Model, b: *const llama.graph.Builder, inp
     return .{ qkv_mixed, z };
 }
 
-/// Ports `llama_model_clover_moe::graph`'s `build_norm_gated` (models/clover-moe.cpp:206 @b1b770d90).
+/// Ports `llama_model_clover_moe::graph`'s `build_norm_gated` (models/clover-moe.cpp:206 @171527522).
 fn buildNormGated(b: *const llama.graph.Builder, input: *llama.impl.llama_c.ggml_tensor, weights: ?*llama.impl.llama_c.ggml_tensor, gate: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const normalized = b.buildNorm(input, weights, null, .rms, il);
     return llama.impl.llama_c.ggml_mul(b.ctx0, normalized, llama.impl.llama_c.ggml_silu(b.ctx0, gate));
 }
 
 /// Ports `llama_model_clover_moe::graph`'s `build_layer_attn` (models/clover-moe.cpp:215
-/// @b1b770d90): a joint Q and gate projection, Q and K norms, RoPE, attention
+/// @171527522): a joint Q and gate projection, Q and K norms, RoPE, attention
 /// and the sigmoid gate.
 fn buildLayerAttn(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *llama.graph.InpAttnKv, cur_: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -306,7 +306,7 @@ fn buildLayerAttn(model: *const llama.model.Model, b: *const llama.graph.Builder
 }
 
 /// Ports `llama_model_clover_moe::graph`'s `build_layer_attn_linear` (models/clover-moe.cpp:281
-/// @b1b770d90): the gated delta net layer.
+/// @171527522): the gated delta net layer.
 fn buildLayerAttnLinear(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const layer = &model.layers[@intCast(il)];
@@ -399,7 +399,7 @@ fn buildLayerAttnLinear(model: *const llama.model.Model, b: *const llama.graph.B
 }
 
 /// Ports `llama_model_clover_moe::graph`'s `build_layer_ffn` (models/clover-moe.cpp:387
-/// @b1b770d90): the routed experts, plus the shared expert behind its sigmoid
+/// @171527522): the routed experts, plus the shared expert behind its sigmoid
 /// gate when there is one.
 fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -418,9 +418,6 @@ fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder,
         .w_scale = b.hparams.expert_weights_scale,
         .gating_op = .softmax,
         .gate_up_exps = layer.ffn_gate_up_exps,
-        .up_exps_s = layer.ffn_up_exps_s,
-        .gate_exps_s = layer.ffn_gate_exps_s,
-        .down_exps_s = layer.ffn_down_exps_s,
     }, il);
     b.cb(moe_out, "ffn_moe_out", il);
 
@@ -440,6 +437,14 @@ fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder,
     const cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
     b.cb(cur, "ffn_out", il);
     return cur;
+}
+
+/// Ports `llama_model_clover_moe`'s `graph_nodes_per_tensor` (src/models/models.h:3247
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 32.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 32;
 }
 
 // -----------------------------------------------------------------------------

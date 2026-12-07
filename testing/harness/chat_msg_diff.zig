@@ -130,8 +130,15 @@ fn toolsBack(tools: []const common_chat.Tool) !void {
 }
 
 fn opC(j: *json.Value) !void {
-    const choice = try common_chat.msg.toolChoiceParseOaicompat(try j.get([]const u8));
-    try line("choice {d}", .{@backingInt(choice)});
+    var tools = try common_chat.msg.toolsParseOaicompat(gpa, try j.at("tools"));
+    defer {
+        for (tools.items) |*t| t.deinit(gpa);
+        tools.deinit(gpa);
+    }
+    var choice = try common_chat.msg.toolChoiceParseOaicompat(gpa, try j.at("choice"), tools.items);
+    defer choice.deinit(gpa);
+    try line("choice {d} {d}", .{ @backingInt(choice.mode), choice.allowed.len });
+    for (choice.allowed) |name| try str("allowed", name);
 }
 
 fn opK(j: *json.Value) !void {

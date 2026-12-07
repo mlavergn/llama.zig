@@ -5,17 +5,17 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/parakeet.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names what it ports and the line it
+//! Ports `llama.cpp/tools/mtmd/models/parakeet.cpp` at v1.1.0
+//! (`171527522`). Each declaration names what it ports and the line it
 //! began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// `PARAKEET_LOCAL_ATTN_THRESHOLD` (parakeet.cpp:3 @b1b770d90).
+/// `PARAKEET_LOCAL_ATTN_THRESHOLD` (parakeet.cpp:3 @171527522).
 const parakeet_local_attn_threshold: c_int = 8192;
-/// `PARAKEET_LOCAL_ATTN_WINDOW` (parakeet.cpp:4 @b1b770d90).
+/// `PARAKEET_LOCAL_ATTN_WINDOW` (parakeet.cpp:4 @171527522).
 const parakeet_local_attn_window: c_int = 128;
 
 /// `1.0f / std::sqrt(d_head)` with an `int` `d_head`: the double overload,
@@ -24,7 +24,7 @@ fn invSqrt(d_head: c_int) f32 {
     return @floatCast(1.0 / @sqrt(@as(f64, @floatFromInt(d_head))));
 }
 
-/// Ports `build` (parakeet.cpp:7 @b1b770d90), a member of
+/// Ports `build` (parakeet.cpp:7 @171527522), a member of
 /// `mtmd_graph_parakeet`: conv
 /// subsampling and the conformer encoder.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
@@ -297,13 +297,10 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
                     const center: c_int = @truncate(@divTrunc(pos_window, 2));
                     const offset: usize = mtmd.graph.nb(rel_pos_scores, 0) *% @as(usize, @bitCast(@as(isize, center + 1)));
 
-                    rel_pos_scores = llama.impl.llama_c.ggml_view_3d(ctx0, rel_pos_scores, n_frame, pos_window, n_head_r, @intCast(pos_window * 4), mtmd.graph.nb(rel_pos_scores, 2), offset);
+                    // nb1 is the diagonal-extraction stride, not the source row stride
+                    rel_pos_scores = llama.impl.llama_c.ggml_view_3d(ctx0, rel_pos_scores, mtmd.graph.ne(content_scores, 0), mtmd.graph.ne(content_scores, 1), n_head_r, @as(usize, @intCast(pos_window)) * mtmd.graph.nb(rel_pos_scores, 0), mtmd.graph.nb(rel_pos_scores, 2), offset);
                     rel_pos_scores = llama.impl.llama_c.ggml_cont(ctx0, rel_pos_scores);
                     _ = llama.impl.llama_c.ggml_format_name(rel_pos_scores, "enc_%d_attn_rel_pos_shifted", il);
-
-                    rel_pos_scores = llama.impl.llama_c.ggml_view_3d(ctx0, rel_pos_scores, mtmd.graph.ne(content_scores, 0), mtmd.graph.ne(content_scores, 1), mtmd.graph.ne(rel_pos_scores, 2), mtmd.graph.nb(rel_pos_scores, 1), mtmd.graph.nb(rel_pos_scores, 2), 0);
-                    rel_pos_scores = llama.impl.llama_c.ggml_cont(ctx0, rel_pos_scores);
-                    _ = llama.impl.llama_c.ggml_format_name(rel_pos_scores, "enc_%d_attn_rel_pos_shifted_view", il);
                 }
 
                 var attn_scores = llama.impl.llama_c.ggml_add(ctx0, content_scores, rel_pos_scores);

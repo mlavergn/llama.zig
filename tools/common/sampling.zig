@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/sampling.cpp` (v1.0.0, `b1b770d90`): the ring
+//! Ports `llama.cpp/common/sampling.cpp` (v1.1.0, `171527522`): the ring
 //! buffer, `common_sampler` and every function the tools and the server call,
 //! with `regex_escape` from `llama.cpp/common/common.cpp`. Each declaration
 //! names the C++ it replaces and the line it began at.
@@ -46,7 +46,7 @@ fn throwUncaught(comptime line: c_int, msg: [*:0]const u8) noreturn {
     unreachable;
 }
 
-/// Ports `ring_buffer` (sampling.cpp:22 @b1b770d90): a fixed-capacity deque.
+/// Ports `ring_buffer` (sampling.cpp:22 @171527522): a fixed-capacity deque.
 pub fn RingBuffer(comptime T: type) type {
     return struct {
         const Self = @This();
@@ -74,13 +74,13 @@ pub fn RingBuffer(comptime T: type) type {
             return r;
         }
 
-        /// Ports `front` (sampling.cpp:25 @b1b770d90), a member of `ring_buffer`.
+        /// Ports `front` (sampling.cpp:25 @171527522), a member of `ring_buffer`.
         pub fn front(self: *const Self) T {
             if (self.sz == 0) throwUncaught(26, "ring buffer is empty");
             return self.data[self.first];
         }
 
-        /// Ports `push_back` (sampling.cpp:53 @b1b770d90), a member of
+        /// Ports `push_back` (sampling.cpp:53 @171527522), a member of
         /// `ring_buffer`: the oldest element goes when full.
         pub fn pushBack(self: *Self, value: T) void {
             if (self.sz == self.capacity) {
@@ -93,7 +93,7 @@ pub fn RingBuffer(comptime T: type) type {
             self.pos = (self.pos + 1) % self.capacity;
         }
 
-        /// Ports `pop_front` (sampling.cpp:64 @b1b770d90), a member of `ring_buffer`.
+        /// Ports `pop_front` (sampling.cpp:64 @171527522), a member of `ring_buffer`.
         pub fn popFront(self: *Self) T {
             if (self.sz == 0) throwUncaught(65, "ring buffer is empty");
             const value = self.data[self.first];
@@ -102,14 +102,14 @@ pub fn RingBuffer(comptime T: type) type {
             return value;
         }
 
-        /// Ports `rat` (sampling.cpp:74 @b1b770d90), a member of
+        /// Ports `rat` (sampling.cpp:74 @171527522), a member of
         /// `ring_buffer`: the `i`th element from the back.
         pub fn rat(self: *const Self, i: usize) T {
             if (i >= self.sz) throwUncaught(75, "ring buffer: index out of bounds");
             return self.data[(self.first + self.sz - i - 1) % self.capacity];
         }
 
-        /// Ports `to_vector` (sampling.cpp:81 @b1b770d90), a member of `ring_buffer`.
+        /// Ports `to_vector` (sampling.cpp:81 @171527522), a member of `ring_buffer`.
         ///
         /// Return: the elements oldest first, the allocator's.
         pub fn toVector(self: *const Self, a: std.mem.Allocator) ![]T {
@@ -118,7 +118,7 @@ pub fn RingBuffer(comptime T: type) type {
             return result;
         }
 
-        /// Ports `clear` (sampling.cpp:90 @b1b770d90), a member of
+        /// Ports `clear` (sampling.cpp:90 @171527522), a member of
         /// `ring_buffer`: here only reset the status of the buffer.
         pub fn clear(self: *Self) void {
             self.sz = 0;
@@ -126,19 +126,19 @@ pub fn RingBuffer(comptime T: type) type {
             self.pos = 0;
         }
 
-        /// Ports `empty` (sampling.cpp:97 @b1b770d90), a member of `ring_buffer`.
+        /// Ports `empty` (sampling.cpp:97 @171527522), a member of `ring_buffer`.
         pub fn empty(self: *const Self) bool {
             return self.sz == 0;
         }
 
-        /// Ports `size` (sampling.cpp:101 @b1b770d90), a member of `ring_buffer`.
+        /// Ports `size` (sampling.cpp:101 @171527522), a member of `ring_buffer`.
         pub fn size(self: *const Self) usize {
             return self.sz;
         }
     };
 }
 
-/// Ports `print` (sampling.cpp:175 @b1b770d90), a member of
+/// Ports `print` (sampling.cpp:175 @171527522), a member of
 /// `common_params_sampling`: the parameters as the tools and the server log
 /// them.
 ///
@@ -152,7 +152,7 @@ pub fn paramsPrint(a: std.mem.Allocator, p: *const mod.params.Sampling) ![]u8 {
     return a.dupe(u8, result[0..@min(@as(usize, @intCast(n)), result.len - 1)]);
 }
 
-/// Ports `regex_escape` (common/common.cpp:545 @b1b770d90): every one of
+/// Ports `regex_escape` (common/common.cpp:545 @171527522): every one of
 /// `.^$|()*+?[]{}\` behind a backslash. `std::regex_replace` over that one
 /// character class does exactly this, byte by byte.
 fn regexEscape(a: std.mem.Allocator, s: []const u8) ![]u8 {
@@ -164,13 +164,13 @@ fn regexEscape(a: std.mem.Allocator, s: []const u8) ![]u8 {
     return out.toOwnedSlice(a);
 }
 
-/// Ports `common_grammar_needs_prefill` (common/common.h:223 @b1b770d90):
+/// Ports `common_grammar_needs_prefill` (common/common.h:225 @171527522):
 /// only output-format and tool-call grammars are prefilled.
 pub fn grammarNeedsPrefill(t: mod.params.GrammarType) bool {
     return t == .output_format or t == .tool_calls;
 }
 
-/// Ports `prob_of` (sampling.cpp:724 @b1b770d90): `id`'s probability
+/// Ports `prob_of` (sampling.cpp:732 @171527522): `id`'s probability
 /// among `data`, 0 when absent.
 fn probOf(data: []const llama.impl.llama_c.llama_token_data, id: llama.impl.llama_c.llama_token) f32 {
     for (data) |d| {
@@ -182,7 +182,7 @@ fn probOf(data: []const llama.impl.llama_c.llama_token_data, id: llama.impl.llam
 /// What `common_sampler_init` throws.
 pub const InitError = error{ InvalidArgument, Runtime, OutOfMemory, Throw };
 
-/// Ports `common_sampler` (sampling.cpp:112 @b1b770d90).
+/// Ports `common_sampler` (sampling.cpp:112 @171527522).
 pub const Sampler = struct {
     allocator: std.mem.Allocator,
     grammar_lazy: bool = false,
@@ -199,19 +199,19 @@ pub const Sampler = struct {
 
     t_total_us: i64 = 0,
 
-    /// Ports `tm` (sampling.cpp:168 @b1b770d90), a member of
+    /// Ports `tm` (sampling.cpp:168 @171527522), a member of
     /// `common_sampler`: a `common_time_meas` over `t_total_us`. End it
     /// with `tmEnd`.
     fn tm(self: *const Sampler) i64 {
         return if (self.no_perf) -1 else llama.impl.llama_c.ggml_time_us();
     }
 
-    /// The `common_time_meas` destructor (common/common.cpp:72 @b1b770d90).
+    /// The `common_time_meas` destructor (common/common.cpp:72 @171527522).
     fn tmEnd(self: *Sampler, t_start_us: i64) void {
         if (t_start_us >= 0) self.t_total_us += llama.impl.llama_c.ggml_time_us() - t_start_us;
     }
 
-    /// Ports `common_sampler_free` (sampling.cpp:449 @b1b770d90).
+    /// Ports `common_sampler_free` (sampling.cpp:457 @171527522).
     pub fn destroy(self: *Sampler) void {
         llama.sampler.core.llama_sampler_free(self.grmr);
         llama.sampler.core.llama_sampler_free(self.rbudget);
@@ -221,20 +221,20 @@ pub const Sampler = struct {
         self.allocator.destroy(self);
     }
 
-    /// Ports `common_sampler_get` (sampling.cpp:598 @b1b770d90): the chain.
+    /// Ports `common_sampler_get` (sampling.cpp:606 @171527522): the chain.
     pub fn get(self: *const Sampler) *llama.impl.llama_c.llama_sampler {
         return self.chain;
     }
 
-    /// Ports `reset` (sampling.cpp:128 @b1b770d90), a member of
-    /// `common_sampler`, which `common_sampler_reset` (sampling.cpp:510
-    /// @b1b770d90) calls.
+    /// Ports `reset` (sampling.cpp:128 @171527522), a member of
+    /// `common_sampler`, which `common_sampler_reset` (sampling.cpp:518
+    /// @171527522) calls.
     pub fn reset(self: *Sampler) void {
         self.prev.clear();
         llama.sampler.core.llama_sampler_reset(self.chain);
     }
 
-    /// Ports `set_logits` (sampling.cpp:134 @b1b770d90), a member of
+    /// Ports `set_logits` (sampling.cpp:134 @171527522), a member of
     /// `common_sampler`: the candidates, from a backend sampler's output or
     /// the raw logits.
     fn setLogits(self: *Sampler, ctx: ?*llama.impl.llama_c.llama_context, idx: i32) void {
@@ -270,7 +270,7 @@ pub const Sampler = struct {
         self.cur_p = .{ .data = self.cur.items.ptr, .size = self.cur.items.len, .selected = -1, .sorted = false };
     }
 
-    /// Ports `grammar_should_apply` (sampling.cpp:461 @b1b770d90).
+    /// Ports `grammar_should_apply` (sampling.cpp:469 @171527522).
     fn grammarShouldApply(self: *const Sampler) bool {
         if (self.grmr == null) return false;
         if (self.rbudget == null) return true;
@@ -282,7 +282,7 @@ pub const Sampler = struct {
         return true;
     }
 
-    /// Ports `common_sampler_accept` (sampling.cpp:476 @b1b770d90): with
+    /// Ports `common_sampler_accept` (sampling.cpp:484 @171527522): with
     /// `is_generated`, the token goes to the chain, the reasoning budget and
     /// the grammar; otherwise to the chain alone.
     pub fn accept(self: *Sampler, token: llama.impl.llama_c.llama_token, is_generated: bool) void {
@@ -311,7 +311,7 @@ pub const Sampler = struct {
         self.prev.pushBack(token);
     }
 
-    /// Ports `common_sampler_clone` (sampling.cpp:518 @b1b770d90).
+    /// Ports `common_sampler_clone` (sampling.cpp:526 @171527522).
     ///
     /// Return: a new sampler with this one's state, freed with `destroy`.
     pub fn clone(self: *const Sampler) *Sampler {
@@ -335,7 +335,7 @@ pub const Sampler = struct {
         return r;
     }
 
-    /// Ports `common_sampler_copy` (sampling.cpp:531 @b1b770d90): `src`'s
+    /// Ports `common_sampler_copy` (sampling.cpp:539 @171527522): `src`'s
     /// state into `dst`, which must have the same grammar and budget shape.
     pub fn copy(src: ?*const Sampler, dst: ?*Sampler) void {
         if (src == null or dst == null or @intFromPtr(src.?) == @intFromPtr(dst.?)) return;
@@ -361,7 +361,7 @@ pub const Sampler = struct {
         d.t_total_us = s.t_total_us;
     }
 
-    /// Ports `common_sampler_sample` (sampling.cpp:606 @b1b770d90):
+    /// Ports `common_sampler_sample` (sampling.cpp:614 @171527522):
     /// grammar-based rejection sampling over the chain, after the reasoning
     /// budget.
     ///
@@ -434,8 +434,8 @@ pub const Sampler = struct {
         return id;
     }
 
-    /// Ports `common_sampler_sample_and_accept_n` (sampling.cpp:690
-    /// @b1b770d90), the overload taking output indices: samples and accepts
+    /// Ports `common_sampler_sample_and_accept_n` (sampling.cpp:698
+    /// @171527522), the overload taking output indices: samples and accepts
     /// at each index while the samples agree with `draft`, and not past an
     /// end-of-generation token.
     ///
@@ -476,8 +476,8 @@ pub const Sampler = struct {
         return result.toOwnedSlice(a);
     }
 
-    /// Ports `common_sampler_sample_and_accept_n_rejection` (sampling.cpp:736
-    /// @b1b770d90): as `sampleAndAcceptNIdxs`, but verifies by rejection
+    /// Ports `common_sampler_sample_and_accept_n_rejection` (sampling.cpp:744
+    /// @171527522): as `sampleAndAcceptNIdxs`, but verifies by rejection
     /// sampling -- a drafted token is accepted with probability
     /// min(1, p/q), else one is drawn from norm(max(0, p - q)), which
     /// preserves the target distribution exactly.
@@ -601,8 +601,8 @@ pub const Sampler = struct {
         return result.toOwnedSlice(a);
     }
 
-    /// Ports `common_sampler_sample_and_accept_n` (sampling.cpp:842
-    /// @b1b770d90), the overload that assumes `idxs == [0, 1, ...,
+    /// Ports `common_sampler_sample_and_accept_n` (sampling.cpp:850
+    /// @171527522), the overload that assumes `idxs == [0, 1, ...,
     /// draft.size()]`.
     ///
     /// Return: the accepted tokens, the allocator's.
@@ -614,13 +614,13 @@ pub const Sampler = struct {
         return self.sampleAndAcceptNIdxs(a, ctx, idxs, draft, grammar_first);
     }
 
-    /// Ports `common_sampler_get_seed` (sampling.cpp:851 @b1b770d90).
+    /// Ports `common_sampler_get_seed` (sampling.cpp:859 @171527522).
     pub fn getSeed(self: *const Sampler) u32 {
         return llama.sampler.chain.llama_sampler_get_seed(self.chain);
     }
 
-    /// Ports `common_sampler_reasoning_budget_force` (sampling.cpp:855
-    /// @b1b770d90): the reasoning budget, if any, begins forcing its end
+    /// Ports `common_sampler_reasoning_budget_force` (sampling.cpp:863
+    /// @171527522): the reasoning budget, if any, begins forcing its end
     /// sequence now.
     ///
     /// Return: whether it did.
@@ -628,7 +628,7 @@ pub const Sampler = struct {
         return mod.reasoning_budget.force(self.rbudget);
     }
 
-    /// Ports `common_sampler_get_candidates` (sampling.cpp:865 @b1b770d90):
+    /// Ports `common_sampler_get_candidates` (sampling.cpp:873 @171527522):
     /// the current candidates, sorted by descending probability with
     /// libc++'s `std::sort` when `do_sort` and not already sorted.
     ///
@@ -663,13 +663,13 @@ pub const Sampler = struct {
         return res;
     }
 
-    /// Ports `common_sampler_last` (sampling.cpp:892 @b1b770d90): the last
+    /// Ports `common_sampler_last` (sampling.cpp:900 @171527522): the last
     /// accepted token.
     pub fn last(self: *const Sampler) llama.impl.llama_c.llama_token {
         return self.prev.rat(0);
     }
 
-    /// Ports `common_sampler_print` (sampling.cpp:896 @b1b770d90): the chain
+    /// Ports `common_sampler_print` (sampling.cpp:904 @171527522): the chain
     /// as `logits -> name -> name ...`.
     ///
     /// Return: the text, the allocator's.
@@ -688,7 +688,7 @@ pub const Sampler = struct {
         return result.toOwnedSlice(a);
     }
 
-    /// Ports `common_sampler_prev_str` (sampling.cpp:908 @b1b770d90): the
+    /// Ports `common_sampler_prev_str` (sampling.cpp:916 @171527522): the
     /// last `n` accepted tokens' text.
     ///
     /// Return: the text, the allocator's.
@@ -716,7 +716,7 @@ pub const Sampler = struct {
     }
 };
 
-/// Ports `common_sampler_init` (sampling.cpp:191 @b1b770d90): the grammar,
+/// Ports `common_sampler_init` (sampling.cpp:191 @171527522): the grammar,
 /// the reasoning budget and the chain `params` describes.
 ///
 /// Parameters:
@@ -750,6 +750,16 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
     const arena = arena_state.allocator();
 
     const vocab = llama.api.model.llama_model_get_vocab(model);
+    if (params.grammar.len != 0) {
+        for (params.logit_bias.items) |b| {
+            if (b.bias == -std.math.inf(f32) and llama.api.vocab.llama_vocab_is_eog(vocab, b.token)) {
+                switch (mod.arg.throwStr("EOG tokens cannot be banned when a grammar is set")) {
+                    error.Throw => {},
+                }
+                return error.InvalidArgument;
+            }
+        }
+    }
     var lparams = llama.api.llama.llama_sampler_chain_default_params();
 
     lparams.no_perf = params.no_perf;
@@ -793,7 +803,11 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
                     const token = trigger.token;
                     try trigger_tokens.append(arena, token);
                 },
-                _ => _ = llama.impl.llama_c.ggml_abort("sampling.cpp", 258, "GGML_ASSERT(%s) failed", "false && \"unknown trigger type\""),
+                _ => {
+                    llama.sampler.core.llama_sampler_free(chain);
+                    mod.arg.setWhat("unknown grammar trigger type: %d", .{@as(c_int, @backingInt(trigger.type))});
+                    return error.Runtime;
+                },
             }
         }
 
@@ -956,8 +970,8 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
     return result;
 }
 
-/// Ports `common_sampling_add_preserved_tokens` (sampling.cpp:1055
-/// @b1b770d90): each of `tokens` that is a single token of `vocab` into
+/// Ports `common_sampling_add_preserved_tokens` (sampling.cpp:1063
+/// @171527522): each of `tokens` that is a single token of `vocab` into
 /// `sampling`'s preserved tokens.
 ///
 /// Parameters:
@@ -986,8 +1000,8 @@ fn setInsert(a: std.mem.Allocator, set: *std.ArrayList(llama.impl.llama_c.llama_
     try set.insert(a, i, tok);
 }
 
-/// Ports `common_sampling_add_grammar_triggers` (sampling.cpp:1065
-/// @b1b770d90): `triggers` into `sampling`'s grammar triggers, a trigger
+/// Ports `common_sampling_add_grammar_triggers` (sampling.cpp:1073
+/// @171527522): `triggers` into `sampling`'s grammar triggers, a trigger
 /// word that is a single token becoming a token trigger, which must be a
 /// preserved token.
 ///
@@ -1035,12 +1049,12 @@ pub fn addGrammarTriggers(a: std.mem.Allocator, sampling: *mod.params.Sampling, 
     }
 }
 
-/// Ports `common_sampler_free` (sampling.cpp:449 @b1b770d90): null-safe.
+/// Ports `common_sampler_free` (sampling.cpp:457 @171527522): null-safe.
 pub fn free(gsmpl: ?*Sampler) void {
     if (gsmpl) |s| s.destroy();
 }
 
-/// Ports `common_sampler_types_from_names` (sampling.cpp:963 @b1b770d90):
+/// Ports `common_sampler_types_from_names` (sampling.cpp:971 @171527522):
 /// each name, lower-cased, through the canonical names, their kebab-case and
 /// no-dash forms, and three aliases; an unknown one is logged and skipped.
 ///
@@ -1082,7 +1096,7 @@ pub fn typesFromNames(a: std.mem.Allocator, names: []const []const u8) ![]mod.pa
     return samplers.toOwnedSlice(a);
 }
 
-/// Ports `common_sampler_types_from_chars` (sampling.cpp:1025 @b1b770d90).
+/// Ports `common_sampler_types_from_chars` (sampling.cpp:1033 @171527522).
 ///
 /// Return: the types, the allocator's.
 pub fn typesFromChars(a: std.mem.Allocator, chars: []const u8) ![]mod.params.SamplerType {

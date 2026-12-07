@@ -5,11 +5,11 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/snake.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/snake.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/snake.cuh` at v1.1.0 (`171527522`). The
 //! kernel, `snake_kernel`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `launch_snake` (snake.cu:28 @b1b770d90). `x` is `[T, C]` with `T`
+/// Ports `launch_snake` (snake.cu:28 @171527522). `x` is `[T, C]` with `T`
 /// contiguous, `a` and `inv_b` are `[1, C]`.
 fn launchSnake(ctx: *ggml.cuda.common.Context, x: *const ggml.impl.ggml_c.ggml_tensor, a: *const ggml.impl.ggml_c.ggml_tensor, inv_b: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const a_d: ?*const anyopaque = a.data;
@@ -35,7 +35,7 @@ fn launchSnake(ctx: *ggml.cuda.common.Context, x: *const ggml.impl.ggml_c.ggml_t
     }
 }
 
-/// Ports `ggml_cuda_op_snake_fused` (snake.cu:66 @b1b770d90): the fusion
+/// Ports `ggml_cuda_op_snake_fused` (snake.cu:66 @171527522): the fusion
 /// entry point. The caller supplies `x`, `a` and `inv_b` explicitly.
 pub fn opSnakeFused(ctx: *ggml.cuda.common.Context, x: *const ggml.impl.ggml_c.ggml_tensor, a: *const ggml.impl.ggml_c.ggml_tensor, inv_b: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     launchSnake(ctx, x, a, inv_b, dst);

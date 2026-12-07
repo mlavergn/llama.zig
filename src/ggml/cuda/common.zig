@@ -11,7 +11,7 @@
 //! `ggml_cuda_stream_context`, which live in `graph.cuh`) and
 //! `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` (`ggml_cuda_error`, device
 //! selection, `ggml_cuda_init`, the three pools, and the context's
-//! constructor, destructor and graph cache), at v1.0.0 (`b1b770d90`).
+//! constructor, destructor and graph cache), at v1.1.0 (`171527522`).
 //!
 //! # What is not here
 //!
@@ -28,19 +28,19 @@ const config = @import("config");
 /// The translated CUDA headers; see `src/ggml/cuda/c_import.h`.
 pub const cuda_c = @import("cuda_c");
 
-/// Ports `GGML_CUDA_NAME` (ggml-cuda.h:11 @b1b770d90).
+/// Ports `GGML_CUDA_NAME` (ggml-cuda.h:11 @171527522).
 pub const name = "CUDA";
 
-/// Ports `GGML_CUDA_MAX_DEVICES` (ggml-cuda.h:20 @b1b770d90).
+/// Ports `GGML_CUDA_MAX_DEVICES` (ggml-cuda.h:20 @171527522).
 pub const max_devices = 16;
 
-/// Ports `GGML_CUDA_MAX_STREAMS` (common.cuh:198 @b1b770d90).
+/// Ports `GGML_CUDA_MAX_STREAMS` (common.cuh:201 @171527522).
 pub const max_streams = 8;
 
-/// Ports `WARP_SIZE` (common.cuh:45 @b1b770d90).
+/// Ports `WARP_SIZE` (common.cuh:46 @171527522).
 pub const warp_size = 32;
 
-/// Ports `MATRIX_ROW_PADDING` (common.cuh:196 @b1b770d90): the last row of
+/// Ports `MATRIX_ROW_PADDING` (common.cuh:199 @171527522): the last row of
 /// a quantized matrix is padded to a multiple of this, so kernels can read
 /// past it.
 pub const matrix_row_padding = 512;
@@ -49,7 +49,7 @@ pub const matrix_row_padding = 512;
 // Compute capabilities
 
 /// Ports the `GGML_CUDA_CC_*` constants this build's NVIDIA arms compare
-/// against, from `GGML_CUDA_CC_PASCAL` (common.cuh:49 @b1b770d90).
+/// against, from `GGML_CUDA_CC_PASCAL` (common.cuh:50 @171527522).
 pub const cc = struct {
     pub const pascal = 600;
     pub const dp4a = 610;
@@ -63,24 +63,25 @@ pub const cc = struct {
     pub const ada_lovelace = 890;
     pub const hopper = 900;
     pub const blackwell = 1200;
-    pub const dgx_spark = 1210;
+    /// `GGML_CUDA_CC_GB10` (common.cuh:62 @171527522), the DGX Spark.
+    pub const gb10 = 1210;
     pub const rubin = 1300;
     pub const offset_amd = 0x1000000;
     pub const offset_mthreads = 0x0100000;
 
-    /// Ports `GGML_CUDA_CC_IS_NVIDIA` (common.cuh:65 @b1b770d90).
+    /// Ports `GGML_CUDA_CC_IS_NVIDIA` (common.cuh:66 @171527522).
     pub fn isNvidia(x: c_int) bool {
         return x < offset_mthreads;
     }
 
-    /// Ports `GGML_CUDA_CC_IS_AMD` (common.cuh:87 @b1b770d90). Always false
+    /// Ports `GGML_CUDA_CC_IS_AMD` (common.cuh:88 @171527522). Always false
     /// on a CUDA device, but the C's predicates test it, so it is kept for
     /// transliteration.
     pub fn isAmd(x: c_int) bool {
         return x >= offset_amd;
     }
 
-    /// Ports `GGML_CUDA_CC_IS_MTHREADS` (common.cuh:111 @b1b770d90).
+    /// Ports `GGML_CUDA_CC_IS_MTHREADS` (common.cuh:112 @171527522).
     pub fn isMthreads(x: c_int) bool {
         return x >= offset_mthreads and x < offset_amd;
     }
@@ -96,7 +97,7 @@ const compiled_archs = blk: {
     break :blk [_]c_int{n * 10};
 };
 
-/// Ports `ggml_cuda_highest_compiled_arch` (common.cuh:185 @b1b770d90), the
+/// Ports `ggml_cuda_highest_compiled_arch` (common.cuh:188 @171527522), the
 /// `__CUDA_ARCH_LIST__` arm: the highest compiled architecture not above
 /// `arch`, or -1.
 pub fn highestCompiledArch(arch: c_int) c_int {
@@ -107,88 +108,96 @@ pub fn highestCompiledArch(arch: c_int) c_int {
     return if (cur == 0) -1 else cur;
 }
 
-/// Ports `fp16_available` (common.cuh:326 @b1b770d90).
+/// Ports `fp16_available` (common.cuh:329 @171527522).
 pub fn fp16Available(x: c_int) bool {
     return highestCompiledArch(x) >= cc.pascal or (cc.isMthreads(x) and x >= cc.offset_mthreads + 0x310);
 }
 
-/// Ports `fast_fp16_available` (common.cuh:331 @b1b770d90).
+/// Ports `fast_fp16_available` (common.cuh:334 @171527522).
 pub fn fastFp16Available(x: c_int) bool {
     return cc.isAmd(x) or (cc.isNvidia(x) and fp16Available(x) and highestCompiledArch(x) != 610) or
         (cc.isMthreads(x) and fp16Available(x));
 }
 
-/// Ports `fast_fp16_hardware_available` (common.cuh:338 @b1b770d90).
+/// Ports `fast_fp16_hardware_available` (common.cuh:341 @171527522).
 pub fn fastFp16HardwareAvailable(x: c_int) bool {
     return (cc.isNvidia(x) and x >= cc.pascal and x != 610) or cc.isAmd(x) or
         (cc.isMthreads(x) and x >= cc.offset_mthreads + 0x220);
 }
 
-/// Ports `fp16_mma_hardware_available` (common.cuh:344 @b1b770d90), NVIDIA
+/// Ports `fp16_mma_hardware_available` (common.cuh:347 @171527522), NVIDIA
 /// arm; the CDNA/RDNA tests are false on a CUDA device.
 pub fn fp16MmaHardwareAvailable(x: c_int) bool {
     return (cc.isNvidia(x) and x >= cc.volta) or (cc.isMthreads(x) and x >= cc.offset_mthreads + 0x220);
 }
 
-/// Ports `fast_bf16_hardware_available` (common.cuh:351 @b1b770d90), NVIDIA
+/// Ports `fast_bf16_hardware_available` (common.cuh:354 @171527522), NVIDIA
 /// arm; the AMD test is false on a CUDA device. For feature selection of
 /// external libraries, e.g. cuBLAS.
 pub fn fastBf16HardwareAvailable(x: c_int) bool {
     return cc.isNvidia(x) and x >= cc.ampere;
 }
 
-/// Ports `bf16_mma_hardware_available` (common.cuh:356 @b1b770d90), NVIDIA
+/// Ports `bf16_mma_hardware_available` (common.cuh:359 @171527522), NVIDIA
 /// arm.
 pub fn bf16MmaHardwareAvailable(x: c_int) bool {
     return (cc.isNvidia(x) and x >= cc.ampere) or x >= cc.offset_amd + 0x1100 or
         (cc.isMthreads(x) and x >= cc.offset_mthreads + 0x310);
 }
 
-/// Ports `volta_mma_available` (common.cuh:378 @b1b770d90).
+/// Ports `volta_mma_available` (common.cuh:381 @171527522).
 pub fn voltaMmaAvailable(x: c_int) bool {
     return cc.isNvidia(x) and highestCompiledArch(x) == cc.volta;
 }
 
-/// Ports `turing_mma_available` (common.cuh:382 @b1b770d90).
+/// Ports `turing_mma_available` (common.cuh:385 @171527522).
 pub fn turingMmaAvailable(x: c_int) bool {
     return cc.isNvidia(x) and highestCompiledArch(x) >= cc.turing;
 }
 
-/// Ports `ampere_mma_available` (common.cuh:386 @b1b770d90).
+/// Ports `ampere_mma_available` (common.cuh:389 @171527522).
 pub fn ampereMmaAvailable(x: c_int) bool {
     return cc.isNvidia(x) and highestCompiledArch(x) >= cc.ampere;
 }
 
-/// Ports `cp_async_available` (common.cuh:390 @b1b770d90).
+/// Ports `cp_async_available` (common.cuh:393 @171527522).
 pub fn cpAsyncAvailable(x: c_int) bool {
     return cc.isNvidia(x) and highestCompiledArch(x) >= cc.ampere;
 }
 
-/// Ports `blackwell_mma_available` (common.cuh:394 @b1b770d90).
+/// Ports `blackwell_mma_available` (common.cuh:397 @171527522).
 pub fn blackwellMmaAvailable(x: c_int) bool {
     return cc.isNvidia(x) and highestCompiledArch(x) >= cc.blackwell and highestCompiledArch(x) < cc.rubin;
 }
 
-/// Ports `fp8_mma_hardware_available` (common.cuh:399 @b1b770d90): Ada
+/// Ports `fp8_mma_hardware_available` (common.cuh:402 @171527522): Ada
 /// Lovelace through Blackwell.
 pub fn fp8MmaHardwareAvailable(x: c_int) bool {
     return cc.isNvidia(x) and x >= cc.ada_lovelace and x < cc.rubin;
 }
 
-/// Ports `ggml_cuda_is_aligned` (common.cuh:404 @b1b770d90).
+/// Ports `ggml_cuda_is_aligned` (common.cuh:407 @171527522).
 pub fn isAligned(t: *const ggml.impl.ggml_c.ggml_tensor, alignment: usize) bool {
     return @intFromPtr(t.data) % alignment == 0 and
         t.nb[1] % alignment == 0 and t.nb[2] % alignment == 0 and t.nb[3] % alignment == 0;
 }
 
-/// Ports `init_fastdiv_values` (common.cuh:1000 @b1b770d90): `<mp, L, d>`
+/// Ports `init_fastdiv_values` (common.cuh:1039 @171527522): `<mp, L, d>`
 /// such that `n / d == (mulhi(n, mp) + n) >> L`.
 pub fn initFastdivValues(d_64: u64) cuda_c.uint3 {
     ggml.impl.assert(d_64 != 0, "d_64 != 0");
     ggml.impl.assert(d_64 <= std.math.maxInt(u32), "d_64 <= std::numeric_limits<uint32_t>::max()");
     const d: u32 = @intCast(d_64);
     var l: u32 = 0;
-    while (l < 32 and (@as(u64, 1) << @intCast(l)) < d) l += 1;
+    while (l < 32 and (@as(u64, 1) << @intCast(l)) < d) {
+        l += 1;
+        if (l == 32) {
+            // Shifting uint32_t by 32 to the right is undefined behavior.
+            // On NVIDIA it will produce 0.
+            // On AMD the value by which is shifted is masked with & 31 so it is shifting by 0 bits.
+            ggml.impl.abort("undefined behavior in fastdiv");
+        }
+    }
     const mp: u32 = @truncate((@as(u64, 1) << 32) * ((@as(u64, 1) << @intCast(l)) - d) / d + 1);
     return .{ .x = mp, .y = l, .z = d };
 }
@@ -196,7 +205,7 @@ pub fn initFastdivValues(d_64: u64) cuda_c.uint3 {
 // -----------------------------------------------------------------------------
 // Errors
 
-/// Ports `ggml_cuda_error` (ggml-cuda.cu:105 @b1b770d90).
+/// Ports `ggml_cuda_error` (ggml-cuda.cu:111 @171527522).
 ///
 /// Parameters:
 /// - `stmt`: the call that failed, as the C's `#err` stringifies it.
@@ -211,22 +220,22 @@ pub fn cudaError(stmt: [*:0]const u8, src: std.builtin.SourceLocation, msg: [*:0
     ggml.impl.logError("  %s\n", .{stmt});
     // abort with GGML_ABORT to get a stack trace. The C's `__FILE__` is the
     // absolute path nvcc was given; its basename and `__LINE__` are kept.
-    ggml.impl.ggml_c.ggml_abort("ggml-cuda.cu", 113, name ++ " error");
+    ggml.impl.ggml_c.ggml_abort("ggml-cuda.cu", 119, name ++ " error");
     unreachable;
 }
 
-/// Ports `CUDA_CHECK` (common.cuh:211 @b1b770d90).
+/// Ports `CUDA_CHECK` (common.cuh:214 @171527522).
 pub fn cudaCheck(err: cuda_c.cudaError_t, stmt: [*:0]const u8, src: std.builtin.SourceLocation) void {
     if (err != cuda_c.cudaSuccess) cudaError(stmt, src, cuda_c.cudaGetErrorString(err));
 }
 
-/// Ports `CUBLAS_CHECK` (common.cuh:235 @b1b770d90), with
+/// Ports `CUBLAS_CHECK` (common.cuh:238 @171527522), with
 /// `cublas_get_error_str`'s CUDA 12 arm.
 pub fn cublasCheck(err: cuda_c.cublasStatus_t, stmt: [*:0]const u8, src: std.builtin.SourceLocation) void {
     if (err != cuda_c.CUBLAS_STATUS_SUCCESS) cudaError(stmt, src, cuda_c.cublasGetStatusString(err));
 }
 
-/// Ports `CU_CHECK` (common.cuh:247 @b1b770d90), with `cu_get_error_str`.
+/// Ports `CU_CHECK` (common.cuh:250 @171527522), with `cu_get_error_str`.
 pub fn cuCheck(err: cuda_c.CUresult, stmt: [*:0]const u8, src: std.builtin.SourceLocation) void {
     if (err != cuda_c.CUDA_SUCCESS) {
         var str: [*c]const u8 = null;
@@ -261,18 +270,18 @@ pub fn Once(comptime f: fn () void) type {
 // `GGML_CUDA_ENABLE_UNIFIED_MEMORY`, `GGML_CUDA_NO_PINNED` and
 // `GGML_CUDA_REGISTER_HOST` are flags (`stdlib.num.atoiC(value) != 0`), not merely set.
 
-/// Ports `ggml_cuda_env_flag` (ggml-cuda.cu:145 @b1b770d90).
+/// Ports `ggml_cuda_env_flag` (ggml-cuda.cu:151 @171527522).
 pub fn envFlag(var_name: [*:0]const u8) bool {
     const env = stdlib.env.getenv(var_name);
     return env != null and stdlib.num.atoiC(env.?) != 0;
 }
 
-/// Ports `ggml_cuda_env_int` (ggml-cuda.cu:150 @b1b770d90).
+/// Ports `ggml_cuda_env_int` (ggml-cuda.cu:156 @171527522).
 pub fn envInt(var_name: [*:0]const u8, default_value: c_int) c_int {
     return if (stdlib.env.getenv(var_name)) |env| stdlib.num.atoiC(env) else default_value;
 }
 
-/// Ports `ggml_cuda_env_set` (ggml-cuda.cu:155 @b1b770d90).
+/// Ports `ggml_cuda_env_set` (ggml-cuda.cu:161 @171527522).
 pub fn envSet(var_name: [*:0]const u8) bool {
     return stdlib.env.getenv(var_name) != null;
 }
@@ -292,7 +301,7 @@ fn EnvOnce(comptime T: type, comptime read: fn () T) type {
     };
 }
 
-/// Ports `ggml_cuda_unified_memory_enabled` (ggml-cuda.cu:159 @b1b770d90).
+/// Ports `ggml_cuda_unified_memory_enabled` (ggml-cuda.cu:165 @171527522).
 pub fn unifiedMemoryEnabled() bool {
     return EnvOnce(bool, struct {
         fn f() bool {
@@ -301,7 +310,7 @@ pub fn unifiedMemoryEnabled() bool {
     }.f).get();
 }
 
-/// Ports `ggml_cuda_pinned_memory_disabled` (ggml-cuda.cu:164 @b1b770d90).
+/// Ports `ggml_cuda_pinned_memory_disabled` (ggml-cuda.cu:170 @171527522).
 pub fn pinnedMemoryDisabled() bool {
     return EnvOnce(bool, struct {
         fn f() bool {
@@ -310,7 +319,7 @@ pub fn pinnedMemoryDisabled() bool {
     }.f).get();
 }
 
-/// Ports `ggml_cuda_register_host_enabled` (ggml-cuda.cu:169 @b1b770d90).
+/// Ports `ggml_cuda_register_host_enabled` (ggml-cuda.cu:175 @171527522).
 pub fn registerHostEnabled() bool {
     return EnvOnce(bool, struct {
         fn f() bool {
@@ -319,7 +328,7 @@ pub fn registerHostEnabled() bool {
     }.f).get();
 }
 
-/// Ports `ggml_cuda_fusion_disabled` (ggml-cuda.cu:174 @b1b770d90).
+/// Ports `ggml_cuda_fusion_disabled` (ggml-cuda.cu:180 @171527522).
 pub fn fusionDisabled() bool {
     return EnvOnce(bool, struct {
         fn f() bool {
@@ -328,7 +337,7 @@ pub fn fusionDisabled() bool {
     }.f).get();
 }
 
-/// Ports `ggml_cuda_p2p_enabled` (ggml-cuda.cu:179 @b1b770d90).
+/// Ports `ggml_cuda_p2p_enabled` (ggml-cuda.cu:185 @171527522).
 pub fn p2pEnabled() bool {
     return EnvOnce(bool, struct {
         fn f() bool {
@@ -337,7 +346,7 @@ pub fn p2pEnabled() bool {
     }.f).get();
 }
 
-/// Ports `ggml_cuda_op_offload_min_batch` (ggml-cuda.cu:189 @b1b770d90).
+/// Ports `ggml_cuda_op_offload_min_batch` (ggml-cuda.cu:195 @171527522).
 pub fn opOffloadMinBatch() c_int {
     return EnvOnce(c_int, struct {
         fn f() c_int {
@@ -346,7 +355,7 @@ pub fn opOffloadMinBatch() c_int {
     }.f).get();
 }
 
-/// Ports `ggml_cuda_graph_debug_enabled` (ggml-cuda.cu:3201 @b1b770d90):
+/// Ports `ggml_cuda_graph_debug_enabled` (ggml-cuda.cu:3316 @171527522):
 /// `GGML_CUDA_GRAPH_DEBUG`, which gates the CUDA-graph debug lines.
 pub fn graphDebugEnabled() bool {
     return EnvOnce(bool, struct {
@@ -368,7 +377,7 @@ pub fn fatal(comptime fmt: []const u8, args: anytype) noreturn {
 // -----------------------------------------------------------------------------
 // Devices
 
-/// Ports `ggml_cuda_device_info`'s `cuda_device_info` (common.cuh:1256 @b1b770d90).
+/// Ports `ggml_cuda_device_info`'s `cuda_device_info` (common.cuh:1301 @171527522).
 pub const DeviceInfo = struct {
     /// Compute capability.
     cc: c_int = 0,
@@ -384,12 +393,14 @@ pub const DeviceInfo = struct {
     total_vram: usize = 0,
     warp_size: c_int = 0,
     supports_cooperative_launch: bool = false,
+    /// Prefer BF16 inputs with FP32 accumulation for quantized cuBLAS.
+    prefer_fp32_acc: bool = false,
     physical_device: c_int = 0,
     physical_share_count: c_int = 0,
     virtual_index: c_int = 0,
 };
 
-/// Ports `ggml_cuda_device_info` (common.cuh:1252 @b1b770d90).
+/// Ports `ggml_cuda_device_info` (common.cuh:1297 @171527522).
 pub const Info = struct {
     /// Number of (possibly virtual) devices exposed to the rest of ggml.
     device_count: c_int = 0,
@@ -399,7 +410,7 @@ pub const Info = struct {
     default_tensor_split: [max_devices]f32 = @splat(0),
 };
 
-/// Ports `ggml_cuda_info` (ggml-cuda.cu:442 @b1b770d90): the device table,
+/// Ports `ggml_cuda_info` (ggml-cuda.cu:518 @171527522): the device table,
 /// built on first use.
 pub fn info() *const Info {
     const S = struct {
@@ -413,7 +424,50 @@ pub fn info() *const Info {
     return &S.value;
 }
 
-/// Ports `ggml_cuda_init` (ggml-cuda.cu:258 @b1b770d90), the NVIDIA arms.
+/// The NVML entry points `ggml_cuda_init` looks up in `libnvidia-ml`, each
+/// null when the library or the symbol is missing.
+const Nvml = struct {
+    init: ?*const @TypeOf(cuda_c.nvmlInit_v2) = null,
+    shutdown: ?*const @TypeOf(cuda_c.nvmlShutdown) = null,
+    get_device: ?*const @TypeOf(cuda_c.nvmlDeviceGetHandleByPciBusId_v2) = null,
+    get_brand: ?*const @TypeOf(cuda_c.nvmlDeviceGetBrand) = null,
+    initialized: bool = false,
+};
+
+/// `ggml_cuda_init`'s `get_symbol` lambda, `#else` (non-Windows) arm.
+fn nvmlSymbol(library: ?*anyopaque, sym: [*:0]const u8) ?*anyopaque {
+    return if (library) |l| std.c.dlsym(l, sym) else null;
+}
+
+/// `ggml_cuda_init`'s `should_use_fp32_acc` lambda.
+fn shouldUseFp32Acc(nvml: *const Nvml, prop: *const cuda_c.cudaDeviceProp, x: c_int) bool {
+    if (x == cc.gb10) {
+        return true;
+    }
+    if (!fastBf16HardwareAvailable(x) or !nvml.initialized) {
+        return false;
+    }
+
+    // CUDA and NVML device indices can differ, e.g. with CUDA_VISIBLE_DEVICES.
+    var pci_bus_id: [32]u8 = undefined;
+    // At most 8+1+8+1+8+2 characters and the NUL: snprintf never truncates.
+    _ = std.fmt.bufPrintSentinel(&pci_bus_id, "{x:0>4}:{x:0>2}:{x:0>2}.0", .{
+        @as(c_uint, @bitCast(prop.pciDomainID)), @as(c_uint, @bitCast(prop.pciBusID)), @as(c_uint, @bitCast(prop.pciDeviceID)),
+    }, 0) catch unreachable;
+    var device: cuda_c.nvmlDevice_t = null;
+    var brand: cuda_c.nvmlBrandType_t = cuda_c.NVML_BRAND_UNKNOWN;
+    var prefer_fp32_acc = false;
+    if (nvml.get_device.?(&pci_bus_id, &device) == cuda_c.NVML_SUCCESS and nvml.get_brand.?(device, &brand) == cuda_c.NVML_SUCCESS) {
+        prefer_fp32_acc = brand == cuda_c.NVML_BRAND_QUADRO or
+            brand == cuda_c.NVML_BRAND_QUADRO_RTX or
+            brand == cuda_c.NVML_BRAND_NVIDIA_RTX;
+    }
+    return prefer_fp32_acc;
+}
+
+/// Ports `ggml_cuda_init` (ggml-cuda.cu:264 @171527522), the NVIDIA arms.
+/// NVML is loaded as the C's `#else` (non-Windows) arm does: this build is
+/// Linux only.
 fn init() Info {
     var inf: Info = .{};
 
@@ -468,6 +522,17 @@ fn init() Info {
     }
     total_vram = 0;
 
+    // `RTLD_LOCAL` is zero on Linux, so Zig's flag struct has no field for it.
+    const rtld: std.c.RTLD = if (@import("builtin").os.tag == .linux) .{ .NOW = true } else .{ .NOW = true, .LOCAL = true };
+    var library: ?*anyopaque = std.c.dlopen("libnvidia-ml.so.1", rtld);
+    var nvml: Nvml = .{
+        .init = @ptrCast(nvmlSymbol(library, "nvmlInit_v2")),
+        .shutdown = @ptrCast(nvmlSymbol(library, "nvmlShutdown")),
+        .get_device = @ptrCast(nvmlSymbol(library, "nvmlDeviceGetHandleByPciBusId_v2")),
+        .get_brand = @ptrCast(nvmlSymbol(library, "nvmlDeviceGetBrand")),
+    };
+    nvml.initialized = nvml.init != null and nvml.shutdown != null and nvml.get_device != null and nvml.get_brand != null and nvml.init.?() == cuda_c.NVML_SUCCESS;
+
     // The C keeps a vector of Turing devices without tensor cores and logs
     // them after the loop, behind `ggml_cuda_highest_compiled_arch(TURING)
     // >= TURING`; up to max_devices of them fit here.
@@ -520,6 +585,11 @@ fn init() Info {
 
         inf.devices[id].smpbo = prop.sharedMemPerBlockOptin;
         inf.devices[id].cc = 100 * prop.major + 10 * prop.minor;
+        if (inf.devices[id].virtual_index == 0) {
+            inf.devices[id].prefer_fp32_acc = shouldUseFp32Acc(&nvml, &prop, inf.devices[id].cc);
+        } else {
+            inf.devices[id].prefer_fp32_acc = inf.devices[@intCast(physical_id)].prefer_fp32_acc;
+        }
         ggml.impl.logInfo("  Device %d: %s, compute capability %d.%d, VMM: %s, VRAM: %zu MiB\n", .{ @as(c_int, @intCast(id)), @as([*:0]const u8, @ptrCast(&prop.name)), prop.major, prop.minor, @as([*:0]const u8, if (device_vmm != 0) "yes" else "no"), device_vram_mib });
 
         const device_name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&prop.name)), 0);
@@ -541,6 +611,12 @@ fn init() Info {
             cudaCheck(cuda_c.cudaSetDeviceFlags(cuda_c.cudaDeviceScheduleSpin), "cudaSetDeviceFlags(cudaDeviceScheduleSpin)", @src());
         }
     }
+
+    if (nvml.initialized) {
+        _ = nvml.shutdown.?();
+    }
+    if (library) |l| _ = std.c.dlclose(l);
+    library = null;
 
     if (highestCompiledArch(cc.turing) >= cc.turing and turing_count != 0) {
         ggml.impl.logInfo("The following devices will have suboptimal performance due to a lack of tensor cores:\n", .{});
@@ -573,14 +649,14 @@ fn init() Info {
     return inf;
 }
 
-/// Ports `ggml_cuda_get_physical_device` (ggml-cuda.cu:117 @b1b770d90).
+/// Ports `ggml_cuda_get_physical_device` (ggml-cuda.cu:123 @171527522).
 pub fn physicalDevice(device: c_int) c_int {
     const inf = info();
     ggml.impl.assert(device >= 0 and device < inf.device_count, "device >= 0 && device < info.device_count");
     return inf.devices[@intCast(device)].physical_device;
 }
 
-/// Ports `ggml_cuda_set_device` (ggml-cuda.cu:125 @b1b770d90).
+/// Ports `ggml_cuda_set_device` (ggml-cuda.cu:131 @171527522).
 pub fn setDevice(device: c_int) void {
     const physical_device = physicalDevice(device);
     var current_device: c_int = 0;
@@ -589,14 +665,14 @@ pub fn setDevice(device: c_int) void {
     cudaCheck(cuda_c.cudaSetDevice(physical_device), "cudaSetDevice(physical_device)", @src());
 }
 
-/// Ports `ggml_cuda_get_device` (ggml-cuda.cu:139 @b1b770d90).
+/// Ports `ggml_cuda_get_device` (ggml-cuda.cu:145 @171527522).
 pub fn getDevice() c_int {
     var id: c_int = 0;
     cudaCheck(cuda_c.cudaGetDevice(&id), "cudaGetDevice(&id)", @src());
     return id;
 }
 
-/// Ports `ggml_cuda_device_malloc` (ggml-cuda.cu:194 @b1b770d90), CUDA arm.
+/// Ports `ggml_cuda_device_malloc` (ggml-cuda.cu:200 @171527522), CUDA arm.
 pub fn deviceMalloc(ptr: *?*anyopaque, size: usize, device: c_int) cuda_c.cudaError_t {
     setDevice(device);
     if (unifiedMemoryEnabled()) {
@@ -608,7 +684,7 @@ pub fn deviceMalloc(ptr: *?*anyopaque, size: usize, device: c_int) cuda_c.cudaEr
 // -----------------------------------------------------------------------------
 // Pools
 
-/// Ports `ggml_cuda_pool` (common.cuh:1284 @b1b770d90). The C's virtual
+/// Ports `ggml_cuda_pool` (common.cuh:1330 @171527522). The C's virtual
 /// base becomes a tagged union of its three implementations (including the
 /// debug pool).
 pub const Pool = union(enum) {
@@ -635,7 +711,7 @@ pub const Pool = union(enum) {
     }
 };
 
-/// Ports `ggml_cuda_pool_leg` (ggml-cuda.cu:450 @b1b770d90): a best-fit
+/// Ports `ggml_cuda_pool_leg` (ggml-cuda.cu:526 @171527522): a best-fit
 /// cache of `cudaMalloc`ed buffers. It holds its context, whose
 /// captured CUDA graphs a freed buffer invalidates.
 pub const PoolLeg = struct {
@@ -663,7 +739,7 @@ pub const PoolLeg = struct {
         }
     }
 
-    /// Ports `ggml_cuda_pool_leg`'s `invalidate_cuda_graphs` (ggml-cuda.cu:487 @b1b770d90):
+    /// Ports `ggml_cuda_pool_leg`'s `invalidate_cuda_graphs` (ggml-cuda.cu:563 @171527522):
     /// captured CUDA graphs can still use freed buffers, so they must be
     /// captured again. The C's `cuda_graphs.clear()` destroys each graph.
     fn invalidateCudaGraphs(self: *PoolLeg) void {
@@ -743,14 +819,14 @@ pub const PoolLeg = struct {
     }
 };
 
-/// Ports `ggml_cuda_pool_vmm` (ggml-cuda.cu:585 @b1b770d90): a stack
+/// Ports `ggml_cuda_pool_vmm` (ggml-cuda.cu:661 @171527522): a stack
 /// allocator over one reserved virtual range, growing its physical backing
 /// on demand. Frees must come in reverse order. The
 /// range is reserved before the first physical allocation, and a reservation
 /// the driver refuses for lack of memory is retried at half the size, down
 /// to what the allocation needs.
 pub const PoolVmm = struct {
-    /// `CUDA_POOL_VMM_MAX_SIZE` (ggml-cuda.cu:586 @b1b770d90), 32 GB.
+    /// `CUDA_POOL_VMM_MAX_SIZE` (ggml-cuda.cu:662 @171527522), 32 GB.
     const vmm_max_size: usize = 1 << 35;
 
     device: c_int,
@@ -874,7 +950,7 @@ pub const PoolVmm = struct {
     }
 };
 
-/// Ports `ggml_cuda_pool_debug` (ggml-cuda.cu:748 @b1b770d90): for NVIDIA's compute-sanitizer, under `GGML_CUDA_POOL_DEBUG`.
+/// Ports `ggml_cuda_pool_debug` (ggml-cuda.cu:824 @171527522): for NVIDIA's compute-sanitizer, under `GGML_CUDA_POOL_DEBUG`.
 /// Allocations are exact-size and freed on release, so memcheck can catch
 /// out-of-bounds accesses and use-after-free.
 pub const PoolDebug = struct {
@@ -901,7 +977,7 @@ pub const PoolDebug = struct {
     }
 };
 
-/// Ports `ggml_cuda_pool_debug_enabled` (ggml-cuda.cu:184 @b1b770d90).
+/// Ports `ggml_cuda_pool_debug_enabled` (ggml-cuda.cu:190 @171527522).
 pub fn poolDebugEnabled() bool {
     return EnvOnce(bool, struct {
         fn f() bool {
@@ -911,7 +987,7 @@ pub fn poolDebugEnabled() bool {
 }
 
 /// Ports `ggml_backend_cuda_context`'s `new_pool_for_device`
-/// (ggml-cuda.cu:775 @b1b770d90).
+/// (ggml-cuda.cu:851 @171527522).
 fn newPoolForDevice(ctx: *Context, device: c_int) *Pool {
     const p = std.heap.c_allocator.create(Pool) catch ggml.impl.abort("ggml-cuda: out of memory");
     if (poolDebugEnabled()) {
@@ -924,7 +1000,7 @@ fn newPoolForDevice(ctx: *Context, device: c_int) *Pool {
     return p;
 }
 
-/// Ports `ggml_cuda_pool_alloc` (common.cuh:1292 @b1b770d90), for each `T`. The C's
+/// Ports `ggml_cuda_pool_alloc` (common.cuh:1338 @171527522), for each `T`. The C's
 /// destructor is `deinit`, which the caller `defer`s.
 pub fn PoolAlloc(comptime T: type) type {
     return struct {
@@ -971,7 +1047,7 @@ pub fn PoolAlloc(comptime T: type) type {
 // -----------------------------------------------------------------------------
 // CUDA graphs
 
-/// Ports `ggml_cuda_graph_cluster` (graph.cuh:22 @b1b770d90): the cluster dims of a clustered kernel node.
+/// Ports `ggml_cuda_graph_cluster` (graph.cuh:22 @171527522): the cluster dims of a clustered kernel node.
 /// `USE_CUDA_GRAPH_CLUSTER_CHECK` is defined on CUDA 11.8 and later, which
 /// the build requires.
 pub const GraphCluster = struct {
@@ -989,7 +1065,7 @@ pub const GraphCluster = struct {
     }
 };
 
-/// Ports `ggml_cuda_graph_instance` (graph.cuh:32 @b1b770d90):
+/// Ports `ggml_cuda_graph_instance` (graph.cuh:32 @171527522):
 /// an executable graph and the cluster dims it was instantiated with, since
 /// `cudaGraphExecUpdate` keeps stale ones (cuBLAS on sm90).
 pub const GraphInstance = struct {
@@ -1006,7 +1082,7 @@ pub const GraphInstance = struct {
     }
 };
 
-/// Ports `ggml_cuda_graph`'s `node_properties` (graph.cuh:57 @b1b770d90).
+/// Ports `ggml_cuda_graph`'s `node_properties` (graph.cuh:57 @171527522).
 pub const NodeProperties = struct {
     node: ggml.impl.ggml_c.ggml_tensor,
     node_src_data_ptrs: [ggml.impl.ggml_c.GGML_MAX_SRC]?*anyopaque,
@@ -1014,7 +1090,7 @@ pub const NodeProperties = struct {
     node_src_nb: [ggml.impl.ggml_c.GGML_MAX_SRC][ggml.impl.ggml_c.GGML_MAX_DIMS]usize,
 };
 
-/// Ports `ggml_cuda_graph` (graph.cuh:42 @b1b770d90), with
+/// Ports `ggml_cuda_graph` (graph.cuh:42 @171527522), with
 /// `USE_CUDA_GRAPH` defined: `GGML_CUDA_USE_GRAPHS` is in the reference's
 /// flags.
 pub const Graph = struct {
@@ -1040,7 +1116,7 @@ pub const Graph = struct {
         self.node_props.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `ggml_cuda_graph`'s `is_enabled` (graph.cuh:65 @b1b770d90). The
+    /// Ports `ggml_cuda_graph`'s `is_enabled` (graph.cuh:65 @171527522). The
     /// debug pool disables graphs too.
     pub fn isEnabled(self: *const Graph) bool {
         const S = struct {
@@ -1058,7 +1134,7 @@ pub const Graph = struct {
 // -----------------------------------------------------------------------------
 // Concurrent streams
 
-/// Ports `ggml_cuda_concurrent_event` (graph.cuh:72 @b1b770d90).
+/// Ports `ggml_cuda_concurrent_event` (graph.cuh:72 @171527522).
 pub const ConcurrentEvent = struct {
     join_events: std.ArrayList(cuda_c.cudaEvent_t) = .empty,
     fork_event: cuda_c.cudaEvent_t = null,
@@ -1103,7 +1179,7 @@ pub const ConcurrentEvent = struct {
         return .{ .start = start, .end = start + @as(i64, @intCast(ggml.types.ggml_nbytes(t))) };
     }
 
-    /// Ports `ggml_cuda_concurrent_event`'s `is_valid` (graph.cuh:113 @b1b770d90):
+    /// Ports `ggml_cuda_concurrent_event`'s `is_valid` (graph.cuh:113 @171527522):
     /// whether the branches write disjoint memory and read only within
     /// their own branch.
     pub fn isValid(self: *const ConcurrentEvent) bool {
@@ -1170,7 +1246,7 @@ pub const ConcurrentEvent = struct {
     }
 };
 
-/// Ports `ggml_cuda_stream_context` (graph.cuh:215 @b1b770d90).
+/// Ports `ggml_cuda_stream_context` (graph.cuh:215 @171527522).
 pub const StreamContext = struct {
     concurrent_events: std.AutoArrayHashMapUnmanaged(*const ggml.impl.ggml_c.ggml_tensor, ConcurrentEvent) = .empty,
 
@@ -1188,7 +1264,7 @@ pub const StreamContext = struct {
 // -----------------------------------------------------------------------------
 // The backend context
 
-/// Ports `ggml_backend_cuda_context` (common.cuh:1352 @b1b770d90). The
+/// Ports `ggml_backend_cuda_context` (common.cuh:1398 @171527522). The
 /// concurrent stream context is a `unique_ptr` to a type
 /// `graph.cuh` defines; held by value here, the order of destruction is the
 /// same.
@@ -1216,8 +1292,8 @@ pub const Context = struct {
 
     pools: [max_devices][max_streams]?*Pool = @splat(@splat(null)),
 
-    /// Ports `ggml_backend_cuda_context`'s constructor (ggml-cuda.cu:789
-    /// @b1b770d90): `name(GGML_CUDA_NAME + std::to_string(device))`.
+    /// Ports `ggml_backend_cuda_context`'s constructor (ggml-cuda.cu:865
+    /// @171527522): `name(GGML_CUDA_NAME + std::to_string(device))`.
     pub fn create(device: c_int) *Context {
         const self = std.heap.c_allocator.create(Context) catch ggml.impl.abort("ggml-cuda: out of memory");
         self.* = .{ .device = device };
@@ -1229,7 +1305,7 @@ pub const Context = struct {
         return &self.name_buf;
     }
 
-    /// Ports the destructor of `ggml_backend_cuda_context` (ggml-cuda.cu:914 @b1b770d90).
+    /// Ports the destructor of `ggml_backend_cuda_context` (ggml-cuda.cu:990 @171527522).
     pub fn destroy(self: *Context) void {
         lock.waitIdle();
 
@@ -1262,13 +1338,13 @@ pub const Context = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `ggml_backend_cuda_context`'s `cuda_graph` (ggml-cuda.cu:796 @b1b770d90)
+    /// Ports `ggml_backend_cuda_context`'s `cuda_graph` (ggml-cuda.cu:872 @171527522)
     /// with its defaulted `time_now = ggml_time_us()`.
     pub fn cudaGraph(self: *Context, first_node_ptr: ?*const anyopaque) *Graph {
         return self.cudaGraphAt(first_node_ptr, ggml.runtime.ggml_time_us());
     }
 
-    /// Ports `ggml_backend_cuda_context`'s `cuda_graph` (ggml-cuda.cu:796 @b1b770d90)
+    /// Ports `ggml_backend_cuda_context`'s `cuda_graph` (ggml-cuda.cu:872 @171527522)
     /// with `time_now` given, as the C's default argument allows.
     pub fn cudaGraphAt(self: *Context, first_node_ptr: ?*const anyopaque, time_now: i64) *Graph {
         // Give all cached graphs 10s to be reused after an idle period, without updating each graph.
@@ -1303,19 +1379,19 @@ pub const Context = struct {
         return gop.value_ptr.*;
     }
 
-    /// Ports `ggml_backend_cuda_context`'s `any_cuda_graph_enabled` (ggml-cuda.cu:823 @b1b770d90).
+    /// Ports `ggml_backend_cuda_context`'s `any_cuda_graph_enabled` (ggml-cuda.cu:899 @171527522).
     pub fn anyCudaGraphEnabled(self: *const Context) bool {
         for (self.cuda_graphs.values()) |g| if (g.isEnabled()) return true;
         return false;
     }
 
-    /// Ports `ggml_backend_cuda_context`'s `any_cuda_graph_has_instance` (ggml-cuda.cu:832 @b1b770d90).
+    /// Ports `ggml_backend_cuda_context`'s `any_cuda_graph_has_instance` (ggml-cuda.cu:908 @171527522).
     pub fn anyCudaGraphHasInstance(self: *const Context) bool {
         for (self.cuda_graphs.values()) |g| if (g.instances.items.len != 0) return true;
         return false;
     }
 
-    /// Ports `ggml_backend_cuda_context`'s two-argument `stream` (common.cuh:1392 @b1b770d90).
+    /// Ports `ggml_backend_cuda_context`'s two-argument `stream` (common.cuh:1438 @171527522).
     pub fn streamFor(self: *Context, device: c_int, stream_no: c_int) cuda_c.cudaStream_t {
         const s = &self.streams[@intCast(device)][@intCast(stream_no)];
         if (s.* == null) {
@@ -1325,12 +1401,12 @@ pub const Context = struct {
         return s.*;
     }
 
-    /// Ports `ggml_backend_cuda_context`'s argument-free `stream` (common.cuh:1400 @b1b770d90).
+    /// Ports `ggml_backend_cuda_context`'s argument-free `stream` (common.cuh:1446 @171527522).
     pub fn stream(self: *Context) cuda_c.cudaStream_t {
         return self.streamFor(self.device, self.curr_stream_no);
     }
 
-    /// Ports `ggml_backend_cuda_context`'s `cublas_handle` (common.cuh:1404 @b1b770d90).
+    /// Ports `ggml_backend_cuda_context`'s `cublas_handle` (common.cuh:1450 @171527522).
     pub fn cublasHandle(self: *Context) cuda_c.cublasHandle_t {
         const d: usize = @intCast(self.device);
         const s: usize = @intCast(self.curr_stream_no);
@@ -1349,7 +1425,7 @@ pub const Context = struct {
         return self.cublas_handles[d][s];
     }
 
-    /// Ports `ggml_backend_cuda_context`'s `cublaslt_handle` (common.cuh:1427 @b1b770d90).
+    /// Ports `ggml_backend_cuda_context`'s `cublaslt_handle` (common.cuh:1473 @171527522).
     pub fn cublasltHandle(self: *Context) cuda_c.cublasLtHandle_t {
         const d: usize = @intCast(self.device);
         if (self.cublaslt_handles[d] == null) {
@@ -1359,14 +1435,14 @@ pub const Context = struct {
         return self.cublaslt_handles[d];
     }
 
-    /// Ports `ggml_backend_cuda_context`'s per-device `pool` (common.cuh:1441 @b1b770d90).
+    /// Ports `ggml_backend_cuda_context`'s per-device `pool` (common.cuh:1487 @171527522).
     pub fn poolFor(self: *Context, device: c_int) *Pool {
         const p = &self.pools[@intCast(device)][@intCast(self.curr_stream_no)];
         if (p.* == null) p.* = newPoolForDevice(self, device);
         return p.*.?;
     }
 
-    /// Ports `ggml_backend_cuda_context`'s argument-free `pool` (common.cuh:1448 @b1b770d90).
+    /// Ports `ggml_backend_cuda_context`'s argument-free `pool` (common.cuh:1494 @171527522).
     pub fn pool(self: *Context) *Pool {
         return self.poolFor(self.device);
     }
@@ -1378,7 +1454,7 @@ pub const Context = struct {
 };
 
 /// Ports `ggml_cuda_lock`, `ggml_cuda_lock_cv` and `ggml_cuda_lock_counter`
-/// (ggml-cuda.cu:910, 911, 912 @b1b770d90): destroying a cuBLAS handle while a graph
+/// (ggml-cuda.cu:986, 987, 988 @171527522): destroying a cuBLAS handle while a graph
 /// is being captured in another thread can be a CUDA error, so the context
 /// destructor waits until no capture is in progress.
 pub const lock = struct {
@@ -1410,7 +1486,7 @@ pub const lock = struct {
     }
 };
 
-/// Ports `ggml_cuda_mm_fusion_args_host` (common.cuh:1453 @b1b770d90).
+/// Ports `ggml_cuda_mm_fusion_args_host` (common.cuh:1499 @171527522).
 /// `glu_limit` is `GGML_GLU_OP_SWIGLU_CLAMP`'s limit, op_params slot 3.
 /// The `shared_*` fields carry the shared expert MMVQ computes
 /// beside the routed ones (`fusion.zig`'s `matchSharedExpert`).
@@ -1429,7 +1505,7 @@ pub const MmFusionArgsHost = struct {
     shared_dst: ?*ggml.impl.ggml_c.ggml_tensor = null,
 };
 
-/// Ports `ggml_cuda_mm_fusion_args_device` (common.cuh:1466 @b1b770d90).
+/// Ports `ggml_cuda_mm_fusion_args_device` (common.cuh:1512 @171527522).
 /// Passed to kernels by value, so its layout is the kernel's: the `float`
 /// follows the 4-byte enum, and the trailing `uint32_t` is
 /// padded to 80 bytes.
@@ -1455,7 +1531,7 @@ pub const MmFusionArgsDevice = extern struct {
 // Type traits
 
 /// Ports the `QR*` and `QI*` constants of `ggml-common.h`'s CUDA arm, from
-/// `QR1_0` (ggml-common.h:97 @b1b770d90) to the arm's `#endif`: values per quantized unit (`qr`) and
+/// `QR1_0` (ggml-common.h:97 @171527522) to the arm's `#endif`: values per quantized unit (`qr`) and
 /// 32-bit integers per block (`qi`). `ggml_c` is translated with
 /// `GGML_COMMON_DECL_C`, which leaves them out.
 pub const q = struct {
@@ -1511,7 +1587,7 @@ pub const q = struct {
     pub const QI3_S = ggml.impl.ggml_c.QK_K / (4 * QR3_S);
 };
 
-/// Ports `ggml_cuda_type_traits` (common.cuh:1057 @b1b770d90): `qk`, `qr`
+/// Ports `ggml_cuda_type_traits` (common.cuh:1102 @171527522): `qk`, `qr`
 /// and `qi` for each type that has a specialisation. `F16` has no `qi`.
 /// The specialisations' `bs`, the block size in bytes, is left out: only
 /// device code reads it (`mul_mat_vec_q`'s DGX Spark prefetch).

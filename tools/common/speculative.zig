@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/speculative.cpp` and
-//! `llama.cpp/common/speculative.h` (v1.0.0, `b1b770d90`): the type names,
+//! `llama.cpp/common/speculative.h` (v1.1.0, `171527522`): the type names,
 //! the parameters' helpers, the four n-gram drafters, the driver and its
 //! statistics. The four drafters that run a second model are
 //! `speculative_draft.zig`; the n-gram stores under them are
@@ -89,7 +89,7 @@ pub const ext = struct {
 };
 
 // Ports `SPC_DBG`, `SPC_TRC`, `SPC_INF`, `SPC_WRN`, `SPC_ERR`
-// (speculative.cpp:23, 24, 25, 26, 27 @b1b770d90): the `LOG_*` macros with
+// (speculative.cpp:23, 24, 25, 26, 27 @171527522): the `LOG_*` macros with
 // the calling function's name, as `spec %12.*s: `.
 
 pub fn spcDbg(comptime func: [*:0]const u8, comptime fmt: []const u8, args: anytype) void {
@@ -132,11 +132,13 @@ fn throwInvalid(comptime fmt: [*:0]const u8, args: anytype) InitError {
 }
 
 /// Ports `common_speculative_type_from_name_map` (speculative.cpp:72
-/// @b1b770d90), a `std::map`: sorted by name.
+/// @171527522), a `std::map`: sorted by name.
 const type_from_name_map = [_]struct { [:0]const u8, mod.params.SpeculativeType }{
     .{ "draft-dflash", .draft_dflash },
+    .{ "draft-dflash2", .draft_dflash2 },
     .{ "draft-dspark", .draft_dspark },
     .{ "draft-eagle3", .draft_eagle3 },
+    .{ "draft-lilicorr", .draft_lilicorr },
     .{ "draft-mtp", .draft_mtp },
     .{ "draft-simple", .draft_simple },
     .{ "ngram-cache", .ngram_cache },
@@ -154,8 +156,8 @@ fn findType(name: []const u8) ?mod.params.SpeculativeType {
     return null;
 }
 
-/// Ports `common_speculative_get_devices_str` (speculative.cpp:86
-/// @b1b770d90): the named devices, or `default`.
+/// Ports `common_speculative_get_devices_str` (speculative.cpp:88
+/// @171527522): the named devices, or `default`.
 ///
 /// Return: the text, NUL-terminated, `c_allocator`'s.
 pub fn devicesStr(devices: []const llama.impl.llama_c.ggml_backend_dev_t) [:0]u8 {
@@ -169,8 +171,8 @@ pub fn devicesStr(devices: []const llama.impl.llama_c.ggml_backend_dev_t) [:0]u8
     return result.toOwnedSliceSentinel(std.heap.c_allocator, 0) catch oom();
 }
 
-/// Ports `common_speculative_are_compatible` (speculative.cpp:106
-/// @b1b770d90), exported from `speculative.h` since v0.6.0: the draft's vocabulary must be the target's, give or take
+/// Ports `common_speculative_are_compatible` (speculative.cpp:108
+/// @171527522), exported from `speculative.h` since v0.6.0: the draft's vocabulary must be the target's, give or take
 /// `SPEC_VOCAB_MAX_SIZE_DIFFERENCE` tokens at the end.
 pub fn areCompatible(model_tgt: ?*const llama.impl.llama_c.llama_model, model_dft: ?*const llama.impl.llama_c.llama_model) bool {
     const func = "common_speculative_are_compatible";
@@ -270,7 +272,7 @@ pub fn freeCandidates(q: *Candidates) void {
     q.deinit(std.heap.c_allocator);
 }
 
-/// Ports `common_speculative_draft_params` (speculative.h:56 @b1b770d90):
+/// Ports `common_speculative_draft_params` (speculative.h:56 @171527522):
 /// what one sequence asks of a `draft` call.
 pub const DraftParams = struct {
     // this flag is used to chain the drafts through all the available implementations
@@ -292,7 +294,7 @@ pub const DraftParams = struct {
     // the generated draft from the last _draft() call
     result: ?*std.ArrayList(llama.impl.llama_c.llama_token) = null,
 
-    // candidate distribution per drafted token; set it to make draft-simple, draft-mtp and draft-dflash (DFlash2 only) sample
+    // candidate distribution per drafted token; set it to make draft-simple, draft-mtp and draft-dflash2 sample
     result_q: ?*Candidates = null,
 
     // the target's temp and seed, read only when the drafter samples probabilistically
@@ -300,7 +302,7 @@ pub const DraftParams = struct {
     seed: u32 = llama.impl.llama_c.LLAMA_DEFAULT_SEED,
 };
 
-/// Ports `common_speculative_impl` (speculative.cpp:177 @b1b770d90): what
+/// Ports `common_speculative_impl` (speculative.cpp:179 @171527522): what
 /// every drafter shares -- its type, its limit and its statistics.
 pub const Base = struct {
     type: mod.params.SpeculativeType,
@@ -326,13 +328,13 @@ pub const Base = struct {
     t_accept_us: i64 = 0, // total time spent in accumulation of this implementation in microseconds.
 };
 
-/// `common_time_meas` (common/common.cpp:70 @b1b770d90): the start, or -1
+/// `common_time_meas` (common/common.cpp:70 @171527522): the start, or -1
 /// when disabled.
 fn timeStart(disable: bool) i64 {
     return if (disable) -1 else llama.impl.llama_c.ggml_time_us();
 }
 
-/// The `common_time_meas` destructor (common/common.cpp:72 @b1b770d90).
+/// The `common_time_meas` destructor (common/common.cpp:72 @171527522).
 fn timeEnd(t_start_us: i64, t_acc: *i64) void {
     if (t_start_us >= 0) t_acc.* += llama.impl.llama_c.ggml_time_us() - t_start_us;
 }
@@ -340,8 +342,8 @@ fn timeEnd(t_start_us: i64, t_acc: *i64) void {
 // -----------------------------------------------------------------------------
 // the n-gram drafters
 
-/// Ports `common_speculative_impl_ngram_simple` (speculative.cpp:2059
-/// @b1b770d90): self-speculation by looking the last n-gram up in the
+/// Ports `common_speculative_impl_ngram_simple` (speculative.cpp:2458
+/// @171527522): self-speculation by looking the last n-gram up in the
 /// history.
 pub const NgramSimple = struct {
     params: mod.params.SpeculativeNgramMap,
@@ -349,8 +351,8 @@ pub const NgramSimple = struct {
     // shared across all sequences
     config: mod.ngram_map.SimpleConfig,
 
-    /// Ports `common_speculative_impl_ngram_simple` (speculative.cpp:2065
-    /// @b1b770d90), the constructor.
+    /// Ports `common_speculative_impl_ngram_simple` (speculative.cpp:2464
+    /// @171527522), the constructor.
     fn init(params: *const mod.params.Speculative, config: mod.ngram_map.SimpleConfig) NgramSimple {
         const func = "common_speculative_impl_ngram_simple";
         const p = params.ngram_simple;
@@ -361,15 +363,15 @@ pub const NgramSimple = struct {
 
     fn deinit(_: *NgramSimple) void {}
 
-    /// Ports `begin` (speculative.cpp:2077 @b1b770d90): nothing to do.
+    /// Ports `begin` (speculative.cpp:2476 @171527522): nothing to do.
     fn begin(_: *NgramSimple, _: *Base, _: llama.impl.llama_c.llama_seq_id, _: []const llama.impl.llama_c.llama_token) void {}
 
-    /// Ports `process` (speculative.cpp:2081 @b1b770d90): nothing to do.
+    /// Ports `process` (speculative.cpp:2480 @171527522): nothing to do.
     fn process(_: *NgramSimple, _: *Base, _: *const mod.common.Batch) bool {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:2086 @b1b770d90).
+    /// Ports `draft` (speculative.cpp:2485 @171527522).
     fn draft(self: *NgramSimple, base: *Base, dparams: []DraftParams) void {
         std.debug.assert(dparams.len == base.n_seq);
         for (dparams) |*dp| {
@@ -381,18 +383,18 @@ pub const NgramSimple = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:2099 @b1b770d90): nothing to do.
+    /// Ports `accept` (speculative.cpp:2498 @171527522): nothing to do.
     fn accept(_: *NgramSimple, _: *Base, _: llama.impl.llama_c.llama_seq_id, _: u16, _: bool) void {}
 };
 
-/// Ports `common_speculative_impl_ngram_map_k` (speculative.cpp:2104
-/// @b1b770d90): `ngram-map-k` and `ngram-map-k4v`, one map per sequence.
+/// Ports `common_speculative_impl_ngram_map_k` (speculative.cpp:2503
+/// @171527522): `ngram-map-k` and `ngram-map-k4v`, one map per sequence.
 pub const NgramMapK = struct {
     // n_seq configs
     config: []mod.ngram_map.Map,
 
-    /// Ports `common_speculative_impl_ngram_map_k` (speculative.cpp:2108
-    /// @b1b770d90), the constructor: `n_seq` copies of `config`.
+    /// Ports `common_speculative_impl_ngram_map_k` (speculative.cpp:2507
+    /// @171527522), the constructor: `n_seq` copies of `config`.
     fn init(base: *const Base, config: *const mod.ngram_map.Map) NgramMapK {
         const func = "common_speculative_impl_ngram_map_k";
         const maps = std.heap.c_allocator.alloc(mod.ngram_map.Map, base.n_seq) catch oom();
@@ -408,19 +410,19 @@ pub const NgramMapK = struct {
         std.heap.c_allocator.free(self.config);
     }
 
-    /// Ports `begin` (speculative.cpp:2123 @b1b770d90).
+    /// Ports `begin` (speculative.cpp:2522 @171527522).
     fn begin(self: *NgramMapK, base: *Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
-        assertC(seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq)), 2073, "seq_id < (llama_seq_id) n_seq");
+        assertC(seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq)), 2523, "seq_id < (llama_seq_id) n_seq");
 
         mod.ngram_map.begin(&self.config[@intCast(seq_id)], prompt);
     }
 
-    /// Ports `process` (speculative.cpp:2129 @b1b770d90): nothing to do.
+    /// Ports `process` (speculative.cpp:2528 @171527522): nothing to do.
     fn process(_: *NgramMapK, _: *Base, _: *const mod.common.Batch) bool {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:2134 @b1b770d90).
+    /// Ports `draft` (speculative.cpp:2533 @171527522).
     fn draft(self: *NgramMapK, base: *Base, dparams: []DraftParams) void {
         std.debug.assert(dparams.len == base.n_seq);
         for (dparams, 0..) |*dp, s| {
@@ -429,9 +431,9 @@ pub const NgramMapK = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:2147 @b1b770d90).
+    /// Ports `accept` (speculative.cpp:2546 @171527522).
     fn accept(self: *NgramMapK, _: *Base, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16, is_other: bool) void {
-        assertC(seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(self.config.len)), 2097, "(seq_id < (llama_seq_id) config.size())");
+        assertC(seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(self.config.len)), 2547, "(seq_id < (llama_seq_id) config.size())");
 
         if (is_other) return;
 
@@ -439,8 +441,8 @@ pub const NgramMapK = struct {
     }
 };
 
-/// Ports `common_speculative_impl_ngram_mod` (speculative.cpp:2158
-/// @b1b770d90): one hashed n-gram table shared by every sequence.
+/// Ports `common_speculative_impl_ngram_mod` (speculative.cpp:2557
+/// @171527522): one hashed n-gram table shared by every sequence.
 pub const NgramMod = struct {
     params: mod.params.SpeculativeNgramMod,
 
@@ -452,7 +454,7 @@ pub const NgramMod = struct {
 
     sinfos: []SeqInfo,
 
-    /// Ports `seq_info` (speculative.cpp:2167 @b1b770d90), a member of
+    /// Ports `seq_info` (speculative.cpp:2566 @171527522), a member of
     /// `common_speculative_impl_ngram_mod`.
     const SeqInfo = struct {
         // the last position in the prompt that was added to the ngram container
@@ -465,8 +467,8 @@ pub const NgramMod = struct {
         n_low: c_int = 0,
     };
 
-    /// Ports `common_speculative_impl_ngram_mod` (speculative.cpp:2180
-    /// @b1b770d90), the constructor.
+    /// Ports `common_speculative_impl_ngram_mod` (speculative.cpp:2579
+    /// @171527522), the constructor.
     fn init(base: *const Base, params: *const mod.params.Speculative) NgramMod {
         const func = "common_speculative_impl_ngram_mod";
         const p = params.ngram_mod;
@@ -492,7 +494,7 @@ pub const NgramMod = struct {
         std.heap.c_allocator.free(self.sinfos);
     }
 
-    /// Ports `begin` (speculative.cpp:2203 @b1b770d90): the prompt's
+    /// Ports `begin` (speculative.cpp:2602 @171527522): the prompt's
     /// n-grams into the table, which resets past a quarter full.
     fn begin(self: *NgramMod, _: *Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
         const sinfo = &self.sinfos[@intCast(seq_id)];
@@ -519,7 +521,7 @@ pub const NgramMod = struct {
         }
     }
 
-    /// Ports `draft_one` (speculative.cpp:2231 @b1b770d90), a member of
+    /// Ports `draft_one` (speculative.cpp:2630 @171527522), a member of
     /// `common_speculative_impl_ngram_mod`.
     fn draftOne(self: *NgramMod, seq_id: usize, dparams: *DraftParams) void {
         const sinfo = &self.sinfos[seq_id];
@@ -573,12 +575,12 @@ pub const NgramMod = struct {
         sinfo.n_draft_last = result.items.len;
     }
 
-    /// Ports `process` (speculative.cpp:2287 @b1b770d90): nothing to do.
+    /// Ports `process` (speculative.cpp:2686 @171527522): nothing to do.
     fn process(_: *NgramMod, _: *Base, _: *const mod.common.Batch) bool {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:2292 @b1b770d90).
+    /// Ports `draft` (speculative.cpp:2691 @171527522).
     fn draft(self: *NgramMod, base: *Base, dparams: []DraftParams) void {
         std.debug.assert(dparams.len == base.n_seq);
         for (dparams, 0..) |*dp, s| {
@@ -587,7 +589,7 @@ pub const NgramMod = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:2305 @b1b770d90): five rounds in a
+    /// Ports `accept` (speculative.cpp:2704 @171527522): five rounds in a
     /// row under a quarter accepted reset the table.
     fn accept(self: *NgramMod, _: *Base, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16, is_other: bool) void {
         if (is_other) return;
@@ -615,8 +617,8 @@ pub const NgramMod = struct {
     }
 };
 
-/// Ports `common_speculative_impl_ngram_cache` (speculative.cpp:2333
-/// @b1b770d90): the three-level n-gram cache -- context, dynamic, static.
+/// Ports `common_speculative_impl_ngram_cache` (speculative.cpp:2732
+/// @171527522): the three-level n-gram cache -- context, dynamic, static.
 pub const NgramCache = struct {
     params: mod.params.SpeculativeNgramCache,
 
@@ -624,7 +626,7 @@ pub const NgramCache = struct {
 
     sinfos: []SeqInfo,
 
-    /// Ports `seq_info` (speculative.cpp:2338 @b1b770d90), a member of
+    /// Ports `seq_info` (speculative.cpp:2737 @171527522), a member of
     /// `common_speculative_impl_ngram_cache`.
     const SeqInfo = struct {
         cache_size: usize = 0, // number of tokens in n-gram cache
@@ -634,8 +636,8 @@ pub const NgramCache = struct {
         ngram_cache_static: mod.ngram_cache.Cache,
     };
 
-    /// Ports `common_speculative_impl_ngram_cache` (speculative.cpp:2348
-    /// @b1b770d90), the constructor: each sequence gets a copy of the
+    /// Ports `common_speculative_impl_ngram_cache` (speculative.cpp:2747
+    /// @171527522), the constructor: each sequence gets a copy of the
     /// static and dynamic caches the paths name; a dynamic cache that does
     /// not exist yet starts empty, and the destructor creates it.
     fn init(base: *const Base, params: *const mod.params.Speculative, n_draft: u16) NgramCache {
@@ -662,7 +664,7 @@ pub const NgramCache = struct {
             var loaded = mod.ngram_cache.load(std.heap.c_allocator, path) catch |e| switch (e) {
                 error.OpenFailed => {
                     spcErr(func, "failed to open static lookup cache: %s\n", .{path.ptr});
-                    _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 2375, "Couldn't read static lookup cache");
+                    _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 2774, "Couldn't read static lookup cache");
                     unreachable;
                 },
                 error.OutOfMemory => oom(),
@@ -696,7 +698,7 @@ pub const NgramCache = struct {
                         spcWrn(func, "dynamic lookup cache file does not exist: %s, starting with empty cache\n", .{path.ptr});
                     } else {
                         spcErr(func, "failed to open dynamic lookup cache: %s\n", .{path.ptr});
-                        _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 2395, "Couldn't read dynamic lookup cache");
+                        _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 2794, "Couldn't read dynamic lookup cache");
                         unreachable;
                     }
                 },
@@ -707,8 +709,8 @@ pub const NgramCache = struct {
         return .{ .params = params.ngram_cache, .n_draft = n_draft, .sinfos = sinfos };
     }
 
-    /// Ports the destructor of `common_speculative_impl_ngram_cache` (speculative.cpp:2401
-    /// @b1b770d90): the sequences' contexts merged into the dynamic cache,
+    /// Ports the destructor of `common_speculative_impl_ngram_cache` (speculative.cpp:2800
+    /// @171527522): the sequences' contexts merged into the dynamic cache,
     /// which is saved, when a path names it.
     fn deinit(self: *NgramCache) void {
         if (self.params.lookup_cache_dynamic.len != 0 and self.sinfos.len != 0) {
@@ -731,12 +733,12 @@ pub const NgramCache = struct {
         std.heap.c_allocator.free(self.sinfos);
     }
 
-    /// Ports `begin` (speculative.cpp:2415 @b1b770d90).
+    /// Ports `begin` (speculative.cpp:2814 @171527522).
     fn begin(self: *NgramCache, _: *Base, seq_id: llama.impl.llama_c.llama_seq_id, _: []const llama.impl.llama_c.llama_token) void {
         self.sinfos[@intCast(seq_id)].cache_size = 0;
     }
 
-    /// Ports `draft_one` (speculative.cpp:2419 @b1b770d90), a member of
+    /// Ports `draft_one` (speculative.cpp:2818 @171527522), a member of
     /// `common_speculative_impl_ngram_cache`.
     fn draftOne(self: *NgramCache, seq_id: usize, dparams: *DraftParams) void {
         const sinfo = &self.sinfos[seq_id];
@@ -767,12 +769,12 @@ pub const NgramCache = struct {
         }
     }
 
-    /// Ports `process` (speculative.cpp:2458 @b1b770d90): nothing to do.
+    /// Ports `process` (speculative.cpp:2857 @171527522): nothing to do.
     fn process(_: *NgramCache, _: *Base, _: *const mod.common.Batch) bool {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:2463 @b1b770d90).
+    /// Ports `draft` (speculative.cpp:2862 @171527522).
     fn draft(self: *NgramCache, base: *Base, dparams: []DraftParams) void {
         std.debug.assert(dparams.len == base.n_seq);
         for (dparams, 0..) |*dp, s| {
@@ -781,7 +783,7 @@ pub const NgramCache = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:2476 @b1b770d90): nothing to do.
+    /// Ports `accept` (speculative.cpp:2875 @171527522): nothing to do.
     fn accept(_: *NgramCache, _: *Base, _: llama.impl.llama_c.llama_seq_id, _: u16, _: bool) void {}
 };
 
@@ -837,7 +839,7 @@ pub const Impl = struct {
         }
     }
 
-    /// `get_state` (speculative.cpp:214 @b1b770d90): only EAGLE3 and MTP
+    /// `get_state` (speculative.cpp:216 @171527522): only EAGLE3 and MTP
     /// have one.
     fn getState(self: *Impl, seq_id: llama.impl.llama_c.llama_seq_id, data: *std.ArrayList(u8)) bool {
         return switch (self.kind) {
@@ -847,7 +849,7 @@ pub const Impl = struct {
         };
     }
 
-    /// `set_state` (speculative.cpp:215 @b1b770d90).
+    /// `set_state` (speculative.cpp:217 @171527522).
     fn setState(self: *Impl, seq_id: llama.impl.llama_c.llama_seq_id, data: []const u8) void {
         switch (self.kind) {
             .eagle3 => |*k| k.setState(&self.base, seq_id, data),
@@ -857,7 +859,7 @@ pub const Impl = struct {
     }
 };
 
-/// Ports `common_speculative` (speculative.cpp:2481 @b1b770d90).
+/// Ports `common_speculative` (speculative.cpp:2880 @171527522).
 pub const Speculative = struct {
     dparams: []DraftParams,
 
@@ -870,7 +872,7 @@ pub const Speculative = struct {
     synth_probs: std.ArrayList(f64) = .empty,
 };
 
-/// Ports `get_common_ngram_map` (speculative.cpp:2493 @b1b770d90).
+/// Ports `get_common_ngram_map` (speculative.cpp:2892 @171527522).
 fn getCommonNgramMap(t: mod.params.SpeculativeType, config: mod.params.SpeculativeNgramMap) mod.ngram_map.Map {
     const size_key = config.size_n;
     const size_value = config.size_m;
@@ -880,15 +882,15 @@ fn getCommonNgramMap(t: mod.params.SpeculativeType, config: mod.params.Speculati
     return mod.ngram_map.Map.init(std.heap.c_allocator, size_key, size_value, key_only, min_hits) catch oom();
 }
 
-/// Ports `create_state_ngram_cache` (speculative.cpp:2504 @b1b770d90).
+/// Ports `create_state_ngram_cache` (speculative.cpp:2903 @171527522).
 fn createStateNgramCache(base: *const Base, params: *const mod.params.Speculative) NgramCache {
     const n_draft: u16 = 8; // TODO get from config?
 
     return NgramCache.init(base, params, n_draft);
 }
 
-/// Ports `common_speculative_type_name_str` (speculative.cpp:2512
-/// @b1b770d90): the types, comma-separated.
+/// Ports `common_speculative_type_name_str` (speculative.cpp:2911
+/// @171527522): the types, comma-separated.
 ///
 /// Return: the text, the allocator's.
 pub fn typeNameStr(a: std.mem.Allocator, types: []const mod.params.SpeculativeType) ![:0]u8 {
@@ -900,8 +902,8 @@ pub fn typeNameStr(a: std.mem.Allocator, types: []const mod.params.SpeculativeTy
     return result.toOwnedSliceSentinel(a, 0);
 }
 
-/// Ports `common_speculative_all_types_str` (speculative.cpp:2524
-/// @b1b770d90): every type, `none` included, comma-separated.
+/// Ports `common_speculative_all_types_str` (speculative.cpp:2923
+/// @171527522): every type, `none` included, comma-separated.
 pub fn allTypesStr() [:0]const u8 {
     return comptime blk: {
         var s: [:0]const u8 = "";
@@ -914,7 +916,7 @@ pub fn allTypesStr() [:0]const u8 {
     };
 }
 
-/// Ports `common_speculative_type_to_str` (speculative.cpp:2536 @b1b770d90).
+/// Ports `common_speculative_type_to_str` (speculative.cpp:2935 @171527522).
 pub fn typeToStr(t: mod.params.SpeculativeType) [:0]const u8 {
     return switch (t) {
         .none => "none",
@@ -923,6 +925,8 @@ pub fn typeToStr(t: mod.params.SpeculativeType) [:0]const u8 {
         .draft_mtp => "draft-mtp",
         .draft_dflash => "draft-dflash",
         .draft_dspark => "draft-dspark",
+        .draft_dflash2 => "draft-dflash2",
+        .draft_lilicorr => "draft-lilicorr",
         .ngram_simple => "ngram-simple",
         .ngram_map_k => "ngram-map-k",
         .ngram_map_k4v => "ngram-map-k4v",
@@ -932,8 +936,8 @@ pub fn typeToStr(t: mod.params.SpeculativeType) [:0]const u8 {
     };
 }
 
-/// Ports `common_speculative_types_from_names` (speculative.cpp:2553
-/// @b1b770d90): `none` anywhere means `{ none }`; an unknown name throws
+/// Ports `common_speculative_types_from_names` (speculative.cpp:2954
+/// @171527522): `none` anywhere means `{ none }`; an unknown name throws
 /// `std::invalid_argument`.
 ///
 /// Return: the types, the allocator's.
@@ -958,18 +962,19 @@ pub fn typesFromNames(a: std.mem.Allocator, names: []const []const u8) ![]mod.pa
     return types.toOwnedSlice(a);
 }
 
-/// Ports `common_speculative_type_from_name` (speculative.cpp:2572
-/// @b1b770d90).
+/// Ports `common_speculative_type_from_name` (speculative.cpp:2973
+/// @171527522).
 ///
 /// Return: the type, or `.count` for an unknown name.
 pub fn typeFromName(name: []const u8) mod.params.SpeculativeType {
     return findType(name) orelse .count;
 }
 
-/// Ports `common_speculative_types_from_gguf` (speculative.cpp:2580
-/// @b1b770d90): the speculative type a draft model's metadata implies --
-/// MTP for a model with next-token prediction layers, DFlash or DSpark for
-/// a `dflash` model -- or none.
+/// Ports `common_speculative_types_from_gguf` (speculative.cpp:2981
+/// @171527522): the speculative type a draft model's metadata implies --
+/// MTP for a model with next-token prediction layers, DFlash for any
+/// `dflash` model (the head of the loaded draft picks the driver) -- or
+/// none.
 ///
 /// Return: the types, the allocator's; empty when unknown.
 pub fn typesFromGguf(a: std.mem.Allocator, path: [:0]const u8) ![]mod.params.SpeculativeType {
@@ -992,30 +997,30 @@ pub fn typesFromGguf(a: std.mem.Allocator, path: [:0]const u8) ![]mod.params.Spe
         return a.alloc(mod.params.SpeculativeType, 0);
     }
 
-    // the Markov head distinguishes draft-dspark from draft-dflash
-    const t: mod.params.SpeculativeType = if (llama.impl.llama_c.gguf_find_tensor(gguf_ctx, "markov_w1.weight") >= 0) .draft_dspark else .draft_dflash;
+    // draft-dflash runs every DFlash family draft, the head of the loaded draft picks the driver
+    const t: mod.params.SpeculativeType = .draft_dflash;
 
     spcInf("common_speculative_types_from_gguf", "auto-detected speculative type '%s' from the draft model metadata\n", .{typeToStr(t).ptr});
 
     return a.dupe(mod.params.SpeculativeType, &.{t});
 }
 
-/// Ports `common_get_enabled_speculative_configs` (speculative.cpp:2617
-/// @b1b770d90): the types as a bit set.
+/// Ports `common_get_enabled_speculative_configs` (speculative.cpp:3016
+/// @171527522): the types as a bit set.
 fn getEnabledConfigs(configs: []const mod.params.SpeculativeType) u32 {
     var result: u32 = 0;
     for (configs) |t| result |= @as(u32, 1) << @intCast(@backingInt(t));
     return result;
 }
 
-/// Ports `common_speculative_n_max` (speculative.cpp:2625 @b1b770d90), the
+/// Ports `common_speculative_n_max` (speculative.cpp:3024 @171527522), the
 /// overload over parameters: the longest draft any configured type asks for.
 pub fn nMaxParams(spec: *const mod.params.Speculative) i32 {
     var n_max: i32 = 0;
 
     for (spec.types.items) |t| {
         switch (t) {
-            .draft_simple, .draft_eagle3, .draft_mtp, .draft_dflash, .draft_dspark => n_max = @max(n_max, @max(0, spec.draft.n_max)),
+            .draft_simple, .draft_eagle3, .draft_mtp, .draft_dflash, .draft_dspark, .draft_dflash2, .draft_lilicorr => n_max = @max(n_max, @max(0, spec.draft.n_max)),
             .ngram_simple => n_max = @max(n_max, @as(i32, spec.ngram_simple.size_m)),
             .ngram_map_k => n_max = @max(n_max, @as(i32, spec.ngram_map_k.size_m)),
             .ngram_map_k4v => n_max = @max(n_max, @as(i32, spec.ngram_map_k4v.size_m)),
@@ -1028,7 +1033,7 @@ pub fn nMaxParams(spec: *const mod.params.Speculative) i32 {
     return n_max;
 }
 
-/// Ports `common_speculative_n_max` (speculative.cpp:2661 @b1b770d90), the
+/// Ports `common_speculative_n_max` (speculative.cpp:3062 @171527522), the
 /// overload over a context: the longest draft any drafter will produce.
 pub fn nMax(spec: ?*const Speculative) i32 {
     var n_max: i32 = 0;
@@ -1040,8 +1045,8 @@ pub fn nMax(spec: ?*const Speculative) i32 {
     return n_max;
 }
 
-/// Ports `common_speculative_synth_rates_resolve` (speculative.cpp:2675
-/// @b1b770d90): the unconditional synthetic acceptance rates, given as a
+/// Ports `common_speculative_synth_rates_resolve` (speculative.cpp:3076
+/// @171527522): the unconditional synthetic acceptance rates, given as a
 /// list or solved from a mean length by bisection.
 ///
 /// Return: the rates, the allocator's; empty when synthetic acceptance is
@@ -1114,17 +1119,17 @@ pub fn synthRatesResolve(a: std.mem.Allocator, spec: *const mod.params.Speculati
     return rates;
 }
 
-/// Ports `common_speculative_get_synth_probs` (speculative.cpp:2751
-/// @b1b770d90): the conditional synthetic acceptance probabilities.
+/// Ports `common_speculative_get_synth_probs` (speculative.cpp:3152
+/// @171527522): the conditional synthetic acceptance probabilities.
 ///
 /// Return: borrowed from `spec`.
 pub fn getSynthProbs(spec: ?*const Speculative) []const f64 {
-    assertC(spec != null, 2752, "spec");
+    assertC(spec != null, 3153, "spec");
     return spec.?.synth_probs.items;
 }
 
-/// Ports `common_base_params_to_speculative` (speculative.cpp:2756
-/// @b1b770d90): the parameters a draft model and its context load with.
+/// Ports `common_base_params_to_speculative` (speculative.cpp:3157
+/// @171527522): the parameters a draft model and its context load with.
 ///
 /// Return: a copy of `params`; its lists are shared with `params`.
 pub fn baseParamsToSpeculative(params: *const mod.params.Params) mod.params.Params {
@@ -1172,7 +1177,10 @@ pub fn baseParamsToSpeculative(params: *const mod.params.Params) mod.params.Para
     // dflash/dspark decode the whole noise block in a single pass and sample every block position on the backend
     var has_block_draft = false;
     for (params.speculative.types.items) |t| {
-        if (t == .draft_dflash or t == .draft_dspark) has_block_draft = true;
+        if (t == .draft_dflash or
+            t == .draft_dspark or
+            t == .draft_dflash2 or
+            t == .draft_lilicorr) has_block_draft = true;
     }
     if (has_block_draft) {
         // per-seq output positions: DFlash decodes anchor + n_max masks (n_max + 1); DSpark n_max -> +1 covers both
@@ -1184,15 +1192,15 @@ pub fn baseParamsToSpeculative(params: *const mod.params.Params) mod.params.Para
     return result;
 }
 
-/// Ports `common_speculative_init_result` (speculative.h:111 @b1b770d90):
+/// Ports `common_speculative_init_result` (speculative.h:111 @171527522):
 /// the draft model and context, owned. The context frees first, as the
 /// C++'s member order decides.
 pub const InitResult = struct {
     model_: ?*llama.impl.llama_c.llama_model = null,
     context_: ?*llama.impl.llama_c.llama_context = null,
 
-    /// Ports `common_speculative_init_result` (speculative.cpp:2829
-    /// @b1b770d90), the constructor: a draft model and its context, or an
+    /// Ports `common_speculative_init_result` (speculative.cpp:3233
+    /// @171527522), the constructor: a draft model and its context, or an
     /// MTP context over the target model.
     pub fn init(params: *mod.params.Params, model_tgt: ?*llama.impl.llama_c.llama_model, ctx_tgt: ?*llama.impl.llama_c.llama_context) !InitResult {
         const func: [*:0]const u8 = "common_speculative_init_result";
@@ -1254,40 +1262,40 @@ pub const InitResult = struct {
     }
 
     /// Ports the destructor of `common_speculative_init_result`
-    /// (speculative.cpp:2889 @b1b770d90): context, then model.
+    /// (speculative.cpp:3293 @171527522): context, then model.
     pub fn deinit(self: *InitResult) void {
         if (self.context_) |ctx| llama.api.context.llama_free(ctx);
         if (self.model_) |m| llama.api.model.llama_model_free(m);
         self.* = .{};
     }
 
-    /// Ports `model` (speculative.cpp:2891 @b1b770d90), a member of
+    /// Ports `model` (speculative.cpp:3295 @171527522), a member of
     /// `common_speculative_init_result`.
     pub fn model(self: *const InitResult) ?*llama.impl.llama_c.llama_model {
         return self.model_;
     }
 
-    /// Ports `context` (speculative.cpp:2895 @b1b770d90), a member of
+    /// Ports `context` (speculative.cpp:3299 @171527522), a member of
     /// `common_speculative_init_result`.
     pub fn context(self: *const InitResult) ?*llama.impl.llama_c.llama_context {
         return self.context_;
     }
 };
 
-/// Ports `common_speculative_init_from_params` (speculative.cpp:2899
-/// @b1b770d90).
+/// Ports `common_speculative_init_from_params` (speculative.cpp:3303
+/// @171527522).
 pub fn initFromParams(params: *mod.params.Params, model_tgt: ?*llama.impl.llama_c.llama_model, ctx_tgt: ?*llama.impl.llama_c.llama_context) !InitResult {
     return InitResult.init(params, model_tgt, ctx_tgt);
 }
 
-/// Ports `common_speculative_output_limits` (speculative.h:40 @b1b770d90).
+/// Ports `common_speculative_output_limits` (speculative.h:40 @171527522).
 pub const OutputLimits = struct {
     total: i32,
     per_seq: i32,
 };
 
-/// Ports `common_speculative_get_output_limits` (speculative.cpp:2903
-/// @b1b770d90): how many outputs a batch and a sequence need when every
+/// Ports `common_speculative_get_output_limits` (speculative.cpp:3307
+/// @171527522): how many outputs a batch and a sequence need when every
 /// sequence verifies a draft of `n_draft`.
 pub fn getOutputLimits(n_batch: i32, n_parallel: i32, n_draft: i32) OutputLimits {
     const per_seq: i64 = 1 + @as(i64, @max(0, n_draft));
@@ -1299,9 +1307,11 @@ pub fn getOutputLimits(n_batch: i32, n_parallel: i32, n_draft: i32) OutputLimits
     };
 }
 
-/// Ports `common_speculative_init` (speculative.cpp:2916 @b1b770d90): every
+/// Ports `common_speculative_init` (speculative.cpp:3320 @171527522): every
 /// configured drafter, in order of preference -- the n-gram ones first,
-/// then those that run a model -- and the synthetic acceptance rates.
+/// then those that run a model -- and the synthetic acceptance rates. The
+/// DFlash family types share one draft context: at most one is accepted,
+/// and the head of the loaded draft picks the driver.
 ///
 /// Return: the context, freed with `free`; null when no drafter applies.
 pub fn init(params: *mod.params.Speculative, n_seq: u32) InitError!?*Speculative {
@@ -1311,6 +1321,16 @@ pub fn init(params: *mod.params.Speculative, n_seq: u32) InitError!?*Speculative
     defer configs.deinit(std.heap.c_allocator);
     {
         const enabled_configs = getEnabledConfigs(params.types.items);
+
+        // the DFlash family types share the draft context, so one run uses at most one of them
+        const dflash_configs = enabled_configs & ((@as(u32, 1) << @backingInt(mod.params.SpeculativeType.draft_dflash)) | (@as(u32, 1) << @backingInt(mod.params.SpeculativeType.draft_dspark)) |
+            (@as(u32, 1) << @backingInt(mod.params.SpeculativeType.draft_dflash2)) | (@as(u32, 1) << @backingInt(mod.params.SpeculativeType.draft_lilicorr)));
+        if (dflash_configs & (dflash_configs -% 1) != 0) {
+            return throwRuntime("draft-dflash, draft-dflash2, draft-dspark and draft-lilicorr cannot be combined");
+        }
+
+        // when adding a new type - update here the logic above
+        comptime std.debug.assert(@backingInt(mod.params.SpeculativeType.count) == 13);
 
         const has_ctx_dft = params.draft.ctx_dft != null;
         // this list here defines the priority of the speculators
@@ -1326,6 +1346,8 @@ pub fn init(params: *mod.params.Speculative, n_seq: u32) InitError!?*Speculative
             .{ .draft_mtp, has_ctx_dft },
             .{ .draft_dflash, has_ctx_dft },
             .{ .draft_dspark, has_ctx_dft },
+            .{ .draft_dflash2, has_ctx_dft },
+            .{ .draft_lilicorr, has_ctx_dft },
         };
         for (order) |o| {
             if (o[1] and (enabled_configs & (@as(u32, 1) << @intCast(@backingInt(o[0])))) != 0) try configs.append(std.heap.c_allocator, o[0]);
@@ -1361,9 +1383,27 @@ pub fn init(params: *mod.params.Speculative, n_seq: u32) InitError!?*Speculative
                 impl.base.n_max = params.draft.n_max;
                 impl.kind = .{ .mtp = try mod.speculative_draft.Mtp.init(&impl.base, params) };
             },
-            .draft_dflash, .draft_dspark => {
+            .draft_dflash, .draft_dspark, .draft_dflash2, .draft_lilicorr => {
+                const type_model: mod.params.SpeculativeType = switch (llama.api.model.llama_model_dflash_variant(@ptrCast(llama.api.context.llama_get_model(params.draft.ctx_dft)))) {
+                    llama.impl.llama_c.LLAMA_DFLASH_VARIANT_DFLASH => .draft_dflash,
+                    llama.impl.llama_c.LLAMA_DFLASH_VARIANT_DFLASH2 => .draft_dflash2,
+                    llama.impl.llama_c.LLAMA_DFLASH_VARIANT_DSPARK => .draft_dspark,
+                    llama.impl.llama_c.LLAMA_DFLASH_VARIANT_LILICORR => .draft_lilicorr,
+                    else => .none,
+                };
+                if (type_model == .none) {
+                    return throwRuntimeFmt("--spec-type %s requires a DFlash draft model", .{typeToStr(t).ptr});
+                }
+
+                // draft-dflash runs every DFlash family draft, the other types must match the head of the draft
+                if (t != .draft_dflash and t != type_model) {
+                    return throwRuntimeFmt("--spec-type %s does not match the draft model: use %s", .{ typeToStr(t).ptr, typeToStr(type_model).ptr });
+                }
+
+                // the implementation carries the type of the subclass upstream constructs
+                impl.base.type = type_model;
                 impl.base.n_max = params.draft.n_max;
-                impl.kind = .{ .dflash = try mod.speculative_draft.DFlash.init(&impl.base, params, t) };
+                impl.kind = .{ .dflash = try mod.speculative_draft.DFlash.init(&impl.base, params, type_model) };
             },
             .ngram_simple => {
                 var map = getCommonNgramMap(t, params.ngram_simple);
@@ -1402,6 +1442,18 @@ pub fn init(params: *mod.params.Speculative, n_seq: u32) InitError!?*Speculative
         spcTrc(func, "%s", .{@as([*:0]const u8, "no implementations specified for speculative decoding\n")});
         impls.deinit(std.heap.c_allocator);
         return null;
+    }
+
+    // the n-gram drafters ignore p_min, and DSpark uses it as the cutoff of its confidence head
+    const uses_p_min = for (impls.items) |impl| {
+        switch (impl.base.type) {
+            .draft_dspark, .ngram_simple, .ngram_map_k, .ngram_map_k4v, .ngram_mod, .ngram_cache => {},
+            else => break true,
+        }
+    } else false;
+
+    if (params.draft.probabilistic and params.draft.p_min > 0.0 and uses_p_min) {
+        mod.log.wrn("%s: --spec-draft-p-min %.2f stops sampled drafts early, consider setting it to 0 with --spec-draft-sampling probabilistic\n", .{ @as([*:0]const u8, func), @as(f64, params.draft.p_min) });
     }
 
     const result = try std.heap.c_allocator.create(Speculative);
@@ -1445,7 +1497,7 @@ pub fn init(params: *mod.params.Speculative, n_seq: u32) InitError!?*Speculative
     return result;
 }
 
-/// Ports `common_speculative_free` (speculative.cpp:3057 @b1b770d90).
+/// Ports `common_speculative_free` (speculative.cpp:3521 @171527522).
 pub fn free(spec: ?*Speculative) void {
     const s = spec orelse return;
 
@@ -1457,16 +1509,16 @@ pub fn free(spec: ?*Speculative) void {
     std.heap.c_allocator.destroy(s);
 }
 
-/// Ports `common_speculative_get_draft_params` (speculative.cpp:3065
-/// @b1b770d90): the slot a caller fills before `draft`.
+/// Ports `common_speculative_get_draft_params` (speculative.cpp:3529
+/// @171527522): the slot a caller fills before `draft`.
 pub fn getDraftParams(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id) *DraftParams {
-    assertC(spec != null, 3068, "spec");
-    assertC(seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(spec.?.dparams.len)), 3018, "seq_id < (llama_seq_id) spec->dparams.size()");
+    assertC(spec != null, 3532, "spec");
+    assertC(seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(spec.?.dparams.len)), 3533, "seq_id < (llama_seq_id) spec->dparams.size()");
 
     return &spec.?.dparams[@intCast(seq_id)];
 }
 
-/// Ports `common_speculative_begin` (speculative.cpp:3074 @b1b770d90):
+/// Ports `common_speculative_begin` (speculative.cpp:3538 @171527522):
 /// optionally called once at the start of a generation.
 pub fn begin(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
     const s = spec orelse return;
@@ -1479,7 +1531,7 @@ pub fn begin(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id, promp
     }
 }
 
-/// Ports `common_speculative_process` (speculative.cpp:3086 @b1b770d90):
+/// Ports `common_speculative_process` (speculative.cpp:3550 @171527522):
 /// the target's batch through every drafter that keeps state.
 ///
 /// Return: false once one fails; the rest are skipped, as `&&` skips them.
@@ -1493,7 +1545,7 @@ pub fn process(spec: ?*Speculative, batch: *const mod.common.Batch) bool {
     return result;
 }
 
-/// Ports `common_speculative_draft` (speculative.cpp:3100 @b1b770d90): each
+/// Ports `common_speculative_draft` (speculative.cpp:3564 @171527522): each
 /// drafting sequence asks the drafters in order until one produces a draft.
 pub fn draft(spec: ?*Speculative) void {
     const func = "common_speculative_draft";
@@ -1505,7 +1557,7 @@ pub fn draft(spec: ?*Speculative) void {
         var n_drafting: c_int = 0;
 
         for (dparams) |*dp| {
-            assertC(!dp.drafting or dp.result.?.items.len == 0, 3111, "!dp.drafting || dp.result->empty()");
+            assertC(!dp.drafting or dp.result.?.items.len == 0, 3575, "!dp.drafting || dp.result->empty()");
 
             if (dp.drafting) n_drafting += 1;
         }
@@ -1567,11 +1619,11 @@ pub fn draft(spec: ?*Speculative) void {
     }
 }
 
-/// Ports `common_speculative_accept` (speculative.cpp:3190 @b1b770d90):
+/// Ports `common_speculative_accept` (speculative.cpp:3654 @171527522):
 /// `n_accepted` tokens of the last draft were accepted by the target.
 pub fn accept(spec: *Speculative, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16) void {
     const impl = spec.impl_last[@intCast(seq_id)] orelse {
-        assertC(n_accepted == 0, 3194, "n_accepted == 0");
+        assertC(n_accepted == 0, 3658, "n_accepted == 0");
         return;
     };
 
@@ -1602,7 +1654,7 @@ pub fn accept(spec: *Speculative, seq_id: llama.impl.llama_c.llama_seq_id, n_acc
     }
 }
 
-/// Ports `common_speculative_get_state` (speculative.cpp:3227 @b1b770d90):
+/// Ports `common_speculative_get_state` (speculative.cpp:3691 @171527522):
 /// the first drafter's per-sequence state, if any has one.
 ///
 /// Return: whether `data` was filled; grown with `c_allocator`.
@@ -1616,15 +1668,15 @@ pub fn getState(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id, da
     return false;
 }
 
-/// Ports `common_speculative_set_state` (speculative.cpp:3241 @b1b770d90).
+/// Ports `common_speculative_set_state` (speculative.cpp:3705 @171527522).
 pub fn setState(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id, data: []const u8) void {
     const s = spec orelse return;
 
     for (s.impls) |impl| impl.setState(seq_id, data);
 }
 
-/// Ports `common_speculative_print_stats` (speculative.cpp:3251
-/// @b1b770d90): one line per drafter -- calls, drafts, tokens, the mean
+/// Ports `common_speculative_print_stats` (speculative.cpp:3715
+/// @171527522): one line per drafter -- calls, drafts, tokens, the mean
 /// accepted length, the acceptance rate per position, the time spent.
 pub fn printStats(spec: ?*const Speculative) void {
     const s = spec orelse return;
@@ -1686,7 +1738,7 @@ test {
 test "the type names round-trip and none ends a list" {
     try std.testing.expectEqual(mod.params.SpeculativeType.ngram_map_k4v, typeFromName("ngram-map-k4v"));
     try std.testing.expectEqual(mod.params.SpeculativeType.count, typeFromName("bogus"));
-    try std.testing.expectEqualStrings("none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,ngram-simple,ngram-map-k,ngram-map-k4v,ngram-mod,ngram-cache", allTypesStr());
+    try std.testing.expectEqualStrings("none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,draft-dflash2,draft-lilicorr,ngram-simple,ngram-map-k,ngram-map-k4v,ngram-mod,ngram-cache", allTypesStr());
 }
 
 test "the output limits clamp to the batch" {

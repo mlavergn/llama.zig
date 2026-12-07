@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/mmf.cu` and the host half of
-//! `llama.cpp/ggml/src/ggml-cuda/mmf.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/mmf.cuh` at v1.1.0 (`171527522`). The
 //! kernels, `mul_mat_f` and `mul_mat_f_ids`, stay CUDA, one set per column
 //! count in `template-instances/mmf-instance-ncols_<n>.cu`.
 
@@ -12,31 +12,31 @@ const std = @import("std");
 const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `MMF_ROWS_PER_BLOCK` (mmf.cuh:10 @b1b770d90).
+/// Ports `MMF_ROWS_PER_BLOCK` (mmf.cuh:10 @171527522).
 const rows_per_block_default = 32;
 
-/// Ports `MMF_ROWS_PER_BLOCK_CDNA` (mmf.cuh:11 @b1b770d90).
+/// Ports `MMF_ROWS_PER_BLOCK_CDNA` (mmf.cuh:11 @171527522).
 const rows_per_block_cdna = 64;
 
-/// Ports `mmf_get_max_block_size` (mmf.cuh:13 @b1b770d90), NVIDIA arm.
+/// Ports `mmf_get_max_block_size` (mmf.cuh:13 @171527522), NVIDIA arm.
 fn getMaxBlockSize(x: c_int) i64 {
     _ = x;
     return 256;
 }
 
-/// Ports `mmf_get_padding` (mmf.cuh:21 @b1b770d90), NVIDIA arm.
+/// Ports `mmf_get_padding` (mmf.cuh:21 @171527522), NVIDIA arm.
 fn getPadding(x: c_int) c_int {
     _ = x;
     return 4;
 }
 
-/// Ports `mmf_get_rows_per_block` (mmf.cu:5 @b1b770d90), NVIDIA arm.
+/// Ports `mmf_get_rows_per_block` (mmf.cu:5 @171527522), NVIDIA arm.
 fn getRowsPerBlock(x: c_int) c_int {
     _ = x;
     return rows_per_block_default;
 }
 
-/// Ports `mmf_ids_data` (mmf.cuh:37 @b1b770d90). Since v1.0.0 the tile
+/// Ports `mmf_ids_data` (mmf.cuh:37 @171527522). Since v1.0.0 the tile
 /// specs of the linearized MoE layout replace each expert's bounds.
 const IdsData = struct {
     ids_src_compact: ?*const i32 = null,
@@ -64,7 +64,6 @@ fn instanceTu(comptime cols_per_block: comptime_int) []const u8 {
 const Args = struct {
     x: ?*const anyopaque,
     y: ?*const f32,
-    ids: ?*const i32,
     dst: ?*f32,
     ncols_x: i64,
     ncols_dst: i64,
@@ -72,8 +71,6 @@ const Args = struct {
     stride_row: i64,
     stride_col_y: i64,
     stride_col_dst: i64,
-    stride_col_id: i64,
-    stride_row_id: i64,
     channel_ratio: i64,
     stride_channel_x: i64,
     stride_channel_y: i64,
@@ -84,19 +81,18 @@ const Args = struct {
     stride_sample_dst: i64,
 };
 
-/// Ports `mul_mat_f_switch_ids` (mmf.cuh:590 @b1b770d90). Since v1.0.0 the
-/// compact-ids kernel runs one block row per tile spec.
+/// Ports `mul_mat_f_switch_ids` (mmf.cuh:508 @171527522). Every
+/// `MUL_MAT_ID` takes the compact-ids kernel, one block row per tile spec.
 fn switchIds(comptime T: type, comptime rpb: comptime_int, comptime cpb: comptime_int, comptime nwarps: comptime_int, a: *const Args, block_nums: ggml.cuda.kernels.Dim3, block_dims: ggml.cuda.kernels.Dim3, nbytes_shared_total: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t, ids_data: ?*const IdsData) void {
     const has_ids_data = ids_data != null and ids_data.?.ids_src_compact != null;
     const tu = comptime instanceTu(cpb);
     const tname = comptime ggml.cuda.kernels.typeName(T);
     const shmem: usize = @intCast(nbytes_shared_total);
 
-    // Use the compact-ids kernel only for larger tiles; for small
-    // ncols_dst (< 16) the normal mul_mat_f path with has_ids=true.
-    if (has_ids_data and a.ncols_dst > 16) {
+    if (has_ids_data) {
         const d = ids_data.?;
         if (d.max_tiles == 0) return;
+        ggml.impl.assert(block_nums.z == 1, "block_nums.z == 1");
         const block_nums_ids: ggml.cuda.kernels.Dim3 = .{ .x = block_nums.x, .y = @bitCast(d.max_tiles), .z = 1 };
 
         const sis1_fd: ggml.cuda.common.cuda_c.uint3 = if (d.sis1 > 0) ggml.cuda.common.initFastdivValues(@as(u32, @bitCast(d.sis1))) else .{ .x = 0, .y = 0, .z = 1 };
@@ -115,40 +111,22 @@ fn switchIds(comptime T: type, comptime rpb: comptime_int, comptime cpb: comptim
             i32Of(a.sample_ratio),  i32Of(a.stride_sample_x),  i32Of(a.stride_sample_y),  i32Of(a.stride_sample_dst),
             sis1_fd,                nch_fd,
         });
-    } else if (a.ids != null) {
-        const col_tiles: i64 = @divTrunc(a.ncols_dst + cpb - 1, cpb);
-        var block_nums_ids = block_nums;
-        block_nums_ids.y *%= u32Of(col_tiles);
-
-        ggml.cuda.kernels.launch(comptime ggml.cuda.kernels.get(tu, ggml.cuda.kernels.tmpl("mul_mat_f", &.{ tname, ggml.cuda.kernels.int(rpb), ggml.cuda.kernels.int(cpb), ggml.cuda.kernels.int(nwarps), ggml.cuda.kernels.boolean(true) })), .{
-            .grid = block_nums_ids,
-            .block = block_dims,
-            .shmem = shmem,
-            .stream = stream,
-        }, .{
-            a.x,                    a.y,                       a.ids,                     a.dst,
-            i32Of(a.ncols_x),       i32Of(a.ncols_dst),        i32Of(a.nchannels_dst),    i32Of(a.stride_row),
-            i32Of(a.stride_col_y),  i32Of(a.stride_col_dst),   i32Of(a.stride_col_id),    i32Of(a.stride_row_id),
-            i32Of(a.channel_ratio), i32Of(a.stride_channel_x), i32Of(a.stride_channel_y), i32Of(a.stride_channel_dst),
-            i32Of(a.sample_ratio),  i32Of(a.stride_sample_x),  i32Of(a.stride_sample_y),  i32Of(a.stride_sample_dst),
-        });
     } else {
-        ggml.cuda.kernels.launch(comptime ggml.cuda.kernels.get(tu, ggml.cuda.kernels.tmpl("mul_mat_f", &.{ tname, ggml.cuda.kernels.int(rpb), ggml.cuda.kernels.int(cpb), ggml.cuda.kernels.int(nwarps), ggml.cuda.kernels.boolean(false) })), .{
+        ggml.cuda.kernels.launch(comptime ggml.cuda.kernels.get(tu, ggml.cuda.kernels.tmpl("mul_mat_f", &.{ tname, ggml.cuda.kernels.int(rpb), ggml.cuda.kernels.int(cpb), ggml.cuda.kernels.int(nwarps) })), .{
             .grid = block_nums,
             .block = block_dims,
             .shmem = shmem,
             .stream = stream,
         }, .{
-            a.x,                    a.y,                       a.ids,                     a.dst,
-            i32Of(a.ncols_x),       @as(c_int, cpb),           i32Of(a.nchannels_dst),    i32Of(a.stride_row),
-            i32Of(a.stride_col_y),  i32Of(a.stride_col_dst),   i32Of(a.stride_col_id),    i32Of(a.stride_row_id),
-            i32Of(a.channel_ratio), i32Of(a.stride_channel_x), i32Of(a.stride_channel_y), i32Of(a.stride_channel_dst),
-            i32Of(a.sample_ratio),  i32Of(a.stride_sample_x),  i32Of(a.stride_sample_y),  i32Of(a.stride_sample_dst),
+            a.x,                       a.y,                       a.dst,                       i32Of(a.ncols_x),
+            i32Of(a.stride_row),       i32Of(a.stride_col_y),     i32Of(a.stride_col_dst),     i32Of(a.channel_ratio),
+            i32Of(a.stride_channel_x), i32Of(a.stride_channel_y), i32Of(a.stride_channel_dst), i32Of(a.sample_ratio),
+            i32Of(a.stride_sample_x),  i32Of(a.stride_sample_y),  i32Of(a.stride_sample_dst),
         });
     }
 }
 
-/// Ports `mul_mat_f_cuda` (mmf.cuh:636 @b1b770d90).
+/// Ports `mul_mat_f_cuda` (mmf.cuh:544 @171527522).
 fn mulMatFCuda(
     comptime T: type,
     comptime rpb: comptime_int,
@@ -163,8 +141,6 @@ fn mulMatFCuda(
     stride_row: i64,
     stride_col_y: i64,
     stride_col_dst: i64,
-    stride_col_id: i64,
-    stride_row_id: i64,
     nchannels_x: i64,
     nchannels_y: i64,
     nchannels_dst: i64,
@@ -213,18 +189,14 @@ fn mulMatFCuda(
     const nbytes_shared_iter: c_int = nwb * (if (ggml.cuda.common.voltaMmaAvailable(x_cc)) @as(c_int, tile_a_32_i) else tile_a_16_i) * (ws + getPadding(x_cc)) * 4;
     const nbytes_cols_per_block_pad: c_int = tile_b_8_i;
     const nbytes_shared_combine: c_int = @as(c_int, @intCast(stdlib.num.pad(usize, cpb, @intCast(nbytes_cols_per_block_pad)))) * (nwb * rpb + getPadding(x_cc)) * 4;
-    const nbytes_shared = @max(nbytes_shared_iter, nbytes_shared_combine);
-    const nbytes_slotmap: c_int = if (ids != null) @as(c_int, @intCast(stdlib.num.pad(usize, cpb, 16))) * @sizeOf(c_int) else 0;
-    const nbytes_shared_total = nbytes_shared + nbytes_slotmap;
-    const grid_y: i64 = if (ids != null) nchannels_x else nchannels_dst;
+    const nbytes_shared_total = @max(nbytes_shared_iter, nbytes_shared_combine);
 
-    const block_nums: ggml.cuda.kernels.Dim3 = .{ .x = u32Of(@divTrunc(nrows_x, rpb)), .y = u32Of(grid_y), .z = u32Of(nsamples_dst) };
+    const block_nums: ggml.cuda.kernels.Dim3 = .{ .x = u32Of(@divTrunc(nrows_x, rpb)), .y = u32Of(nchannels_dst), .z = u32Of(nsamples_dst) };
     const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = @intCast(ws), .y = @intCast(nwb), .z = 1 };
 
     const a: Args = .{
         .x = x,
         .y = y,
-        .ids = ids,
         .dst = dst,
         .ncols_x = ncols_x,
         .ncols_dst = ncols_dst,
@@ -232,8 +204,6 @@ fn mulMatFCuda(
         .stride_row = stride_row,
         .stride_col_y = stride_col_y,
         .stride_col_dst = stride_col_dst,
-        .stride_col_id = stride_col_id,
-        .stride_row_id = stride_row_id,
         .channel_ratio = channel_ratio,
         .stride_channel_x = stride_channel_x,
         .stride_channel_y = stride_channel_y,
@@ -250,26 +220,26 @@ fn mulMatFCuda(
     }
 }
 
-/// Ports `mul_mat_f_switch_cols_per_block` (mmf.cuh:749 @b1b770d90) and
-/// `mul_mat_f_switch_rows_per_block` (mmf.cuh:850 @b1b770d90). Only
+/// Ports `mul_mat_f_switch_cols_per_block` (mmf.cuh:645 @171527522) and
+/// `mul_mat_f_switch_rows_per_block` (mmf.cuh:745 @171527522). Only
 /// `MMF_ROWS_PER_BLOCK` is reachable on an NVIDIA device.
-fn switchColsPerBlock(comptime T: type, rows_per_block: c_int, x: ?*const anyopaque, y: ?*const f32, ids: ?*const i32, dst: ?*f32, ncols_x: i64, nrows_x: i64, ncols_dst: i64, stride_row: i64, stride_col_y: i64, stride_col_dst: i64, stride_col_id: i64, stride_row_id: c_int, nchannels_x: i64, nchannels_y: i64, nchannels_dst: i64, stride_channel_x: i64, stride_channel_y: i64, stride_channel_dst: i64, nsamples_x: i64, nsamples_dst: i64, stride_sample_x: i64, stride_sample_y: i64, stride_sample_dst: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t, ids_data: ?*const IdsData) void {
+fn switchColsPerBlock(comptime T: type, rows_per_block: c_int, x: ?*const anyopaque, y: ?*const f32, ids: ?*const i32, dst: ?*f32, ncols_x: i64, nrows_x: i64, ncols_dst: i64, stride_row: i64, stride_col_y: i64, stride_col_dst: i64, nchannels_x: i64, nchannels_y: i64, nchannels_dst: i64, stride_channel_x: i64, stride_channel_y: i64, stride_channel_dst: i64, nsamples_x: i64, nsamples_dst: i64, stride_sample_x: i64, stride_sample_y: i64, stride_sample_dst: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t, ids_data: ?*const IdsData) void {
     if (rows_per_block != rows_per_block_default) {
         ggml.impl.logError("unsupported rows_per_block: %i\n", .{rows_per_block});
         ggml.impl.abort("unsupported rows_per_block");
     }
 
-    const ncols_case: i64 = if (ids != null and ncols_dst > 16) 16 else ncols_dst;
+    const ncols_case: i64 = if (ids != null) 16 else ncols_dst;
 
     ggml.impl.assert(ids != null or ncols_dst <= 16, "ids || ncols_dst <= 16");
 
     switch (ncols_case) {
-        inline 1...16 => |cpb| mulMatFCuda(T, rows_per_block_default, cpb, x, y, ids, dst, ncols_x, nrows_x, ncols_dst, stride_row, stride_col_y, stride_col_dst, stride_col_id, stride_row_id, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, stream, ids_data),
+        inline 1...16 => |cpb| mulMatFCuda(T, rows_per_block_default, cpb, x, y, ids, dst, ncols_x, nrows_x, ncols_dst, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, stream, ids_data),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
-/// Ports `ggml_cuda_mul_mat_f` (mmf.cu:13 @b1b770d90).
+/// Ports `ggml_cuda_mul_mat_f` (mmf.cu:13 @171527522).
 pub fn mulMatF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, ids: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        src1->type == GGML_TYPE_F32");
     ggml.impl.assert(ids == null or ids.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!ids ||  ids->type == GGML_TYPE_I32");
@@ -311,7 +281,6 @@ pub fn mulMatF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
     const s13: i64 = @intCast(src1.nb[3] / ts_src1);
     const s3: i64 = @intCast(dst.nb[3] / ts_dst);
 
-    const ids_s0: i64 = if (ids) |i| @intCast(i.nb[0] / ggml.types.ggml_type_size(i.type)) else 0;
     const ids_s1: i64 = if (ids) |i| @intCast(i.nb[1] / ggml.types.ggml_type_size(i.type)) else 0;
 
     var ids_info: IdsData = .{};
@@ -341,7 +310,7 @@ pub fn mulMatF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
         nchannels_y = ids.?.ne[0];
     }
 
-    if (has_ids and ncols_dst > 16) {
+    if (has_ids) {
         const n_expert_used = ids.?.ne[0];
         const n_experts = ne02;
         const n_tokens = ne12;
@@ -377,15 +346,15 @@ pub fn mulMatF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
     switch (src0.type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => {
             const vals_per_t = 1;
-            switchColsPerBlock(f32, rows_per_block, src0.data, src1_d, ids_d, dst_d, @divTrunc(ne00, vals_per_t), ne01, ncols_dst, @divTrunc(s01, vals_per_t), @divTrunc(stride_col_y, vals_per_t), stride_col_dst, ids_s0, i32Of(ids_s1), ne02, nchannels_y, nchannels_dst, @divTrunc(s02, vals_per_t), stride_channel_y, stride_channel_dst, ne03, ne3, @divTrunc(s03, vals_per_t), s13, s3, stream, ids_info_ptr);
+            switchColsPerBlock(f32, rows_per_block, src0.data, src1_d, ids_d, dst_d, @divTrunc(ne00, vals_per_t), ne01, ncols_dst, @divTrunc(s01, vals_per_t), @divTrunc(stride_col_y, vals_per_t), stride_col_dst, ne02, nchannels_y, nchannels_dst, @divTrunc(s02, vals_per_t), stride_channel_y, stride_channel_dst, ne03, ne3, @divTrunc(s03, vals_per_t), s13, s3, stream, ids_info_ptr);
         },
         ggml.impl.ggml_c.GGML_TYPE_F16 => {
             const vals_per_t = 2;
-            switchColsPerBlock(ggml.cuda.kernels.half2, rows_per_block, src0.data, src1_d, ids_d, dst_d, @divTrunc(ne00, vals_per_t), ne01, ncols_dst, @divTrunc(s01, vals_per_t), @divTrunc(stride_col_y, vals_per_t), stride_col_dst, ids_s0, i32Of(ids_s1), ne02, nchannels_y, nchannels_dst, @divTrunc(s02, vals_per_t), stride_channel_y, stride_channel_dst, ne03, ne3, @divTrunc(s03, vals_per_t), s13, s3, stream, ids_info_ptr);
+            switchColsPerBlock(ggml.cuda.kernels.half2, rows_per_block, src0.data, src1_d, ids_d, dst_d, @divTrunc(ne00, vals_per_t), ne01, ncols_dst, @divTrunc(s01, vals_per_t), @divTrunc(stride_col_y, vals_per_t), stride_col_dst, ne02, nchannels_y, nchannels_dst, @divTrunc(s02, vals_per_t), stride_channel_y, stride_channel_dst, ne03, ne3, @divTrunc(s03, vals_per_t), s13, s3, stream, ids_info_ptr);
         },
         ggml.impl.ggml_c.GGML_TYPE_BF16 => {
             const vals_per_t = 2;
-            switchColsPerBlock(ggml.cuda.kernels.bf162, rows_per_block, src0.data, src1_d, ids_d, dst_d, @divTrunc(ne00, vals_per_t), ne01, ncols_dst, @divTrunc(s01, vals_per_t), @divTrunc(stride_col_y, vals_per_t), stride_col_dst, ids_s0, i32Of(ids_s1), ne02, nchannels_y, nchannels_dst, @divTrunc(s02, vals_per_t), stride_channel_y, stride_channel_dst, ne03, ne3, @divTrunc(s03, vals_per_t), s13, s3, stream, ids_info_ptr);
+            switchColsPerBlock(ggml.cuda.kernels.bf162, rows_per_block, src0.data, src1_d, ids_d, dst_d, @divTrunc(ne00, vals_per_t), ne01, ncols_dst, @divTrunc(s01, vals_per_t), @divTrunc(stride_col_y, vals_per_t), stride_col_dst, ne02, nchannels_y, nchannels_dst, @divTrunc(s02, vals_per_t), stride_channel_y, stride_channel_dst, ne03, ne3, @divTrunc(s03, vals_per_t), s13, s3, stream, ids_info_ptr);
         },
         else => {
             ggml.impl.logError("unsupported type: %s\n", .{ggml.types.ggml_type_name(src0.type)});
@@ -394,7 +363,7 @@ pub fn mulMatF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
     }
 }
 
-/// Ports `ggml_cuda_should_use_mmf` (mmf.cu:137 @b1b770d90), NVIDIA arms.
+/// Ports `ggml_cuda_should_use_mmf` (mmf.cu:136 @171527522), NVIDIA arms.
 pub fn shouldUseMmf(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, warp_size: c_int, src0_ne: *const [4]i64, src0_nb: *const [4]usize, src1_ncols: c_int, mul_mat_id: bool) bool {
     if (ggml.types.ggml_is_quantized(ty)) return false;
 

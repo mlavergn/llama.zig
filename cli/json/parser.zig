@@ -5,7 +5,7 @@
 //! Ports `nlohmann::detail::lexer`, `nlohmann::detail::parser` and the DOM
 //! half of `json_sax_dom_parser` from `llama.cpp/vendor/nlohmann/json.hpp`
 //! (nlohmann/json 3.12.0), and `common_json::parse` and `parse_no_throw`
-//! from `llama.cpp/common/json.cpp` (llama.cpp v1.0.0, `b1b770d90`). Each
+//! from `llama.cpp/common/json.cpp` (llama.cpp v1.1.0, `171527522`). Each
 //! declaration names what it ports and the line it began at.
 //!
 //! # What has to match
@@ -55,7 +55,7 @@ const TokenType = enum {
     literal_or_value,
 };
 
-/// Ports `token_type_name` (json.hpp:7094 @b1b770d90).
+/// Ports `token_type_name` (json.hpp:7094 @171527522).
 fn tokenTypeName(t: TokenType) []const u8 {
     return switch (t) {
         .uninitialized => "<uninitialized>",
@@ -102,7 +102,7 @@ const control_messages = blk: {
     break :blk out;
 };
 
-/// Ports `lexer` (json.hpp:7143 @b1b770d90) over a byte string, the input
+/// Ports `lexer` (json.hpp:7143 @171527522) over a byte string, the input
 /// adapter `parse(const std::string &)` builds.
 const Lexer = struct {
     input: []const u8,
@@ -148,7 +148,7 @@ const Lexer = struct {
         return c;
     }
 
-    /// Ports `get` (json.hpp:8372 @b1b770d90).
+    /// Ports `get` (json.hpp:8372 @171527522).
     fn get(self: *Lexer) i32 {
         self.position.chars_read_total += 1;
         self.position.chars_read_current_line += 1;
@@ -172,7 +172,7 @@ const Lexer = struct {
         return self.current;
     }
 
-    /// Ports `unget` (json.hpp:8409 @b1b770d90).
+    /// Ports `unget` (json.hpp:8409 @171527522).
     fn unget(self: *Lexer) void {
         self.next_unget = true;
 
@@ -198,14 +198,14 @@ const Lexer = struct {
         self.token_buffer.appendAssumeCapacity(@truncate(@as(u32, @bitCast(c))));
     }
 
-    /// Ports `reset` (json.hpp:8354 @b1b770d90).
+    /// Ports `reset` (json.hpp:8354 @171527522).
     fn reset(self: *Lexer) void {
         self.token_buffer.clearRetainingCapacity();
         self.token_string.clearRetainingCapacity();
         self.token_string.appendAssumeCapacity(@truncate(@as(u32, @bitCast(self.current))));
     }
 
-    /// Ports `get_codepoint` (json.hpp:7201 @b1b770d90): the four hex digits
+    /// Ports `get_codepoint` (json.hpp:7201 @171527522): the four hex digits
     /// after `\u`, or -1.
     fn getCodepoint(self: *Lexer) i32 {
         std.debug.assert(self.current == 'u');
@@ -229,7 +229,7 @@ const Lexer = struct {
         return codepoint;
     }
 
-    /// Ports `next_byte_in_range` (json.hpp:7249 @b1b770d90): adds the
+    /// Ports `next_byte_in_range` (json.hpp:7249 @171527522): adds the
     /// current byte, then reads one byte per range and checks it.
     fn nextByteInRange(self: *Lexer, ranges: []const [2]i32) bool {
         self.add(self.current);
@@ -247,7 +247,7 @@ const Lexer = struct {
         return true;
     }
 
-    /// Ports `scan_string` (json.hpp:7286 @b1b770d90).
+    /// Ports `scan_string` (json.hpp:7286 @171527522).
     fn scanString(self: *Lexer) TokenType {
         // reset token_buffer (ignore opening quote)
         self.reset();
@@ -391,7 +391,7 @@ const Lexer = struct {
         }
     }
 
-    /// Ports `scan_number` (json.hpp:8001 @b1b770d90): the state machine of
+    /// Ports `scan_number` (json.hpp:8001 @171527522): the state machine of
     /// RFC 8259's number grammar, then `strtoull`, `strtoll` or `strtod`.
     /// An integer that does not fit its type is a float, as `strtoull`'s
     /// `ERANGE` makes it.
@@ -558,7 +558,7 @@ const Lexer = struct {
         return .value_float;
     }
 
-    /// Ports `scan_literal` (json.hpp:8334 @b1b770d90).
+    /// Ports `scan_literal` (json.hpp:8334 @171527522).
     fn scanLiteral(self: *Lexer, literal_text: []const u8, return_type: TokenType) TokenType {
         std.debug.assert(self.current == literal_text[0]);
         for (literal_text[1..]) |ch| {
@@ -570,7 +570,7 @@ const Lexer = struct {
         return return_type;
     }
 
-    /// Ports `get_token_string` (json.hpp:8488 @b1b770d90): the bytes read
+    /// Ports `get_token_string` (json.hpp:8488 @171527522): the bytes read
     /// for the current token, control characters as `<U+XXXX>`.
     fn tokenString(self: *const Lexer, out: *std.ArrayList(u8), gpa: std.mem.Allocator) mod.errors.Error!void {
         for (self.token_string.items) |c| {
@@ -582,7 +582,7 @@ const Lexer = struct {
         }
     }
 
-    /// Ports `skip_bom` (json.hpp:8526 @b1b770d90).
+    /// Ports `skip_bom` (json.hpp:8526 @171527522).
     fn skipBom(self: *Lexer) bool {
         if (self.get() == 0xEF) {
             // check if we completely parse the BOM
@@ -595,7 +595,7 @@ const Lexer = struct {
         return true;
     }
 
-    /// Ports `skip_whitespace` (json.hpp:8540 @b1b770d90).
+    /// Ports `skip_whitespace` (json.hpp:8540 @171527522).
     fn skipWhitespace(self: *Lexer) void {
         while (true) {
             const c = self.get();
@@ -603,7 +603,7 @@ const Lexer = struct {
         }
     }
 
-    /// Ports `scan` (json.hpp:8549 @b1b770d90).
+    /// Ports `scan` (json.hpp:8549 @171527522).
     fn scan(self: *Lexer) TokenType {
         // initially, skip the BOM
         if (self.position.chars_read_total == 0 and !self.skipBom()) {
@@ -647,7 +647,7 @@ const Lexer = struct {
     }
 };
 
-/// Ports `parser` (json.hpp:12927 @b1b770d90) with `json_sax_dom_parser`
+/// Ports `parser` (json.hpp:12927 @171527522) with `json_sax_dom_parser`
 /// building the tree.
 const Parser = struct {
     gpa: std.mem.Allocator,
@@ -667,7 +667,7 @@ const Parser = struct {
         return self.last_token;
     }
 
-    /// Ports `exception_message` (json.hpp:13345 @b1b770d90).
+    /// Ports `exception_message` (json.hpp:13345 @171527522).
     fn exceptionMessage(self: *Parser, out: *std.ArrayList(u8), expected: TokenType, context: []const u8) mod.errors.Error!void {
         const a = self.gpa;
         try out.appendSlice(a, "syntax error ");
@@ -707,7 +707,7 @@ const Parser = struct {
         return mod.errors.parseError(101, self.lexer.position, "attempting to parse an empty input; check that your input string or stream contains the expected JSON");
     }
 
-    /// Ports `json_sax_dom_parser`'s `handle_value` (json.hpp:9080 @b1b770d90).
+    /// Ports `json_sax_dom_parser`'s `handle_value` (json.hpp:9080 @171527522).
     fn handleValue(self: *Parser, v: mod.value.Value) mod.errors.Error!*mod.value.Value {
         if (self.ref_stack.items.len == 0) {
             self.root = v;
@@ -732,7 +732,7 @@ const Parser = struct {
         }
     }
 
-    /// Ports `json_sax_dom_parser`'s `key` (json.hpp:8917 @b1b770d90): the
+    /// Ports `json_sax_dom_parser`'s `key` (json.hpp:8917 @171527522): the
     /// member, found or added, that the next value lands in.
     fn key(self: *Parser) mod.errors.Error!void {
         const top = self.ref_stack.items[self.ref_stack.items.len - 1];
@@ -743,7 +743,7 @@ const Parser = struct {
         return mod.value.Value.initString(self.gpa, self.lexer.token_buffer.items);
     }
 
-    /// Ports `sax_parse_internal` (json.hpp:13047 @b1b770d90).
+    /// Ports `sax_parse_internal` (json.hpp:13047 @171527522).
     fn saxParseInternal(self: *Parser) mod.errors.Error!void {
         // stack to remember the hierarchy of structured values we are
         // parsing; true = array; false = object
@@ -907,7 +907,7 @@ const Parser = struct {
         }
     }
 
-    /// Ports `parser`'s `parse` (json.hpp:12960 @b1b770d90) with `strict`:
+    /// Ports `parser`'s `parse` (json.hpp:12960 @171527522) with `strict`:
     /// one value, then nothing but whitespace.
     fn parse(self: *Parser) mod.errors.Error!void {
         // read first token (the parser constructor does)
@@ -937,8 +937,8 @@ fn run(gpa: std.mem.Allocator, text: []const u8, allow_exceptions: bool) mod.err
     return p.root;
 }
 
-/// Ports `common_json`'s `parse` (json.cpp:201 @b1b770d90) over
-/// `basic_json`'s `parse` (json.hpp:24898 @b1b770d90).
+/// Ports `common_json`'s `parse` (json.cpp:201 @171527522) over
+/// `basic_json`'s `parse` (json.hpp:24898 @171527522).
 ///
 /// Parameters:
 /// - `gpa`: allocates the tree.
@@ -950,7 +950,7 @@ pub fn parse(gpa: std.mem.Allocator, text: []const u8) mod.errors.Error!mod.valu
     return run(gpa, text, true);
 }
 
-/// Ports `common_json`'s `parse_no_throw` (json.cpp:212 @b1b770d90): as
+/// Ports `common_json`'s `parse_no_throw` (json.cpp:212 @171527522): as
 /// `parse`, but text that is not JSON gives a discarded value.
 ///
 /// Return: the value, owned by the caller.

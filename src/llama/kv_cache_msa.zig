@@ -15,7 +15,7 @@
 //!   `llama_kv_cache_msa_context`
 //! - `llama.cpp/src/llama-kv-cache-msa.cpp` -- their bodies
 //!
-//! All at v1.0.0 (`b1b770d90`).
+//! All at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const mod = @import("module.zig");
@@ -25,7 +25,7 @@ fn oom() noreturn {
     mod.impl.abort("llama-kv-cache-msa.cpp", 0, "out of memory");
 }
 
-/// Ports `llama_kv_cache_msa` (llama-kv-cache-msa.h:14 @b1b770d90): two
+/// Ports `llama_kv_cache_msa` (llama-kv-cache-msa.h:14 @171527522): two
 /// `llama_kv_cache`s, the first for K/V and the second for the indexer
 /// keys.
 pub const KvCacheMsa = struct {
@@ -43,7 +43,7 @@ pub const KvCacheMsa = struct {
     kv_idx: *mod.kv_cache.KvCache = undefined,
 
     /// Ports the constructor of `llama_kv_cache_msa`
-    /// (llama-kv-cache-msa.cpp:13 @b1b770d90).
+    /// (llama-kv-cache-msa.cpp:13 @171527522).
     ///
     /// Parameters:
     /// - `filter`: the base cache's layers; empty selects every layer.
@@ -105,14 +105,14 @@ pub const KvCacheMsa = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache_msa`'s `clear` (llama-kv-cache-msa.cpp:52 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `clear` (llama-kv-cache-msa.cpp:52 @171527522).
     pub fn clear(self: *KvCacheMsa, data: bool) void {
         self.kv_base.clear(data);
         self.kv_idx.clear(data);
     }
 
     /// Ports `llama_kv_cache_msa`'s `seq_rm` (llama-kv-cache-msa.cpp:57
-    /// @b1b770d90): both caches, whatever the first answers.
+    /// @171527522): both caches, whatever the first answers.
     pub fn seqRm(self: *KvCacheMsa, seq_id: i32, p0: i32, p1: i32) bool {
         var res = true;
         res = self.kv_base.seqRm(seq_id, p0, p1) and res;
@@ -120,50 +120,50 @@ pub const KvCacheMsa = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cache_msa`'s `seq_cp` (llama-kv-cache-msa.cpp:66 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `seq_cp` (llama-kv-cache-msa.cpp:66 @171527522).
     pub fn seqCp(self: *KvCacheMsa, seq_id_src: i32, seq_id_dst: i32, p0: i32, p1: i32) void {
         self.kv_base.seqCp(seq_id_src, seq_id_dst, p0, p1);
         self.kv_idx.seqCp(seq_id_src, seq_id_dst, p0, p1);
     }
 
-    /// Ports `llama_kv_cache_msa`'s `seq_keep` (llama-kv-cache-msa.cpp:71 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `seq_keep` (llama-kv-cache-msa.cpp:71 @171527522).
     pub fn seqKeep(self: *KvCacheMsa, seq_id: i32) void {
         self.kv_base.seqKeep(seq_id);
         self.kv_idx.seqKeep(seq_id);
     }
 
-    /// Ports `llama_kv_cache_msa`'s `seq_add` (llama-kv-cache-msa.cpp:76 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `seq_add` (llama-kv-cache-msa.cpp:76 @171527522).
     pub fn seqAdd(self: *KvCacheMsa, seq_id: i32, p0: i32, p1: i32, shift: i32) void {
         self.kv_base.seqAdd(seq_id, p0, p1, shift);
         self.kv_idx.seqAdd(seq_id, p0, p1, shift);
     }
 
-    /// Ports `llama_kv_cache_msa`'s `seq_div` (llama-kv-cache-msa.cpp:81 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `seq_div` (llama-kv-cache-msa.cpp:81 @171527522).
     pub fn seqDiv(self: *KvCacheMsa, seq_id: i32, p0: i32, p1: i32, d: c_int) void {
         self.kv_base.seqDiv(seq_id, p0, p1, d);
         self.kv_idx.seqDiv(seq_id, p0, p1, d);
     }
 
     /// Ports `llama_kv_cache_msa`'s `seq_pos_min` (llama-kv-cache-msa.cpp:86
-    /// @b1b770d90): the base cache answers.
+    /// @171527522): the base cache answers.
     pub fn seqPosMin(self: *const KvCacheMsa, seq_id: i32) i32 {
         return self.kv_base.seqPosMin(seq_id);
     }
 
-    /// Ports `llama_kv_cache_msa`'s `seq_pos_max` (llama-kv-cache-msa.cpp:90 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `seq_pos_max` (llama-kv-cache-msa.cpp:90 @171527522).
     pub fn seqPosMax(self: *const KvCacheMsa, seq_id: i32) i32 {
         return self.kv_base.seqPosMax(seq_id);
     }
 
     /// Ports `llama_kv_cache_msa`'s `memory_breakdown` (llama-kv-cache-msa.cpp:94
-    /// @b1b770d90): the indexer cache's sizes added to the base cache's.
+    /// @171527522): the indexer cache's sizes added to the base cache's.
     pub fn memoryBreakdown(self: *const KvCacheMsa, out: *std.ArrayList(mod.memory.BuftSize)) void {
         self.kv_base.memoryBreakdown(out);
         self.kv_idx.memoryBreakdown(out);
     }
 
     /// Ports `llama_kv_cache_msa`'s `init_batch` (llama-kv-cache-msa.cpp:102
-    /// @b1b770d90): a simple split for one stream, else an equal split; every
+    /// @171527522): a simple split for one stream, else an equal split; every
     /// ubatch must fit in both caches.
     pub fn initBatch(self: *KvCacheMsa, balloc: *mod.batch.BatchAllocr, n_ubatch: u32, embd_all: bool) *MsaContext {
         _ = embd_all;
@@ -214,18 +214,18 @@ pub const KvCacheMsa = struct {
         return MsaContext.createStatus(.failed_prepare);
     }
 
-    /// Ports `llama_kv_cache_msa`'s `init_full` (llama-kv-cache-msa.cpp:146 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `init_full` (llama-kv-cache-msa.cpp:146 @171527522).
     pub fn initFull(self: *KvCacheMsa) *MsaContext {
         return MsaContext.createFull(self);
     }
 
-    /// Ports `llama_kv_cache_msa`'s `init_update` (llama-kv-cache-msa.cpp:150 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `init_update` (llama-kv-cache-msa.cpp:150 @171527522).
     pub fn initUpdate(self: *KvCacheMsa, lctx: *anyopaque, optimize: bool) *MsaContext {
         return MsaContext.createUpdate(self, lctx, optimize);
     }
 
     /// Ports `llama_kv_cache_msa`'s `get_can_shift` (llama-kv-cache-msa.cpp:154
-    /// @b1b770d90): only when both can and the two are the same size.
+    /// @171527522): only when both can and the two are the same size.
     pub fn getCanShift(self: *const KvCacheMsa) bool {
         return self.kv_base.getCanShift() and
             self.kv_idx.getCanShift() and
@@ -233,39 +233,39 @@ pub const KvCacheMsa = struct {
     }
 
     /// Ports `llama_kv_cache_msa`'s `state_write` (llama-kv-cache-msa.cpp:160
-    /// @b1b770d90): both caches, whatever the flags.
+    /// @171527522): both caches, whatever the flags.
     pub fn stateWrite(self: *const KvCacheMsa, w: mod.io.Writer, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         try self.kv_base.stateWrite(w, seq_id, flags, exc);
         try self.kv_idx.stateWrite(w, seq_id, flags, exc);
     }
 
-    /// Ports `llama_kv_cache_msa`'s `state_read` (llama-kv-cache-msa.cpp:165 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `state_read` (llama-kv-cache-msa.cpp:165 @171527522).
     pub fn stateRead(self: *KvCacheMsa, r: mod.io.Reader, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         try self.kv_base.stateRead(r, seq_id, flags, exc);
         try self.kv_idx.stateRead(r, seq_id, flags, exc);
     }
 
-    /// Ports `llama_kv_cache_msa`'s `get_base` (llama-kv-cache-msa.cpp:170 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `get_base` (llama-kv-cache-msa.cpp:170 @171527522).
     pub fn getBase(self: *const KvCacheMsa) *mod.kv_cache.KvCache {
         return self.kv_base;
     }
 
-    /// Ports `llama_kv_cache_msa`'s `get_idx` (llama-kv-cache-msa.cpp:174 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `get_idx` (llama-kv-cache-msa.cpp:174 @171527522).
     pub fn getIdx(self: *const KvCacheMsa) *mod.kv_cache.KvCache {
         return self.kv_idx;
     }
 
-    /// Ports `llama_kv_cache_msa`'s `get_n_seq_max` (llama-kv-cache-msa.h:70 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `get_n_seq_max` (llama-kv-cache-msa.h:70 @171527522).
     pub fn getNSeqMax(self: *const KvCacheMsa) u32 {
         return self.n_seq_max;
     }
 
-    /// Ports `llama_kv_cache_msa`'s `get_n_swa` (llama-kv-cache-msa.h:71 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `get_n_swa` (llama-kv-cache-msa.h:71 @171527522).
     pub fn getNSwa(self: *const KvCacheMsa) u32 {
         return self.n_swa;
     }
 
-    /// Ports `llama_kv_cache_msa`'s `get_swa_type` (llama-kv-cache-msa.h:72 @b1b770d90).
+    /// Ports `llama_kv_cache_msa`'s `get_swa_type` (llama-kv-cache-msa.h:72 @171527522).
     pub fn getSwaType(self: *const KvCacheMsa) mod.hparams.SwaType {
         return self.swa_type;
     }
@@ -385,7 +385,7 @@ fn retainedCopy(list: []const mod.batch.Ubatch) std.ArrayList(mod.batch.Ubatch) 
     return out;
 }
 
-/// Ports `llama_kv_cache_msa_context` (llama-kv-cache-msa.h:88 @b1b770d90).
+/// Ports `llama_kv_cache_msa_context` (llama-kv-cache-msa.h:88 @171527522).
 pub const MsaContext = struct {
     kv: ?*KvCacheMsa = null,
     /// The index of the next ubatch to process.
@@ -396,7 +396,7 @@ pub const MsaContext = struct {
     status: mod.memory.Status,
 
     /// Ports the error constructor of `llama_kv_cache_msa_context`
-    /// (llama-kv-cache-msa.cpp:180 @b1b770d90).
+    /// (llama-kv-cache-msa.cpp:180 @171527522).
     pub fn createStatus(status: mod.memory.Status) *MsaContext {
         const self = std.heap.c_allocator.create(MsaContext) catch oom();
         self.* = .{ .status = status };
@@ -404,7 +404,7 @@ pub const MsaContext = struct {
     }
 
     /// Ports the full-cache constructor of `llama_kv_cache_msa_context`
-    /// (llama-kv-cache-msa.cpp:183 @b1b770d90).
+    /// (llama-kv-cache-msa.cpp:183 @171527522).
     pub fn createFull(kv: *KvCacheMsa) *MsaContext {
         const self = std.heap.c_allocator.create(MsaContext) catch oom();
         const b = kv.getBase().initFull();
@@ -414,7 +414,7 @@ pub const MsaContext = struct {
     }
 
     /// Ports the update constructor of `llama_kv_cache_msa_context`
-    /// (llama-kv-cache-msa.cpp:191 @b1b770d90).
+    /// (llama-kv-cache-msa.cpp:191 @171527522).
     pub fn createUpdate(kv: *KvCacheMsa, lctx: *anyopaque, optimize: bool) *MsaContext {
         const self = std.heap.c_allocator.create(MsaContext) catch oom();
         const b = kv.getBase().initUpdate(lctx, optimize);
@@ -424,7 +424,7 @@ pub const MsaContext = struct {
     }
 
     /// Ports the batch constructor of `llama_kv_cache_msa_context`
-    /// (llama-kv-cache-msa.cpp:201 @b1b770d90): each cache gets its own copy
+    /// (llama-kv-cache-msa.cpp:201 @171527522): each cache gets its own copy
     /// of the ubatches, as the C++ copies them.
     pub fn createBatch(kv: *KvCacheMsa, sinfos_base: std.ArrayList(mod.kv_cache.SlotInfo), sinfos_idx: std.ArrayList(mod.kv_cache.SlotInfo), ubatches: std.ArrayList(mod.batch.Ubatch)) *MsaContext {
         const self = std.heap.c_allocator.create(MsaContext) catch oom();
@@ -442,7 +442,7 @@ pub const MsaContext = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache_msa_context`'s `next` (llama-kv-cache-msa.cpp:216 @b1b770d90).
+    /// Ports `llama_kv_cache_msa_context`'s `next` (llama-kv-cache-msa.cpp:216 @171527522).
     pub fn next(self: *MsaContext) bool {
         std.debug.assert(self.status == .success);
         _ = self.ctx_base.?.next();
@@ -452,7 +452,7 @@ pub const MsaContext = struct {
     }
 
     /// Ports `llama_kv_cache_msa_context`'s `apply` (llama-kv-cache-msa.cpp:229
-    /// @b1b770d90): both caches apply, whatever the first answers.
+    /// @171527522): both caches apply, whatever the first answers.
     pub fn apply(self: *MsaContext) bool {
         std.debug.assert(!mod.memory.statusIsFail(self.status));
         var res = true;
@@ -461,31 +461,31 @@ pub const MsaContext = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cache_msa_context`'s `get_status` (llama-kv-cache-msa.cpp:240 @b1b770d90).
+    /// Ports `llama_kv_cache_msa_context`'s `get_status` (llama-kv-cache-msa.cpp:240 @171527522).
     pub fn getStatus(self: *const MsaContext) mod.memory.Status {
         return self.status;
     }
 
-    /// Ports `llama_kv_cache_msa_context`'s `get_ubatch` (llama-kv-cache-msa.cpp:244 @b1b770d90).
+    /// Ports `llama_kv_cache_msa_context`'s `get_ubatch` (llama-kv-cache-msa.cpp:244 @171527522).
     pub fn getUbatch(self: *const MsaContext) *const mod.batch.Ubatch {
         std.debug.assert(self.status == .success);
         return &self.ubatches.items[self.i_next];
     }
 
-    /// Ports `llama_kv_cache_msa_context`'s `get_base` (llama-kv-cache-msa.cpp:250 @b1b770d90).
+    /// Ports `llama_kv_cache_msa_context`'s `get_base` (llama-kv-cache-msa.cpp:250 @171527522).
     pub fn getBase(self: *const MsaContext) *const mod.kv_cache.KvCacheContext {
         std.debug.assert(self.status == .success);
         return self.ctx_base.?;
     }
 
-    /// Ports `llama_kv_cache_msa_context`'s `get_idx` (llama-kv-cache-msa.cpp:256 @b1b770d90).
+    /// Ports `llama_kv_cache_msa_context`'s `get_idx` (llama-kv-cache-msa.cpp:256 @171527522).
     pub fn getIdx(self: *const MsaContext) *const mod.kv_cache.KvCacheContext {
         std.debug.assert(self.status == .success);
         return self.ctx_idx.?;
     }
 
     /// Ports `llama_kv_cache_msa_context`'s `get_n_pos` (llama-kv-cache-msa.cpp:262
-    /// @b1b770d90): the largest position in the cache plus one, padded. MSA
+    /// @171527522): the largest position in the cache plus one, padded. MSA
     /// blocks are defined over token positions, so the block-selection
     /// tensors are sized by this rather than by the number of cells.
     pub fn getNPos(self: *const MsaContext) u32 {
@@ -505,7 +505,7 @@ pub const MsaContext = struct {
     }
 
     /// Ports `llama_kv_cache_msa_context`'s `set_input_cell_pos`
-    /// (llama-kv-cache-msa.cpp:275 @b1b770d90): each cell's position divided
+    /// (llama-kv-cache-msa.cpp:275 @171527522): each cell's position divided
     /// by `div`, per stream. The value for an empty or another sequence's
     /// cell is 0; consumers mask those.
     pub fn setInputCellPos(self: *const MsaContext, dst: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch, div: i32) void {
@@ -543,7 +543,7 @@ pub const MsaContext = struct {
     }
 
     /// Ports `llama_kv_cache_msa_context`'s `set_input_pos_slot`
-    /// (llama-kv-cache-msa.cpp:304 @b1b770d90): each position's cell, per
+    /// (llama-kv-cache-msa.cpp:304 @171527522): each position's cell, per
     /// stream. A position without a cell maps to cell 0, which consumers
     /// must mask; it assumes one sequence per stream.
     pub fn setInputPosSlot(self: *const MsaContext, dst: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch) void {
@@ -591,7 +591,7 @@ pub const MsaContext = struct {
     }
 
     /// Ports `llama_kv_cache_msa_context`'s `set_input_pos_mask`
-    /// (llama-kv-cache-msa.cpp:348 @b1b770d90): 0 where a token sees a
+    /// (llama-kv-cache-msa.cpp:348 @171527522): 0 where a token sees a
     /// position, -inf elsewhere -- causal, and windowed when the cache is.
     pub fn setInputPosMask(self: *const MsaContext, dst: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch) void {
         mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache-msa.cpp", 349, "ggml_backend_buffer_is_host(dst->buffer)");

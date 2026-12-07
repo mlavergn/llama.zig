@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/chat-peg-parser.h` and
-//! `llama.cpp/common/chat-peg-parser.cpp` (llama.cpp v1.0.0, `b1b770d90`):
+//! `llama.cpp/common/chat-peg-parser.cpp` (llama.cpp v1.1.0, `171527522`):
 //! `common_chat_peg_builder`, `common_chat_peg_mapper` and its gemma4 and
 //! minimax-m3 variants, `tag_based_peg_mapper`, `tagged_peg_parser`, and the
 //! string helpers they share. Each declaration names what it ports and the
@@ -27,7 +27,7 @@
 //! The base mapper's `current_tool` must not point at the
 //! `std::optional` a `tool-close` just reset: a tool-related node
 //! before the next `tool-open` would write a destroyed `common_chat_tool_call`.
-//! Upstream's `map` (chat-peg-parser.cpp:321 @b1b770d90) clears it, so
+//! Upstream's `map` (chat-peg-parser.cpp:321 @171527522) clears it, so
 //! such a node is ignored. `Mapper.after_close` records that one arrived, for
 //! `make peg-diff`, which must see some.
 
@@ -61,7 +61,7 @@ fn isCAlnum(c: u8) bool {
     return (c >= '0' and c <= '9') or (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z');
 }
 
-/// Ports `trim_trailing_space` (chat-peg-parser.cpp:12 @b1b770d90): at most
+/// Ports `trim_trailing_space` (chat-peg-parser.cpp:12 @171527522): at most
 /// `max` characters, -1 for all.
 fn trimTrailingSpace(sv_in: []const u8, max: c_int) []const u8 {
     var sv = sv_in;
@@ -74,7 +74,7 @@ fn trimTrailingSpace(sv_in: []const u8, max: c_int) []const u8 {
     return sv;
 }
 
-/// Ports `trim_leading_space` (chat-peg-parser.cpp:24 @b1b770d90).
+/// Ports `trim_leading_space` (chat-peg-parser.cpp:24 @171527522).
 fn trimLeadingSpace(sv_in: []const u8, max: c_int) []const u8 {
     var sv = sv_in;
     var count: c_int = 0;
@@ -86,13 +86,13 @@ fn trimLeadingSpace(sv_in: []const u8, max: c_int) []const u8 {
     return sv;
 }
 
-/// Ports `trim` (chat-peg-parser.cpp:36 @b1b770d90): one leading space,
+/// Ports `trim` (chat-peg-parser.cpp:36 @171527522): one leading space,
 /// every trailing one.
 fn trim(sv: []const u8) []const u8 {
     return trimTrailingSpace(trimLeadingSpace(sv, 1), -1);
 }
 
-/// Ports `json_brace_depth` (chat-peg-parser.cpp:42 @b1b770d90): unclosed
+/// Ports `json_brace_depth` (chat-peg-parser.cpp:42 @171527522): unclosed
 /// `{` outside strings.
 fn jsonBraceDepth(s: []const u8) c_int {
     var depth: c_int = 0;
@@ -131,7 +131,7 @@ fn dumpString(gpa: std.mem.Allocator, s: []const u8) peg.Error![]u8 {
     return json.dump(gpa, &v, -1) catch |e| fromJson(e);
 }
 
-/// Ports `escape_json_string_inner` (chat-peg-parser.cpp:71 @b1b770d90):
+/// Ports `escape_json_string_inner` (chat-peg-parser.cpp:71 @171527522):
 /// `s` JSON-escaped, without the quotes.
 ///
 /// Return: owned by the caller.
@@ -144,7 +144,7 @@ fn escapeJsonStringInner(gpa: std.mem.Allocator, s: []const u8) peg.Error![]u8 {
     return escaped;
 }
 
-/// Ports `normalize_quotes_to_json` (chat-peg-parser.cpp:84 @b1b770d90):
+/// Ports `normalize_quotes_to_json` (chat-peg-parser.cpp:84 @171527522):
 /// Python's single-quoted strings as JSON's double-quoted ones, and
 /// `True`, `False` and `None` -- or a prefix of one, as a stream ends --
 /// as JSON's literals.
@@ -271,7 +271,7 @@ fn appendSanitized(gpa: std.mem.Allocator, field: *[]const u8, node: *const peg.
 // -----------------------------------------------------------------------------
 // The tagged parser
 
-/// Ports `tag_based_peg_mapper` (chat-peg-parser.h:201 @b1b770d90): every
+/// Ports `tag_based_peg_mapper` (chat-peg-parser.h:218 @171527522): every
 /// tag's last text, keyed as a `std::map` orders them.
 pub const TagMap = struct {
     pub const Entry = struct { key: []const u8, value: []const u8 };
@@ -305,7 +305,7 @@ pub const TagMap = struct {
         try self.entries.insert(self.gpa, at, .{ .key = k, .value = v });
     }
 
-    /// Ports `from_ast` (chat-peg-parser.cpp:194 @b1b770d90), a member of
+    /// Ports `from_ast` (chat-peg-parser.cpp:194 @171527522), a member of
     /// `tag_based_peg_mapper`.
     pub fn fromAst(self: *TagMap, arena: *const peg.AstArena, result: *const peg.ParseResult) peg.Error!void {
         try arena.visitResult(result, self, struct {
@@ -316,7 +316,7 @@ pub const TagMap = struct {
     }
 };
 
-/// Ports `tagged_parse_result` (chat-peg-parser.h:208 @b1b770d90).
+/// Ports `tagged_parse_result` (chat-peg-parser.h:225 @171527522).
 pub const TaggedParseResult = struct {
     /// its node list and invalid runs owned here; the AST it named is gone
     result: peg.ParseResult,
@@ -329,7 +329,7 @@ pub const TaggedParseResult = struct {
     }
 };
 
-/// Ports `tagged_peg_parser` (chat-peg-parser.h:213 @b1b770d90).
+/// Ports `tagged_peg_parser` (chat-peg-parser.h:230 @171527522).
 pub const TaggedPegParser = struct {
     arena: peg.Arena,
     flags: u32 = peg.Flags.none,
@@ -338,13 +338,13 @@ pub const TaggedPegParser = struct {
         self.arena.deinit();
     }
 
-    /// Ports `withDebug` (chat-peg-parser.h:217 @b1b770d90).
+    /// Ports `withDebug` (chat-peg-parser.h:234 @171527522).
     pub fn withDebug(self: *TaggedPegParser) *TaggedPegParser {
         self.flags |= peg.Flags.debug;
         return self;
     }
 
-    /// Ports `withoutDebug` (chat-peg-parser.h:222 @b1b770d90).
+    /// Ports `withoutDebug` (chat-peg-parser.h:239 @171527522).
     pub fn withoutDebug(self: *TaggedPegParser) *TaggedPegParser {
         self.flags &= ~peg.Flags.debug;
         return self;
@@ -361,7 +361,7 @@ pub const TaggedPegParser = struct {
         return .{ .result = r, .tags = tags };
     }
 
-    /// Ports `parse_and_extract` (chat-peg-parser.cpp:202 @b1b770d90).
+    /// Ports `parse_and_extract` (chat-peg-parser.cpp:202 @171527522).
     ///
     /// Return: owned by the caller; free with `deinit`.
     pub fn parseAndExtract(self: *const TaggedPegParser, gpa: std.mem.Allocator, input: []const u8, extra_flags: u32) peg.Error!TaggedParseResult {
@@ -371,7 +371,7 @@ pub const TaggedPegParser = struct {
         return extract(gpa, &ctx, result);
     }
 
-    /// Ports `parse_anywhere_and_extract` (chat-peg-parser.cpp:212 @b1b770d90):
+    /// Ports `parse_anywhere_and_extract` (chat-peg-parser.cpp:212 @171527522):
     /// the first position the parser succeeds at, or the last position's
     /// result.
     ///
@@ -388,7 +388,7 @@ pub const TaggedPegParser = struct {
     }
 };
 
-/// Ports `build_tagged_peg_parser` (chat-peg-parser.cpp:228 @b1b770d90).
+/// Ports `build_tagged_peg_parser` (chat-peg-parser.cpp:228 @171527522).
 pub fn buildTaggedPegParser(gpa: std.mem.Allocator, ctx: anytype, comptime f: fn (@TypeOf(ctx), *peg.Builder) peg.Error!peg.ParserId) peg.Error!TaggedPegParser {
     return .{ .arena = try peg.buildPegParser(gpa, ctx, f) };
 }
@@ -396,40 +396,40 @@ pub fn buildTaggedPegParser(gpa: std.mem.Allocator, ctx: anytype, comptime f: fn
 // -----------------------------------------------------------------------------
 // The mappers
 
-/// Ports `common_chat_peg_mapper` (chat-peg-parser.h:10 @b1b770d90) and its
-/// two subclasses, `common_chat_peg_gemma4_mapper` (chat-peg-parser.h:35 @b1b770d90)
-/// and `common_chat_peg_minimax_m3_mapper` (chat-peg-parser.h:55 @b1b770d90).
+/// Ports `common_chat_peg_mapper` (chat-peg-parser.h:10 @171527522) and its
+/// two subclasses, `common_chat_peg_gemma4_mapper` (chat-peg-parser.h:35 @171527522)
+/// and `common_chat_peg_minimax_m3_mapper` (chat-peg-parser.h:55 @171527522).
 pub const Mapper = struct {
     pub const Kind = enum { base, gemma4, minimax_m3 };
 
     // The tags of the Gemma 4 argument syntax, `common_chat_peg_gemma4_mapper`'s;
     // the parser may wrap them in any rules.
-    /// Ports `STRING` (chat-peg-parser.h:38 @b1b770d90).
+    /// Ports `STRING` (chat-peg-parser.h:38 @171527522).
     pub const GEMMA4_STRING = "gemma4-string";
-    /// Ports `STRING_CONTENT` (chat-peg-parser.h:39 @b1b770d90).
+    /// Ports `STRING_CONTENT` (chat-peg-parser.h:39 @171527522).
     pub const GEMMA4_STRING_CONTENT = "gemma4-string-content";
-    /// Ports `NUMBER` (chat-peg-parser.h:40 @b1b770d90).
+    /// Ports `NUMBER` (chat-peg-parser.h:40 @171527522).
     pub const GEMMA4_NUMBER = "gemma4-number";
-    /// Ports `BOOL` (chat-peg-parser.h:41 @b1b770d90).
+    /// Ports `BOOL` (chat-peg-parser.h:41 @171527522).
     pub const GEMMA4_BOOL = "gemma4-bool";
-    /// Ports `NULL_` (chat-peg-parser.h:42 @b1b770d90).
+    /// Ports `NULL_` (chat-peg-parser.h:42 @171527522).
     pub const GEMMA4_NULL = "gemma4-null";
-    /// Ports `ARRAY` (chat-peg-parser.h:43 @b1b770d90).
+    /// Ports `ARRAY` (chat-peg-parser.h:43 @171527522).
     pub const GEMMA4_ARRAY = "gemma4-array";
-    /// Ports `DICT` (chat-peg-parser.h:44 @b1b770d90).
+    /// Ports `DICT` (chat-peg-parser.h:44 @171527522).
     pub const GEMMA4_DICT = "gemma4-dict";
-    /// Ports `DICT_KV` (chat-peg-parser.h:45 @b1b770d90).
+    /// Ports `DICT_KV` (chat-peg-parser.h:45 @171527522).
     pub const GEMMA4_DICT_KV = "gemma4-dict-kv";
-    /// Ports `DICT_KEY` (chat-peg-parser.h:46 @b1b770d90).
+    /// Ports `DICT_KEY` (chat-peg-parser.h:46 @171527522).
     pub const GEMMA4_DICT_KEY = "gemma4-dict-key";
-    /// Ports `DICT_KEY_NAME` (chat-peg-parser.h:47 @b1b770d90).
+    /// Ports `DICT_KEY_NAME` (chat-peg-parser.h:47 @171527522).
     pub const GEMMA4_DICT_KEY_NAME = "gemma4-dict-key-name";
 
-    /// Ports `TOOL_ARG_OBJECT` (chat-peg-parser.h:57 @b1b770d90).
+    /// Ports `TOOL_ARG_OBJECT` (chat-peg-parser.h:57 @171527522).
     pub const TOOL_ARG_OBJECT = "tool-arg-object";
-    /// Ports `TOOL_ARG_ARRAY` (chat-peg-parser.h:58 @b1b770d90).
+    /// Ports `TOOL_ARG_ARRAY` (chat-peg-parser.h:58 @171527522).
     pub const TOOL_ARG_ARRAY = "tool-arg-array";
-    /// Ports `TOOL_ARG_ITEM` (chat-peg-parser.h:59 @b1b770d90).
+    /// Ports `TOOL_ARG_ITEM` (chat-peg-parser.h:59 @171527522).
     pub const TOOL_ARG_ITEM = "tool-arg-item";
 
     /// Where `current_tool` points; `closed` is null, set by a `tool-close`.
@@ -477,7 +477,7 @@ pub const Mapper = struct {
         };
     }
 
-    /// Ports `args_target` (chat-peg-parser.cpp:282 @b1b770d90): the
+    /// Ports `args_target` (chat-peg-parser.cpp:282 @171527522): the
     /// arguments once the tool's name is known, the buffer before.
     fn argsTarget(self: *Mapper) *[]const u8 {
         if (self.currentTool()) |t| {
@@ -486,14 +486,14 @@ pub const Mapper = struct {
         return &self.args_buffer;
     }
 
-    /// Ports `normalize_container_value` (chat-peg-parser.cpp:286 @b1b770d90).
+    /// Ports `normalize_container_value` (chat-peg-parser.cpp:286 @171527522).
     fn normalizeContainerValue(self: *Mapper, input: []const u8) peg.Error![]u8 {
         return normalizeQuotesToJson(self.gpa, input);
     }
 
-    /// Ports `from_ast` (chat-peg-parser.cpp:290 @b1b770d90), and the two
-    /// overrides, `common_chat_peg_gemma4_mapper`'s `from_ast` (chat-peg-parser.cpp:970 @b1b770d90)
-    /// and `common_chat_peg_minimax_m3_mapper`'s `from_ast` (chat-peg-parser.cpp:1210 @b1b770d90).
+    /// Ports `from_ast` (chat-peg-parser.cpp:290 @171527522), and the two
+    /// overrides, `common_chat_peg_gemma4_mapper`'s `from_ast` (chat-peg-parser.cpp:975 @171527522)
+    /// and `common_chat_peg_minimax_m3_mapper`'s `from_ast` (chat-peg-parser.cpp:1215 @171527522).
     pub fn fromAst(self: *Mapper, arena: *const peg.AstArena, parse_result: *const peg.ParseResult) peg.Error!void {
         switch (self.kind) {
             .gemma4 => for (parse_result.nodes) |n| try self.gemma4Visit(arena, n),
@@ -525,7 +525,7 @@ pub const Mapper = struct {
         }
     }
 
-    /// Ports `map` (chat-peg-parser.cpp:321 @b1b770d90), a member of
+    /// Ports `map` (chat-peg-parser.cpp:321 @171527522), a member of
     /// `common_chat_peg_mapper`: one node's effect on the message.
     pub fn map(self: *Mapper, node: *const peg.AstNode) peg.Error!void {
         const gpa = self.gpa;
@@ -657,7 +657,7 @@ pub const Mapper = struct {
     // -------------------------------------------------------------------------
     // gemma4
 
-    /// Ports `gemma4_collect` (chat-peg-parser.cpp:980 @b1b770d90): the
+    /// Ports `gemma4_collect` (chat-peg-parser.cpp:985 @171527522): the
     /// nearest descendants carrying `tag`, looking through the rules the
     /// parser wraps around the tagged nodes.
     fn gemma4Collect(self: *Mapper, arena: *const peg.AstArena, node: *const peg.AstNode, tag: []const u8, out: *std.ArrayList(peg.AstId)) peg.Error!void {
@@ -671,10 +671,10 @@ pub const Mapper = struct {
         }
     }
 
-    /// Ports `gemma4_to_json` (chat-peg-parser.cpp:991 @b1b770d90): a value
+    /// Ports `gemma4_to_json` (chat-peg-parser.cpp:996 @171527522): a value
     /// of Gemma 4's tool-call syntax as JSON, left open while partial. It
     /// reads the tags of `common_chat_peg_gemma4_mapper` (chat-peg-parser.h:35
-    /// @b1b770d90); the rules may wrap them in any others.
+    /// @171527522); the rules may wrap them in any others.
     ///
     /// Return: owned by the caller.
     fn gemma4ToJson(self: *Mapper, arena: *const peg.AstArena, id: peg.AstId) peg.Error![]u8 {
@@ -747,7 +747,7 @@ pub const Mapper = struct {
         return out.toOwnedSlice(gpa);
     }
 
-    /// Ports `common_chat_peg_gemma4_mapper`'s `visit` (chat-peg-parser.cpp:1069 @b1b770d90).
+    /// Ports `common_chat_peg_gemma4_mapper`'s `visit` (chat-peg-parser.cpp:1074 @171527522).
     fn gemma4Visit(self: *Mapper, arena: *const peg.AstArena, id: peg.AstId) peg.Error!void {
         const gpa = self.gpa;
         const node = try arena.get(id);
@@ -774,7 +774,7 @@ pub const Mapper = struct {
     // -------------------------------------------------------------------------
     // minimax-m3
 
-    /// Ports `minimax_m3_collect` (chat-peg-parser.cpp:1108 @b1b770d90): the
+    /// Ports `minimax_m3_collect` (chat-peg-parser.cpp:1113 @171527522): the
     /// nearest descendants tagged `tag`.
     fn minimaxCollect(gpa: std.mem.Allocator, arena: *const peg.AstArena, node: *const peg.AstNode, tag: []const u8, out: *std.ArrayList(peg.AstId)) peg.Error!void {
         for (node.children) |child_id| {
@@ -787,7 +787,7 @@ pub const Mapper = struct {
         }
     }
 
-    /// Ports `minimax_m3_value_of` (chat-peg-parser.cpp:1122 @b1b770d90).
+    /// Ports `minimax_m3_value_of` (chat-peg-parser.cpp:1127 @171527522).
     fn minimaxValueOf(arena: *const peg.AstArena, node: *const peg.AstNode) peg.Error!peg.AstId {
         for (node.children) |child_id| {
             const tag = (try arena.get(child_id)).tag;
@@ -798,7 +798,7 @@ pub const Mapper = struct {
         return peg.invalid_ast_id;
     }
 
-    /// Ports `minimax_m3_member_to_json` (chat-peg-parser.cpp:1137 @b1b770d90).
+    /// Ports `minimax_m3_member_to_json` (chat-peg-parser.cpp:1142 @171527522).
     fn minimaxMemberToJson(self: *Mapper, arena: *const peg.AstArena, node: *const peg.AstNode) peg.Error![]u8 {
         const gpa = self.gpa;
         const name_id = try arena.findByTag(node, ChatBuilder.TOOL_ARG_NAME, 3);
@@ -810,7 +810,7 @@ pub const Mapper = struct {
         return std.mem.concat(gpa, u8, &.{ name, ":", value });
     }
 
-    /// Ports `minimax_m3_container_to_json` (chat-peg-parser.cpp:1147 @b1b770d90).
+    /// Ports `minimax_m3_container_to_json` (chat-peg-parser.cpp:1152 @171527522).
     fn minimaxContainerToJson(self: *Mapper, arena: *const peg.AstArena, node: *const peg.AstNode, is_object: bool, closed: bool) peg.Error![]u8 {
         const gpa = self.gpa;
         const tag = if (is_object) ChatBuilder.TOOL_ARG else TOOL_ARG_ITEM;
@@ -838,7 +838,7 @@ pub const Mapper = struct {
         return out.toOwnedSlice(gpa);
     }
 
-    /// Ports `minimax_m3_value_to_json` (chat-peg-parser.cpp:1187 @b1b770d90).
+    /// Ports `minimax_m3_value_to_json` (chat-peg-parser.cpp:1192 @171527522).
     fn minimaxValueToJson(self: *Mapper, arena: *const peg.AstArena, id: peg.AstId, closed: bool) peg.Error![]u8 {
         const gpa = self.gpa;
         if (id == peg.invalid_ast_id) return gpa.dupe(u8, "");
@@ -855,7 +855,7 @@ pub const Mapper = struct {
         return gpa.dupe(u8, node.text);
     }
 
-    /// Ports `common_chat_peg_minimax_m3_mapper`'s `visit` (chat-peg-parser.cpp:1217 @b1b770d90).
+    /// Ports `common_chat_peg_minimax_m3_mapper`'s `visit` (chat-peg-parser.cpp:1222 @171527522).
     fn minimaxVisit(self: *Mapper, arena: *const peg.AstArena, id: peg.AstId) peg.Error!void {
         const gpa = self.gpa;
         const node = try arena.get(id);
@@ -878,20 +878,20 @@ pub const Mapper = struct {
 // -----------------------------------------------------------------------------
 // The builder
 
-/// Ports `COMMON_CHAT_MAX_PERMUTE` (chat-peg-parser.h:70 @b1b770d90).
+/// Ports `COMMON_CHAT_MAX_PERMUTE` (chat-peg-parser.h:70 @171527522).
 pub const max_permute: usize = 6;
 
 /// One entry of `standard_constructed_tools`' `std::map` of markers.
 pub const Marker = struct { key: []const u8, value: []const u8 };
 
-/// Ports `parse_key_spec` (chat-peg-parser.cpp:630 @b1b770d90): `a.b` as
+/// Ports `parse_key_spec` (chat-peg-parser.cpp:643 @171527522): `a.b` as
 /// `{a, b}`, a key without a dot as `{"", key}`.
 fn parseKeySpec(key: []const u8) struct { []const u8, []const u8 } {
     const dot = std.mem.indexOfScalar(u8, key, '.') orelse return .{ "", key };
     return .{ key[0..dot], key[dot + 1 ..] };
 }
 
-/// Ports `common_chat_peg_builder` (chat-peg-parser.h:72 @b1b770d90).
+/// Ports `common_chat_peg_builder` (chat-peg-parser.h:72 @171527522).
 pub const ChatBuilder = struct {
     b: peg.Builder,
 
@@ -915,6 +915,16 @@ pub const ChatBuilder = struct {
         return .{ .b = try peg.Builder.init(gpa) };
     }
 
+    /// Ports `common_chat_peg_builder` (chat-peg-parser.h:75 @171527522),
+    /// the constructor taking special tokens.
+    ///
+    /// Parameters:
+    /// - `tokens`: borrowed for the life of the arena built; null is an
+    ///   empty table.
+    pub fn initTokens(gpa: std.mem.Allocator, tokens: ?*const peg.arena.Tokens) peg.Error!ChatBuilder {
+        return .{ .b = try peg.Builder.initTokens(gpa, tokens) };
+    }
+
     pub fn deinit(self: *ChatBuilder) void {
         self.b.deinit();
     }
@@ -935,87 +945,87 @@ pub const ChatBuilder = struct {
         return self.b.literal(try self.cat(&.{ "\"", s, "\"" }));
     }
 
-    /// Ports `reasoning_block` (chat-peg-parser.h:94 @b1b770d90).
+    /// Ports `reasoning_block` (chat-peg-parser.h:97 @171527522).
     pub fn reasoningBlock(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.tag(REASONING_BLOCK, p);
     }
 
-    /// Ports `reasoning` (chat-peg-parser.h:96 @b1b770d90).
+    /// Ports `reasoning` (chat-peg-parser.h:99 @171527522).
     pub fn reasoning(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.tag(REASONING, p);
     }
 
-    /// Ports `content` (chat-peg-parser.h:98 @b1b770d90).
+    /// Ports `content` (chat-peg-parser.h:101 @171527522).
     pub fn content(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.tag(CONTENT, p);
     }
 
-    /// Ports `tool` (chat-peg-parser.h:105 @b1b770d90).
+    /// Ports `tool` (chat-peg-parser.h:108 @171527522).
     pub fn tool(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.tag(TOOL, p);
     }
 
-    /// Ports `tool_open` (chat-peg-parser.h:106 @b1b770d90).
+    /// Ports `tool_open` (chat-peg-parser.h:109 @171527522).
     pub fn toolOpen(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.atomic(try self.b.tag(TOOL_OPEN, p));
     }
 
-    /// Ports `tool_close` (chat-peg-parser.h:107 @b1b770d90).
+    /// Ports `tool_close` (chat-peg-parser.h:110 @171527522).
     pub fn toolClose(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.atomic(try self.b.tag(TOOL_CLOSE, p));
     }
 
-    /// Ports `tool_id` (chat-peg-parser.h:108 @b1b770d90).
+    /// Ports `tool_id` (chat-peg-parser.h:111 @171527522).
     pub fn toolId(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.atomic(try self.b.tag(TOOL_ID, p));
     }
 
-    /// Ports `tool_name` (chat-peg-parser.h:109 @b1b770d90).
+    /// Ports `tool_name` (chat-peg-parser.h:112 @171527522).
     pub fn toolName(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.atomic(try self.b.tag(TOOL_NAME, p));
     }
 
-    /// Ports `tool_args` (chat-peg-parser.h:110 @b1b770d90).
+    /// Ports `tool_args` (chat-peg-parser.h:113 @171527522).
     pub fn toolArgs(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.tag(TOOL_ARGS, p);
     }
 
-    /// Ports `tool_arg` (chat-peg-parser.h:111 @b1b770d90).
+    /// Ports `tool_arg` (chat-peg-parser.h:114 @171527522).
     pub fn toolArg(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.tag(TOOL_ARG, p);
     }
 
-    /// Ports `tool_arg_open` (chat-peg-parser.h:112 @b1b770d90).
+    /// Ports `tool_arg_open` (chat-peg-parser.h:115 @171527522).
     pub fn toolArgOpen(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.atomic(try self.b.tag(TOOL_ARG_OPEN, p));
     }
 
-    /// Ports `tool_arg_close` (chat-peg-parser.h:113 @b1b770d90).
+    /// Ports `tool_arg_close` (chat-peg-parser.h:116 @171527522).
     pub fn toolArgClose(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.atomic(try self.b.tag(TOOL_ARG_CLOSE, p));
     }
 
-    /// Ports `tool_arg_name` (chat-peg-parser.h:114 @b1b770d90).
+    /// Ports `tool_arg_name` (chat-peg-parser.h:117 @171527522).
     pub fn toolArgName(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.atomic(try self.b.tag(TOOL_ARG_NAME, p));
     }
 
-    /// Ports `tool_arg_value` (chat-peg-parser.h:115 @b1b770d90).
+    /// Ports `tool_arg_value` (chat-peg-parser.h:118 @171527522).
     pub fn toolArgValue(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.tag(TOOL_ARG_VALUE, p);
     }
 
-    /// Ports `tool_arg_string_value` (chat-peg-parser.h:118 @b1b770d90).
+    /// Ports `tool_arg_string_value` (chat-peg-parser.h:121 @171527522).
     pub fn toolArgStringValue(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.tag(TOOL_ARG_STRING_VALUE, p);
     }
 
-    /// Ports `tool_arg_json_value` (chat-peg-parser.h:119 @b1b770d90).
+    /// Ports `tool_arg_json_value` (chat-peg-parser.h:122 @171527522).
     pub fn toolArgJsonValue(self: *ChatBuilder, p: peg.ParserId) peg.Error!peg.ParserId {
         return self.b.tag(TOOL_ARG_VALUE, p);
     }
 
-    /// Ports `tag_with_safe_content` (chat-peg-parser.cpp:235 @b1b770d90):
+    /// Ports `tag_with_safe_content` (chat-peg-parser.cpp:235 @171527522):
     /// `p` wherever it matches, content everywhere else.
     pub fn tagWithSafeContent(self: *ChatBuilder, tag_name: []const u8, marker: []const u8, p: peg.ParserId) peg.Error!peg.ParserId {
         const b = &self.b;
@@ -1027,7 +1037,7 @@ pub const ChatBuilder = struct {
         return b.zeroOrMore(try b.choice(&.{ p, content_chunk }));
     }
 
-    /// Ports `permute` (chat-peg-parser.cpp:245 @b1b770d90): every parser
+    /// Ports `permute` (chat-peg-parser.cpp:245 @171527522): every parser
     /// once, in any order -- one rule per subset still to match, so shared
     /// tails are written once. Past `max_permute` parsers, the given order.
     pub fn permute(self: *ChatBuilder, rule_prefix: []const u8, parsers: []const peg.ParserId) peg.Error!peg.ParserId {
@@ -1063,7 +1073,7 @@ pub const ChatBuilder = struct {
         return st.remainingOf((@as(u32, 1) << @intCast(parsers.len)) - 1);
     }
 
-    /// Ports `prefix` (chat-peg-parser.cpp:883 @b1b770d90): `s` up to the
+    /// Ports `prefix` (chat-peg-parser.cpp:887 @171527522): `s` up to the
     /// first `delimiter`.
     pub fn prefix(self: *ChatBuilder, s: []const u8, delimiter: []const u8) peg.Error!peg.ParserId {
         if (s.len == 0) return self.b.eps();
@@ -1072,7 +1082,7 @@ pub const ChatBuilder = struct {
         return self.b.literal(s[0..at]);
     }
 
-    /// Ports `optspace` (chat-peg-parser.cpp:893 @b1b770d90): `tag` with its
+    /// Ports `optspace` (chat-peg-parser.cpp:897 @171527522): `tag` with its
     /// leading and trailing spaces each optional.
     pub fn optspace(self: *ChatBuilder, tag: []const u8) peg.Error!peg.ParserId {
         const b = &self.b;
@@ -1113,6 +1123,12 @@ pub const ChatBuilder = struct {
         return .{ .name = try self.tmp().dupe(u8, name), .params = params };
     }
 
+    /// `common_chat_foreach_tool`'s test of one tool.
+    fn allowsTool(self: *ChatBuilder, tool_def: *const json.Value, tool_choice: mod.msg.ToolChoice) peg.Error!bool {
+        _ = self;
+        return mod.msg.foreachToolAllows(tool_def, tool_choice) catch |e| return fromChat(e);
+    }
+
     /// `params.contains("properties") && !params["properties"].empty()`.
     fn properties(params: *json.Value) ?*json.Value {
         if (!params.contains("properties")) return null;
@@ -1121,7 +1137,7 @@ pub const ChatBuilder = struct {
         return p;
     }
 
-    /// Ports `standard_constructed_tools` (chat-peg-parser.cpp:466 @b1b770d90):
+    /// Ports `standard_constructed_tools` (chat-peg-parser.cpp:466 @171527522):
     /// XML-like tool calls, `<function=name><param=k>v</param></function>`
     /// by default, each marker replaceable.
     pub fn standardConstructedTools(self: *ChatBuilder, markers: []const Marker, tools: *const json.Value, parallel_tool_calls: bool, force_tool_calls: bool) peg.Error!peg.ParserId {
@@ -1196,7 +1212,7 @@ pub const ChatBuilder = struct {
         return if (force_tool_calls) section else b.optional(section);
     }
 
-    /// Ports `python_or_json_value` (chat-peg-parser.cpp:539 @b1b770d90):
+    /// Ports `python_or_json_value` (chat-peg-parser.cpp:539 @171527522):
     /// `python_value` whose leaves also take JSON's `true`, `false` and
     /// `null`.
     fn pythonOrJsonValue(self: *ChatBuilder) peg.Error!peg.ParserId {
@@ -1230,9 +1246,11 @@ pub const ChatBuilder = struct {
         }.body, false);
     }
 
-    /// Ports `python_style_tool_calls` (chat-peg-parser.cpp:562 @b1b770d90):
-    /// `[name(arg="v", n=1), ...]`, as LFM2 writes them.
-    pub fn pythonStyleToolCalls(self: *ChatBuilder, tools: *const json.Value, parallel_tool_calls: bool, allow_json_literals: bool) peg.Error!peg.ParserId {
+    /// Ports `python_style_tool_calls` (chat-peg-parser.cpp:562 @171527522):
+    /// `[name(arg="v", n=1), ...]`, as LFM2 writes them; with
+    /// `allow_undeclared`, also a call to any identifier with any
+    /// arguments, tried last so declared tools win.
+    pub fn pythonStyleToolCalls(self: *ChatBuilder, tools: *const json.Value, parallel_tool_calls: bool, allow_json_literals: bool, allow_undeclared: bool) peg.Error!peg.ParserId {
         const b = &self.b;
         if (!tools.isArray() or tools.empty()) return b.eps();
 
@@ -1282,6 +1300,24 @@ pub const ChatBuilder = struct {
             body = try b.plus(body, try self.toolClose(try b.literal(")")));
             const tool_parser = try self.tool(body);
             try b.orAssign(&tool_choices, try b.rule(try std.fmt.allocPrint(self.tmp(), "tool-{d}", .{tool_index}), tool_parser, false));
+        }
+
+        // last, so declared tools win when parsing
+        if (allow_undeclared) {
+            const ident = try b.rule("tool-undeclared-ident", try b.plus(try b.chars("[a-zA-Z_]", 1, 1), try b.chars("[a-zA-Z0-9_.]", 0, -1)), false);
+            const value = try self.toolArgValue(if (allow_json_literals) try self.pythonOrJsonValue() else try b.pythonValue());
+            var arg = try self.toolArgOpen(try b.plus(try self.toolArgName(ident), try b.literal("=")));
+            arg = try b.plus(arg, value);
+            arg = try b.plus(arg, try self.toolArgClose(try b.eps()));
+            arg = try self.toolArg(arg);
+            const args = try b.optional(try b.plus(arg, try b.zeroOrMore(try b.plus(try b.litPlus(",", try b.space()), arg))));
+
+            var body = try self.toolOpen(try b.plus(try self.toolName(ident), try b.literal("(")));
+            body = try b.plus(body, try b.space());
+            body = try b.plus(body, try self.toolArgs(args));
+            body = try b.plus(body, try b.space());
+            body = try b.plus(body, try self.toolClose(try b.literal(")")));
+            try b.orAssign(&tool_choices, try b.rule("tool-undeclared", try self.tool(body), false));
         }
 
         if (parallel_tool_calls) {
@@ -1384,13 +1420,14 @@ pub const ChatBuilder = struct {
         return b.atomic(c.acc);
     }
 
-    /// Ports `build_json_tools_function_is_key` (chat-peg-parser.cpp:639 @b1b770d90):
-    /// `{"name": {...}}`.
-    fn buildJsonToolsFunctionIsKey(self: *ChatBuilder, tools: *const json.Value, args_key: []const u8, effective_args_key: []const u8, call_id_key: []const u8, gen_call_id_key: []const u8) peg.Error!peg.ParserId {
+    /// Ports `build_json_tools_function_is_key` (chat-peg-parser.cpp:652 @171527522):
+    /// `{"name": {...}}`, the tools `tool_choice` allows.
+    fn buildJsonToolsFunctionIsKey(self: *ChatBuilder, tools: *const json.Value, tool_choice: mod.msg.ToolChoice, args_key: []const u8, effective_args_key: []const u8, call_id_key: []const u8, gen_call_id_key: []const u8) peg.Error!peg.ParserId {
         const b = &self.b;
         var tool_choices = try b.choiceEmpty();
         for (tools.array.items, 0..) |*tool_def, tool_index| {
-            var f = (try self.function(tool_def)) orelse continue;
+            if (!try self.allowsTool(tool_def, tool_choice)) continue;
+            var f = (try self.function(tool_def)).?;
             defer f.params.deinit(self.alloc());
 
             var inner_fields: std.ArrayList(peg.ParserId) = .empty;
@@ -1445,10 +1482,10 @@ pub const ChatBuilder = struct {
         return tool_choices;
     }
 
-    /// Ports `build_json_tools_nested_keys` (chat-peg-parser.cpp:719 @b1b770d90):
+    /// Ports `build_json_tools_nested_keys` (chat-peg-parser.cpp:729 @171527522):
     /// `{"function": {"name": ..., "arguments": ...}}`, keys in dot
-    /// notation.
-    fn buildJsonToolsNestedKeys(self: *ChatBuilder, tools: *const json.Value, effective_name_key: []const u8, effective_args_key: []const u8, call_id_key: []const u8, gen_call_id_key: []const u8) peg.Error!peg.ParserId {
+    /// notation, the tools `tool_choice` allows.
+    fn buildJsonToolsNestedKeys(self: *ChatBuilder, tools: *const json.Value, tool_choice: mod.msg.ToolChoice, effective_name_key: []const u8, effective_args_key: []const u8, call_id_key: []const u8, gen_call_id_key: []const u8) peg.Error!peg.ParserId {
         const b = &self.b;
         var tool_choices = try b.choiceEmpty();
         const name_spec = parseKeySpec(effective_name_key);
@@ -1458,7 +1495,8 @@ pub const ChatBuilder = struct {
         const nested_args_field = if (args_spec[0].len > 0) args_spec[1] else effective_args_key;
 
         for (tools.array.items, 0..) |*tool_def, tool_index| {
-            var f = (try self.function(tool_def)) orelse continue;
+            if (!try self.allowsTool(tool_def, tool_choice)) continue;
+            var f = (try self.function(tool_def)).?;
             defer f.params.deinit(self.alloc());
 
             var nn = try self.keyChain(nested_name_field);
@@ -1508,17 +1546,18 @@ pub const ChatBuilder = struct {
         return order.len;
     }
 
-    /// Ports `build_json_tools_flat_keys` (chat-peg-parser.cpp:792 @b1b770d90):
+    /// Ports `build_json_tools_flat_keys` (chat-peg-parser.cpp:799 @171527522):
     /// `{"name": ..., "arguments": ...}`, the fields in `parameters_order`,
-    /// sorted by libc++'s `std::sort`.
-    fn buildJsonToolsFlatKeys(self: *ChatBuilder, tools: *const json.Value, effective_name_key: []const u8, effective_args_key: []const u8, call_id_key: []const u8, gen_call_id_key: []const u8, parameters_order: []const []const u8, accept_openai_wrapper: bool) peg.Error!peg.ParserId {
+    /// sorted by libc++'s `std::sort`; the tools `tool_choice` allows.
+    fn buildJsonToolsFlatKeys(self: *ChatBuilder, tools: *const json.Value, tool_choice: mod.msg.ToolChoice, effective_name_key: []const u8, effective_args_key: []const u8, call_id_key: []const u8, gen_call_id_key: []const u8, parameters_order: []const []const u8, accept_openai_wrapper: bool) peg.Error!peg.ParserId {
         const b = &self.b;
         var tool_choices = try b.choiceEmpty();
         const name_key_parser = try self.quoted(effective_name_key);
         const args_key_parser = try self.quoted(effective_args_key);
 
         for (tools.array.items, 0..) |*tool_def, tool_index| {
-            var f = (try self.function(tool_def)) orelse continue;
+            if (!try self.allowsTool(tool_def, tool_choice)) continue;
+            var f = (try self.function(tool_def)).?;
             defer f.params.deinit(self.alloc());
 
             var tn = self.chain(name_key_parser);
@@ -1592,9 +1631,10 @@ pub const ChatBuilder = struct {
         gen_call_id_key: []const u8 = "",
         parameters_order: []const []const u8 = &.{},
         accept_openai_wrapper: bool = false,
+        tool_choice: mod.msg.ToolChoice = .{},
     };
 
-    /// Ports `standard_json_tools` (chat-peg-parser.cpp:919 @b1b770d90): JSON
+    /// Ports `standard_json_tools` (chat-peg-parser.cpp:923 @171527522): JSON
     /// tool calls between `section_start` and `section_end`, in whichever
     /// of the three layouts the keys describe.
     pub fn standardJsonTools(self: *ChatBuilder, section_start: []const u8, section_end: []const u8, tools: *const json.Value, parallel_tool_calls: bool, force_tool_calls: bool, o: JsonToolsOptions) peg.Error!peg.ParserId {
@@ -1606,14 +1646,14 @@ pub const ChatBuilder = struct {
 
         var tool_choices = try b.eps();
         if (o.function_is_key) {
-            tool_choices = try self.buildJsonToolsFunctionIsKey(tools, o.args_key, effective_args_key, o.call_id_key, o.gen_call_id_key);
+            tool_choices = try self.buildJsonToolsFunctionIsKey(tools, o.tool_choice, o.args_key, effective_args_key, o.call_id_key, o.gen_call_id_key);
         } else {
             const name_spec = parseKeySpec(effective_name_key);
             const args_spec = parseKeySpec(effective_args_key);
             if (name_spec[0].len > 0 or args_spec[0].len > 0) {
-                tool_choices = try self.buildJsonToolsNestedKeys(tools, effective_name_key, effective_args_key, o.call_id_key, o.gen_call_id_key);
+                tool_choices = try self.buildJsonToolsNestedKeys(tools, o.tool_choice, effective_name_key, effective_args_key, o.call_id_key, o.gen_call_id_key);
             } else {
-                tool_choices = try self.buildJsonToolsFlatKeys(tools, effective_name_key, effective_args_key, o.call_id_key, o.gen_call_id_key, o.parameters_order, o.accept_openai_wrapper);
+                tool_choices = try self.buildJsonToolsFlatKeys(tools, o.tool_choice, effective_name_key, effective_args_key, o.call_id_key, o.gen_call_id_key, o.parameters_order, o.accept_openai_wrapper);
             }
         }
 
@@ -1642,17 +1682,32 @@ pub const ChatBuilder = struct {
         return if (force_tool_calls) section else b.optional(section);
     }
 
-    /// Ports `build` (peg-parser.cpp:1202 @b1b770d90), through the base.
+    /// Ports `build` (peg-parser.cpp:1473 @171527522), through the base.
     pub fn build(self: *ChatBuilder) peg.Error!peg.Arena {
         return self.b.build();
     }
 };
 
-/// Ports `build_chat_peg_parser` (chat-peg-parser.h:194 @b1b770d90).
+/// Ports `build_chat_peg_parser` (chat-peg-parser.h:203 @171527522).
 ///
 /// Return: the arena, owned by the caller.
 pub fn buildChatPegParser(gpa: std.mem.Allocator, ctx: anytype, comptime f: fn (@TypeOf(ctx), *ChatBuilder) peg.Error!peg.ParserId) peg.Error!peg.Arena {
     var cb = try ChatBuilder.init(gpa);
+    defer cb.deinit();
+    cb.b.setRoot(try f(ctx, &cb));
+    return cb.build();
+}
+
+/// Ports `build_chat_peg_parser` (chat-peg-parser.h:210 @171527522), the
+/// overload taking special tokens: `p.token(...)` matches them as tokens.
+///
+/// Parameters:
+/// - `specials`: borrowed for the life of the arena; null is an empty
+///   table.
+///
+/// Return: the arena, owned by the caller.
+pub fn buildChatPegParserTokens(gpa: std.mem.Allocator, specials: ?*const peg.arena.Tokens, ctx: anytype, comptime f: fn (@TypeOf(ctx), *ChatBuilder) peg.Error!peg.ParserId) peg.Error!peg.Arena {
+    var cb = try ChatBuilder.initTokens(gpa, specials);
     defer cb.deinit();
     cb.b.setRoot(try f(ctx, &cb));
     return cb.build();

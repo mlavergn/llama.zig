@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # The C++ templates
@@ -24,7 +24,7 @@
 
 const ggml = @import("../../module.zig");
 
-/// Ports `ggml_compute_forward_dup_same_cont` (ops.cpp:17 @b1b770d90).
+/// Ports `ggml_compute_forward_dup_same_cont` (ops.cpp:17 @171527522).
 fn dupSameCont(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -52,7 +52,7 @@ fn dupSameCont(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
     }
 }
 
-/// Ports `ggml_compute_forward_dup_flt` (ops.cpp:47 @b1b770d90), the
+/// Ports `ggml_compute_forward_dup_flt` (ops.cpp:47 @171527522), the
 /// `template<typename src_t, typename dst_t>` form.
 fn dupFlt(comptime SrcT: type, comptime DstT: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -304,7 +304,7 @@ fn dupFlt(comptime SrcT: type, comptime DstT: type, params: *const ggml.cpu.defs
     }
 }
 
-/// Ports `ggml_compute_forward_dup_to_q` (ops.cpp:270 @b1b770d90), the
+/// Ports `ggml_compute_forward_dup_to_q` (ops.cpp:270 @171527522), the
 /// `template<typename src_t>` form.
 fn dupToQ(comptime SrcT: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -361,7 +361,7 @@ fn dupToQ(comptime SrcT: type, params: *const ggml.cpu.defs.ComputeParams, dst: 
     }
 }
 
-/// Ports `ggml_compute_forward_dup_bytes` (ops.cpp:326 @b1b770d90).
+/// Ports `ggml_compute_forward_dup_bytes` (ops.cpp:326 @171527522).
 ///
 /// "A simplified version of ggml_compute_forward_dup that doesn't do float
 /// upcasting, and just plain old memcpy", in the C's words.
@@ -527,7 +527,7 @@ fn dupBytes(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
     }
 }
 
-/// Ports `ggml_compute_forward_dup_from_q` (ops.cpp:475 @b1b770d90).
+/// Ports `ggml_compute_forward_dup_from_q` (ops.cpp:475 @171527522).
 fn dupFromQ(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -579,7 +579,7 @@ fn dupFromQ(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
     }
 }
 
-/// Ports `ggml_compute_forward_dup` (ops.cpp:526 @b1b770d90).
+/// Ports `ggml_compute_forward_dup` (ops.cpp:526 @171527522).
 pub fn ggml_compute_forward_dup(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -618,12 +618,12 @@ pub fn ggml_compute_forward_dup(params: *const ggml.cpu.defs.ComputeParams, dst:
     }
 }
 
-/// Ports `ggml_compute_forward_cpy` (ops.cpp:5171 @b1b770d90).
+/// Ports `ggml_compute_forward_cpy` (ops.cpp:5372 @171527522).
 pub fn ggml_compute_forward_cpy(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     ggml_compute_forward_dup(params, dst);
 }
 
-/// Ports `ggml_compute_forward_cont` (ops.cpp:5179 @b1b770d90).
+/// Ports `ggml_compute_forward_cont` (ops.cpp:5380 @171527522).
 pub fn ggml_compute_forward_cont(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     ggml_compute_forward_dup(params, dst);
 }

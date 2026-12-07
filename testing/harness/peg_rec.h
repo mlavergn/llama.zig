@@ -17,7 +17,10 @@
 // A handle's slot is the ordinal of the call that made it, counted over
 // every call written, so a replay that skips a rule body -- a rule built by
 // a function is built once per name -- leaves those slots empty on both
-// sides alike.
+// sides alike. A builder a test makes itself with special tokens
+// (`common_peg_parser_builder p(tokens)`) opens a description of its own
+// with the table (PEG_TOKENS) and closes it at `build()`; a build that
+// throws is recorded as the throw.
 
 #pragma once
 
@@ -39,10 +42,12 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <regex>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <variant>
@@ -56,15 +61,20 @@ enum peg_op : uint8_t {
     PEG_QUOTED_STRING, PEG_STRING_CONTENT, PEG_JSON, PEG_JSON_OBJECT, PEG_JSON_STRING, PEG_JSON_ARRAY,
     PEG_JSON_NUMBER, PEG_JSON_BOOL, PEG_JSON_NULL, PEG_JSON_MEMBER, PEG_PY_VALUE, PEG_PY_DICT, PEG_PY_STRING,
     PEG_PY_ARRAY, PEG_PY_NUMBER, PEG_PY_BOOL, PEG_PY_NULL, PEG_MARKER, PEG_SCHEMA, PEG_RULE, PEG_RULE_FN,
-    PEG_TRIGGER_RULE, PEG_TRIGGER_RULE_FN, PEG_ATOMIC, PEG_TAG, PEG_GBNF, PEG_AC, PEG_AC_ONE,
+    PEG_TRIGGER_RULE, PEG_TRIGGER_RULE_FN, PEG_ATOMIC, PEG_TAG, PEG_GBNF, PEG_THROUGH, PEG_THROUGH_ONE,
     PEG_OP_PLUS, PEG_OP_SHL, PEG_OP_OR, PEG_OP_PLUS_LIT, PEG_OP_SHL_LIT, PEG_OP_OR_LIT, PEG_OP_LIT_PLUS,
     PEG_OP_LIT_SHL, PEG_OP_LIT_OR, PEG_OP_PLUS_ASSIGN, PEG_OP_OR_ASSIGN,
     PEG_REASONING_BLOCK, PEG_REASONING, PEG_CONTENT, PEG_TAG_SAFE, PEG_TOOL, PEG_TOOL_OPEN, PEG_TOOL_CLOSE,
     PEG_TOOL_ID, PEG_TOOL_NAME, PEG_TOOL_ARGS, PEG_TOOL_ARG, PEG_TOOL_ARG_OPEN, PEG_TOOL_ARG_CLOSE,
     PEG_TOOL_ARG_NAME, PEG_TOOL_ARG_VALUE, PEG_TOOL_ARG_STRING_VALUE, PEG_TOOL_ARG_JSON_VALUE, PEG_PERMUTE,
     PEG_PREFIX, PEG_OPTSPACE, PEG_STD_JSON_TOOLS, PEG_STD_CONSTRUCTED_TOOLS, PEG_PY_STYLE_TOOLS,
+    PEG_THROUGH_LIT, PEG_UNTIL_P, PEG_TRIGGER_RULE_SR, PEG_TOKEN, PEG_TOKEN_SET,
     PEG_SET_ROOT,
     PEG_OP_COUNT,
+    // not a call: the builder's special tokens, first in a description when
+    // it was built with some -- u32 n, (str text, i32 id) for `ids`, then
+    // u32 n, (i32 id, str text, i32 attr) for `tokens`
+    PEG_TOKENS = 0xFD,
     PEG_BODY_END = 0xFE,  // not a call: closes a rule body, u32 slot of what it returned
 };
 
@@ -122,6 +132,9 @@ struct rec_parser {
 
     rec_parser(common_peg_parser_id id, uint32_t slot, rec_builder & b) : id_(id), slot(slot), b(&b) {}
 
+    // no parser: an until branch's absent rest
+    static rec_parser none() { return rec_parser(); }
+
     common_peg_parser_id id() const { return id_; }
     operator common_peg_parser_id() const { return id_; }
 
@@ -138,12 +151,45 @@ struct rec_parser {
     rec_parser operator|(const std::string & s) const { return lit_op(PEG_OP_OR_LIT, s); }
 
     rec_parser lit_op(uint8_t code, const std::string & s) const;
+
+  private:
+    rec_parser() : id_(COMMON_PEG_INVALID_PARSER_ID), slot(PEG_NO_SLOT), b(nullptr) {}
+};
+
+// common_peg_until_branch, recorded: what `through`'s braced branches build
+struct rec_until_branch {
+    rec_parser delimiter;
+    rec_parser rest = rec_parser::none();
 };
 
 struct rec_builder {
-    common_chat_peg_builder & real;
+    // set when the test made the builder itself, with special tokens
+    std::unique_ptr<common_chat_peg_builder> owned;
+    common_chat_peg_builder &                real;
 
     explicit rec_builder(common_chat_peg_builder & real) : real(real) {}
+
+    // `common_peg_parser_builder p(tokens)` in a test: a description of its
+    // own, opened with the table, closed by `build`
+    explicit rec_builder(const common_peg_tokens & tokens)
+        : owned(std::make_unique<common_chat_peg_builder>(tokens)), real(*owned) {
+        g_peg_rec.cases.emplace_back();
+        g_peg_rec.cur().kind = 0;
+        g_peg_rec.u8(PEG_TOKENS);
+        g_peg_rec.u32((uint32_t) tokens.ids.size());
+        for (const auto & [text, id] : tokens.ids) {
+            g_peg_rec.str(text);
+            g_peg_rec.i32(id);
+        }
+        g_peg_rec.u32((uint32_t) tokens.tokens.size());
+        for (const auto & [id, tok] : tokens.tokens) {
+            g_peg_rec.i32(id);
+            g_peg_rec.str(tok.text);
+            g_peg_rec.i32((int32_t) tok.attr);
+        }
+    }
+
+    common_peg_arena build();
 
     common_peg_parser h(const rec_parser & p) { return common_peg_parser(p.id_, real); }
     rec_parser wrap(const common_peg_parser & p, uint32_t slot) { return rec_parser(p.id(), slot, *this); }
@@ -218,7 +264,48 @@ struct rec_builder {
         g_peg_rec.strs(ds);
         return wrap(real.until_one_of(ds), w);
     }
+    rec_parser until(const rec_parser & d) { return unary(PEG_UNTIL_P, d, [&](const common_peg_parser & x) { return real.until(x); }); }
     rec_parser rest() { return nullary(PEG_REST, [&] { return real.rest(); }); }
+    rec_parser through(const rec_parser & content, const std::vector<rec_until_branch> & branches, bool optional = false) {
+        uint32_t w = g_peg_rec.op(PEG_THROUGH);
+        g_peg_rec.u32(content.slot);
+        g_peg_rec.u32((uint32_t) branches.size());
+        std::vector<common_peg_until_branch> real_branches;
+        for (const auto & br : branches) {
+            g_peg_rec.u32(br.delimiter.slot);
+            g_peg_rec.u32(br.rest.slot);
+            real_branches.push_back(common_peg_until_branch{ br.delimiter.id_, br.rest.id_ });
+        }
+        g_peg_rec.u8(optional);
+        return wrap(real.through(h(content), real_branches, optional), w);
+    }
+    rec_parser through(const rec_parser & content, std::initializer_list<rec_until_branch> branches, bool optional = false) {
+        return through(content, std::vector<rec_until_branch>(branches), optional);
+    }
+    rec_parser through(const rec_parser & content, const rec_parser & delimiter) {
+        uint32_t w = g_peg_rec.op(PEG_THROUGH_ONE);
+        g_peg_rec.u32(content.slot);
+        g_peg_rec.u32(delimiter.slot);
+        return wrap(real.through(h(content), h(delimiter)), w);
+    }
+    rec_parser through(const rec_parser & content, const std::string & delimiter) {
+        uint32_t w = g_peg_rec.op(PEG_THROUGH_LIT);
+        g_peg_rec.u32(content.slot);
+        g_peg_rec.str(delimiter);
+        return wrap(real.through(h(content), delimiter), w);
+    }
+    rec_parser token(const std::string & piece) {
+        uint32_t w = g_peg_rec.op(PEG_TOKEN);
+        g_peg_rec.str(piece);
+        return wrap(real.token(piece), w);
+    }
+    rec_parser token(const std::vector<std::string> & pieces, bool negate = false) {
+        uint32_t w = g_peg_rec.op(PEG_TOKEN_SET);
+        g_peg_rec.strs(pieces);
+        g_peg_rec.u8(negate);
+        return wrap(real.token(pieces, negate), w);
+    }
+    rec_parser token(std::initializer_list<std::string> pieces, bool negate = false) { return token(std::vector<std::string>(pieces), negate); }
     rec_parser repeat(const rec_parser & p, int min, int max) {
         uint32_t w = g_peg_rec.op(PEG_REPEAT);
         g_peg_rec.u32(p.slot);
@@ -291,6 +378,13 @@ struct rec_builder {
     rec_parser trigger_rule(const std::string & name, F && f) {
         return rule_fn(PEG_TRIGGER_RULE_FN, name, std::function<rec_parser()>(std::forward<F>(f)), true);
     }
+    rec_parser trigger_rule(const std::string & name, const rec_parser & start, const rec_parser & rest) {
+        uint32_t w = g_peg_rec.op(PEG_TRIGGER_RULE_SR);
+        g_peg_rec.str(name);
+        g_peg_rec.u32(start.slot);
+        g_peg_rec.u32(rest.slot);
+        return wrap(real.trigger_rule(name, h(start), h(rest)), w);
+    }
     rec_parser rule_fn(uint8_t code, const std::string & name, const std::function<rec_parser()> & f, bool trigger) {
         uint32_t w = g_peg_rec.op(code);
         g_peg_rec.str(name);
@@ -322,18 +416,6 @@ struct rec_builder {
         g_peg_rec.u32(p.slot);
         g_peg_rec.str(grammar);
         return wrap(real.gbnf(h(p), grammar), w);
-    }
-    rec_parser ac(const rec_parser & p, const std::vector<std::string> & ds) {
-        uint32_t w = g_peg_rec.op(PEG_AC);
-        g_peg_rec.u32(p.slot);
-        g_peg_rec.strs(ds);
-        return wrap(real.ac(h(p), ds), w);
-    }
-    rec_parser ac(const rec_parser & p, const std::string & d) {
-        uint32_t w = g_peg_rec.op(PEG_AC_ONE);
-        g_peg_rec.u32(p.slot);
-        g_peg_rec.str(d);
-        return wrap(real.ac(h(p), d), w);
     }
 
     // chat
@@ -381,7 +463,7 @@ struct rec_builder {
                                    bool parallel, bool force, const std::string & name_key = "", const std::string & args_key = "",
                                    bool array_wrapped = false, bool function_is_key = false, const std::string & call_id_key = "",
                                    const std::string & gen_call_id_key = "", const std::vector<std::string> & parameters_order = {},
-                                   bool accept_openai_wrapper = false) {
+                                   bool accept_openai_wrapper = false, const common_chat_tool_choice & tool_choice = {}) {
         uint32_t w = g_peg_rec.op(PEG_STD_JSON_TOOLS);
         g_peg_rec.str(section_start);
         g_peg_rec.str(section_end);
@@ -396,8 +478,11 @@ struct rec_builder {
         g_peg_rec.str(gen_call_id_key);
         g_peg_rec.strs(parameters_order);
         g_peg_rec.u8(accept_openai_wrapper);
+        g_peg_rec.u8((uint8_t) tool_choice.mode);
+        g_peg_rec.strs(tool_choice.allowed);
         return wrap(real.standard_json_tools(section_start, section_end, tools, parallel, force, name_key, args_key, array_wrapped,
-                                             function_is_key, call_id_key, gen_call_id_key, parameters_order, accept_openai_wrapper), w);
+                                             function_is_key, call_id_key, gen_call_id_key, parameters_order, accept_openai_wrapper,
+                                             tool_choice), w);
     }
     rec_parser standard_constructed_tools(const std::map<std::string, std::string> & markers, const common_json & tools, bool parallel, bool force) {
         uint32_t w = g_peg_rec.op(PEG_STD_CONSTRUCTED_TOOLS);
@@ -411,12 +496,13 @@ struct rec_builder {
         g_peg_rec.u8(force);
         return wrap(real.standard_constructed_tools(markers, tools, parallel, force), w);
     }
-    rec_parser python_style_tool_calls(const common_json & tools, bool parallel, bool allow_json_literals) {
+    rec_parser python_style_tool_calls(const common_json & tools, bool parallel, bool allow_json_literals, bool allow_undeclared = false) {
         uint32_t w = g_peg_rec.op(PEG_PY_STYLE_TOOLS);
         g_peg_rec.str(tools.dump());
         g_peg_rec.u8(parallel);
         g_peg_rec.u8(allow_json_literals);
-        return wrap(real.python_style_tool_calls(tools, parallel, allow_json_literals), w);
+        g_peg_rec.u8(allow_undeclared);
+        return wrap(real.python_style_tool_calls(tools, parallel, allow_json_literals, allow_undeclared), w);
     }
 
     void set_root(const rec_parser & p) {
@@ -489,6 +575,14 @@ inline rec_parser operator<<(const std::string & s, const rec_parser & p) { retu
 inline rec_parser operator|(const char * s, const rec_parser & p) { return rec_lit_left(PEG_OP_LIT_OR, s, p); }
 inline rec_parser operator|(const std::string & s, const rec_parser & p) { return rec_lit_left(PEG_OP_LIT_OR, s, p); }
 
+inline std::string rec_save(const common_peg_arena & a);
+
+inline common_peg_arena rec_builder::build() {
+    auto arena = real.build();
+    if (owned) g_peg_rec.cur().saved = rec_save(arena);
+    return arena;
+}
+
 inline std::string rec_save(const common_peg_arena & a) {
     try {
         return "S:" + harness_peg_save(a);
@@ -502,10 +596,29 @@ template <typename F> common_peg_arena rec_build(uint8_t kind, F && fn) {
     g_peg_rec.cur().kind = kind;
     common_chat_peg_builder real;
     rec_builder b(real);
-    b.set_root(fn(b));
-    auto arena = real.build();
-    g_peg_rec.cur().saved = rec_save(arena);
-    return arena;
+    // a test that expects the build to throw: the throw, as peg_ref.cpp's
+    // `err` writes it, is what the replay must give
+    try {
+        b.set_root(fn(b));
+        auto arena = real.build();
+        g_peg_rec.cur().saved = rec_save(arena);
+        return arena;
+    } catch (const std::invalid_argument & e) {
+        g_peg_rec.cur().saved = std::string("E:IA:") + e.what();
+        throw;
+    } catch (const common_json_error & e) {
+        g_peg_rec.cur().saved = std::string("E:JE:") + e.what();
+        throw;
+    } catch (const std::out_of_range & e) {
+        g_peg_rec.cur().saved = std::string("E:OR:") + e.what();
+        throw;
+    } catch (const std::runtime_error & e) {
+        g_peg_rec.cur().saved = std::string("E:RE:") + e.what();
+        throw;
+    } catch (const std::exception & e) {
+        g_peg_rec.cur().saved = std::string("E:EX:") + e.what();
+        throw;
+    }
 }
 
 template <typename F> common_peg_arena rec_build_peg_parser(F && fn) { return rec_build(0, std::forward<F>(fn)); }

@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.0.0, `b1b770d90`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
 //! the section beginning at line 1162. Each function names the C it replaces
 //! and the line it began at.
 //!
@@ -45,11 +45,35 @@ const stdlib = @import("stdlib");
 // -----------------------------------------------------------------------------
 // ggml_compute_forward_mul_mat
 
-/// Ports `ggml_compute_forward_mul_mat_one_chunk` (ggml-cpu.c:1174 @b1b770d90).
+/// Ports `ggml_deinterleave_f32` (ggml-cpu.c:1172 @171527522).
+///
+/// Spreads a two-row kernel's output into `dst`: `src` holds, per pair of
+/// rows, the first column's two results and, 16 floats on, the second
+/// column's. With one row it is a plain copy.
+inline fn deinterleaveF32(dst0: [*]f32, dst1: [*]f32, src: [*]const f32, n: i64, bs: usize, nrc: i64) void {
+    ggml.impl.assert(nrc >= 1 and nrc <= 2, "nrc >= 1 && nrc <= 2");
+
+    const nu: usize = @intCast(n);
+    if (nrc == 1) {
+        @memcpy(dst0[0..nu], src[0..nu]);
+        return;
+    }
+
+    for (0..nu) |i| {
+        dst0[i] = src[2 * i + 0];
+        dst1[i] = src[2 * i + 1];
+        dst0[bs + i] = src[2 * i + 0 + 16];
+        dst1[bs + i] = src[2 * i + 1 + 16];
+    }
+}
+
+/// Ports `ggml_compute_forward_mul_mat_one_chunk` (ggml-cpu.c:1196 @171527522).
 ///
 /// Computes the rectangle `[ir0_start, ir0_end) x [ir1_start, ir1_end)` of the
 /// result, tiling 16x16 so a tile of `dst` stays in cache across the inner
-/// loop.
+/// loop. A two-row kernel takes its rows from two streams half the range
+/// apart, row `ir0` and row `ir0 + nr0_split`, so each stream reads `src0`
+/// sequentially.
 ///
 /// Parameters:
 /// - `params`: the thread's slice of the work buffer.
@@ -104,10 +128,14 @@ fn oneChunk(
     // reduce false sharing that did not measurably help; kept as written.
     var tmp: [32]f32 = undefined;
 
+    const nr0_split = @divTrunc(ir0_end - ir0_start, num_rows_per_vec_dot); // rows per stream
+    const ir0_end_split = ir0_start + nr0_split;
+    const blck_0_split = @divTrunc(blck_0, num_rows_per_vec_dot);
+
     var iir1 = ir1_start;
     while (iir1 < ir1_end) : (iir1 += blck_1) {
         var iir0 = ir0_start;
-        while (iir0 < ir0_end) : (iir0 += blck_0) {
+        while (iir0 < ir0_end_split) : (iir0 += blck_0_split) {
             var ir1 = iir1;
             while (ir1 < iir1 + blck_1 and ir1 < ir1_end) : (ir1 += num_rows_per_vec_dot) {
                 const j13 = @divTrunc(ir1, l.ne12 * l.ne1);
@@ -138,34 +166,28 @@ fn oneChunk(
                 const wide = num_rows_per_vec_dot > 1;
 
                 var ir0 = iir0;
-                while (ir0 < iir0 + blck_0 and ir0 < ir0_end) : (ir0 += num_rows_per_vec_dot) {
+                while (ir0 < iir0 + blck_0_split and ir0 < ir0_end_split) : (ir0 += 1) {
                     vec_dot(
                         @intCast(l.ne00),
-                        &tmp[@intCast(ir0 - iir0)],
+                        &tmp[@intCast((ir0 - iir0) * num_rows_per_vec_dot)],
                         if (wide) 16 else 0,
                         src0_row + @as(usize, @intCast(ir0)) * l.nb01,
-                        if (wide) l.nb01 else 0,
+                        if (wide) l.nb01 * @as(usize, @intCast(nr0_split)) else 0,
                         src1_col,
                         if (wide) src1_col_stride else 0,
                         @intCast(num_rows_per_vec_dot),
                     );
                 }
 
-                const count: usize = @intCast(@min(iir0 + blck_0, ir0_end) - iir0);
-                var cn: i64 = 0;
-                while (cn < num_rows_per_vec_dot) : (cn += 1) {
-                    const at = @as(usize, @intCast(iir0)) + @as(usize, @intCast(cn)) * l.nb1 / l.nb0;
-                    @memcpy(
-                        dst_col[at .. at + count],
-                        tmp[@intCast(cn * 16)..][0..count],
-                    );
-                }
+                const n = @min(iir0 + blck_0_split, ir0_end_split) - iir0;
+                const dst0 = dst_col + @as(usize, @intCast(iir0));
+                deinterleaveF32(dst0, dst0 + @as(usize, @intCast(nr0_split)), &tmp, n, l.nb1 / l.nb0, num_rows_per_vec_dot);
             }
         }
     }
 }
 
-/// Ports `ggml_compute_forward_mul_mat` (ggml-cpu.c:1264 @b1b770d90).
+/// Ports `ggml_compute_forward_mul_mat` (ggml-cpu.c:1290 @171527522).
 ///
 /// Parameters:
 /// - `params`: this thread's index, count, and work buffer.
@@ -394,7 +416,7 @@ pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, 
 // -----------------------------------------------------------------------------
 // ggml_compute_forward_mul_mat_id
 
-/// Ports `struct mmid_row_mapping` (ggml-cpu.c:1490 @b1b770d90).
+/// Ports `struct mmid_row_mapping` (ggml-cpu.c:1516 @171527522).
 pub const RowMapping = extern struct {
     /// The selected expert's index within the row.
     i1: i32,
@@ -402,12 +424,12 @@ pub const RowMapping = extern struct {
     i2: i32,
 };
 
-/// Ports the `MMID_MATRIX_ROW` macro (ggml-cpu.c:1488 @b1b770d90).
+/// Ports the `MMID_MATRIX_ROW` macro (ggml-cpu.c:1514 @171527522).
 inline fn matrixRow(matrix_rows: [*]RowMapping, ids: *const ggml.impl.ggml_c.ggml_tensor, row_id: i64, idx1: i64) *RowMapping {
     return &matrix_rows[@intCast(row_id * ids.ne[0] * ids.ne[1] + idx1)];
 }
 
-/// Ports `incr_ptr_aligned` (ggml-cpu.c:1558 @b1b770d90).
+/// Ports `incr_ptr_aligned` (ggml-cpu.c:1584 @171527522).
 ///
 /// Carves a sub-allocation out of the work buffer and advances the cursor.
 /// Distinct from the identically named helper in `ggml.c`, which the graph
@@ -425,7 +447,7 @@ fn incrPtrAligned(p: *[*]u8, size: usize, alignment: usize) [*]u8 {
     return ptr;
 }
 
-/// Ports `ggml_compute_forward_mul_mat_id_one_chunk` (ggml-cpu.c:1495 @b1b770d90).
+/// Ports `ggml_compute_forward_mul_mat_id_one_chunk` (ggml-cpu.c:1521 @171527522).
 ///
 /// The mul_mat_id counterpart of `oneChunk`. It takes more arguments because
 /// the expert grouping is computed once by thread zero and shared, rather than
@@ -512,7 +534,7 @@ fn idOneChunk(
     }
 }
 
-/// Ports `ggml_compute_forward_mul_mat_id` (ggml-cpu.c:1566 @b1b770d90).
+/// Ports `ggml_compute_forward_mul_mat_id` (ggml-cpu.c:1592 @171527522).
 ///
 /// A mixture-of-experts product: `src[2]` names, per row of `src1`, which
 /// matrix in `src0`'s third dimension that row should be multiplied by.

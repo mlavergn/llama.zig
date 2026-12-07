@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/chat-auto-parser-generator.cpp` (llama.cpp
-//! v1.0.0, `b1b770d90`): `peg_generator`'s `generate_parser`,
+//! v1.1.0, `171527522`): `peg_generator`'s `generate_parser`,
 //! `autoparser`'s `build_parser` and the three analyzers' `build_parser`
 //! methods with their helpers. Each declaration names what it ports and the
 //! line it began at.
@@ -23,7 +23,7 @@ const json = @import("json");
 const peg = @import("peg");
 
 /// Ports `peg_generator`'s `generate_parser` (chat-auto-parser-generator.cpp:23
-/// @b1b770d90), the overload that analyses the template first.
+/// @171527522), the overload that analyses the template first.
 pub fn generateParser(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
     // Run differential analysis to extract template structure
     var ap: common_chat.autoparser.types.Autoparser = .{};
@@ -32,7 +32,7 @@ pub fn generateParser(a: std.mem.Allocator, tmpl: *const common_chat.template.Te
 }
 
 /// Ports `peg_generator`'s `generate_parser` (chat-auto-parser-generator.cpp:31
-/// @b1b770d90): the prompt, the generation prompt (rebuilt for a continued
+/// @171527522): the prompt, the generation prompt (rebuilt for a continued
 /// message), the parser, and -- for tools or a response format -- the
 /// grammar and its lazy trigger.
 pub fn generateParserAnalyzed(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams, ap: *const common_chat.autoparser.types.Autoparser) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -76,19 +76,36 @@ pub fn generateParserAnalyzed(a: std.mem.Allocator, tmpl: *const common_chat.tem
     const has_tools = ap.tools.format.mode != .NONE and inputs.tools.isArray() and !inputs.tools.empty();
     const trigger_marker = if (ap.tools.format.section_start.len != 0) ap.tools.format.section_start else ap.tools.format.per_call_start;
 
+    // bare JSON calls without a start marker (e.g. Llama 3.x): trigger the lazy grammar on the call's opening instead
+    var trigger_pattern: []const u8 = "";
+    {
+        const fmt = &ap.tools.format;
+        const top_level_name = (fmt.function_field.len == 0 or std.mem.eql(u8, fmt.function_field, "function")) and
+            std.mem.indexOfScalar(u8, fmt.name_field, '.') == null;
+        if (trigger_marker.len == 0 and fmt.mode == .JSON_NATIVE and !fmt.fun_name_is_key and
+            !fmt.tools_array_wrapped and top_level_name)
+        {
+            trigger_pattern = try std.mem.concat(a, u8, &.{ "\\{\\s*\"", try common_chat.util.regexEscape(a, fmt.name_field), "\"\\s*:" });
+        }
+    }
+
     const has_response_format = !inputs.json_schema.empty() and inputs.json_schema.isObject();
     const include_grammar = has_response_format or (has_tools and
-        ((inputs.tool_choice == .auto and trigger_marker.len != 0) or
-            inputs.tool_choice == .required));
+        ((inputs.tool_choice.mode == .auto and (trigger_marker.len != 0 or trigger_pattern.len != 0)) or
+            inputs.tool_choice.mode == .required));
 
     if (include_grammar) {
-        data.grammar_lazy = !has_response_format and inputs.tool_choice == .auto;
+        data.grammar_lazy = !has_response_format and inputs.tool_choice.mode == .auto;
         data.grammar = try common_chat.parsers.grammar(a, parser, data.grammar_lazy);
 
         // Set grammar triggers based on tool section markers (fall back to per-call markers)
         if (data.grammar_lazy) {
             data.grammar_triggers = .empty;
-            try data.addWordTrigger(a, trigger_marker);
+            if (trigger_marker.len != 0) {
+                try data.addWordTrigger(a, trigger_marker);
+            } else {
+                try data.addPatternTrigger(a, trigger_pattern);
+            }
             if (ap.tools.format.openai_wrapper_trigger) {
                 // model emits the OpenAI function wrapper, trigger on it
                 try data.addWordTrigger(a, "{\"type\": \"function\",");
@@ -99,8 +116,8 @@ pub fn generateParserAnalyzed(a: std.mem.Allocator, tmpl: *const common_chat.tem
     return data;
 }
 
-/// Ports `parser_build_context` (chat-auto-parser.h:226 @b1b770d90) and its
-/// constructor (chat-auto-parser-generator.cpp:18 @b1b770d90), which builds
+/// Ports `parser_build_context` (chat-auto-parser.h:227 @171527522) and its
+/// constructor (chat-auto-parser-generator.cpp:18 @171527522), which builds
 /// the `eps` the reasoning parser starts as.
 const Ctx = struct {
     p: *common_chat.chat_peg.ChatBuilder,
@@ -155,7 +172,7 @@ const Root = struct {
             x = try b.plus(x, try b.choice(&.{ fenced, bare }));
             parser = try b.plus(x, try b.end());
             pure_content = false;
-        } else if (has_tools and inputs.tool_choice != .none and ap.jinja_caps.supports_tool_calls) {
+        } else if (has_tools and inputs.tool_choice.mode != .none and ap.jinja_caps.supports_tool_calls) {
             parser = try toolsBuildParser(&ap.tools, &ctx);
             pure_content = false;
         } else {
@@ -167,8 +184,8 @@ const Root = struct {
     }
 };
 
-/// Ports `autoparser`'s `build_parser` (chat-auto-parser-generator.cpp:98
-/// @b1b770d90).
+/// Ports `autoparser`'s `build_parser` (chat-auto-parser-generator.cpp:112
+/// @171527522).
 ///
 /// Return: the arena, its `gpa` `a`; release with `deinit`.
 pub fn buildParser(a: std.mem.Allocator, ap: *const common_chat.autoparser.types.Autoparser, inputs: *const common_chat.template.GenerationParams, generation_prompt: []const u8) common_chat.exception.Error!peg.Arena {
@@ -179,8 +196,8 @@ pub fn buildParser(a: std.mem.Allocator, ap: *const common_chat.autoparser.types
     return common_chat.chat_peg.buildChatPegParser(a, &root, Root.build) catch |e| common_chat.util.fromPeg(e);
 }
 
-/// Ports `analyze_reasoning`'s `build_parser` (chat-auto-parser-generator.cpp:137
-/// @b1b770d90).
+/// Ports `analyze_reasoning`'s `build_parser` (chat-auto-parser-generator.cpp:151
+/// @171527522).
 fn reasoningBuildParser(r: *const common_chat.autoparser.types.AnalyzeReasoning, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
@@ -204,8 +221,8 @@ fn reasoningBuildParser(r: *const common_chat.autoparser.types.AnalyzeReasoning,
     return b.eps();
 }
 
-/// Ports `analyze_content`'s `build_parser` (chat-auto-parser-generator.cpp:158
-/// @b1b770d90).
+/// Ports `analyze_content`'s `build_parser` (chat-auto-parser-generator.cpp:172
+/// @171527522).
 fn contentBuildParser(c: *const common_chat.autoparser.types.AnalyzeContent, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
@@ -225,8 +242,8 @@ fn contentBuildParser(c: *const common_chat.autoparser.types.AnalyzeContent, ctx
     return b.plus(try b.plus(ctx.reasoning_parser, try p.content(try b.rest())), try b.end());
 }
 
-/// Ports `analyze_content`'s `build_optional_wrapped` (chat-auto-parser-generator.cpp:170
-/// @b1b770d90).
+/// Ports `analyze_content`'s `build_optional_wrapped` (chat-auto-parser-generator.cpp:184
+/// @171527522).
 fn contentBuildOptionalWrapped(c: *const common_chat.autoparser.types.AnalyzeContent, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
@@ -237,8 +254,8 @@ fn contentBuildOptionalWrapped(c: *const common_chat.autoparser.types.AnalyzeCon
     return b.eps();
 }
 
-/// Ports `analyze_tools`'s `build_parser` (chat-auto-parser-generator.cpp:179
-/// @b1b770d90).
+/// Ports `analyze_tools`'s `build_parser` (chat-auto-parser-generator.cpp:193
+/// @171527522).
 fn toolsBuildParser(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *Ctx) peg.Error!peg.ParserId {
     switch (t.format.mode) {
         .JSON_NATIVE => return buildToolParserJsonNative(t, ctx),
@@ -253,8 +270,8 @@ fn toolsBuildParser(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *C
     }
 }
 
-/// Ports `analyze_tools`'s `build_tool_parser_json_native` (chat-auto-parser-generator.cpp:195
-/// @b1b770d90).
+/// Ports `analyze_tools`'s `build_tool_parser_json_native` (chat-auto-parser-generator.cpp:209
+/// @171527522).
 fn buildToolParserJsonNative(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
@@ -281,14 +298,15 @@ fn buildToolParserJsonNative(t: *const common_chat.autoparser.types.AnalyzeTools
         .gen_call_id_key = format.gen_id_field,
         .parameters_order = format.parameter_order.items,
         .accept_openai_wrapper = format.openai_wrapper_trigger,
+        .tool_choice = inputs.tool_choice,
     };
 
     var tools_parser = try b.eps();
     if (format.section_start.len == 0 and format.per_call_start.len != 0) {
-        const single_tool_parser = try p.standardJsonTools(format.per_call_start, format.per_call_end, &inputs.tools, inputs.parallel_tool_calls, inputs.tool_choice == .required, opts);
+        const single_tool_parser = try p.standardJsonTools(format.per_call_start, format.per_call_end, &inputs.tools, inputs.parallel_tool_calls, inputs.tool_choice.mode == .required, opts);
         tools_parser = try b.triggerRule("tool-calls", try b.oneOrMore(try b.plus(single_tool_parser, try b.space())));
     } else {
-        tools_parser = try p.standardJsonTools(format.section_start, format.section_end, &inputs.tools, inputs.parallel_tool_calls, inputs.tool_choice == .required, opts);
+        tools_parser = try p.standardJsonTools(format.section_start, format.section_end, &inputs.tools, inputs.parallel_tool_calls, inputs.tool_choice.mode == .required, opts);
     }
 
     // Handle content wrappers if present
@@ -310,8 +328,8 @@ fn buildToolParserJsonNative(t: *const common_chat.autoparser.types.AnalyzeTools
     return b.plus(try b.plus(x, tools_parser), try b.end());
 }
 
-/// Ports `analyze_tools`'s `build_func_parser` (chat-auto-parser-generator.cpp:239
-/// @b1b770d90): a function's opening with its name, the call id and the
+/// Ports `analyze_tools`'s `build_func_parser` (chat-auto-parser-generator.cpp:253
+/// @171527522): a function's opening with its name, the call id and the
 /// arguments, then its closing, atomic where a partial match would
 /// mislead.
 fn buildFuncParser(t: *const common_chat.autoparser.types.AnalyzeTools, p: *common_chat.chat_peg.ChatBuilder, name: []const u8, call_id_section: peg.ParserId, have_call_id: bool, args: peg.ParserId, atomic_peek: ?peg.ParserId) peg.Error!peg.ParserId {
@@ -410,8 +428,9 @@ const TagJson = struct {
     }
 };
 
-/// Ports `analyze_tools`'s `build_tool_parser_tag_json` (chat-auto-parser-generator.cpp:287
-/// @b1b770d90): tagged calls with JSON arguments.
+/// Ports `analyze_tools`'s `build_tool_parser_tag_json` (chat-auto-parser-generator.cpp:301
+/// @171527522): tagged calls with JSON arguments, over the tools
+/// `tool_choice` allows.
 fn buildToolParserTagJson(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
@@ -419,10 +438,10 @@ fn buildToolParserTagJson(t: *const common_chat.autoparser.types.AnalyzeTools, c
     const format = &t.format;
 
     var state: TagJson = .{ .t = t, .ctx = ctx, .tool_choice = try b.choiceEmpty() };
-    common_chat.parsers.foreachFunction(&inputs.tools, &state, TagJson.tool) catch |e| return common_chat.util.toPeg(e);
+    common_chat.msg.foreachTool(&inputs.tools, inputs.tool_choice, &state, TagJson.tool) catch |e| return common_chat.util.toPeg(e);
     const tool_choice = state.tool_choice;
 
-    const require_calls = inputs.tool_choice == .required;
+    const require_calls = inputs.tool_choice.mode == .required;
 
     var tool_calls = try b.eps();
 
@@ -471,6 +490,8 @@ const TagTagged = struct {
     tool_index: usize = 0,
     required_parsers: std.ArrayList(peg.ParserId) = .empty,
     optional_parsers: std.ArrayList(peg.ParserId) = .empty,
+    /// A raw string value needs a suffix to end on, without one it is parsed as JSON
+    raw_strings: bool,
 
     fn tool(self: *TagTagged, tool_index: usize, tool_def: *json.Value) common_chat.exception.Error!void {
         self.build(tool_index, tool_def) catch |e| return common_chat.util.fromPeg(e);
@@ -491,8 +512,8 @@ const TagTagged = struct {
         head = try b.plusLit(head, args.name_suffix);
         const open = try p.toolArgOpen(head);
         const with_prefix = try b.plusLit(open, args.value_prefix);
-        const value = if (prm.schema.mayBeString() catch |e| return peg.errors.fromSchema(e))
-            try b.acOne(try b.plus(try p.toolArgStringValue(self.until_suffix), try p.toolArgClose(try b.literal(args.value_suffix))), args.value_suffix)
+        const value = if (self.raw_strings and (prm.schema.mayBeString() catch |e| return peg.errors.fromSchema(e)))
+            try b.throughOne(try p.toolArgStringValue(self.until_suffix), try p.toolArgClose(try b.literal(args.value_suffix)))
         else blk: {
             const schema_name = try std.fmt.allocPrint(a, "tool-{d}-arg-{d}-schema", .{ self.tool_index, param_index });
             const json_value = try p.toolArgJsonValue(try b.schemaDoc(try b.json(), schema_name, doc, prm.schema, false));
@@ -573,21 +594,24 @@ const TagTagged = struct {
     }
 };
 
-/// Ports `analyze_tools`'s `build_tool_parser_tag_tagged` (chat-auto-parser-generator.cpp:358
-/// @b1b770d90): tagged calls with tagged arguments.
+/// Ports `analyze_tools`'s `build_tool_parser_tag_tagged` (chat-auto-parser-generator.cpp:372
+/// @171527522): tagged calls with tagged arguments, over the tools
+/// `tool_choice` allows.
 fn buildToolParserTagTagged(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
     const inputs = ctx.inputs;
     const format = &t.format;
 
-    const until_suffix = try b.rule("until-suffix", try b.until(t.arguments.value_suffix), false);
+    // A raw string value needs a suffix to end on, without one it is parsed as JSON
+    const raw_strings = t.arguments.value_suffix.len != 0;
+    const until_suffix = if (raw_strings) try b.rule("until-suffix", try b.until(t.arguments.value_suffix), false) else try b.eps();
 
-    var state: TagTagged = .{ .t = t, .ctx = ctx, .until_suffix = until_suffix, .tool_choice = try b.choiceEmpty() };
-    common_chat.parsers.foreachFunction(&inputs.tools, &state, TagTagged.tool) catch |e| return common_chat.util.toPeg(e);
+    var state: TagTagged = .{ .t = t, .ctx = ctx, .until_suffix = until_suffix, .tool_choice = try b.choiceEmpty(), .raw_strings = raw_strings };
+    common_chat.msg.foreachTool(&inputs.tools, inputs.tool_choice, &state, TagTagged.tool) catch |e| return common_chat.util.toPeg(e);
     const tool_choice = state.tool_choice;
 
-    const require_tools = inputs.tool_choice == .required;
+    const require_tools = inputs.tool_choice.mode == .required;
 
     var tool_calls = try b.eps();
 

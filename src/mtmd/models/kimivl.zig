@@ -3,13 +3,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/kimivl.cpp` at v1.0.0 (`b1b770d90`).
+//! Ports `llama.cpp/tools/mtmd/models/kimivl.cpp` at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// The `add_pos` lambda of a 2D RoPE (kimivl.cpp:16 @b1b770d90):
+/// The `add_pos` lambda of a 2D RoPE (kimivl.cpp:16 @171527522):
 /// `build_rope_2d(ctx0, cur, pos_a, pos_b, freq_base, interleave_freq)`,
 /// `pos_a` on the first half of each head and `pos_b` on the second.
 pub const Rope2d = struct {
@@ -25,7 +25,7 @@ pub const Rope2d = struct {
     }
 };
 
-/// Ports `build` (kimivl.cpp:3 @b1b770d90), a member of `mtmd_graph_kimivl`.
+/// Ports `build` (kimivl.cpp:3 @171527522), a member of `mtmd_graph_kimivl`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

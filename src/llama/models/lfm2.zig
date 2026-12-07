@@ -12,7 +12,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/lfm2.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/lfm2.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_lfm2`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph<iswa>` with the lambdas inside it, and
 //! the decision model's `N_DECISION_TYPES`, `lfm2_is_media`, the graph
@@ -30,11 +30,11 @@ fn oom() noreturn {
     llama.impl.abort("models/lfm2.cpp", 0, "out of memory");
 }
 
-/// Ports `N_DECISION_TYPES` (models/lfm2.cpp:8 @b1b770d90): the question
+/// Ports `N_DECISION_TYPES` (models/lfm2.cpp:8 @171527522): the question
 /// types of a decision model -- choice, score, noul.
 const n_decision_types: u32 = 3;
 
-/// Ports `llama_model_lfm2`'s `load_arch_hparams` (models/lfm2.cpp:10 @b1b770d90).
+/// Ports `llama_model_lfm2`'s `load_arch_hparams` (models/lfm2.cpp:10 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -79,7 +79,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_lfm2`'s `load_arch_tensors` (models/lfm2.cpp:46
-/// @b1b770d90); LFM2-MoE's (models/lfm2moe.cpp:23 @b1b770d90) is the same
+/// @171527522); LFM2-MoE's (models/lfm2moe.cpp:23 @171527522) is the same
 /// body without the decision head, which it never reaches: LFM2-MoE reads
 /// no decision block count, so its `n_layer_decision` is 0.
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -187,7 +187,7 @@ pub fn loadTensors(self: *llama.model.Model, comptime file: [:0]const u8, compti
 }
 
 /// Ports `llama_model_lfm2`'s `get_rope_params` (models/lfm2.cpp:137
-/// @b1b770d90): the SWA layers use the global base and scale.
+/// @171527522): the SWA layers use the global base and scale.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -205,7 +205,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
 }
 
 /// Ports `llama_model_lfm2`'s `build_arch_graph` (models/lfm2.cpp:147
-/// @b1b770d90); LFM2-MoE's (models/lfm2moe.cpp:78 @b1b770d90) is the same
+/// @171527522); LFM2-MoE's (models/lfm2moe.cpp:78 @171527522) is the same
 /// without the decision graph, which its `n_layer_decision` of 0 never
 /// takes.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
@@ -222,7 +222,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// The constructor's `build_attn_block` lambda (models/lfm2.cpp:165
-/// @b1b770d90): Q/K norms, RoPE and attention.
+/// @171527522): Q/K norms, RoPE and attention.
 fn buildAttnBlock(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, inp_attn: anytype, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const hp = b.hparams;
     const layer = &model.layers[@intCast(il)];
@@ -253,7 +253,7 @@ fn buildAttnBlock(model: *const llama.model.Model, b: *const llama.graph.Builder
 }
 
 /// Ports the constructor of `llama_model_lfm2`'s `graph<iswa>`
-/// (models/lfm2.cpp:159 @b1b770d90).
+/// (models/lfm2.cpp:159 @171527522).
 fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -322,13 +322,13 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
 // -----------------------------------------------------------------------------
 // The decision model
 
-/// Ports `lfm2_is_media` (models/lfm2.cpp:259 @b1b770d90): a media entry
+/// Ports `lfm2_is_media` (models/lfm2.cpp:259 @171527522): a media entry
 /// (an image or audio prefix) is an embedding, a text entry a token.
 fn isMedia(ubatch: *const llama.batch.Ubatch, i: usize) bool {
     return if (ubatch.isMixed()) ubatch.type[i] != 0 else ubatch.token == null;
 }
 
-/// Ports `llm_graph_input_attn_media` (models/lfm2.cpp:265 @b1b770d90):
+/// Ports `llm_graph_input_attn_media` (models/lfm2.cpp:265 @171527522):
 /// non-causal within a sequence, the media never reading the text, so that
 /// it is a function of the media alone; in the head, the text and the
 /// media each read only their own kind. The C++ derives from
@@ -355,7 +355,7 @@ const InpAttnMedia = struct {
     }
 
     /// Ports `llm_graph_input_attn_media`'s `set_input` (models/lfm2.cpp:270
-    /// @b1b770d90).
+    /// @171527522).
     pub fn setInput(self: *InpAttnMedia, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const n_tokens: usize = ubatch.n_tokens;
@@ -374,7 +374,7 @@ const InpAttnMedia = struct {
     }
 };
 
-/// Ports `llm_graph_input_conv_mask` (models/lfm2.cpp:305 @b1b770d90): 1
+/// Ports `llm_graph_input_conv_mask` (models/lfm2.cpp:305 @171527522): 1
 /// where the previous (next) token is the left (right) neighbour in the
 /// same sequence; the last media entry does not read the text on its
 /// right.
@@ -385,7 +385,7 @@ const InpConvMask = struct {
     right: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llm_graph_input_conv_mask`'s `set_input` (models/lfm2.cpp:307
-    /// @b1b770d90).
+    /// @171527522).
     pub fn setInput(self: *InpConvMask, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const n_tokens: usize = ubatch.n_tokens;
@@ -408,11 +408,11 @@ const InpConvMask = struct {
 };
 
 /// Ports the constructor of `llama_model_lfm2`'s `graph_decision`
-/// (models/lfm2.cpp:325 @b1b770d90): the non-causal trunk without a
+/// (models/lfm2.cpp:325 @171527522): the non-causal trunk without a
 /// memory, then the decision head. The trunk's short convolution is a
 /// centred three-tap one over the batch, a tap outside the sequence
 /// reading 0. `llama_model_lfm2` declares it as `graph_decision`
-/// (src/models/models.h:2363 @b1b770d90).
+/// (src/models/models.h:2738 @171527522).
 fn buildGraphDecision(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -519,7 +519,7 @@ fn buildGraphDecision(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports `llama_model_lfm2::graph_decision`'s `build_decision_head`
-/// (models/lfm2.cpp:427 @b1b770d90): ModernBERT's
+/// (models/lfm2.cpp:427 @171527522): ModernBERT's
 /// (`modern_bert.zig`'s `buildDecisionHead`) with the head counts of the
 /// head layers. The question type is not a graph input, so the head is
 /// evaluated once per type: `[n_decision_types, n_outputs]`.

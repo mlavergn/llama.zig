@@ -321,6 +321,27 @@ x86-node-diff:
 
 x86-gates: x86-quants-diff x86-repack-diff x86-ops-diff x86-node-diff
 
+# The same ops and node gates, and the host diffs, on the Windows arm64
+# laptop (LAPTOP-7VRPJ0S9, Snapdragon X): built for aarch64-windows-gnu at
+# Zig's `generic` (a default Windows-on-Arm build) and at the laptop's own
+# `oryon_1`. The x86 kernel gates (quants, repack) have no arm64 form here:
+# the NEON kernels are gated on the Mac and the GB10. ARM_WIN_MODEL names the
+# model on the laptop, relative to the agent's home: where `linksvc push --file`
+# saves it.
+ARM_WIN_CPUS  ?= generic oryon_1
+ARM_WIN       = WIN_TARGET=aarch64-windows-gnu X86_AGENT=LAPTOP-7VRPJ0S9
+ARM_WIN_MODEL ?= .config\link\files\Qwen3.5-2B-Q4_K_M.gguf
+
+arm-win-gates:
+	for cpu in $(ARM_WIN_CPUS); do $(ARM_WIN) X86_CPU=$$cpu ./testing/scripts/x86-ops-diff || exit 1; \
+	    $(ARM_WIN) X86_CPU=$$cpu X86_MODEL='$(ARM_WIN_MODEL)' ./testing/scripts/x86-node-diff || exit 1; done
+
+arm-win-host-diffs:
+	WIN_X86=1 $(ARM_WIN) X86_CPU=generic ./testing/scripts/host-arms-diff
+	WIN_X86=1 $(ARM_WIN) X86_CPU=generic ./testing/scripts/libcxx-diff
+	WIN_X86=1 $(ARM_WIN) X86_CPU=generic ./testing/scripts/regex-diff
+	WIN_X86=1 $(ARM_WIN) X86_CPU=generic ./testing/scripts/unicode-diff
+
 # The Windows pickup's host gates, on the laptop:
 # host-arms-diff (priority, power throttling, affinity, the clock seed),
 # libcxx-diff, regex-diff and unicode-diff, each cross-built by its own

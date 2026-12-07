@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/rwkv6.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/rwkv6.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_rwkv6`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`. The shared blocks are in
 //! `rwkv6_base.zig`.
@@ -12,7 +12,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_rwkv6`'s `load_arch_hparams` (models/rwkv6.cpp:3 @b1b770d90).
+/// Ports `llama_model_rwkv6`'s `load_arch_hparams` (models/rwkv6.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -43,7 +43,7 @@ pub fn typeOf(n_layer: u32, n_embd: u32) @FieldType(llama.model.Model, "type") {
     };
 }
 
-/// Ports `llama_model_rwkv6`'s `load_arch_tensors` (models/rwkv6.cpp:26 @b1b770d90).
+/// Ports `llama_model_rwkv6`'s `load_arch_tensors` (models/rwkv6.cpp:26 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -110,12 +110,12 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_rwkv6`'s `build_arch_graph` (models/rwkv6.cpp:90 @b1b770d90).
+/// Ports `llama_model_rwkv6`'s `build_arch_graph` (models/rwkv6.cpp:90 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports the constructor of `llama_model_rwkv6`'s `graph` (models/rwkv6.cpp:94 @b1b770d90).
+/// Ports the constructor of `llama_model_rwkv6`'s `graph` (models/rwkv6.cpp:94 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

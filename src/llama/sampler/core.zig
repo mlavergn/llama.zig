@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.0.0, `b1b770d90`).
+//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.1.0, `171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //! This file and its siblings export the same C symbols with the same
 //! signatures, so `llama-context.cpp` and `llama-graph.cpp`, which stay C++
@@ -96,7 +96,7 @@ pub fn cvtzs(x: f32) i32 {
 // -----------------------------------------------------------------------------
 // ring_buffer
 
-/// Ports `ring_buffer` (llama-sampler.cpp:26 @b1b770d90).
+/// Ports `ring_buffer` (llama-sampler.cpp:26 @171527522).
 ///
 /// A fixed-capacity FIFO. The C++ throws `std::runtime_error` from an empty
 /// `front`/`back`/`pop_front` and from a push into zero capacity; nothing
@@ -111,7 +111,7 @@ pub fn RingBuffer(comptime T: type) type {
         pos: usize = 0,
         data: []T = &.{},
 
-        /// Ports the constructor of `ring_buffer` (llama-sampler.cpp:27 @b1b770d90).
+        /// Ports the constructor of `ring_buffer` (llama-sampler.cpp:27 @171527522).
         ///
         /// Parameters:
         /// - `cap`: the capacity.
@@ -150,7 +150,7 @@ pub fn RingBuffer(comptime T: type) type {
             self.pos = other.pos;
         }
 
-        /// Ports `ring_buffer`'s `front` (llama-sampler.cpp:29 @b1b770d90).
+        /// Ports `ring_buffer`'s `front` (llama-sampler.cpp:29 @171527522).
         ///
         /// Return: the oldest element.
         pub fn front(self: *const Self) T {
@@ -158,7 +158,7 @@ pub fn RingBuffer(comptime T: type) type {
             return self.data[self.first];
         }
 
-        /// Ports `ring_buffer`'s `push_back` (llama-sampler.cpp:57 @b1b770d90).
+        /// Ports `ring_buffer`'s `push_back` (llama-sampler.cpp:57 @171527522).
         ///
         /// Parameters:
         /// - `value`: the element; the oldest is overwritten when full.
@@ -175,7 +175,7 @@ pub fn RingBuffer(comptime T: type) type {
             self.pos = (self.pos + 1) % self.capacity;
         }
 
-        /// Ports `ring_buffer`'s `rat` (llama-sampler.cpp:96 @b1b770d90): the
+        /// Ports `ring_buffer`'s `rat` (llama-sampler.cpp:96 @171527522): the
         /// `i`-th element counting back from the newest.
         ///
         /// Parameters:
@@ -187,7 +187,7 @@ pub fn RingBuffer(comptime T: type) type {
             return self.data[(self.first + self.sz - i - 1) % self.capacity];
         }
 
-        /// Ports `ring_buffer`'s `clear` (llama-sampler.cpp:112 @b1b770d90).
+        /// Ports `ring_buffer`'s `clear` (llama-sampler.cpp:112 @171527522).
         ///
         /// Return: nothing.
         pub fn clear(self: *Self) void {
@@ -196,7 +196,7 @@ pub fn RingBuffer(comptime T: type) type {
             self.pos = 0;
         }
 
-        /// Ports `ring_buffer`'s `size` (llama-sampler.cpp:123 @b1b770d90).
+        /// Ports `ring_buffer`'s `size` (llama-sampler.cpp:123 @171527522).
         ///
         /// Return: the number of elements.
         pub fn size(self: *const Self) usize {
@@ -212,7 +212,7 @@ fn greaterLogit(_: void, a: llama.impl.llama_c.llama_token_data, b: llama.impl.l
     return a.logit > b.logit;
 }
 
-/// Ports `llama_token_data_array_partial_sort` (llama-sampler.cpp:136 @b1b770d90).
+/// Ports `llama_token_data_array_partial_sort` (llama-sampler.cpp:136 @171527522).
 ///
 /// Buckets the logits over [-10, 10] into 128 bins, keeps the top bins until
 /// they hold at least `npartial` candidates, sorts every full bin and
@@ -293,7 +293,7 @@ pub fn partialSortInto(cur: *const llama.impl.llama_c.llama_token_data_array, np
     stdlib.libcxx.partialSort(llama.impl.llama_c.llama_token_data, out[ptr .. ptr + last], @intCast(npartial - ndone), {}, greaterLogit);
 }
 
-/// Ports `llama_token_data_array_partial_sort_inplace` (llama-sampler.cpp:194 @b1b770d90).
+/// Ports `llama_token_data_array_partial_sort_inplace` (llama-sampler.cpp:194 @171527522).
 ///
 /// Reduces `cur_p` to its top `npartial` candidates, sorted.
 ///
@@ -332,7 +332,7 @@ const ProbWeights = struct {
     }
 };
 
-/// Ports `llama_sample_dist` (llama-sampler.cpp:218 @b1b770d90).
+/// Ports `llama_sample_dist` (llama-sampler.cpp:218 @171527522).
 ///
 /// A fresh `std::discrete_distribution<int>` over the candidates' `p`, drawn
 /// once. libc++'s algorithm is reproduced in `libcxx.discreteDraw`.
@@ -348,7 +348,7 @@ pub fn sampleDist(cur_p: *const llama.impl.llama_c.llama_token_data_array, rng: 
     return @intCast(idx);
 }
 
-/// Ports `llama_sampler_temp_impl` (llama-sampler.cpp:266 @b1b770d90).
+/// Ports `llama_sampler_temp_impl` (llama-sampler.cpp:266 @171527522).
 ///
 /// Scales the logits by `1/temp`, or at `temp <= 0` keeps only the first
 /// maximum and sets every other logit to -inf.
@@ -380,7 +380,7 @@ pub fn tempImpl(cur_p: *llama.impl.llama_c.llama_token_data_array, temp: f32) vo
     for (items(cur_p)) |*d| d.logit /= temp;
 }
 
-/// Ports `llama_sampler_softmax_impl` (llama-sampler.cpp:294 @b1b770d90).
+/// Ports `llama_sampler_softmax_impl` (llama-sampler.cpp:294 @171527522).
 ///
 /// Parameters:
 /// - `cur_p`: the candidates; at least one.
@@ -409,7 +409,7 @@ pub fn softmaxImpl(cur_p: *llama.impl.llama_c.llama_token_data_array, do_sort: b
     for (items(cur_p)) |*d| d.p /= cum_sum;
 }
 
-/// Ports `llama_sampler_top_k_impl` (llama-sampler.cpp:322 @b1b770d90).
+/// Ports `llama_sampler_top_k_impl` (llama-sampler.cpp:322 @171527522).
 ///
 /// Parameters:
 /// - `cur_p`: the candidates.
@@ -429,7 +429,7 @@ pub fn topKImpl(cur_p: *llama.impl.llama_c.llama_token_data_array, k_in: i32) vo
     cur_p.size = @intCast(k);
 }
 
-/// Ports `get_rng_seed` (llama-sampler.cpp:341 @b1b770d90).
+/// Ports `get_rng_seed` (llama-sampler.cpp:341 @171527522).
 ///
 /// `LLAMA_DEFAULT_SEED` asks for a random seed. The C++ asks
 /// `std::random_device().entropy()` once, in a function-local `static`; zero
@@ -502,7 +502,7 @@ fn systemClockCount() i64 {
 // -----------------------------------------------------------------------------
 // The llama_sampler API
 
-/// Ports `llama_sampler_init` (llama-sampler.cpp:356 @b1b770d90).
+/// Ports `llama_sampler_init` (llama-sampler.cpp:356 @171527522).
 ///
 /// Parameters:
 /// - `iface`: the vtable; borrowed, must outlive the sampler.
@@ -513,7 +513,7 @@ pub fn llama_sampler_init(iface: [*c]llama.impl.llama_c.struct_llama_sampler_i, 
     return create(llama.impl.llama_c.struct_llama_sampler, .{ .iface = iface, .ctx = ctx });
 }
 
-/// Ports `llama_sampler_name` (llama-sampler.cpp:365 @b1b770d90).
+/// Ports `llama_sampler_name` (llama-sampler.cpp:365 @171527522).
 ///
 /// Return: the sampler's name, borrowed from the sampler.
 pub fn llama_sampler_name(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
@@ -523,7 +523,7 @@ pub fn llama_sampler_name(smpl: [*c]const llama.impl.llama_c.struct_llama_sample
     return smpl.*.iface.*.name.?(smpl);
 }
 
-/// Ports `llama_sampler_accept` (llama-sampler.cpp:373 @b1b770d90).
+/// Ports `llama_sampler_accept` (llama-sampler.cpp:373 @171527522).
 ///
 /// Return: nothing.
 pub fn llama_sampler_accept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
@@ -532,7 +532,7 @@ pub fn llama_sampler_accept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, t
     if (smpl.*.iface.*.accept) |f| f(smpl, token);
 }
 
-/// Ports `llama_sampler_apply` (llama-sampler.cpp:383 @b1b770d90).
+/// Ports `llama_sampler_apply` (llama-sampler.cpp:383 @171527522).
 ///
 /// Return: nothing.
 pub fn llama_sampler_apply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
@@ -542,7 +542,7 @@ pub fn llama_sampler_apply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cu
     smpl.*.iface.*.apply.?(smpl, cur_p);
 }
 
-/// Ports `llama_sampler_reset` (llama-sampler.cpp:392 @b1b770d90).
+/// Ports `llama_sampler_reset` (llama-sampler.cpp:392 @171527522).
 ///
 /// Return: nothing.
 pub fn llama_sampler_reset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
@@ -551,7 +551,7 @@ pub fn llama_sampler_reset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) ca
     if (smpl.*.iface.*.reset) |f| f(smpl);
 }
 
-/// Ports `llama_sampler_clone` (llama-sampler.cpp:402 @b1b770d90).
+/// Ports `llama_sampler_clone` (llama-sampler.cpp:402 @171527522).
 ///
 /// Return: a new sampler with the same state, or null for a null input.
 pub fn llama_sampler_clone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
@@ -566,7 +566,7 @@ pub fn llama_sampler_clone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampl
     llama.impl.abort(src, 418, "the sampler does not support cloning");
 }
 
-/// Ports `llama_sampler_free` (llama-sampler.cpp:421 @b1b770d90).
+/// Ports `llama_sampler_free` (llama-sampler.cpp:421 @171527522).
 ///
 /// Return: nothing.
 pub fn llama_sampler_free(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
@@ -580,7 +580,7 @@ pub fn llama_sampler_free(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) cal
 // -----------------------------------------------------------------------------
 // The empty sampler
 
-/// Ports `llama_sampler_empty` (llama-sampler.cpp:435 @b1b770d90).
+/// Ports `llama_sampler_empty` (llama-sampler.cpp:435 @171527522).
 ///
 /// The placeholder each `init_*` returns for its disabled configuration --
 /// `top_k(0)`, `top_p(1.0)` and so on -- named `?top-k` and the like. It does
@@ -589,39 +589,39 @@ const Empty = struct {
     name: [*c]const u8,
 };
 
-/// Ports `llama_sampler_empty_name` (llama-sampler.cpp:441 @b1b770d90).
+/// Ports `llama_sampler_empty_name` (llama-sampler.cpp:441 @171527522).
 fn emptyName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     return ctxOf(Empty, smpl).name;
 }
 
-/// Ports `llama_sampler_empty_accept` (llama-sampler.cpp:446 @b1b770d90).
+/// Ports `llama_sampler_empty_accept` (llama-sampler.cpp:446 @171527522).
 fn emptyAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
     _ = smpl;
     _ = token;
 }
 
-/// Ports `llama_sampler_empty_apply` (llama-sampler.cpp:451 @b1b770d90).
+/// Ports `llama_sampler_empty_apply` (llama-sampler.cpp:451 @171527522).
 fn emptyApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
     _ = smpl;
     _ = cur_p;
 }
 
-/// Ports `llama_sampler_empty_reset` (llama-sampler.cpp:456 @b1b770d90).
+/// Ports `llama_sampler_empty_reset` (llama-sampler.cpp:456 @171527522).
 fn emptyReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     _ = smpl;
 }
 
-/// Ports `llama_sampler_empty_clone` (llama-sampler.cpp:460 @b1b770d90).
+/// Ports `llama_sampler_empty_clone` (llama-sampler.cpp:460 @171527522).
 fn emptyClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     return initEmpty(ctxOf(Empty, smpl).name);
 }
 
-/// Ports `llama_sampler_empty_free` (llama-sampler.cpp:465 @b1b770d90).
+/// Ports `llama_sampler_empty_free` (llama-sampler.cpp:465 @171527522).
 fn emptyFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     destroy(Empty, ctxOf(Empty, smpl));
 }
 
-/// Ports `llama_sampler_empty_backend_init` (llama-sampler.cpp:469 @b1b770d90).
+/// Ports `llama_sampler_empty_backend_init` (llama-sampler.cpp:469 @171527522).
 fn emptyBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
     _ = smpl;
     _ = buft;
@@ -629,7 +629,7 @@ fn emptyBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: lla
     return true;
 }
 
-/// Ports `llama_sampler_empty_backend_accept` (llama-sampler.cpp:480 @b1b770d90).
+/// Ports `llama_sampler_empty_backend_accept` (llama-sampler.cpp:480 @171527522).
 fn emptyBackendAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, selected: [*c]llama.impl.llama_c.struct_ggml_tensor) callconv(.c) void {
     _ = smpl;
     _ = ctx;
@@ -637,7 +637,7 @@ fn emptyBackendAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*
     _ = selected;
 }
 
-/// Ports `llama_sampler_empty_backend_apply` (llama-sampler.cpp:491 @b1b770d90).
+/// Ports `llama_sampler_empty_backend_apply` (llama-sampler.cpp:491 @171527522).
 fn emptyBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data) callconv(.c) void {
     _ = smpl;
     _ = ctx;
@@ -645,12 +645,12 @@ fn emptyBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*l
     _ = data;
 }
 
-/// Ports `llama_sampler_empty_backend_set_input` (llama-sampler.cpp:502 @b1b770d90).
+/// Ports `llama_sampler_empty_backend_set_input` (llama-sampler.cpp:502 @171527522).
 fn emptyBackendSetInput(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     _ = smpl;
 }
 
-/// Ports `llama_sampler_empty_i` (llama-sampler.cpp:506 @b1b770d90).
+/// Ports `llama_sampler_empty_i` (llama-sampler.cpp:506 @171527522).
 var empty_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = emptyName,
     .accept = emptyAccept,
@@ -666,7 +666,7 @@ var empty_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .copy_state = null,
 };
 
-/// Ports `llama_sampler_init_empty` (llama-sampler.cpp:521 @b1b770d90).
+/// Ports `llama_sampler_init_empty` (llama-sampler.cpp:521 @171527522).
 ///
 /// Parameters:
 /// - `name`: the placeholder's name; borrowed, usually a literal.
@@ -679,7 +679,7 @@ pub fn initEmpty(name: [*c]const u8) [*c]llama.impl.llama_c.struct_llama_sampler
 // -----------------------------------------------------------------------------
 // The backend-sampling base
 
-/// Ports `llama_sampler_backend` (llama-sampler.cpp:535 @b1b770d90).
+/// Ports `llama_sampler_backend` (llama-sampler.cpp:535 @171527522).
 ///
 /// Embedded first in every sampler that has a backend form. Before
 /// `backend_init` its name is the bare name; after, `+name` when the device
@@ -690,7 +690,7 @@ pub const Backend = struct {
     is_init: bool = false,
     support: bool = false,
 
-    /// Ports the constructor of `llama_sampler_backend` (llama-sampler.cpp:536 @b1b770d90).
+    /// Ports the constructor of `llama_sampler_backend` (llama-sampler.cpp:536 @171527522).
     ///
     /// Parameters:
     /// - `name`: the sampler's name; a literal.
@@ -700,7 +700,7 @@ pub const Backend = struct {
         return .{ .name = name };
     }
 
-    /// Ports `llama_sampler_backend`'s `get_name` (llama-sampler.cpp:538 @b1b770d90).
+    /// Ports `llama_sampler_backend`'s `get_name` (llama-sampler.cpp:538 @171527522).
     ///
     /// Return: the name, borrowed until the next call.
     pub fn getName(self: *Backend) [*c]const u8 {
@@ -712,7 +712,7 @@ pub const Backend = struct {
         return &self.name_ext;
     }
 
-    /// Ports `llama_sampler_backend`'s `init` (llama-sampler.cpp:552 @b1b770d90).
+    /// Ports `llama_sampler_backend`'s `init` (llama-sampler.cpp:552 @171527522).
     ///
     /// Parameters:
     /// - `support`: whether the device runs every op the sampler needs.
@@ -738,7 +738,7 @@ pub const Probe = struct {
     }
 };
 
-/// Ports `llama_sampler_backend_probe_graph` (llama-sampler.cpp:584 @b1b770d90).
+/// Ports `llama_sampler_backend_probe_graph` (llama-sampler.cpp:584 @171527522).
 ///
 /// Builds the sampler's backend graph over a dummy logits tensor, without
 /// allocating, so the ops can be checked against a device and counted.
@@ -780,7 +780,7 @@ pub fn probeGraph(sampler: [*c]llama.impl.llama_c.struct_llama_sampler, n_candid
     return .{ .ctx = ctx, .gf = gf };
 }
 
-/// Ports `llama_sampler_backend_probe_n_nodes` (llama-sampler.cpp:628 @b1b770d90).
+/// Ports `llama_sampler_backend_probe_n_nodes` (llama-sampler.cpp:628 @171527522).
 ///
 /// Parameters:
 /// - `probe`: a built probe graph.
@@ -795,7 +795,7 @@ pub fn probeNNodes(probe: Probe) u32 {
     return stdlib.libcxx.max(u32, @intCast(llama.impl.llama_c.ggml_graph_n_nodes(probe.gf)), n_tensors);
 }
 
-/// Ports `llama_sampler_backend_support` (llama-sampler.cpp:639 @b1b770d90).
+/// Ports `llama_sampler_backend_support` (llama-sampler.cpp:639 @171527522).
 ///
 /// Parameters:
 /// - `smpl`: the sampler.

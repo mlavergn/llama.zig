@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/t5.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/t5.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_t5`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and both specialisations of its `graph<is_enc>`.
 //! `llama_model_t5encoder` (`t5encoder.zig`) reuses the encoder graph.
@@ -14,7 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_t5`'s `load_arch_hparams` (models/t5.cpp:3 @b1b770d90).
+/// Ports `llama_model_t5`'s `load_arch_hparams` (models/t5.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -50,7 +50,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_t5`'s `load_arch_tensors` (models/t5.cpp:38 @b1b770d90).
+/// Ports `llama_model_t5`'s `load_arch_tensors` (models/t5.cpp:38 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -120,7 +120,7 @@ fn resizeLayers(self: *llama.model.Model, n: usize) void {
 }
 
 /// The encoder layers of `llama_model_t5`'s `load_arch_tensors`
-/// (models/t5.cpp:38 @b1b770d90), which `llama_model_t5encoder`'s repeats
+/// (models/t5.cpp:38 @171527522), which `llama_model_t5encoder`'s repeats
 /// unchanged.
 pub fn loadEncoderLayers(self: *llama.model.Model, l: llama.model.Model.Locals, n_rel_attn_bkts: i64, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const nr = llama.loader.tensor_not_required;
@@ -145,7 +145,7 @@ pub fn loadEncoderLayers(self: *llama.model.Model, l: llama.model.Model.Locals, 
 }
 
 /// Ports `llama_model_t5`'s `build_arch_graph` (models/t5.cpp:358
-/// @b1b770d90): the encoder graph for an encode, the decoder graph
+/// @171527522): the encoder graph for an encode, the decoder graph
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     switch (params.gtype) {
@@ -156,7 +156,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_t5`'s `graph` specialised for the
-/// decoder (models/t5.cpp:110 @b1b770d90).
+/// decoder (models/t5.cpp:110 @171527522).
 fn buildDecoder(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -266,7 +266,7 @@ fn buildDecoder(model: *const llama.model.Model, b: *const llama.graph.Builder) 
 }
 
 /// Ports the constructor of `llama_model_t5`'s `graph` specialised for the
-/// encoder (models/t5.cpp:263 @b1b770d90), which `llama_model_t5encoder`
+/// encoder (models/t5.cpp:263 @171527522), which `llama_model_t5encoder`
 /// also builds.
 pub fn buildEncoder(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;

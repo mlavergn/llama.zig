@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/sumrows.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/sumrows.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/sumrows.cuh` at v1.1.0 (`171527522`). The
 //! kernels, `reduce_rows_f32<false>` and `reduce_rows_f32_strided<false>`
 //! from `reduce_rows.cuh`, stay CUDA.
 //!
@@ -14,7 +14,7 @@ const ggml = @import("../module.zig");
 const kernel = ggml.cuda.kernels.get("sumrows", "reduce_rows_f32<(bool)0>");
 const kernel_strided = ggml.cuda.kernels.get("sumrows", "reduce_rows_f32_strided<(bool)0>");
 
-/// Ports `sum_rows_f32_cuda` (sumrows.cu:4 @b1b770d90).
+/// Ports `sum_rows_f32_cuda` (sumrows.cu:4 @171527522).
 pub fn sumRowsF32Cuda(x: ?*const anyopaque, dst: ?*anyopaque, ncols: c_int, nrows: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const id = ggml.cuda.common.getDevice();
     const nsm = ggml.cuda.common.info().devices[@intCast(id)].nsm;
@@ -28,7 +28,7 @@ pub fn sumRowsF32Cuda(x: ?*const anyopaque, dst: ?*anyopaque, ncols: c_int, nrow
     }
 }
 
-/// Ports `ggml_cuda_op_sum_rows` (sumrows.cu:19 @b1b770d90). A source with
+/// Ports `ggml_cuda_op_sum_rows` (sumrows.cu:19 @171527522). A source with
 /// contiguous rows but gaps between them takes the strided kernel, which
 /// reads each row through `nb[1..3]`.
 pub fn opSumRows(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {

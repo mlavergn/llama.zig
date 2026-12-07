@@ -8,12 +8,13 @@
 //! - `llama.cpp/src/llama-model.cpp` -- the switches of `llm_type_name`
 //!   and `llama_model_rope_type`
 //!
-//! Both at v1.0.0 (`b1b770d90`). **Do not edit**: regenerate after moving the
+//! Both at v1.1.0 (`171527522`). **Do not edit**: regenerate after moving the
 //! pin. The rope rules marked `.conditional` read the hyperparameters and are
 //! ported by hand in `model.zig`.
 
 const mod = @import("module.zig");
-/// Mirrors `llm_type` (llama-model.h:23 @b1b770d90).
+
+/// Mirrors `llm_type` (llama-model.h:23 @171527522).
 pub const Type = enum(c_int) {
     unknown,
     @"14m",
@@ -124,6 +125,7 @@ pub const Type = enum(c_int) {
     @"21b_a3b",
     @"24b_a2b",
     @"26b_a4b",
+    @"29b_a4b",
     @"30b_a3b",
     @"31b_a3_5b",
     @"32b_a9b",
@@ -156,7 +158,7 @@ pub const Type = enum(c_int) {
     e4b,
 };
 
-/// Ports `llm_type_name` (llama-model.cpp:1016 @b1b770d90), by `Type` ordinal; the
+/// Ports `llm_type_name` (llama-model.cpp:1090 @171527522), by `Type` ordinal; the
 /// switch's default where it names none.
 pub const type_names = [_][:0]const u8{
     "?B",
@@ -268,6 +270,7 @@ pub const type_names = [_][:0]const u8{
     "21B.A3B",
     "24B.A2B",
     "26B.A4B",
+    "29B.A4B",
     "30B.A3B",
     "31B.A3.5B",
     "32B.A9B",
@@ -309,7 +312,7 @@ pub const RopeRule = union(enum) {
     abort,
 };
 
-/// Ports the switch of `llama_model_rope_type` (llama-model.cpp:3651 @b1b770d90), by
+/// Ports the switch of `llama_model_rope_type` (llama-model.cpp:3871 @171527522), by
 /// `arch.Arch` ordinal. An architecture the switch does not name falls out of
 /// it to `LLAMA_ROPE_TYPE_NONE`.
 pub const rope_rules = [_]RopeRule{
@@ -440,11 +443,13 @@ pub const rope_rules = [_]RopeRule{
     .conditional, // LLM_ARCH_HUNYUAN_VL
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_HY_V3
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_HY_V4
+    .conditional, // LLM_ARCH_HY_V4_FLASH
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_SMOLLM3
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_OPENAI_MOE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_LFM2
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_LFM2MOE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_LFM3
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_ZAYA1
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_DREAM
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_SMALLTHINKER
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_LLADA
@@ -469,6 +474,7 @@ pub const rope_rules = [_]RopeRule{
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NONE }, // LLM_ARCH_KIMI_LINEAR
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NONE }, // LLM_ARCH_KIMI_K3
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NONE }, // LLM_ARCH_KIMI_K31
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NONE }, // LLM_ARCH_RAON1_MINI
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NONE }, // LLM_ARCH_GLM5_NEXT
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_TALKIE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_MELLUM
@@ -478,6 +484,10 @@ pub const rope_rules = [_]RopeRule{
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_NANBEIGE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE }, // LLM_ARCH_QWEN3TTS
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_POCKETTTS
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_MOSHI
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_ZONOS3
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NONE }, // LLM_ARCH_KOKORO
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_TINY_VOCA
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_MINIMAX_01
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_HRM_TEXT
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_K2_HORIZON
@@ -485,10 +495,13 @@ pub const rope_rules = [_]RopeRule{
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_KOLIBRI1
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_LIMITE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_RICURSIVE
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NONE }, // LLM_ARCH_INKLING2
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NONE }, // LLM_ARCH_INKLING2_LOOP
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_DOMYN_EDGE
     .abort, // LLM_ARCH_UNKNOWN
 };
 
-/// Ports the cases of `llama_model_mapping` (llama-model.cpp:43 @b1b770d90), by
+/// Ports the cases of `llama_model_mapping` (llama-model.cpp:44 @171527522), by
 /// `arch.Arch` ordinal: whether the architecture has a model class. One that
 /// does not is `unsupported model architecture`.
 pub const mapped = [_]bool{
@@ -619,11 +632,13 @@ pub const mapped = [_]bool{
     true, // LLM_ARCH_HUNYUAN_VL
     true, // LLM_ARCH_HY_V3
     true, // LLM_ARCH_HY_V4
+    true, // LLM_ARCH_HY_V4_FLASH
     true, // LLM_ARCH_SMOLLM3
     true, // LLM_ARCH_OPENAI_MOE
     true, // LLM_ARCH_LFM2
     true, // LLM_ARCH_LFM2MOE
     true, // LLM_ARCH_LFM3
+    true, // LLM_ARCH_ZAYA1
     true, // LLM_ARCH_DREAM
     true, // LLM_ARCH_SMALLTHINKER
     true, // LLM_ARCH_LLADA
@@ -648,6 +663,7 @@ pub const mapped = [_]bool{
     true, // LLM_ARCH_KIMI_LINEAR
     true, // LLM_ARCH_KIMI_K3
     true, // LLM_ARCH_KIMI_K31
+    true, // LLM_ARCH_RAON1_MINI
     true, // LLM_ARCH_GLM5_NEXT
     true, // LLM_ARCH_TALKIE
     true, // LLM_ARCH_MELLUM
@@ -657,6 +673,10 @@ pub const mapped = [_]bool{
     true, // LLM_ARCH_NANBEIGE
     true, // LLM_ARCH_QWEN3TTS
     true, // LLM_ARCH_POCKETTTS
+    true, // LLM_ARCH_MOSHI
+    true, // LLM_ARCH_ZONOS3
+    true, // LLM_ARCH_KOKORO
+    true, // LLM_ARCH_TINY_VOCA
     true, // LLM_ARCH_MINIMAX_01
     true, // LLM_ARCH_HRM_TEXT
     true, // LLM_ARCH_K2_HORIZON
@@ -664,5 +684,8 @@ pub const mapped = [_]bool{
     true, // LLM_ARCH_KOLIBRI1
     true, // LLM_ARCH_LIMITE
     true, // LLM_ARCH_RICURSIVE
+    true, // LLM_ARCH_INKLING2
+    true, // LLM_ARCH_INKLING2_LOOP
+    true, // LLM_ARCH_DOMYN_EDGE
     false, // LLM_ARCH_UNKNOWN
 };

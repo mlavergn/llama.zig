@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/ssm-scan.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/ssm-scan.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/ssm-scan.cuh` at v1.1.0 (`171527522`). The
 //! kernels -- `ssm_scan_f32`, `ssm_scan_f32_group` and the four
 //! `ssm_ssd_*` kernels -- stay CUDA. The SSD arm is the C's
 //! `!defined(GGML_USE_HIP)` one, which
@@ -21,15 +21,15 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `SSM_SSD_MIN_TOKENS` (ssm-scan.cu:15 @b1b770d90).
+/// Ports `SSM_SSD_MIN_TOKENS` (ssm-scan.cu:15 @171527522).
 const ssd_min_tokens = 128;
-/// Ports `SSM_SSD_DT_BLOCK` (ssm-scan.cu:18 @b1b770d90).
+/// Ports `SSM_SSD_DT_BLOCK` (ssm-scan.cu:18 @171527522).
 const ssd_dt_block = 256;
-/// Ports `SSM_SSD_DT_MAX_ITEMS` (ssm-scan.cu:19 @b1b770d90).
+/// Ports `SSM_SSD_DT_MAX_ITEMS` (ssm-scan.cu:19 @171527522).
 const ssd_dt_max_items = 32;
-/// Ports `SSM_SSD_MAX_TOKENS` (ssm-scan.cu:22 @b1b770d90).
+/// Ports `SSM_SSD_MAX_TOKENS` (ssm-scan.cu:22 @171527522).
 const ssd_max_tokens = ssd_dt_block * ssd_dt_max_items;
-/// Ports `SSM_SSD_CHUNK_SIZE` (ssm-scan.cu:25 @b1b770d90).
+/// Ports `SSM_SSD_CHUNK_SIZE` (ssm-scan.cu:25 @171527522).
 const ssd_chunk_size = 256;
 
 const int_max: usize = std.math.maxInt(c_int);
@@ -55,7 +55,7 @@ fn at(p: anytype, off: i64) @TypeOf(p) {
     return if (off >= 0) p + @as(usize, @intCast(off)) else p - @as(usize, @intCast(-off));
 }
 
-/// Ports `ggml_cuda_ssm_scan_fused_cache` (ssm-scan.cuh:4 @b1b770d90): the
+/// Ports `ggml_cuda_ssm_scan_fused_cache` (ssm-scan.cuh:4 @171527522): the
 /// fused kernel's recurrent-state output, strides in elements (the per-seq
 /// stride is always the state row size, set in-kernel), for
 /// the `SSM_SCAN -> CPY` fusion `fusion.zig` matches.
@@ -66,7 +66,7 @@ pub const FusedCache = struct {
     slot_stride: i64,
 };
 
-/// Ports `ssm_scan_f32_cuda` (ssm-scan.cu:245 @b1b770d90).
+/// Ports `ssm_scan_f32_cuda` (ssm-scan.cu:245 @171527522).
 /// Mamba-2 takes `d_state == 64` too (Zamba2). The
 /// Mamba-2 kernels take the state's base and the bytes between rollback
 /// slots instead of `s_off`, so that the fused path can point them into the
@@ -183,7 +183,7 @@ fn scanKernel(comptime threads: comptime_int, comptime l: comptime_int) ggml.cud
     return ggml.cuda.kernels.get("ssm-scan", ggml.cuda.kernels.tmpl("ssm_scan_f32", &.{ ggml.cuda.kernels.ulong(threads), ggml.cuda.kernels.ulong(16), ggml.cuda.kernels.ulong(l) }));
 }
 
-/// Ports `ssm_scan_ssd_f32_cuda` (ssm-scan.cu:607 @b1b770d90): the SSD
+/// Ports `ssm_scan_ssd_f32_cuda` (ssm-scan.cu:607 @171527522): the SSD
 /// dispatch for Mamba-2 prefill. All strides are in elements, not bytes.
 /// The caller passes the state, `s_cur`: the dst state tail,
 /// or the cache when fused.
@@ -399,7 +399,7 @@ fn ssmScanSsdF32Cuda(
     }
 }
 
-/// Ports `ggml_cuda_op_ssm_scan_impl` (ssm-scan.cu:798 @b1b770d90), the
+/// Ports `ggml_cuda_op_ssm_scan_impl` (ssm-scan.cu:798 @171527522), the
 /// body of `ggml_cuda_op_ssm_scan`, separate so that the fused entry
 /// point can pass a cache.
 fn opSsmScanImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, cache: ?*const FusedCache) void {
@@ -511,12 +511,12 @@ fn opSsmScanImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_ten
     ssmScanF32Cuda(src0_d, src1_d, src2_d, src3_d, src4_d, src5_d, src6_d, dst_d, int(src0.nb[2]), int(src0.nb[3]), int(src1.nb[2]), int(src1.nb[3]), int(src2.nb[1]), int(src2.nb[2]), int(src3.nb[1]), int(src4.nb[2]), int(src4.nb[3]), int(src5.nb[2]), int(src5.nb[3]), s_off, nc, nr, nh, ng, n_t, n_s, K, cache, stream);
 }
 
-/// Ports `ggml_cuda_op_ssm_scan` (ssm-scan.cu:893 @b1b770d90).
+/// Ports `ggml_cuda_op_ssm_scan` (ssm-scan.cu:893 @171527522).
 pub fn opSsmScan(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     opSsmScanImpl(ctx, dst, null);
 }
 
-/// Ports `ggml_cuda_op_ssm_scan_fused_cache` (ssm-scan.cu:897 @b1b770d90):
+/// Ports `ggml_cuda_op_ssm_scan_fused_cache` (ssm-scan.cu:897 @171527522):
 /// the same op, writing the state snapshots into the cache instead of dst.
 pub fn opSsmScanFusedCache(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, cache: FusedCache) void {
     opSsmScanImpl(ctx, dst, &cache);

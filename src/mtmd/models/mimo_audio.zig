@@ -4,15 +4,15 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/mimo-audio.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names what it ports and the line it
+//! Ports `llama.cpp/tools/mtmd/models/mimo-audio.cpp` at v1.1.0
+//! (`171527522`). Each declaration names what it ports and the line it
 //! began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// The `add_pos` lambda (mimo-audio.cpp:46 @b1b770d90) of `build`. `ctx` is
+/// The `add_pos` lambda (mimo-audio.cpp:46 @171527522) of `build`. `ctx` is
 /// the positions tensor.
 fn addPos(ctx: ?*anyopaque, g: *mtmd.graph.Graph, x: mtmd.graph.T, layer: *const mtmd.model.Layer) mtmd.graph.T {
     _ = layer;
@@ -20,11 +20,11 @@ fn addPos(ctx: ?*anyopaque, g: *mtmd.graph.Graph, x: mtmd.graph.T, layer: *const
     return llama.impl.llama_c.ggml_rope_ext(g.ctx0, x, inp_pos, null, g.d_head, llama.impl.llama_c.GGML_ROPE_TYPE_NEOX, 0, g.hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
 }
 
-/// `skip_capture_il` (mimo-audio.cpp:37 @b1b770d90): encoder_skip_layer_id=3
+/// `skip_capture_il` (mimo-audio.cpp:37 @171527522): encoder_skip_layer_id=3
 /// (1-indexed) captures the output of layer index 2.
 const skip_capture_il: c_int = 2;
 
-/// The `callback_layer_out` lambda (mimo-audio.cpp:40 @b1b770d90) of `build`. `ctx` is the `skip_hidden` it writes.
+/// The `callback_layer_out` lambda (mimo-audio.cpp:40 @171527522) of `build`. `ctx` is the `skip_hidden` it writes.
 fn captureSkip(ctx: ?*anyopaque, g: *mtmd.graph.Graph, layer_cur: mtmd.graph.T, il: c_int) void {
     _ = g;
     const skip_hidden: *mtmd.graph.T = @ptrCast(@alignCast(ctx.?));
@@ -33,12 +33,12 @@ fn captureSkip(ctx: ?*anyopaque, g: *mtmd.graph.Graph, layer_cur: mtmd.graph.T, 
     }
 }
 
-/// The `apply_local_rope` lambda (mimo-audio.cpp:151 @b1b770d90) of `build`.
+/// The `apply_local_rope` lambda (mimo-audio.cpp:151 @171527522) of `build`.
 fn applyLocalRope(g: *const mtmd.graph.Graph, x: mtmd.graph.T, local_pos: mtmd.graph.T, local_rope_theta: f32) mtmd.graph.T {
     return llama.impl.llama_c.ggml_rope_ext(g.ctx0, x, local_pos, null, g.d_head, llama.impl.llama_c.GGML_ROPE_TYPE_NEOX, 0, local_rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
 }
 
-/// Ports `build` (mimo-audio.cpp:3 @b1b770d90), a member of
+/// Ports `build` (mimo-audio.cpp:3 @171527522), a member of
 /// `mtmd_graph_mimo_audio`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;

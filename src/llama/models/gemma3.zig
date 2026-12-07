@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/gemma3.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/gemma3.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_gemma3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph<iswa>`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_gemma3`'s `load_arch_hparams` (models/gemma3.cpp:3 @b1b770d90).
+/// Ports `llama_model_gemma3`'s `load_arch_hparams` (models/gemma3.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -52,7 +52,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
         1.0 / stdlib.libm.sqrtfInt(hp.nEmbdHeadK(0));
 }
 
-/// Ports `llama_model_gemma3`'s `load_arch_tensors` (models/gemma3.cpp:34 @b1b770d90).
+/// Ports `llama_model_gemma3`'s `load_arch_tensors` (models/gemma3.cpp:34 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -94,7 +94,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_gemma3`'s `build_arch_graph` (models/gemma3.cpp:73 @b1b770d90).
+/// Ports `llama_model_gemma3`'s `build_arch_graph` (models/gemma3.cpp:73 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     if (b.hparams.swa_type == @backingInt(llama.hparams.SwaType.standard)) {
         buildGraph(true, model, b);
@@ -104,7 +104,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_gemma3`'s `graph<iswa>`
-/// (models/gemma3.cpp:82 @b1b770d90).
+/// (models/gemma3.cpp:82 @171527522).
 fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

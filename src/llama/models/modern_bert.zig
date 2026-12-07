@@ -11,8 +11,8 @@
 //! embedding added, each ending in the classifier, so the output is one
 //! score per question type.
 //!
-//! Ported from `llama.cpp/src/models/modern-bert.cpp` at v1.0.0
-//! (`b1b770d90`): `N_DECISION_TYPES`, `llama_model_modern_bert`'s
+//! Ported from `llama.cpp/src/models/modern-bert.cpp` at v1.1.0
+//! (`171527522`): `N_DECISION_TYPES`, `llama_model_modern_bert`'s
 //! `load_arch_hparams`, `load_arch_tensors` and `build_arch_graph`, and
 //! its `graph` with `build_decision_head`; and from
 //! `llama.cpp/src/llama-model.cpp`, `llm_ffn_op_type_from_string`, which
@@ -22,11 +22,11 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `N_DECISION_TYPES` (models/modern-bert.cpp:4 @b1b770d90): the
+/// Ports `N_DECISION_TYPES` (models/modern-bert.cpp:4 @171527522): the
 /// question types of a decision model -- choice, score and noul.
 const n_decision_types: u32 = 3;
 
-/// Ports `LLM_FFN_OP_TYPES_FROM_STRING` (llama-model.cpp:1210 @b1b770d90):
+/// Ports `LLM_FFN_OP_TYPES_FROM_STRING` (llama-model.cpp:1285 @171527522):
 /// the GGUF activation names, mapped to the gated feed-forward op the graph
 /// builders use. `"gelu"` is the exact (erf) variant.
 const ffn_op_types_from_string = [_]struct { []const u8, llama.graph.FfnOp }{
@@ -45,7 +45,7 @@ const ffn_op_types_from_string = [_]struct { []const u8, llama.graph.FfnOp }{
     .{ "reglu", .reglu },
 };
 
-/// Ports `llm_ffn_op_type_from_string` (llama-model.cpp:1233 @b1b770d90).
+/// Ports `llm_ffn_op_type_from_string` (llama-model.cpp:1308 @171527522).
 ///
 /// Parameters:
 /// - `name`: the activation's name.
@@ -57,7 +57,7 @@ fn ffnOpTypeFromString(name: []const u8, fallback: llama.graph.FfnOp) llama.grap
     return fallback;
 }
 
-/// Ports `llama_model_modern_bert`'s `load_arch_hparams` (models/modern-bert.cpp:6 @b1b770d90).
+/// Ports `llama_model_modern_bert`'s `load_arch_hparams` (models/modern-bert.cpp:6 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -112,7 +112,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_modern_bert`'s `load_arch_tensors` (models/modern-bert.cpp:61 @b1b770d90).
+/// Ports `llama_model_modern_bert`'s `load_arch_tensors` (models/modern-bert.cpp:61 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -186,13 +186,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_modern_bert`'s `build_arch_graph` (models/modern-bert.cpp:134 @b1b770d90).
+/// Ports `llama_model_modern_bert`'s `build_arch_graph` (models/modern-bert.cpp:134 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_modern_bert`'s `graph`
-/// (models/modern-bert.cpp:138 @b1b770d90).
+/// (models/modern-bert.cpp:138 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -283,7 +283,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports `llama_model_modern_bert::graph`'s `build_decision_head`
-/// (models/modern-bert.cpp:237 @b1b770d90): one score per question type for
+/// (models/modern-bert.cpp:237 @171527522): one score per question type for
 /// each output token, read at the option markers by the caller. The
 /// question type is not a graph input, so the head is evaluated once per
 /// type.

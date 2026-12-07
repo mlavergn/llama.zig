@@ -5,8 +5,8 @@
 //! # Provenance
 //!
 //! Ports `server_http_proxy` from `llama.cpp/tools/server/server-models.cpp`
-//! and `llama.cpp/tools/server/server-models.h` (llama.cpp v1.0.0,
-//! `b1b770d90`), with the helpers it calls: `to_lower_copy`,
+//! and `llama.cpp/tools/server/server-models.h` (llama.cpp v1.1.0,
+//! `171527522`), with the helpers it calls: `to_lower_copy`,
 //! `should_strip_proxy_header`, `generate_multipart_boundary` and
 //! `build_multipart_body`. Each declaration names what it ports and the
 //! line it began at.
@@ -24,7 +24,7 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const json = @import("json");
 
-/// Ports `server_http_proxy`'s `msg_t` (server-models.h:461 @b1b770d90): the
+/// Ports `server_http_proxy`'s `msg_t` (server-models.h:480 @171527522): the
 /// headers (first message only) or a chunk of the body.
 const Msg = struct {
     headers: mod.http.StringMap = .{}, // a std::map: sorted, unique keys
@@ -64,12 +64,12 @@ const Shared = struct {
     }
 };
 
-/// Ports `to_lower_copy` (server-models.cpp:2554 @b1b770d90).
+/// Ports `to_lower_copy` (server-models.cpp:2589 @171527522).
 fn toLowerCopy(a: std.mem.Allocator, value: []const u8) ![]u8 {
     return std.ascii.allocLowerString(a, value);
 }
 
-/// Ports `should_strip_proxy_header` (server-models.cpp:2560 @b1b770d90): headers
+/// Ports `should_strip_proxy_header` (server-models.cpp:2595 @171527522): headers
 /// the router would duplicate.
 fn shouldStripProxyHeader(header_name: []const u8) bool {
     // Headers that get duplicated when router forwards child responses
@@ -84,7 +84,7 @@ fn shouldStripProxyHeader(header_name: []const u8) bool {
     return std.mem.startsWith(u8, header_name, "access-control-");
 }
 
-/// Ports `generate_multipart_boundary` (server-models.cpp:2577 @b1b770d90): 16
+/// Ports `generate_multipart_boundary` (server-models.cpp:2612 @171527522): 16
 /// characters from a `std::mt19937` seeded by `std::random_device`.
 fn generateMultipartBoundary(a: std.mem.Allocator) ![]u8 {
     const chars = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -107,7 +107,7 @@ fn sanitizeField(a: std.mem.Allocator, text: []const u8) ![]u8 {
     return result.items;
 }
 
-/// Ports `build_multipart_body` (server-models.cpp:2588 @b1b770d90): the form
+/// Ports `build_multipart_body` (server-models.cpp:2623 @171527522): the form
 /// fields (from the JSON the HTTP layer made of them) and the files,
 /// re-encoded as `multipart/form-data`.
 fn buildMultipartBody(a: std.mem.Allocator, form_fields: *json.Value, files: *const mod.http.SortedMap(mod.http.UploadedFile), boundary: []const u8) ![]u8 {
@@ -145,8 +145,8 @@ fn buildMultipartBody(a: std.mem.Allocator, form_fields: *json.Value, files: *co
     return body.items;
 }
 
-/// `common_http_format_host` (common/http.h:27 @b1b770d90).
-/// Ports `server_http_proxy` (server-models.h:435 @b1b770d90): the response
+/// `common_http_format_host` (common/http.h:27 @171527522).
+/// Ports `server_http_proxy` (server-models.h:454 @171527522): the response
 /// whose `next` reads the pipe the client thread fills.
 pub const Proxy = struct {
     base: mod.http.Res,
@@ -160,7 +160,7 @@ pub const Proxy = struct {
 
     const vtable: mod.http.Res.VTable = .{ .on_complete = mod.http.Res.noComplete, .destroy = destroyProxy };
 
-    /// Ports `server_http_proxy`'s destructor (server-models.h:450 @b1b770d90): the pipe
+    /// Ports `server_http_proxy`'s destructor (server-models.h:469 @171527522): the pipe
     /// closed both ways and the client stopped, which drops the connection to
     /// the child so a client's disconnect reaches it, then `cleanup`.
     fn destroyProxy(res: *mod.http.Res) void {
@@ -280,7 +280,7 @@ pub const Proxy = struct {
         }
     };
 
-    /// Ports the constructor `server_http_proxy` (server-models.cpp:2648 @b1b770d90):
+    /// Ports the constructor `server_http_proxy` (server-models.cpp:2683 @171527522):
     /// starts the client thread and waits for the target's status and
     /// headers. A non-empty `resolved_addr` is the only address the client
     /// connects to for `host`, and redirects are then not followed.

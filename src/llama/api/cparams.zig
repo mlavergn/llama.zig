@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-cparams.cpp` (v1.0.0, `b1b770d90`):
+//! Ported from `llama.cpp/src/llama-cparams.cpp` (v1.1.0, `171527522`):
 //! `llama_max_parallel_sequences`, its one unmangled export.
 //!
 //! The function has the C signature and is `pub`, not `export`: the
@@ -12,7 +12,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_max_parallel_sequences` (llama-cparams.cpp:3 @b1b770d90).
+/// Ports `llama_max_parallel_sequences` (llama-cparams.cpp:3 @171527522).
 pub fn llama_max_parallel_sequences() callconv(.c) usize {
     return llama.cparams.maxParallelSequences();
 }

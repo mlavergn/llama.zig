@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/hy-v3.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/hy-v3.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_hy_v3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` and `graph_mtp`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_hy_v3`'s `load_arch_hparams` (models/hy-v3.cpp:3 @b1b770d90).
+/// Ports `llama_model_hy_v3`'s `load_arch_hparams` (models/hy-v3.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -36,7 +36,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_hy_v3`'s `load_arch_tensors` (models/hy-v3.cpp:22 @b1b770d90).
+/// Ports `llama_model_hy_v3`'s `load_arch_tensors` (models/hy-v3.cpp:22 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nr = llama.loader.tensor_not_required;
@@ -76,7 +76,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// `load_block`, a lambda of `load_arch_tensors` (models/hy-v3.cpp:22
-/// @b1b770d90).
+/// @171527522).
 fn loadBlock(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i32, flags: u32, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const layer = &self.layers[@intCast(i)];
@@ -115,7 +115,7 @@ fn loadBlock(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i3
 // The graph
 
 /// Ports `llama_model_hy_v3`'s `build_arch_graph` (models/hy-v3.cpp:90
-/// @b1b770d90): the MTP draft head for that graph type, the main model
+/// @171527522): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -148,9 +148,6 @@ fn buildFfnBlock(b: *const llama.graph.Builder, layer: *const llama.model.Layer,
             .w_scale = hp.expert_weights_scale,
             .gating_op = @fromBackingInt(@intCast(hp.expert_gating_func)),
             .gate_up_exps = layer.ffn_gate_up_exps,
-            .up_exps_s = layer.ffn_up_exps_s,
-            .gate_exps_s = layer.ffn_gate_exps_s,
-            .down_exps_s = layer.ffn_down_exps_s,
         }, il);
         b.cb(moe_out, p ++ "ffn_moe_out", il);
 
@@ -165,7 +162,7 @@ fn buildFfnBlock(b: *const llama.graph.Builder, layer: *const llama.model.Layer,
 }
 
 /// Ports the constructor of `llama_model_hy_v3`'s `graph`
-/// (models/hy-v3.cpp:97 @b1b770d90).
+/// (models/hy-v3.cpp:97 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -248,7 +245,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports the constructor of `llama_model_hy_v3`'s `graph_mtp`
-/// (models/hy-v3.cpp:223 @b1b770d90): the MoE draft head. As vLLM's
+/// (models/hy-v3.cpp:220 @171527522): the MoE draft head. As vLLM's
 /// HYV3MultiTokenPredictorLayer: enorm(embed) and hnorm(prev_hidden),
 /// concatenated, through eh_proj, a hy_v3 decoder block, the final
 /// layernorm (stored as `nextn.shared_head_norm`), and the main model's LM
@@ -256,21 +253,21 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
-    llama.impl.assert(hp.n_layer_nextn > 0, "models/hy-v3.cpp", 225, "hparams.n_layer_nextn > 0 && \"HY_V3 MTP requires n_layer_nextn > 0\"");
+    llama.impl.assert(hp.n_layer_nextn > 0, "models/hy-v3.cpp", 222, "hparams.n_layer_nextn > 0 && \"HY_V3 MTP requires n_layer_nextn > 0\"");
 
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/hy-v3.cpp", 228, "n_embd_head == hparams.n_embd_head_k()");
-    llama.impl.assert(n_embd_head == b.n_rot, "models/hy-v3.cpp", 229, "n_embd_head == n_rot");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/hy-v3.cpp", 225, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == b.n_rot, "models/hy-v3.cpp", 226, "n_embd_head == n_rot");
 
     const il: c_int = @as(c_int, @intCast(hp.nLayer())) + b.cparams.nextn_layer_offset;
-    llama.impl.assert(b.cparams.nextn_layer_offset >= 0 and b.cparams.nextn_layer_offset < @as(c_int, @intCast(hp.n_layer_nextn)), "models/hy-v3.cpp", 234, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range [0, n_layer_nextn)\"");
+    llama.impl.assert(b.cparams.nextn_layer_offset >= 0 and b.cparams.nextn_layer_offset < @as(c_int, @intCast(hp.n_layer_nextn)), "models/hy-v3.cpp", 231, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range [0, n_layer_nextn)\"");
     const layer = &model.layers[@intCast(il)];
 
-    llama.impl.assert(layer.nextn.eh_proj != null, "models/hy-v3.cpp", 237, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
-    llama.impl.assert(layer.nextn.enorm != null, "models/hy-v3.cpp", 238, "layer.nextn.enorm   && \"MTP block missing nextn.enorm\"");
-    llama.impl.assert(layer.nextn.hnorm != null, "models/hy-v3.cpp", 239, "layer.nextn.hnorm   && \"MTP block missing nextn.hnorm\"");
+    llama.impl.assert(layer.nextn.eh_proj != null, "models/hy-v3.cpp", 234, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
+    llama.impl.assert(layer.nextn.enorm != null, "models/hy-v3.cpp", 235, "layer.nextn.enorm   && \"MTP block missing nextn.enorm\"");
+    llama.impl.assert(layer.nextn.hnorm != null, "models/hy-v3.cpp", 236, "layer.nextn.hnorm   && \"MTP block missing nextn.hnorm\"");
 
-    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/hy-v3.cpp", 241, "out of memory");
+    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/hy-v3.cpp", 238, "out of memory");
     inp.* = .{ .n_embd = hp.nEmbdInp(), .n_embd_state = hp.n_embd };
 
     inp.tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
@@ -344,7 +341,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     // head. The normed hidden state seeds the next MTP step, as in vLLM,
     // where HYV3MultiTokenPredictorLayer returns final_layernorm(h).
     const head_norm_w = layer.nextn.shared_head_norm orelse model.output_norm;
-    llama.impl.assert(head_norm_w != null, "models/hy-v3.cpp", 353, "head_norm_w && \"HY_V3 MTP: missing both nextn.shared_head_norm and output_norm\"");
+    llama.impl.assert(head_norm_w != null, "models/hy-v3.cpp", 347, "head_norm_w && \"HY_V3 MTP: missing both nextn.shared_head_norm and output_norm\"");
     cur = b.buildNorm(cur, head_norm_w, null, .rms, -1);
 
     b.cb(cur, "h_nextn", -1);
@@ -355,7 +352,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
     const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
-    llama.impl.assert(head_w != null, "models/hy-v3.cpp", 364, "head_w && \"HY_V3 MTP: missing LM head (nextn.shared_head_head or model.output)\"");
+    llama.impl.assert(head_w != null, "models/hy-v3.cpp", 358, "head_w && \"HY_V3 MTP: missing LM head (nextn.shared_head_head or model.output)\"");
     cur = b.buildLoraMm(head_w.?, cur, head_s);
     b.cb(cur, "result_output", -1);
 

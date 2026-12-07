@@ -6,12 +6,12 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/moe-weighted-reduction.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/moe-weighted-reduction.cuh` at v1.0.0
-//! (`b1b770d90`), the host half. The kernel, `moe_weighted_reduction_f32`,
+//! `llama.cpp/ggml/src/ggml-cuda/moe-weighted-reduction.cuh` at v1.1.0
+//! (`171527522`), the host half. The kernel, `moe_weighted_reduction_f32`,
 //! stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `launch_moe_weighted_reduction` (moe-weighted-reduction.cu:27 @b1b770d90),
+/// Ports `launch_moe_weighted_reduction` (moe-weighted-reduction.cu:27 @171527522),
 /// which launches with `<<<>>>`.
 fn launch(experts: ?*const anyopaque, expert_scale: ?*const anyopaque, weights: ?*const anyopaque, dst: ?*anyopaque, n_embd: i64, n_tokens: i64, n_expert_used: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const threads = 256;
@@ -28,7 +28,7 @@ fn launch(experts: ?*const anyopaque, expert_scale: ?*const anyopaque, weights: 
     }, .{ experts, expert_scale, weights, dst, n_embd, n_expert_used });
 }
 
-/// Ports `ggml_cuda_op_moe_weighted_reduction` (moe-weighted-reduction.cu:41 @b1b770d90).
+/// Ports `ggml_cuda_op_moe_weighted_reduction` (moe-weighted-reduction.cu:41 @171527522).
 pub fn opMoeWeightedReduction(ctx: *ggml.cuda.common.Context, experts: *const ggml.impl.ggml_c.ggml_tensor, expert_scale: ?*const ggml.impl.ggml_c.ggml_tensor, weights: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     ggml.impl.assert(experts.type == ggml.impl.ggml_c.GGML_TYPE_F32, "experts->type == GGML_TYPE_F32");
     ggml.impl.assert(weights.type == ggml.impl.ggml_c.GGML_TYPE_F32, "weights->type == GGML_TYPE_F32");

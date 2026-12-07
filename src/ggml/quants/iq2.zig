@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.0.0, `b1b770d90`), lines
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), lines
 //! 3270-3678. Each function names the C function it replaces and the line it
 //! began at.
 //!
@@ -21,7 +21,7 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `iq2_find_best_neighbour` (ggml-quants.c:3286 @b1b770d90).
+/// Ports `iq2_find_best_neighbour` (ggml-quants.c:3286 @171527522).
 ///
 /// `iq3.zig`'s twin, over 8-element entries.
 fn findBestNeighbour(
@@ -54,6 +54,127 @@ fn findBestNeighbour(
 
     const pg: *const [8]i8 = @ptrCast(&grid[@intCast(grid_index)]);
     for (0..8) |i| l_out[i] = @intCast(@divTrunc(pg[i] - 1, 2));
+    return grid_index;
+}
+
+/// Ports `IQ2_NEIGHBOUR_CACHE_MAX` (ggml-quants.c:3312 @171527522).
+const neighbour_cache_max = 512;
+
+/// Ports `iq2_neighbour_cache` (ggml-quants.c:3314 @171527522).
+///
+/// `iq2_find_best_neighbour`'s score is `s*(s*quad_coef - lin_coef) +
+/// const`, and the coefficients do not depend on the scale `s`, so they are
+/// cached per pattern. A cached winner is taken only when every other
+/// neighbour is worse by more than the exact search's float rounding bound;
+/// otherwise the exact search runs, so the answer is always the exact one.
+const NeighbourCache = struct {
+    pattern: i32, // pattern whose coefs are cached, -1 if none
+    last_best: i32, // last winner for this pattern
+    // sums for the rounding bound: |w|, |w|*|x|, |w|*x^2, and the same with 1 + |w|
+    sum_w: f64,
+    sum_wx: f64,
+    sum_wxx: f64,
+    sum_w1: f64,
+    sum_w1x: f64,
+    sum_w1xx: f64,
+    lin_term: [8][8]f64, // 2*w*x*q per element, indexed by the grid level q
+    quad_term: [8][8]f64, // w*q*q per element, indexed by the grid level q
+    lin_coef: [neighbour_cache_max]f64,
+    quad_coef: [neighbour_cache_max]f64,
+};
+
+/// Ports `iq2_neighbour_cache_init` (ggml-quants.c:3324 @171527522).
+fn neighbourCacheInit(cache: *NeighbourCache, xval: [*]const f32, weight: [*]const f32) void {
+    cache.pattern = -1;
+    cache.sum_w = 0;
+    cache.sum_wx = 0;
+    cache.sum_wxx = 0;
+    cache.sum_w1 = 0;
+    cache.sum_w1x = 0;
+    cache.sum_w1xx = 0;
+    for (0..8) |i| {
+        const w: f64 = weight[i];
+        const x: f64 = xval[i];
+        const abs_w = @abs(w);
+        const abs_x = @abs(x);
+        cache.sum_w += abs_w;
+        cache.sum_wx += abs_w * abs_x;
+        cache.sum_wxx += abs_w * abs_x * abs_x;
+        cache.sum_w1 += 1 + abs_w;
+        cache.sum_w1x += (1 + abs_w) * abs_x;
+        cache.sum_w1xx += (1 + abs_w) * abs_x * abs_x;
+        for (0..8) |q| {
+            const qd: f64 = @floatFromInt(q);
+            cache.lin_term[i][q] = 2 * w * x * qd;
+            cache.quad_term[i][q] = w * qd * qd;
+        }
+    }
+}
+
+/// Ports `iq2_count_at_most` (ggml-quants.c:3338 @171527522).
+fn countAtMost(values: []const f64, limit: f64) i32 {
+    var count: i32 = 0;
+    for (values) |v| count += @intFromBool(v <= limit);
+    return count;
+}
+
+/// Ports `iq2_find_best_neighbour_cached` (ggml-quants.c:3344 @171527522).
+///
+/// Same result as `findBestNeighbour`; see `NeighbourCache`. Arithmetic is
+/// unfused, as everywhere in the quantizers.
+fn findBestNeighbourCached(
+    cache: *NeighbourCache,
+    pattern: i32,
+    neighbours: [*]const u16,
+    grid: [*]const u64,
+    xval: [*]const f32,
+    weight: [*]const f32,
+    scale: f32,
+    l_out: [*]i8,
+) i32 {
+    const num_neighbors: i32 = neighbours[0];
+    const scale_d: f64 = scale;
+    const max_level = 7 * scale_d;
+    // size of the numbers in the exact search, its rounding error is a multiple of 2^-24*size (+ size_subnormal for underflow)
+    const size = max_level * max_level * cache.sum_w + 2 * max_level * cache.sum_wx + cache.sum_wxx;
+    const size_subnormal = (1 + max_level) * (1 + max_level) * cache.sum_w1 + 2 * (1 + max_level) * cache.sum_w1x + cache.sum_w1xx;
+    // the cached score is (exact score - const)/s, so the 2^-18*size margin on the exact score is divided by s
+    const tolerance = (0x1p-18 * size + 0x1p-100 * size_subnormal) / scale_d;
+    if (num_neighbors <= 0 or num_neighbors > neighbour_cache_max or !(scale_d > 0 and size < 0x1p100 and size_subnormal < 0x1p100 and tolerance > 0)) {
+        return findBestNeighbour(neighbours, grid, xval, weight, scale, l_out);
+    }
+    const nn: usize = @intCast(num_neighbors);
+    if (cache.pattern != pattern) {
+        for (0..nn) |j| {
+            const levels: *const [8]i8 = @ptrCast(&grid[neighbours[j + 1]]);
+            var lin: f64 = 0;
+            var quad: f64 = 0;
+            for (0..8) |i| {
+                lin += cache.lin_term[i][@intCast(levels[i])];
+                quad += cache.quad_term[i][@intCast(levels[i])];
+            }
+            cache.lin_coef[j] = lin;
+            cache.quad_coef[j] = quad;
+        }
+        cache.pattern = pattern;
+        cache.last_best = 0;
+    }
+    var score: [neighbour_cache_max]f64 = undefined;
+    for (0..nn) |j| score[j] = scale_d * cache.quad_coef[j] - cache.lin_coef[j];
+    // the winner must be the only neighbour within tolerance, try the previous winner for this pattern first
+    var best: usize = @intCast(cache.last_best);
+    if (countAtMost(score[0..nn], score[best] + tolerance) != 1) {
+        for (0..nn) |j| {
+            if (score[j] < score[best]) best = j;
+        }
+        if (countAtMost(score[0..nn], score[best] + tolerance) != 1) {
+            return findBestNeighbour(neighbours, grid, xval, weight, scale, l_out);
+        }
+        cache.last_best = @intCast(best);
+    }
+    const grid_index: i32 = neighbours[best + 1];
+    const levels: *const [8]i8 = @ptrCast(&grid[@intCast(grid_index)]);
+    for (0..8) |i| l_out[i] = @intCast(@divTrunc(levels[i] - 1, 2));
     return grid_index;
 }
 
@@ -92,7 +213,7 @@ fn splitSigns(xb: [*]const f32, weight: *const [32]f32, xval: *[32]f32, block_si
     }
 }
 
-/// Ports `quantize_row_iq2_xxs_impl` (ggml-quants.c:3310 @b1b770d90).
+/// Ports `quantize_row_iq2_xxs_impl` (ggml-quants.c:3389 @171527522).
 fn iq2XxsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const f32) void {
     const t = ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS;
     const kgrid = ggml.quants.codebook.iq2Grid(t);
@@ -112,6 +233,8 @@ fn iq2XxsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const 
     var waux: [32]f32 = undefined;
     var block_signs: [4]u8 = undefined;
     var q2: [2 * (ggml.impl.ggml_c.QK_K / 32)]u32 = undefined;
+    var neighbour_cache: [4]NeighbourCache = undefined;
+    var l_aux_prev: [32]i8 = undefined;
 
     for (0..nbl) |ibl| {
         y[ibl].d = ggml.impl.fp32ToFp16(0.0);
@@ -150,6 +273,7 @@ fn iq2XxsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const 
             }
 
             var best: f32 = 0;
+            for (0..4) |k| neighbourCacheInit(&neighbour_cache[k], xval[8 * k ..].ptr, waux[8 * k ..].ptr);
             var is: i32 = -6;
             while (is <= 6) : (is += 1) {
                 const id = (2 * k_max_q - 1 + @as(f32, @floatFromInt(is)) * 0.1) / eff_max;
@@ -163,9 +287,14 @@ fn iq2XxsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const 
                     for (0..8) |i| u |= @as(u16, @intCast(l_aux[8 * k + i])) << @intCast(2 * i);
                     if (kmap[u] < 0) {
                         const neighbours = kneighbors + @as(usize, @intCast(-kmap[u] - 1));
-                        _ = findBestNeighbour(neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, this_scale, l_aux[8 * k ..].ptr);
+                        _ = findBestNeighbourCached(&neighbour_cache[k], u, neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, this_scale, l_aux[8 * k ..].ptr);
                     }
                 }
+                // same candidate as for the previous scale: it cannot change the result
+                if (is > -6 and std.mem.eql(i8, &l_aux, &l_aux_prev)) {
+                    continue;
+                }
+                l_aux_prev = l_aux;
                 var sumqx: f32 = 0;
                 var sumq2: f32 = 0;
                 for (0..32) |i| {
@@ -193,7 +322,7 @@ fn iq2XxsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const 
                     var grid_index = kmap[u];
                     if (grid_index < 0) {
                         const neighbours = kneighbors + @as(usize, @intCast(-kmap[u] - 1));
-                        grid_index = findBestNeighbour(neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, scale, l_buf[8 * k ..].ptr);
+                        grid_index = findBestNeighbourCached(&neighbour_cache[k], u, neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, scale, l_buf[8 * k ..].ptr);
                     }
                     const pg: *const [8]i8 = @ptrCast(&kgrid[@intCast(grid_index)]);
                     for (0..8) |i| l_buf[8 * k + i] = @intCast(@divTrunc(pg[i] - 1, 2));
@@ -244,7 +373,7 @@ fn iq2XxsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const 
     }
 }
 
-/// Ports `quantize_iq2_xxs` (ggml-quants.c:3668 @b1b770d90).
+/// Ports `quantize_iq2_xxs` (ggml-quants.c:3765 @171527522).
 pub fn quantize_iq2_xxs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     ggml.impl.assert(@rem(n_per_row, ggml.impl.ggml_c.QK_K) == 0, "n_per_row%QK_K == 0");
     ggml.impl.assert(quant_weights != null, "missing quantization weights");
@@ -259,7 +388,7 @@ pub fn quantize_iq2_xxs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_r
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ2_XXS);
 }
 
-/// Ports `quantize_row_iq2_xs_impl` (ggml-quants.c:3488 @b1b770d90).
+/// Ports `quantize_row_iq2_xs_impl` (ggml-quants.c:3575 @171527522).
 ///
 /// Half the group size of `iq2_xxs` -- 16 weights per scale rather than 32 --
 /// so the scales are finer and stored in their own array rather than packed
@@ -286,6 +415,9 @@ fn iq2XsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const f
     var is_on_grid_aux: [2]bool = undefined;
     var block_signs: [2]u8 = undefined;
     var q2: [2 * (ggml.impl.ggml_c.QK_K / 16)]u16 = undefined;
+    var neighbour_cache: [2]NeighbourCache = undefined;
+    var l_aux_prev: [16]i8 = undefined;
+    var is_on_grid_prev: [2]bool = undefined;
 
     for (0..nbl) |ibl| {
         y[ibl].d = ggml.impl.fp32ToFp16(0.0);
@@ -345,6 +477,7 @@ fn iq2XsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const f
             var best: f32 = 0;
             is_on_grid[0] = true;
             is_on_grid[1] = true;
+            for (0..2) |k| neighbourCacheInit(&neighbour_cache[k], xval[8 * k ..].ptr, waux[8 * k ..].ptr);
 
             var is: i32 = -9;
             while (is <= 9) : (is += 1) {
@@ -361,9 +494,16 @@ fn iq2XsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const f
                     if (kmap[u] < 0) {
                         is_on_grid_aux[k] = false;
                         const neighbours = kneighbors + @as(usize, @intCast(-kmap[u] - 1));
-                        _ = findBestNeighbour(neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, this_scale, l_aux[8 * k ..].ptr);
+                        _ = findBestNeighbourCached(&neighbour_cache[k], u, neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, this_scale, l_aux[8 * k ..].ptr);
                     }
                 }
+                // same candidate as for the previous scale: it cannot change the result
+                if (is > -9 and std.mem.eql(i8, &l_aux, &l_aux_prev) and is_on_grid_aux[0] == is_on_grid_prev[0] and is_on_grid_aux[1] == is_on_grid_prev[1]) {
+                    continue;
+                }
+                l_aux_prev = l_aux;
+                is_on_grid_prev[0] = is_on_grid_aux[0];
+                is_on_grid_prev[1] = is_on_grid_aux[1];
                 var sumqx: f32 = 0;
                 var sumq2: f32 = 0;
                 for (0..16) |i| {
@@ -399,7 +539,7 @@ fn iq2XsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const f
                     }
                     if (kmap[u] < 0) {
                         const neighbours = kneighbors + @as(usize, @intCast(-kmap[u] - 1));
-                        _ = findBestNeighbour(neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, scale, l_buf[8 * k ..].ptr);
+                        _ = findBestNeighbourCached(&neighbour_cache[k], u, neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, scale, l_buf[8 * k ..].ptr);
                     }
                 }
                 var sumqx: f32 = 0;
@@ -452,7 +592,7 @@ fn iq2XsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const f
     }
 }
 
-/// Ports `quantize_iq2_xs` (ggml-quants.c:3680 @b1b770d90).
+/// Ports `quantize_iq2_xs` (ggml-quants.c:3777 @171527522).
 pub fn quantize_iq2_xs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     ggml.impl.assert(@rem(n_per_row, ggml.impl.ggml_c.QK_K) == 0, "n_per_row%QK_K == 0");
     ggml.impl.assert(quant_weights != null, "missing quantization weights");
@@ -467,7 +607,7 @@ pub fn quantize_iq2_xs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_ro
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ2_XS);
 }
 
-/// Ports `quantize_row_iq2_s_impl` (ggml-quants.c:5130 @b1b770d90).
+/// Ports `quantize_row_iq2_s_impl` (ggml-quants.c:5227 @171527522).
 ///
 /// The 1024-entry codebook, so ten bits of index: eight in `qs` and two in
 /// `qh`. Signs get a whole byte each, stored in the tail of `qs`, so the
@@ -495,6 +635,9 @@ fn iq2SImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: ?[*]const f
     var is_on_grid: [2]bool = undefined;
     var is_on_grid_aux: [2]bool = undefined;
     var block_signs: [2]u8 = undefined;
+    var neighbour_cache: [2]NeighbourCache = undefined;
+    var l_aux_prev: [16]i8 = undefined;
+    var is_on_grid_prev: [2]bool = undefined;
 
     for (0..nbl) |ibl| {
         @memset(std.mem.asBytes(&y[ibl]), 0);
@@ -541,6 +684,7 @@ fn iq2SImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: ?[*]const f
             var scale = max / (2 * k_max_q - 1);
             is_on_grid[0] = true;
             is_on_grid[1] = true;
+            for (0..2) |k| neighbourCacheInit(&neighbour_cache[k], xval[8 * k ..].ptr, waux[8 * k ..].ptr);
 
             var is: i32 = -9;
             while (is <= 9) : (is += 1) {
@@ -557,9 +701,16 @@ fn iq2SImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: ?[*]const f
                     if (kmap[u] < 0) {
                         is_on_grid_aux[k] = false;
                         const neighbours = kneighbors + @as(usize, @intCast(-kmap[u] - 1));
-                        _ = findBestNeighbour(neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, this_scale, l_aux[8 * k ..].ptr);
+                        _ = findBestNeighbourCached(&neighbour_cache[k], u, neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, this_scale, l_aux[8 * k ..].ptr);
                     }
                 }
+                // same candidate as for the previous scale: it cannot change the result
+                if (is > -9 and std.mem.eql(i8, &l_aux, &l_aux_prev) and is_on_grid_aux[0] == is_on_grid_prev[0] and is_on_grid_aux[1] == is_on_grid_prev[1]) {
+                    continue;
+                }
+                l_aux_prev = l_aux;
+                is_on_grid_prev[0] = is_on_grid_aux[0];
+                is_on_grid_prev[1] = is_on_grid_aux[1];
                 var sumqx: f32 = 0;
                 var sumq2: f32 = 0;
                 for (0..16) |i| {
@@ -593,7 +744,7 @@ fn iq2SImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: ?[*]const f
                     }
                     if (kmap[u] < 0) {
                         const neighbours = kneighbors + @as(usize, @intCast(-kmap[u] - 1));
-                        _ = findBestNeighbour(neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, scale, l_buf[8 * k ..].ptr);
+                        _ = findBestNeighbourCached(&neighbour_cache[k], u, neighbours, kgrid, xval[8 * k ..].ptr, waux[8 * k ..].ptr, scale, l_buf[8 * k ..].ptr);
                     }
                 }
                 var sumqx: f32 = 0;
@@ -646,7 +797,7 @@ fn iq2SImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: ?[*]const f
     }
 }
 
-/// Ports `quantize_iq2_s` (ggml-quants.c:5299 @b1b770d90).
+/// Ports `quantize_iq2_s` (ggml-quants.c:5406 @171527522).
 pub fn quantize_iq2_s(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     ggml.impl.assert(@rem(n_per_row, ggml.impl.ggml_c.QK_K) == 0, "n_per_row%QK_K == 0");
     const nblock: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
@@ -660,7 +811,7 @@ pub fn quantize_iq2_s(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ2_S);
 }
 
-/// Ports `quantize_row_iq2_s_ref` (ggml-quants.c:5311 @b1b770d90).
+/// Ports `quantize_row_iq2_s_ref` (ggml-quants.c:5418 @171527522).
 pub fn quantize_row_iq2_s_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.IQ2_S, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     _ = quantize_iq2_s(x, @ptrCast(y), 1, k, null);

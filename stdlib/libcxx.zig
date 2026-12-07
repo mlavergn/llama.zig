@@ -6,9 +6,11 @@
 //! in the macOS 27 SDK at `usr/include/c++/v1/`:
 //!
 //! - `__algorithm/sort.h`, `partial_sort.h`, `make_heap.h`, `sift_down.h`,
-//!   `pop_heap.h`, `push_heap.h`, `sort_heap.h`, `upper_bound.h`
+//!   `pop_heap.h`, `push_heap.h`, `sort_heap.h`, `upper_bound.h`,
+//!   `nth_element.h`
 //! - `__random/mersenne_twister_engine.h`, `generate_canonical.h`,
-//!   `uniform_real_distribution.h`, `discrete_distribution.h`
+//!   `uniform_real_distribution.h`, `discrete_distribution.h`,
+//!   `normal_distribution.h`
 //!
 //! **Not upstream llama.cpp code**, so there is no pinned commit to cite, and
 //! the citations below name the header and the template rather than a line.
@@ -579,6 +581,186 @@ pub fn partialSort(comptime T: type, items: []T, middle: usize, context: anytype
     s.partialSortRange(0, middle, items.len);
 }
 
+/// Places the element that sorts at `nth` there, smaller ones before it and
+/// the rest after, in exactly the arrangement libc++'s `std::nth_element`
+/// leaves: a sum over either side depends on it.
+///
+/// Ports `std::__nth_element` (nth_element.h) with `std::__less<>` over an
+/// arithmetic type, so the branchless `__sort3` (sort.h) -- whose swap count
+/// differs from the classic one on ties -- and `__selection_sort`.
+///
+/// Parameters:
+/// - `T`: an arithmetic element type.
+/// - `items`: the range, permuted in place.
+/// - `nth`: the position; `items.len` does nothing.
+///
+/// Return: nothing.
+pub fn nthElement(comptime T: type, items: []T, nth: usize) void {
+    comptime std.debug.assert(isArithmetic(T));
+    const N = struct {
+        inline fn lt(a: T, b: T) bool {
+            return a < b;
+        }
+
+        inline fn swap(it: []T, a: usize, b: usize) void {
+            std.mem.swap(T, &it[a], &it[b]);
+        }
+
+        // `__cond_swap`, then `__partially_sorted_swap`.
+        fn sort3(it: []T, x1: usize, x2: usize, x3: usize) bool {
+            const r = lt(it[x2], it[x3]);
+            const tmp0 = if (r) it[x2] else it[x3];
+            it[x3] = if (r) it[x3] else it[x2];
+            it[x2] = tmp0;
+            const swapped1 = !r;
+
+            const r1 = lt(it[x3], it[x1]);
+            const tmp = if (r1) it[x3] else it[x1];
+            it[x3] = if (r1) it[x1] else it[x3];
+            const r2 = lt(tmp, it[x2]);
+            it[x1] = if (r2) it[x1] else it[x2];
+            it[x2] = if (r2) it[x2] else tmp;
+            const swapped2 = !r1 or !r2;
+            return swapped1 or swapped2;
+        }
+
+        fn selectionSort(it: []T, first_in: usize, last: usize) void {
+            var first = first_in;
+            const lm1 = last - 1;
+            while (first != lm1) : (first += 1) {
+                var mn = first;
+                var i = first + 1;
+                while (i != last) : (i += 1) {
+                    if (lt(it[i], it[mn])) mn = i;
+                }
+                if (mn != first) swap(it, first, mn);
+            }
+        }
+
+        // `__nth_element_find_guard`.
+        fn findGuard(it: []T, i: usize, j: *usize, m: usize) bool {
+            while (true) {
+                j.* -= 1;
+                if (i == j.*) return false;
+                if (lt(it[j.*], it[m])) return true;
+            }
+        }
+    };
+
+    if (nth == items.len) return;
+    const limit = 7;
+    var first: usize = 0;
+    var last: usize = items.len;
+    while (true) {
+        if (nth == last) return;
+        const len = last - first;
+        switch (len) {
+            0, 1 => return,
+            2 => {
+                if (N.lt(items[last - 1], items[first])) N.swap(items, first, last - 1);
+                return;
+            },
+            3 => {
+                _ = N.sort3(items, first, first + 1, last - 1);
+                return;
+            },
+            else => {},
+        }
+        if (len <= limit) {
+            N.selectionSort(items, first, last);
+            return;
+        }
+        var m = first + len / 2;
+        const lm1 = last - 1;
+        var n_swaps: u32 = @intFromBool(N.sort3(items, first, m, lm1));
+        var i = first;
+        var j = lm1;
+        if (!N.lt(items[i], items[m])) {
+            if (N.findGuard(items, i, &j, m)) {
+                N.swap(items, i, j);
+                n_swaps += 1;
+            } else {
+                i += 1;
+                j = last - 1;
+                if (!N.lt(items[first], items[j])) {
+                    while (true) {
+                        if (i == j) return;
+                        if (N.lt(items[first], items[i])) {
+                            N.swap(items, i, j);
+                            n_swaps += 1;
+                            i += 1;
+                            break;
+                        }
+                        i += 1;
+                    }
+                }
+                if (i == j) return;
+                while (true) {
+                    while (!N.lt(items[first], items[i])) i += 1;
+                    while (true) {
+                        j -= 1;
+                        if (!N.lt(items[first], items[j])) break;
+                    }
+                    if (i >= j) break;
+                    N.swap(items, i, j);
+                    n_swaps += 1;
+                    i += 1;
+                }
+                if (nth < i) return;
+                first = i;
+                continue;
+            }
+        }
+        i += 1;
+        if (i < j) {
+            while (true) {
+                while (N.lt(items[i], items[m])) i += 1;
+                while (true) {
+                    j -= 1;
+                    if (N.lt(items[j], items[m])) break;
+                }
+                if (i >= j) break;
+                N.swap(items, i, j);
+                n_swaps += 1;
+                if (m == i) m = j;
+                i += 1;
+            }
+        }
+        if (i != m and N.lt(items[m], items[i])) {
+            N.swap(items, i, m);
+            n_swaps += 1;
+        }
+        if (nth == i) return;
+        if (n_swaps == 0) {
+            if (nth < i) {
+                j = first;
+                m = first;
+                while (true) {
+                    j += 1;
+                    if (j == i) return;
+                    if (N.lt(items[j], items[m])) break;
+                    m = j;
+                }
+            } else {
+                j = i;
+                m = i;
+                while (true) {
+                    j += 1;
+                    if (j == last) return;
+                    if (N.lt(items[j], items[m])) break;
+                    m = j;
+                }
+            }
+        }
+        if (nth < i) {
+            last = i;
+        } else {
+            i += 1;
+            first = i;
+        }
+    }
+}
+
 // -----------------------------------------------------------------------------
 // Random numbers
 
@@ -717,6 +899,48 @@ pub fn uniformReal(comptime T: type, g: *Mt19937, a: T, b: T) T {
     };
     return @mulAdd(T, b - a, u, a);
 }
+
+/// Ports `std::normal_distribution<float>` (normal_distribution.h): the
+/// Marsaglia polar method over two `uniform_real_distribution<float>(-1, 1)`
+/// draws, the second normal kept for the next call. `__u * __u + __v * __v`
+/// and `__up * stddev + mean` are contracted as clang contracts them (the
+/// left product fused).
+pub const NormalF32 = struct {
+    mean: f32 = 0.0,
+    stddev: f32 = 1.0,
+    v: f32 = 0.0,
+    v_hot: bool = false,
+
+    /// `operator()(g)`.
+    ///
+    /// Parameters:
+    /// - `g`: the engine; advanced twice per pair of normals, more when a
+    ///   pair is rejected.
+    ///
+    /// Return: the next normal.
+    pub fn next(self: *NormalF32, g: *Mt19937) f32 {
+        var up: f32 = undefined;
+        if (self.v_hot) {
+            self.v_hot = false;
+            up = self.v;
+        } else {
+            var u: f32 = undefined;
+            var v: f32 = undefined;
+            var s: f32 = undefined;
+            while (true) {
+                u = uniformReal(f32, g, -1, 1);
+                v = uniformReal(f32, g, -1, 1);
+                s = @mulAdd(f32, u, u, v * v);
+                if (!(s > 1 or s == 0)) break;
+            }
+            const fp = @sqrt(-2 * mod.libm.logf(s) / s);
+            self.v = v * fp;
+            self.v_hot = true;
+            up = u * fp;
+        }
+        return @mulAdd(f32, up, self.stddev, self.mean);
+    }
+};
 
 /// Ports `std::discrete_distribution<int>` constructed over `weights` and
 /// drawn once (discrete_distribution.h).
@@ -2056,4 +2280,30 @@ test "shuffle is a permutation" {
         try std.testing.expect(!seen[@intCast(v)]);
         seen[@intCast(v)] = true;
     }
+}
+
+test "nth element partitions around the sorted value at every position" {
+    var prng = std.Random.DefaultPrng.init(3);
+    const r = prng.random();
+    for ([_]usize{ 1, 2, 3, 5, 7, 8, 40, 301 }) |n| {
+        var buf: [301]f64 = undefined;
+        for (buf[0..n]) |*v| v.* = @floatFromInt(r.intRangeLessThan(u32, 0, 50));
+        var sorted = buf;
+        std.mem.sort(f64, sorted[0..n], {}, std.sort.asc(f64));
+        for (0..n) |k| {
+            var work = buf;
+            nthElement(f64, work[0..n], k);
+            try std.testing.expectEqual(sorted[k], work[k]);
+            for (work[0..k]) |v| try std.testing.expect(v <= work[k]);
+            for (work[k + 1 .. n]) |v| try std.testing.expect(v >= work[k]);
+        }
+    }
+}
+
+test "normal distribution draws in pairs and centers on its mean" {
+    var g = Mt19937.init(42);
+    var nd: NormalF32 = .{};
+    var sum: f64 = 0;
+    for (0..20000) |_| sum += nd.next(&g);
+    try std.testing.expect(@abs(sum / 20000.0) < 0.05);
 }

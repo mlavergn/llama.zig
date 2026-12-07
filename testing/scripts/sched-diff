@@ -57,8 +57,11 @@ zig cc -mcpu=baseline testing/harness/sched_dump.c -o "$tmp/port" -std=c11 -w "$
     "${FW[@]}" -F "$SDK/System/Library/Frameworks" 2>"$tmp/port.log" \
     || { echo "FAIL: could not link against the ported libraries" >&2; tail -5 "$tmp/port.log" >&2; exit 1; }
 
-"$tmp/ref"  > "$tmp/ref.txt"  2>/dev/null
-"$tmp/port" > "$tmp/port.txt" 2>/dev/null
+# A side that crashes prints nothing, and two empty transcripts are
+# identical: a crash or an empty run is a failure, never a pass.
+"$tmp/ref"  > "$tmp/ref.txt"  2>/dev/null || { echo "FAIL: the reference harness exited $?" >&2; exit 1; }
+"$tmp/port" > "$tmp/port.txt" 2>/dev/null || { echo "FAIL: the port harness exited $?" >&2; exit 1; }
+[ "$(grep -c -- '->' "$tmp/ref.txt")" -gt 0 ] || { echo "FAIL: the reference made no scheduler assignments" >&2; exit 1; }
 
 if diff -u "$tmp/ref.txt" "$tmp/port.txt" > "$tmp/diff.txt"; then
     printf 'PASS: %d scheduler assignments and %d callback calls identical\n' \

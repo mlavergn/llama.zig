@@ -195,7 +195,10 @@ static common_chat_templates_inputs read_inputs(const common_json & j) {
         in.tools.push_back({ t.at((size_t) 0).get<std::string>(), t.at((size_t) 1).get<std::string>(),
                              t.at((size_t) 2).get<std::string>(), t.size() > 3 && t.at((size_t) 3).get<bool>() });
     }
-    in.tool_choice         = (common_chat_tool_choice) j.at("tool_choice").get<int>();
+    in.tool_choice.mode    = (common_chat_tool_choice_mode) j.at("tool_choice").get<int>();
+    if (j.contains("tool_choice_allowed")) {
+        in.tool_choice.allowed = j.at("tool_choice_allowed").get<std::vector<std::string>>();
+    }
     in.parallel_tool_calls = j.at("parallel").get<bool>();
     in.reasoning_format    = (common_reasoning_format) j.at("reasoning_format").get<int>();
     in.enable_thinking     = j.at("enable_thinking").get<bool>();
@@ -386,13 +389,20 @@ static void run(state & st, size_t n, const common_json & r) {
         kv("tool_use_source", common_chat_templates_source(t, "tool_use"));
         flag("explicit", common_chat_templates_was_explicit(t));
         for (const char * language : { "", "fr", "FR", "xx" }) {
-            auto asr = common_chat_get_asr_prompt(t, language);
-            kv("asr.system", asr.system);
-            kv("asr.user", asr.user);
-            flag("asr.has_language", asr.has_language);
+            // without, then with, the audio length and the user's context
+            for (int k = 0; k < 2; k++) {
+                auto asr = common_chat_get_asr_prompt(t, language, k ? 12.5 : 0.0, k ? "Alice, Bob" : "");
+                kv("asr.system", asr.system);
+                kv("asr.user", asr.user);
+                flag("asr.has_language", asr.has_language);
+                flag("asr.has_context", asr.has_context);
+                flag("asr.media_first", asr.media_first);
+                flag("asr.needs_audio_length", asr.needs_audio_length);
+            }
         }
         guarded([&] { kv("tts", common_chat_get_tts_prompt(t, "Say this")); });
         guarded([&] { kv("tts", common_chat_get_tts_prompt(t, "Say \"that\"", "fr", "alice")); });
+        guarded([&] { kv("speech_system", common_chat_get_speech_system_prompt(t, "fr", "alice")); });
         guarded([&] { flag("enable_thinking", common_chat_templates_support_enable_thinking(t)); });
         guarded([&] { kv("example", common_chat_format_example(t, true, {})); });
         flag("verify", common_chat_verify_template(src, true));
@@ -418,6 +428,22 @@ static void run(state & st, size_t n, const common_json & r) {
                 }
             });
         }
+    } else if (op == "specials") {
+        auto it = st.tmpls.find(r.at("t").get<int>());
+        if (it == st.tmpls.end()) {
+            line("no_templates");
+        } else {
+            common_peg_tokens specials;
+            for (const auto & e : r.at("ids")) {
+                specials.ids.emplace(e.at((size_t) 0).get<std::string>(), e.at((size_t) 1).get<llama_token>());
+            }
+            for (const auto & e : r.at("tokens")) {
+                specials.tokens.emplace(e.at((size_t) 0).get<llama_token>(),
+                                        common_peg_token{ e.at((size_t) 1).get<std::string>(), (llama_token_attr) e.at((size_t) 2).get<int>() });
+            }
+            common_chat_templates_set_specials(it->second.get(), specials);
+            line("specials " + std::to_string(specials.ids.size()));
+        }
     } else if (op == "parse") {
         std::string input = unhex(r.at("input_hex").get<std::string>());
         bool        partial = r.at("partial").get<bool>();
@@ -428,7 +454,15 @@ static void run(state & st, size_t n, const common_json & r) {
             return;
         }
         common_chat_parser_params params(it->second);
-        guarded([&] { show_msg(common_chat_peg_parse(it->second.parser, common_chat_input(input), partial, params)); });
+        common_chat_input in(input);
+        // a tokenized reply and generation prompt, as a test's session had them
+        if (r.contains("tokens")) {
+            in.tokens = r.at("tokens").get<std::vector<llama_token>>();
+        }
+        if (r.contains("gen_tokens")) {
+            params.generation_prompt.tokens = r.at("gen_tokens").get<std::vector<llama_token>>();
+        }
+        guarded([&] { show_msg(common_chat_peg_parse(it->second.parser, in, partial, params)); });
     } else if (op == "diff") {
         show_diff(calculate_diff_split(r.at("l").get<std::string>(), r.at("r").get<std::string>()));
     } else if (op == "ucp") {
@@ -461,10 +495,10 @@ static void run(state & st, size_t n, const common_json & r) {
 }
 
 // Whether a record before the start of a resumed run rebuilds state the
-// records after it read: templates, kept applies.
+// records after it read: templates, their special tokens, kept applies.
 static bool builds_state(const common_json & r) {
     std::string op = r.at("op").get<std::string>();
-    return op == "tmpl" || (op == "apply" && r.contains("keep"));
+    return op == "tmpl" || op == "specials" || (op == "apply" && r.contains("keep"));
 }
 
 // Usage: chat_parse_ref <records> <transcript> <log scratch file> [start].

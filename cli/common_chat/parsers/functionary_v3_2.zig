@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/functionary-v3-2.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/functionary-v3-2.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -35,7 +35,7 @@ const Build = struct {
         const generation_prompt = try b.literal("<|start_header_id|>assistant<|end_header_id|>\n\n>>>");
 
         // If no tools or tool_choice is NONE, just parse content
-        if (!self.has_tools or self.inputs.tool_choice == .none) {
+        if (!self.has_tools or self.inputs.tool_choice.mode == .none) {
             // When no tools, just match the prefix and capture everything after
             return b.plus(try b.plus(generation_prompt, content_until_end), try b.end());
         }
@@ -50,7 +50,7 @@ const Build = struct {
         const content_and_tools = try b.plus(content_until_tool, tools_only);
 
         var ret = try b.eps();
-        if (self.inputs.tool_choice == .required) {
+        if (self.inputs.tool_choice.mode == .required) {
             if (self.inputs.parallel_tool_calls) {
                 ret = try b.plus(try b.choice(&.{ content_and_tools, tools_only }), try b.end());
             } else {
@@ -85,7 +85,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_functionary_v3_2` (parsers/functionary-v3-2.cpp:4 @b1b770d90).
+/// Ports `common_chat_params_init_functionary_v3_2` (parsers/functionary-v3-2.cpp:4 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -97,7 +97,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     try data.preserved_tokens.append(a, ">>>all");
 
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
-    const include_grammar = has_tools and inputs.tool_choice != .none;
+    const include_grammar = has_tools and inputs.tool_choice.mode != .none;
 
     if (inputs.hasContinuation()) {
         const m = &inputs.continue_msg;
@@ -110,7 +110,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = inputs.tool_choice == .auto;
+        data.grammar_lazy = inputs.tool_choice.mode == .auto;
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
 
         // Grammar trigger for when the model starts outputting a tool call

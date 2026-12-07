@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/deepseek2ocr.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_deepseek2ocr`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/deepseek2ocr.cpp` at v1.1.0
+//! (`171527522`): `llama_model_deepseek2ocr`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`. Its graph is
 //! `llama_model_deepseek2`'s, which takes the OCR attention when the
 //! architecture is this one; `deepseek2.zig` holds it.
@@ -14,7 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_deepseek2ocr`'s `load_arch_hparams` (models/deepseek2ocr.cpp:3 @b1b770d90).
+/// Ports `llama_model_deepseek2ocr`'s `load_arch_hparams` (models/deepseek2ocr.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -38,7 +38,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_deepseek2ocr`'s `load_arch_tensors` (models/deepseek2ocr.cpp:23 @b1b770d90).
+/// Ports `llama_model_deepseek2ocr`'s `load_arch_tensors` (models/deepseek2ocr.cpp:23 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -96,7 +96,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_deepseek2ocr`'s `get_rope_params` (models/deepseek2ocr.cpp:77 @b1b770d90).
+/// Ports `llama_model_deepseek2ocr`'s `get_rope_params` (models/deepseek2ocr.cpp:77 @171527522).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -122,7 +122,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
 }
 
 /// Ports `llama_model_deepseek2ocr`'s `build_arch_graph` (models/deepseek2ocr.cpp:94
-/// @b1b770d90): DeepSeek-V2's main graph, whatever the graph type.
+/// @171527522): DeepSeek-V2's main graph, whatever the graph type.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     llama.models.deepseek2.buildGraph(model, b);
 }

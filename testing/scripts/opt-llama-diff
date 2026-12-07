@@ -68,7 +68,8 @@ norm() {
         | sed -E 's#^[^ :]*/([^/: ]+):([0-9]+):#\1:\2:#'
 }
 n_abort=0
-for case in filter-all ffn0 attn-q init-twice n_ctx_train idata_split; do
+# attn-q left this list at v1.1.0: it trains now (a case of the main run).
+for case in filter-all ffn0 init-twice n_ctx_train idata_split; do
     for side in ref port; do
         "$tmp/opt_llama_diff" "$model" "$tmp" --abort "$case" "$side" >"$tmp/$side.out" 2>&1
         echo "rc=$?" >>"$tmp/$side.out"

@@ -14,8 +14,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/glm5-next.cpp` at v1.0.0
-//! (`b1b770d90`), with its declaration in `llama.cpp/src/models/models.h`:
+//! Ported from `llama.cpp/src/models/glm5-next.cpp` at v1.1.0
+//! (`171527522`), with its declaration in `llama.cpp/src/models/models.h`:
 //! `llama_model_glm5_next`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, `glm5_conv1d`, the `llm_graph_input_kpool` input,
 //! the view and affine helpers, and its `graph` with `build_inp_kpool`, the
@@ -33,7 +33,7 @@ fn oom() noreturn {
     llama.impl.abort(src, 0, "out of memory");
 }
 
-/// Ports `llama_model_glm5_next`'s `load_arch_hparams` (models/glm5-next.cpp:7 @b1b770d90).
+/// Ports `llama_model_glm5_next`'s `load_arch_hparams` (models/glm5-next.cpp:7 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -93,7 +93,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_glm5_next`'s `load_arch_tensors` (models/glm5-next.cpp:61 @b1b770d90).
+/// Ports `llama_model_glm5_next`'s `load_arch_tensors` (models/glm5-next.cpp:61 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -226,14 +226,14 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// `conv`, a lambda of `load_arch_tensors` (models/glm5-next.cpp:61
-/// @b1b770d90): a conv1d weight, 4D or else 3D.
+/// @171527522): a conv1d weight, 4D or else 3D.
 fn loadConv(self: *llama.model.Model, tid: llama.arch_table.Tensor, il: i32, d_conv: i64, d_inner: i64, flags: u32, exc: *llama.impl.Exception) llama.impl.Thrown!?*llama.impl.llama_c.ggml_tensor {
     const t = try self.createTensor(.{ .tensor = tid, .suffix = "weight", .bid = il }, &.{ d_conv, 1, d_inner, 1 }, llama.loader.tensor_not_required, exc);
     return t orelse try self.createTensor(.{ .tensor = tid, .suffix = "weight", .bid = il }, &.{ d_conv, 1, d_inner }, flags, exc);
 }
 
 /// Ports `llama_model_glm5_next`'s `build_arch_graph` (models/glm5-next.cpp:186
-/// @b1b770d90): the NextN draft head for an MTP context, else the trunk.
+/// @171527522): the NextN draft head for an MTP context, else the trunk.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     var g: Graph = .{ .model = model, .b = b };
     if (params.gtype == .decoder_mtp) {
@@ -244,23 +244,30 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports `llama_model_glm5_next::graph`'s `build_kda_conv1d`
-/// (models/glm5-next.cpp:194 @b1b770d90): the causal conv1d over one of Q, K
+/// (models/glm5-next.cpp:194 @171527522): the causal conv1d over one of Q, K
 /// or V; `qkv` picks which third of the conv state. The conv history of the
 /// ubatch's cells is stored through `build_conv_state_store`.
-fn buildKdaConv1d(b: *const llama.graph.Builder, inp_rs: *llama.graph.InpRs, conv_states_all: *llama.impl.llama_c.ggml_tensor, conv_state_all: *llama.impl.llama_c.ggml_tensor, qkv: i64, x: *llama.impl.llama_c.ggml_tensor, proj_w: ?*llama.impl.llama_c.ggml_tensor, conv_w: ?*llama.impl.llama_c.ggml_tensor, d_conv: i64, head_dim: i64, n_head_kda: i64, n_seq_tokens: i64, n_seqs: i64) *llama.impl.llama_c.ggml_tensor {
+fn buildKdaConv1d(b: *const llama.graph.Builder, inp_rs: *llama.graph.InpRs, conv_states_all: *llama.impl.llama_c.ggml_tensor, conv_state_all: *llama.impl.llama_c.ggml_tensor, qkv: i64, x: *llama.impl.llama_c.ggml_tensor, proj_w: ?*llama.impl.llama_c.ggml_tensor, conv_w: ?*llama.impl.llama_c.ggml_tensor, d_conv: i64, head_dim: i64, n_head_kda: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const d_inner = head_dim * n_head_kda;
     const conv_state_size = (d_conv - 1) * d_inner;
     const n_embd_r_total = 3 * conv_state_size;
 
-    const es_state: usize = llama.impl.llama_c.ggml_element_size(conv_state_all);
-    const conv_state_x = llama.impl.llama_c.ggml_view_3d(ctx, conv_state_all, d_conv - 1, d_inner, n_seqs, @as(usize, @intCast(d_conv - 1)) * es_state, @as(usize, @intCast(n_embd_r_total)) * es_state, @as(usize, @intCast(qkv * conv_state_size)) * es_state);
-
     const x_proj = llama.impl.llama_c.ggml_mul_mat(ctx, proj_w, x);
     const x_3d = llama.impl.llama_c.ggml_reshape_3d(ctx, x_proj, d_inner, n_seq_tokens, n_seqs);
-    const conv_x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, conv_state_x, llama.impl.llama_c.ggml_transpose(ctx, x_3d), 0);
 
-    b.buildConvStateStore(inp_rs, conv_states_all, conv_x, d_conv - 1, llama.impl.llama_c.ggml_row_size(conv_states_all.type, qkv * conv_state_size));
+    var conv_x: *llama.impl.llama_c.ggml_tensor = undefined;
+    if (b.cparams.rs_replay) {
+        // The row holds the q, k and v conv histories one after the other.
+        conv_x = llama.models.delta_net.buildConvStateReplay(b, inp_rs, conv_states_all, x_3d, d_conv - 1, d_inner, il, conv_state_all, qkv);
+    } else {
+        const es_state: usize = llama.impl.llama_c.ggml_element_size(conv_state_all);
+        const conv_state_x = llama.impl.llama_c.ggml_view_3d(ctx, conv_state_all, d_conv - 1, d_inner, n_seqs, @as(usize, @intCast(d_conv - 1)) * es_state, @as(usize, @intCast(n_embd_r_total)) * es_state, @as(usize, @intCast(qkv * conv_state_size)) * es_state);
+
+        conv_x = llama.impl.llama_c.ggml_concat(ctx, conv_state_x, llama.impl.llama_c.ggml_transpose(ctx, x_3d), 0);
+
+        b.buildConvStateStore(inp_rs, conv_states_all, conv_x, d_conv - 1, llama.impl.llama_c.ggml_row_size(conv_states_all.type, qkv * conv_state_size));
+    }
 
     const conv_weight = llama.impl.llama_c.ggml_reshape_2d(ctx, conv_w, d_conv, d_inner);
     var Xcur = llama.impl.llama_c.ggml_ssm_conv(ctx, conv_x, conv_weight);
@@ -270,8 +277,8 @@ fn buildKdaConv1d(b: *const llama.graph.Builder, inp_rs: *llama.graph.InpRs, con
     return llama.impl.llama_c.ggml_reshape_4d(ctx, Xcur, head_dim, n_head_kda, n_seq_tokens, n_seqs);
 }
 
-/// Ports `llama_model_glm5_next`'s `llm_graph_input_kpool` (models/glm5-next.cpp:224
-/// @b1b770d90): the k-pool indexer's inputs, which the memory's k-pool
+/// Ports `llama_model_glm5_next`'s `llm_graph_input_kpool` (models/glm5-next.cpp:231
+/// @171527522): the k-pool indexer's inputs, which the memory's k-pool
 /// layout fills.
 pub const InpKpool = struct {
     /// I64 `[n_tokens]`.
@@ -300,14 +307,14 @@ pub const InpKpool = struct {
     n_sel: u32 = 0,
     n_kv: u32 = 0,
 
-    /// Ports `llm_graph_input_kpool`'s `set_input` (models/glm5-next.cpp:229 @b1b770d90).
+    /// Ports `llm_graph_input_kpool`'s `set_input` (models/glm5-next.cpp:236 @171527522).
     pub fn setInput(self: *InpKpool, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         self.mctx.getIdx().?.setInputKIdxs(self.k_idxs.?, ubatch);
         self.mctx.setInputKpool(self.pool_cells.?, self.pool_idxs.?, self.pool_mask.?, self.tail_idxs.?, self.sel_mask, self.new_pool_idxs.?, self.new_pool_rep.?, ubatch, null);
     }
 
-    /// Ports `llm_graph_input_kpool`'s `can_reuse` (models/glm5-next.cpp:234 @b1b770d90).
+    /// Ports `llm_graph_input_kpool`'s `can_reuse` (models/glm5-next.cpp:241 @171527522).
     pub fn canReuse(self: *InpKpool, params: *const llama.graph.Params) bool {
         self.mctx = llama.memory_hybrid_idx.HybridIdxContext.fromBase(params.mctx.?.cast(llama.memory_hybrid.HybridContext));
 
@@ -329,38 +336,38 @@ pub const InpKpool = struct {
     }
 };
 
-/// Ports `dsv4_elem_offset` (models/glm5-next.cpp:331 @b1b770d90).
+/// Ports `dsv4_elem_offset` (models/glm5-next.cpp:335 @171527522).
 fn elemOffset(t: *const llama.impl.llama_c.ggml_tensor, i: i64) usize {
     return llama.impl.llama_c.ggml_row_size(t.type, i);
 }
 
-/// Ports `dsv4_view_1d` (models/glm5-next.cpp:335 @b1b770d90).
+/// Ports `dsv4_view_1d` (models/glm5-next.cpp:339 @171527522).
 fn view1d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_1d(ctx, t, ne0, elemOffset(t, j0));
 }
 
-/// Ports `dsv4_view_2d` (models/glm5-next.cpp:339 @b1b770d90).
+/// Ports `dsv4_view_2d` (models/glm5-next.cpp:343 @171527522).
 fn view2d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, ne1: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_2d(ctx, t, ne0, ne1, t.nb[1], elemOffset(t, j0));
 }
 
-/// Ports `dsv4_hc_affine` (models/glm5-next.cpp:358 @b1b770d90).
+/// Ports `dsv4_hc_affine` (models/glm5-next.cpp:362 @171527522).
 fn hcAffine(ctx: *llama.impl.llama_c.ggml_context, x_: *llama.impl.llama_c.ggml_tensor, scale: *llama.impl.llama_c.ggml_tensor, base: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     var x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, x_, scale);
     x = llama.impl.llama_c.ggml_add(ctx, x, base);
     return x;
 }
 
-/// Mirrors `llama_model_glm5_next`'s `graph` (src/models/models.h:2988 @b1b770d90): the
+/// Mirrors `llama_model_glm5_next`'s `graph` (src/models/models.h:3417 @171527522): the
 /// builder and the model. Its `no_build` constructor
-/// (src/models/models.h:2993 @b1b770d90), which builds nothing so that `graph_mtp` can reuse the
+/// (src/models/models.h:3422 @171527522), which builds nothing so that `graph_mtp` can reuse the
 /// helpers, is this struct before `build` or `buildMtp` runs.
 const Graph = struct {
     model: *const llama.model.Model,
     b: *const llama.graph.Builder,
 
     /// Ports `llama_model_glm5_next::graph`'s `build_inp_kpool`
-    /// (models/glm5-next.cpp:272 @b1b770d90).
+    /// (models/glm5-next.cpp:279 @171527522).
     fn buildInpKpool(self: *const Graph, mctx_hyb: *const llama.memory_hybrid_idx.HybridIdxContext) *InpKpool {
         const b = self.b;
         const ctx = b.ctx0;
@@ -368,7 +375,7 @@ const Graph = struct {
         const n_tokens = b.n_tokens;
 
         const mctx_idx = mctx_hyb.getIdx();
-        llama.impl.assert(mctx_idx != null, src, 274, "mctx_idx != nullptr");
+        llama.impl.assert(mctx_idx != null, src, 281, "mctx_idx != nullptr");
 
         const kpool: u32 = hp.indexer_kpool;
         const n_pool: u32 = mctx_hyb.getNKpool();
@@ -377,16 +384,13 @@ const Graph = struct {
         // the graph does not change shape every kpool tokens.
         const n_new: u32 = @max(mctx_hyb.getNKpoolNew(), 1);
 
-        // The fused lightning indexer wants an f16 mask.
-        const type_mask: llama.impl.llama_c.ggml_type = if (b.cparams.fused_lid) llama.impl.llama_c.GGML_TYPE_F16 else llama.impl.llama_c.GGML_TYPE_F32;
-
         const inp = std.heap.c_allocator.create(InpKpool) catch oom();
         inp.* = .{ .mctx = mctx_hyb, .kpool = kpool };
 
         inp.k_idxs = mctx_idx.?.buildInputKIdxs(ctx, b.ubatch);
         inp.pool_cells = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, n_pool);
         inp.pool_idxs = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_I32, kpool, n_pool);
-        inp.pool_mask = llama.impl.llama_c.ggml_new_tensor_2d(ctx, type_mask, n_pool, n_tokens);
+        inp.pool_mask = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F16, n_pool, n_tokens);
         inp.tail_idxs = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_I32, kpool - 1, n_tokens);
         llama.impl.llama_c.ggml_set_input(inp.pool_cells);
         llama.impl.llama_c.ggml_set_input(inp.pool_idxs);
@@ -431,7 +435,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_glm5_next::graph`'s `build_hc_mean`
-    /// (models/glm5-next.cpp:348 @b1b770d90): the mean over the
+    /// (models/glm5-next.cpp:352 @171527522): the mean over the
     /// hyper-connection streams, `[n_embd, hc, n_tokens]` to `[n_embd,
     /// n_tokens]`.
     fn buildHcMean(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
@@ -447,13 +451,13 @@ const Graph = struct {
     }
 
     /// Ports the overload of `llama_model_glm5_next::graph`'s `build_hc_pre`
-    /// that takes the weights (models/glm5-next.cpp:368 @b1b770d90): the
+    /// that takes the weights (models/glm5-next.cpp:372 @171527522): the
     /// streams' weighted sum.
     fn buildHcPreWeighted(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor, weights: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
-        llama.impl.assert(x.ne[0] == b.n_embd, src, 372, "x->ne[0] == n_embd");
-        llama.impl.assert(x.ne[1] == b.hparams.dsv4_hc_mult, src, 373, "x->ne[1] == hparams.dsv4_hc_mult");
+        llama.impl.assert(x.ne[0] == b.n_embd, src, 376, "x->ne[0] == n_embd");
+        llama.impl.assert(x.ne[1] == b.hparams.dsv4_hc_mult, src, 377, "x->ne[1] == hparams.dsv4_hc_mult");
 
         const hc: i64 = b.hparams.dsv4_hc_mult;
         const nt = x.ne[2];
@@ -478,7 +482,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_glm5_next::graph`'s `build_hc_sinkhorn`
-    /// (models/glm5-next.cpp:395 @b1b770d90). `comb` is `[dst_hc, src_hc,
+    /// (models/glm5-next.cpp:399 @171527522). `comb` is `[dst_hc, src_hc,
     /// n_tokens]`: a row softmax over dst, one column normalization, then
     /// repeated row and column normalization.
     fn buildHcSinkhorn(self: *const Graph, comb_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -519,7 +523,7 @@ const Graph = struct {
         return comb;
     }
 
-    /// Mirrors the graph's `hc_pre` (src/models/models.h:3005 @b1b770d90):
+    /// Mirrors the graph's `hc_pre` (src/models/models.h:3434 @171527522):
     /// `cur` is the collapsed input,
     /// `post` and `comb` feed `build_hc_post`.
     const HcPre = struct {
@@ -529,7 +533,7 @@ const Graph = struct {
     };
 
     /// Ports `llama_model_glm5_next::graph`'s `build_hc_pre`
-    /// (models/glm5-next.cpp:433 @b1b770d90): a hyper-connection's mixes --
+    /// (models/glm5-next.cpp:437 @171527522): a hyper-connection's mixes --
     /// the pre weights it collapses the streams with, here; the post weights
     /// and the stream combination for `build_hc_post`.
     fn buildHcPre(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor, hc_fn: *llama.impl.llama_c.ggml_tensor, hc_scale: *llama.impl.llama_c.ggml_tensor, hc_base: *llama.impl.llama_c.ggml_tensor, il: c_int) HcPre {
@@ -541,8 +545,8 @@ const Graph = struct {
         const hc_mix_dim = (2 + hc) * hc;
         const nt = x.ne[2];
 
-        llama.impl.assert(hc == 4, src, 444, "hc == 4");
-        llama.impl.assert(hc_fn.ne[1] == hc_mix_dim, src, 445, "hc_fn->ne[1] == hc_mix_dim");
+        llama.impl.assert(hc == 4, src, 448, "hc == 4");
+        llama.impl.assert(hc_fn.ne[1] == hc_mix_dim, src, 449, "hc_fn->ne[1] == hc_mix_dim");
 
         const flat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, x, hc_dim, nt);
         const flat_norm: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_rms_norm(ctx, flat, b.norm_rms_eps);
@@ -586,13 +590,13 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_glm5_next::graph`'s `build_hc_post`
-    /// (models/glm5-next.cpp:489 @b1b770d90): the block's output spread over
+    /// (models/glm5-next.cpp:493 @171527522): the block's output spread over
     /// the streams by `post`, plus the residual streams mixed by `comb`.
     fn buildHcPost(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor, residual: *llama.impl.llama_c.ggml_tensor, post: *llama.impl.llama_c.ggml_tensor, comb: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
-        llama.impl.assert(x.ne[0] == b.n_embd, src, 495, "x->ne[0] == n_embd");
-        llama.impl.assert(residual.ne[1] == b.hparams.dsv4_hc_mult, src, 496, "residual->ne[1] == hparams.dsv4_hc_mult");
+        llama.impl.assert(x.ne[0] == b.n_embd, src, 499, "x->ne[0] == n_embd");
+        llama.impl.assert(residual.ne[1] == b.hparams.dsv4_hc_mult, src, 500, "residual->ne[1] == hparams.dsv4_hc_mult");
 
         if (b.cparams.fused_dsv4_hc_post) {
             const result: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_dsv4_hc_post(ctx, x, residual, post, comb);
@@ -626,7 +630,7 @@ const Graph = struct {
     }
 
     /// Ports the constructor of `llama_model_glm5_next`'s `graph`
-    /// (models/glm5-next.cpp:659 @b1b770d90).
+    /// (models/glm5-next.cpp:663 @171527522).
     fn build(self: *Graph) void {
         const model = self.model;
         const b = self.b;
@@ -655,9 +659,9 @@ const Graph = struct {
         const n_seqs: i64 = b.ubatch.n_seqs;
         const n_seq_tokens: i64 = b.ubatch.n_seq_tokens;
 
-        llama.impl.assert(n_seqs != 0, src, 684, "n_seqs != 0");
-        llama.impl.assert(b.ubatch.equalSeqs(), src, 685, "ubatch.equal_seqs()");
-        llama.impl.assert(b.ubatch.n_tokens == n_seq_tokens * n_seqs, src, 686, "ubatch.n_tokens == n_seq_tokens * n_seqs");
+        llama.impl.assert(n_seqs != 0, src, 688, "n_seqs != 0");
+        llama.impl.assert(b.ubatch.equalSeqs(), src, 689, "ubatch.equal_seqs()");
+        llama.impl.assert(b.ubatch.n_tokens == n_seq_tokens * n_seqs, src, 690, "ubatch.n_tokens == n_seq_tokens * n_seqs");
 
         const hc: i64 = hp.dsv4_hc_mult;
         var inpL: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, inp, n_embd, 1, n_tokens);
@@ -758,7 +762,7 @@ const Graph = struct {
     }
 
     /// Ports the constructor of `llama_model_glm5_next`'s `graph_mtp`
-    /// (models/glm5-next.cpp:531 @b1b770d90): the NextN draft head, one DSA
+    /// (models/glm5-next.cpp:535 @171527522): the NextN draft head, one DSA
     /// block after the trunk, fed by the trunk's post-norm hidden state.
     fn buildMtp(self: *Graph) void {
         const model = self.model;
@@ -768,17 +772,17 @@ const Graph = struct {
         const n_embd: i64 = b.n_embd;
         const n_tokens = b.n_tokens;
 
-        llama.impl.assert(hp.n_layer_nextn > 0, src, 534, "hparams.n_layer_nextn > 0 && \"GLM5-Next MTP requires n_layer_nextn > 0\"");
-        llama.impl.assert(hp.n_layer_nextn == 1, src, 535, "hparams.n_layer_nextn == 1 && \"GLM5-Next MTP currently supports a single NextN block\"");
+        llama.impl.assert(hp.n_layer_nextn > 0, src, 538, "hparams.n_layer_nextn > 0 && \"GLM5-Next MTP requires n_layer_nextn > 0\"");
+        llama.impl.assert(hp.n_layer_nextn == 1, src, 539, "hparams.n_layer_nextn == 1 && \"GLM5-Next MTP currently supports a single NextN block\"");
 
         const il: c_int = @as(c_int, @intCast(hp.nLayer())) + b.cparams.nextn_layer_offset;
-        llama.impl.assert(b.cparams.nextn_layer_offset >= 0 and b.cparams.nextn_layer_offset < @as(c_int, @intCast(hp.n_layer_nextn)), src, 540, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range [0, n_layer_nextn)\"");
+        llama.impl.assert(b.cparams.nextn_layer_offset >= 0 and b.cparams.nextn_layer_offset < @as(c_int, @intCast(hp.n_layer_nextn)), src, 544, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range [0, n_layer_nextn)\"");
 
         const layer = &model.layers[@intCast(il)];
 
-        llama.impl.assert(layer.nextn.eh_proj != null and layer.nextn.enorm != null and layer.nextn.hnorm != null, src, 545, "layer.nextn.eh_proj && layer.nextn.enorm && layer.nextn.hnorm && \"GLM5-Next MTP block is missing - load the model with MTP enabled\"");
+        llama.impl.assert(layer.nextn.eh_proj != null and layer.nextn.enorm != null and layer.nextn.hnorm != null, src, 549, "layer.nextn.eh_proj && layer.nextn.enorm && layer.nextn.hnorm && \"GLM5-Next MTP block is missing - load the model with MTP enabled\"");
 
-        llama.impl.assert(hp.nEmbdOut() == @as(u32, @truncate(@as(u64, @bitCast(n_embd)))), src, 547, "hparams.n_embd_out() == (uint32_t) n_embd && \"GLM5-Next MTP hidden width mismatch\"");
+        llama.impl.assert(hp.nEmbdOut() == @as(u32, @truncate(@as(u64, @bitCast(n_embd)))), src, 551, "hparams.n_embd_out() == (uint32_t) n_embd && \"GLM5-Next MTP hidden width mismatch\"");
 
         const inp_hyb = b.buildInpMemHybridK();
         const mctx_hyb = llama.memory_hybrid_idx.HybridIdxContext.fromBase(inp_hyb.mctx);
@@ -870,7 +874,7 @@ const Graph = struct {
         b.cb(cur, "mtp_post_ffn", il);
 
         const head_norm = layer.nextn.shared_head_norm orelse model.output_norm;
-        llama.impl.assert(head_norm != null, src, 640, "head_norm && \"GLM5-Next MTP: missing both nextn.shared_head_norm and output_norm\"");
+        llama.impl.assert(head_norm != null, src, 644, "head_norm && \"GLM5-Next MTP: missing both nextn.shared_head_norm and output_norm\"");
         cur = b.buildNorm(cur, head_norm, null, .rms, -1);
         b.cb(cur, "h_nextn", -1);
         b.res.t_h_nextn = cur;
@@ -882,7 +886,7 @@ const Graph = struct {
 
         const head_w = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head else model.output;
         const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
-        llama.impl.assert(head_w != null, src, 652, "head_w && \"GLM5-Next MTP: missing both nextn.shared_head_head and output\"");
+        llama.impl.assert(head_w != null, src, 656, "head_w && \"GLM5-Next MTP: missing both nextn.shared_head_head and output\"");
         cur = b.buildLoraMm(head_w.?, cur, head_s);
         b.cb(cur, "result_output", -1);
 
@@ -890,7 +894,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_glm5_next::graph`'s `build_kda_layer`
-    /// (models/glm5-next.cpp:794 @b1b770d90): KDA with the g_a/g_b output
+    /// (models/glm5-next.cpp:798 @171527522): KDA with the g_a/g_b output
     /// gate.
     fn buildKdaLayer(self: *const Graph, cur_: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, inp_rs: *llama.graph.InpRs, d_conv: i64, head_dim: i64, n_head_kda: i64, d_inner: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -902,11 +906,11 @@ const Graph = struct {
         const mctx_cur = inp_rs.mctx;
 
         const conv_states_all = mctx_cur.getRL(il);
-        const conv_state_all = b.buildRs(inp_rs, conv_states_all, @intCast(hp.nEmbdR()), @intCast(n_seqs), null);
+        const conv_state_all = b.buildRs(inp_rs, conv_states_all, @intCast(conv_states_all.ne[0]), @intCast(n_seqs), null);
 
-        var Qcur = buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 0, cur, layer.wq, layer.ssm_q_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs);
-        var Kcur = buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 1, cur, layer.wk, layer.ssm_k_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs);
-        const Vcur = buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 2, cur, layer.wv, layer.ssm_v_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs);
+        var Qcur = buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 0, cur, layer.wq, layer.ssm_q_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs, il);
+        var Kcur = buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 1, cur, layer.wk, layer.ssm_k_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs, il);
+        const Vcur = buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 2, cur, layer.wv, layer.ssm_v_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs, il);
         b.cb(Qcur, "kda_q_conv", il);
         b.cb(Kcur, "kda_k_conv", il);
         b.cb(Vcur, "kda_v_conv", il);
@@ -969,7 +973,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_glm5_next::graph`'s `build_kpool_select`
-    /// (models/glm5-next.cpp:870 @b1b770d90): score the pools of kpool
+    /// (models/glm5-next.cpp:874 @171527522): score the pools of kpool
     /// consecutive tokens, and expand the selected pools and the
     /// incomplete tail into an additive `[n_kv, n_tokens]` mask.
     fn buildKpoolSelect(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, qr: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, mctx_hyb: *const llama.memory_hybrid_idx.HybridIdxContext, inp_kpool: *InpKpool, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -1044,22 +1048,7 @@ const Graph = struct {
             weights = llama.impl.llama_c.ggml_scale(ctx, weights, 1.0 / stdlib.libm.sqrtfInt(n_embd_indexer * n_indexer_head));
             b.cb(weights, "indexer_weights", il);
 
-            var score: *llama.impl.llama_c.ggml_tensor = undefined;
-            if (b.cparams.fused_lid) {
-                score = llama.impl.llama_c.ggml_lightning_indexer(ctx, iq, pooled, weights, inp_kpool.pool_mask);
-                b.res.addFusedNode(.{ .op = .lightning_indexer, .tensor = score, .il = il });
-            } else {
-                const q_p = llama.impl.llama_c.ggml_permute(ctx, iq, 0, 2, 1, 3); // [head_dim, n_tokens, n_head]
-                const k_p = llama.impl.llama_c.ggml_permute(ctx, pooled, 0, 2, 1, 3); // [head_dim, n_pool, 1]
-
-                var kq: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, k_p, q_p); // [n_pool, n_tokens, n_head]
-                kq = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, kq, 2, 1, 0, 3)); // [n_head, n_tokens, n_pool]
-                score = llama.impl.llama_c.ggml_relu(ctx, kq);
-                score = llama.impl.llama_c.ggml_mul(ctx, score, weights);
-                score = llama.impl.llama_c.ggml_sum_rows(ctx, score); // [1, n_tokens, n_pool]
-                score = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, score, 2, 1, 0, 3)); // [n_pool, n_tokens, 1]
-                score = llama.impl.llama_c.ggml_add(ctx, score, inp_kpool.pool_mask);
-            }
+            const score: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_lightning_indexer(ctx, iq, pooled, weights, inp_kpool.pool_mask);
             b.cb(score, "indexer_score", il);
 
             const n_top_pool: i64 = @min(n_pool, @as(i64, hp.indexer_top_k / hp.indexer_kpool));
@@ -1070,7 +1059,7 @@ const Graph = struct {
             // the kq_mask is not needed.
             if (b.cparams.fused_top_k_mask) {
                 const tail: ?*llama.impl.llama_c.ggml_tensor = if (hp.indexer_kpool_select_tail) inp_kpool.tail_idxs else null;
-                llama.impl.assert(kpool * n_top_pool + (if (tail) |t| t.ne[0] else 0) == @as(i64, inp_kpool.n_sel), src, 962, "kpool*n_top_pool + (tail ? tail->ne[0] : 0) == (int64_t) inp_kpool->n_sel");
+                llama.impl.assert(kpool * n_top_pool + (if (tail) |t| t.ne[0] else 0) == @as(i64, inp_kpool.n_sel), src, 951, "kpool*n_top_pool + (tail ? tail->ne[0] : 0) == (int64_t) inp_kpool->n_sel");
 
                 const keep: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_fill(ctx, llama.impl.llama_c.ggml_new_tensor_1d(ctx, type_mask, n_kv), 0.0);
                 const sel: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_top_k_mask(ctx, keep, top_k, score, inp_kpool.pool_idxs, tail); // [n_kv, n_tokens]
@@ -1097,7 +1086,7 @@ const Graph = struct {
             }
         }
         const n_sel = sel_idx.ne[0];
-        llama.impl.assert(n_sel == @as(i64, inp_kpool.n_sel), src, 992, "n_sel == (int64_t) inp_kpool->n_sel");
+        llama.impl.assert(n_sel == @as(i64, inp_kpool.n_sel), src, 981, "n_sel == (int64_t) inp_kpool->n_sel");
 
         llama.impl.llama_c.ggml_build_forward_expand(b.gf, sel_idx);
 
@@ -1116,7 +1105,7 @@ const Graph = struct {
         // token's scatter indices are unique: idx = dump + live*(idx - dump),
         // live = exp(mask).
         const sel_mask = inp_kpool.sel_mask.?;
-        llama.impl.assert(sel_mask.ne[0] == n_sel and sel_mask.ne[3] == n_tokens, src, 1008, "inp_kpool->sel_mask->ne[0] == n_sel && inp_kpool->sel_mask->ne[3] == n_tokens");
+        llama.impl.assert(sel_mask.ne[0] == n_sel and sel_mask.ne[3] == n_tokens, src, 997, "inp_kpool->sel_mask->ne[0] == n_sel && inp_kpool->sel_mask->ne[3] == n_tokens");
         const live = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_exp(ctx, sel_mask), n_sel, n_tokens);
         const dump = llama.impl.llama_c.ggml_arange(ctx, @floatFromInt(n_kv), @floatFromInt(n_kv + n_sel), 1.0);
         var idx_f: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cast(ctx, sel_idx, llama.impl.llama_c.GGML_TYPE_F32);
@@ -1132,7 +1121,7 @@ const Graph = struct {
         return sel;
     }
 
-    /// Mirrors the graph's `dsa_out` (src/models/models.h:3045 @b1b770d90): the
+    /// Mirrors the graph's `dsa_out` (src/models/models.h:3474 @171527522): the
     /// attention output and the
     /// selection to carry to the next shared layer.
     const DsaOut = struct {
@@ -1141,7 +1130,7 @@ const Graph = struct {
     };
 
     /// Ports `llama_model_glm5_next::graph`'s `build_dsa_layer`
-    /// (models/glm5-next.cpp:1027 @b1b770d90): nope-only MLA, attending
+    /// (models/glm5-next.cpp:1016 @171527522): nope-only MLA, attending
     /// sparsely over the indexer's selection.
     fn buildDsaLayer(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, mctx_hyb: *const llama.memory_hybrid_idx.HybridIdxContext, inp_attn: *llama.graph.InpAttnK, inp_kpool: *InpKpool, prev_sel: ?*llama.impl.llama_c.ggml_tensor, il: c_int) DsaOut {
         const b = self.b;
@@ -1157,7 +1146,7 @@ const Graph = struct {
         const n_embd_head_qk_nope = n_embd_head_k_mla - @as(i64, hp.nRot(0));
         const kq_scale: f32 = 1.0 / stdlib.libm.sqrtfInt(n_embd_head_k_mla);
 
-        llama.impl.assert(hp.nRot(0) == 0, src, 1039, "hparams.n_rot() == 0 && \"GLM5-Next MLA is nope-only\"");
+        llama.impl.assert(hp.nRot(0) == 0, src, 1028, "hparams.n_rot() == 0 && \"GLM5-Next MLA is nope-only\"");
 
         var qr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
         qr = b.buildNorm(qr, layer.attn_q_a_norm, null, .rms, il);
@@ -1187,11 +1176,11 @@ const Graph = struct {
             // The selection replaces the kq_mask: split it into the streams
             // of the K view.
             const n_stream = k.ne[3];
-            llama.impl.assert(sel_full.ne[0] == k.ne[2] and @rem(sel_full.ne[1], n_stream) == 0, src, 1068, "sel->ne[0] == k->ne[2] && sel->ne[1] % n_stream == 0");
+            llama.impl.assert(sel_full.ne[0] == k.ne[2] and @rem(sel_full.ne[1], n_stream) == 0, src, 1057, "sel->ne[0] == k->ne[2] && sel->ne[1] % n_stream == 0");
             sel_full = llama.impl.llama_c.ggml_reshape_4d(ctx, sel_full, sel_full.ne[0], @divTrunc(sel_full.ne[1], n_stream), 1, n_stream);
             sel_opt = sel_full;
         } else {
-            llama.impl.assert(sel_opt != null, src, 1071, "sel != nullptr && \"shared indexer layer must follow a full indexer layer\"");
+            llama.impl.assert(sel_opt != null, src, 1060, "sel != nullptr && \"shared indexer layer must follow a full indexer layer\"");
         }
         const sel = sel_opt.?;
 
@@ -1210,6 +1199,14 @@ const Graph = struct {
         return .{ .cur = out, .sel = sel };
     }
 };
+
+/// Ports `llama_model_glm5_next`'s `graph_nodes_per_tensor` (src/models/models.h:3412
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 64.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 64;
+}
 
 // -----------------------------------------------------------------------------
 // Unit Tests

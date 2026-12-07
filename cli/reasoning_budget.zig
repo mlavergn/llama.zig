@@ -6,8 +6,7 @@
 //!
 //! Ports `llama.cpp/common/reasoning-budget.cpp` and
 //! `llama.cpp/common/reasoning-budget.h`, with `common_utf8_is_complete` from
-//! `llama.cpp/common/unicode.cpp` and the `common_aho_corasick` constructor
-//! from `llama.cpp/common/trie.cpp` (v1.0.0, `b1b770d90`). Each declaration
+//! `llama.cpp/common/unicode.cpp` (v1.1.0, `171527522`). Each declaration
 //! names what it ports and the line it began at.
 //!
 //! # A second copy, on purpose
@@ -31,8 +30,8 @@
 //! transplants, and this one leaves it null too.
 //!
 //! The token matchers run an Aho-Corasick automaton over token ids, built
-//! from `cli/json/trie.zig`'s `Trie` with the ids as code points, exactly as
-//! upstream builds a `common_trie` from `std::vector<uint32_t>`.
+//! from `cli/json/trie.zig`'s `Trie` with the ids as token symbols, exactly
+//! as upstream's `build_trie` inserts `common_trie::symbol::token`s.
 
 const std = @import("std");
 const cli_fit = @import("cli_fit");
@@ -44,7 +43,7 @@ fn oom() noreturn {
     unreachable;
 }
 
-/// Ports `common_reasoning_budget_state` (reasoning-budget.h:10 @b1b770d90).
+/// Ports `common_reasoning_budget_state` (reasoning-budget.h:10 @171527522).
 pub const State = enum(c_int) {
     idle, // waiting for start sequence
     counting, // counting down tokens
@@ -72,7 +71,7 @@ fn tokenPiece(vocab: ?*const llama.impl.llama_c.llama_vocab, token: llama.impl.l
     return buf[0..@intCast(n)];
 }
 
-/// Ports `common_utf8_is_complete` (common/unicode.cpp:77 @b1b770d90): whether `s`
+/// Ports `common_utf8_is_complete` (common/unicode.cpp:77 @171527522): whether `s`
 /// does not end inside a UTF-8 sequence.
 pub fn utf8IsComplete(s: []const u8) bool {
     if (s.len == 0) return true;
@@ -87,84 +86,25 @@ pub fn utf8IsComplete(s: []const u8) bool {
     return false;
 }
 
-/// Ports the `common_aho_corasick` constructor (trie.cpp:77 @b1b770d90) over a
-/// trie already built: failure links in breadth-first order, the longest
-/// pattern ending at each state, the alphabet. `cli/json/trie.zig`'s
-/// `AhoCorasick.init` takes strings; the matchers here insert token ids.
-fn ahoFromTrie(t: cli_fit.json.trie.Trie) !cli_fit.json.trie.AhoCorasick {
-    const nodes = t.nodes.items;
-    const n = nodes.len;
-
-    const fail = try std.heap.c_allocator.alloc(usize, n);
-    @memset(fail, 0);
-    var order: std.ArrayList(usize) = .empty;
-    try order.ensureTotalCapacityPrecise(std.heap.c_allocator, n);
-
-    var queue: std.ArrayList(usize) = .empty;
-    defer queue.deinit(std.heap.c_allocator);
-    try queue.append(std.heap.c_allocator, 0);
-    var head: usize = 0;
-    while (head < queue.items.len) {
-        const u = queue.items[head];
-        head += 1;
-        order.appendAssumeCapacity(u);
-        for (nodes[u].children.items) |e| {
-            const v = e.child;
-            if (u != 0) {
-                var f = fail[u];
-                while (f != 0 and findChild(nodes[f], e.cpt) == null) f = fail[f];
-                const it = findChild(nodes[f], e.cpt);
-                fail[v] = if (it != null and it.? != v) it.? else 0;
-            }
-            try queue.append(std.heap.c_allocator, v);
-        }
-    }
-
-    const match = try std.heap.c_allocator.alloc(i32, n);
-    @memset(match, -1);
-    for (order.items) |u| {
-        match[u] = if (nodes[u].pattern >= 0) nodes[u].pattern else if (u != 0) match[fail[u]] else -1;
-    }
-
-    var alphabet: std.ArrayList(u32) = .empty;
-    for (nodes) |node| {
-        for (node.children.items) |e| {
-            var at: usize = 0;
-            while (at < alphabet.items.len and alphabet.items[at] < e.cpt) at += 1;
-            if (at < alphabet.items.len and alphabet.items[at] == e.cpt) continue;
-            try alphabet.insert(std.heap.c_allocator, at, e.cpt);
-        }
-    }
-
-    return .{ .t = t, .fail = fail, .order = try order.toOwnedSlice(std.heap.c_allocator), .match = match, .alphabet = try alphabet.toOwnedSlice(std.heap.c_allocator) };
-}
-
-fn findChild(node: cli_fit.json.trie.Trie.Node, cpt: u32) ?usize {
-    for (node.children.items) |e| {
-        if (e.cpt == cpt) return e.child;
-    }
-    return null;
-}
-
-/// Ports `token_matcher` (reasoning-budget.cpp:14 @b1b770d90): every
+/// Ports `token_matcher` (reasoning-budget.cpp:14 @171527522): every
 /// sequence at once, through one automaton.
 const TokenMatcher = struct {
     seqs: [][]llama.impl.llama_c.llama_token,
     ac: cli_fit.json.trie.AhoCorasick,
     state: usize = 0,
 
-    /// Ports `token_matcher` (reasoning-budget.cpp:19 @b1b770d90), the
+    /// Ports `token_matcher` (reasoning-budget.cpp:19 @171527522), the
     /// constructor: `collect` then `build_trie`.
     fn init(seqs_in: []const []const llama.impl.llama_c.llama_token) !TokenMatcher {
         const seqs = try collect(seqs_in);
         var t = try cli_fit.json.trie.Trie.init(std.heap.c_allocator, &.{});
         for (seqs) |seq| {
-            const syms = try std.heap.c_allocator.alloc(u32, seq.len);
+            const syms = try std.heap.c_allocator.alloc(cli_fit.json.trie.Trie.Symbol, seq.len);
             defer std.heap.c_allocator.free(syms);
-            for (seq, syms) |tok, *s| s.* = @bitCast(tok);
+            for (seq, syms) |tok, *s| s.* = .token(tok);
             _ = try t.insertSymbols(syms);
         }
-        return .{ .seqs = seqs, .ac = try ahoFromTrie(t) };
+        return .{ .seqs = seqs, .ac = try cli_fit.json.trie.AhoCorasick.fromTrie(t) };
     }
 
     fn deinit(self: *TokenMatcher) void {
@@ -173,7 +113,7 @@ const TokenMatcher = struct {
         self.ac.deinit();
     }
 
-    /// Ports `collect` (reasoning-budget.cpp:21 @b1b770d90): the non-empty
+    /// Ports `collect` (reasoning-budget.cpp:21 @171527522): the non-empty
     /// sequences, first occurrence of each.
     fn collect(seqs: []const []const llama.impl.llama_c.llama_token) ![][]llama.impl.llama_c.llama_token {
         var res: std.ArrayList([]llama.impl.llama_c.llama_token) = .empty;
@@ -187,24 +127,24 @@ const TokenMatcher = struct {
         return res.toOwnedSlice(std.heap.c_allocator);
     }
 
-    /// Ports `advance` (reasoning-budget.cpp:40 @b1b770d90).
+    /// Ports `advance` (reasoning-budget.cpp:44 @171527522).
     ///
     /// Return: the index into `seqs` of the longest sequence ending at this
     /// token, or -1.
     fn advance(self: *TokenMatcher, token: llama.impl.llama_c.llama_token) i32 {
-        self.state = self.ac.next(self.state, @bitCast(token));
+        self.state = self.ac.next(self.state, .token(token));
         const p = self.ac.matchPattern(self.state);
         if (p >= 0) self.state = 0;
         return p;
     }
 
-    /// Ports `reset` (reasoning-budget.cpp:49 @b1b770d90).
+    /// Ports `reset` (reasoning-budget.cpp:53 @171527522).
     fn reset(self: *TokenMatcher) void {
         self.state = 0;
     }
 };
 
-/// Ports `common_reasoning_budget_ctx` (reasoning-budget.cpp:52 @b1b770d90).
+/// Ports `common_reasoning_budget_ctx` (reasoning-budget.cpp:56 @171527522).
 const Ctx = struct {
     vocab: ?*const llama.impl.llama_c.llama_vocab,
 
@@ -234,12 +174,12 @@ fn ctxOf(smpl: ?*const llama.impl.llama_c.llama_sampler) *Ctx {
     return @ptrCast(@alignCast(smpl.?.ctx.?));
 }
 
-/// Ports `common_reasoning_budget_name` (reasoning-budget.cpp:70 @b1b770d90).
+/// Ports `common_reasoning_budget_name` (reasoning-budget.cpp:74 @171527522).
 fn name(_: ?*const llama.impl.llama_c.llama_sampler) callconv(.c) [*c]const u8 {
     return "reasoning-budget";
 }
 
-/// Ports `common_reasoning_budget_accept` (reasoning-budget.cpp:74 @b1b770d90).
+/// Ports `common_reasoning_budget_accept` (reasoning-budget.cpp:78 @171527522).
 fn accept(smpl: ?*llama.impl.llama_c.llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
     const ctx = ctxOf(smpl);
     const func = "common_reasoning_budget_accept";
@@ -327,7 +267,7 @@ fn accept(smpl: ?*llama.impl.llama_c.llama_sampler, token: llama.impl.llama_c.ll
     }
 }
 
-/// Ports `common_reasoning_budget_apply` (reasoning-budget.cpp:167 @b1b770d90):
+/// Ports `common_reasoning_budget_apply` (reasoning-budget.cpp:171 @171527522):
 /// while forcing, every logit but the forced token's goes to -inf.
 fn apply(smpl: ?*llama.impl.llama_c.llama_sampler, cur_p: ?*llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
     const ctx = ctxOf(smpl);
@@ -348,7 +288,7 @@ fn apply(smpl: ?*llama.impl.llama_c.llama_sampler, cur_p: ?*llama.impl.llama_c.l
     }
 }
 
-/// Ports `common_reasoning_budget_reset` (reasoning-budget.cpp:189 @b1b770d90).
+/// Ports `common_reasoning_budget_reset` (reasoning-budget.cpp:193 @171527522).
 fn reset(smpl: ?*llama.impl.llama_c.llama_sampler) callconv(.c) void {
     const ctx = ctxOf(smpl);
     ctx.state = .idle;
@@ -359,12 +299,12 @@ fn reset(smpl: ?*llama.impl.llama_c.llama_sampler) callconv(.c) void {
     ctx.end_match = -1;
 }
 
-/// Ports `common_reasoning_budget_free` (reasoning-budget.cpp:206 @b1b770d90).
+/// Ports `common_reasoning_budget_free` (reasoning-budget.cpp:210 @171527522).
 fn free(smpl: ?*llama.impl.llama_c.llama_sampler) callconv(.c) void {
     ctxOf(smpl).destroy();
 }
 
-/// Ports `common_reasoning_budget_i` (reasoning-budget.cpp:210 @b1b770d90).
+/// Ports `common_reasoning_budget_i` (reasoning-budget.cpp:214 @171527522).
 var iface: llama.impl.llama_c.struct_llama_sampler_i = blk: {
     var i = std.mem.zeroes(llama.impl.llama_c.struct_llama_sampler_i);
     i.name = name;
@@ -376,7 +316,7 @@ var iface: llama.impl.llama_c.struct_llama_sampler_i = blk: {
     break :blk i;
 };
 
-/// Ports `common_reasoning_budget_clone` (reasoning-budget.cpp:225 @b1b770d90):
+/// Ports `common_reasoning_budget_clone` (reasoning-budget.cpp:229 @171527522):
 /// a copy of the context. The matchers are rebuilt from their sequences,
 /// which `collect` already left unique and non-empty, so the automaton is
 /// the same one; the walk state is copied.
@@ -393,7 +333,7 @@ fn clone(smpl: ?*const llama.impl.llama_c.llama_sampler) callconv(.c) ?*llama.im
     return res;
 }
 
-/// Ports `common_reasoning_budget_init_state` (reasoning-budget.cpp:234 @b1b770d90).
+/// Ports `common_reasoning_budget_init_state` (reasoning-budget.cpp:238 @171527522).
 fn initState(
     vocab: ?*const llama.impl.llama_c.llama_vocab,
     start_seqs: []const []const llama.impl.llama_c.llama_token,
@@ -421,7 +361,7 @@ fn initState(
     return llama.sampler.core.llama_sampler_init(&iface, ctx).?;
 }
 
-/// Ports `common_reasoning_budget_init` (reasoning-budget.cpp:262 @b1b770d90).
+/// Ports `common_reasoning_budget_init` (reasoning-budget.cpp:266 @171527522).
 ///
 /// Parameters:
 /// - `vocab`: for UTF-8 boundary detection; can be null.
@@ -443,13 +383,13 @@ pub fn init(
     return initState(vocab, start_seqs, end_seqs, forced_tokens, budget, initial_state);
 }
 
-/// Ports `common_reasoning_budget_get_state` (reasoning-budget.cpp:272 @b1b770d90).
+/// Ports `common_reasoning_budget_get_state` (reasoning-budget.cpp:276 @171527522).
 pub fn getState(smpl: ?*const llama.impl.llama_c.llama_sampler) State {
     if (smpl == null) return .idle;
     return ctxOf(smpl).state;
 }
 
-/// Ports `common_reasoning_budget_get_end_match` (reasoning-budget.cpp:279 @b1b770d90).
+/// Ports `common_reasoning_budget_get_end_match` (reasoning-budget.cpp:283 @171527522).
 ///
 /// Return: the end sequence that moved the sampler to DONE, or null if none
 /// was recorded; borrowed from the sampler.
@@ -460,7 +400,7 @@ pub fn getEndMatch(smpl: ?*const llama.impl.llama_c.llama_sampler) ?[]const llam
     return ctx.end_matcher.seqs[@intCast(ctx.end_match)];
 }
 
-/// Ports `common_reasoning_budget_force` (reasoning-budget.cpp:292 @b1b770d90):
+/// Ports `common_reasoning_budget_force` (reasoning-budget.cpp:296 @171527522):
 /// moves a counting sampler into FORCING.
 ///
 /// Return: whether the transition happened.

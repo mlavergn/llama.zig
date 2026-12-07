@@ -12,7 +12,7 @@
 //!   C API's bodies
 //! - `llama.cpp/src/llama-cparams.h` -- `LLAMA_MAX_SEQ`
 //!
-//! All at v1.0.0 (`b1b770d90`). Each declaration below names the source file
+//! All at v1.1.0 (`171527522`). Each declaration below names the source file
 //! and line it came from. The C entry points are `api/batch.zig`'s.
 //!
 //! # The extended batch's sequence sets
@@ -58,7 +58,7 @@ fn oom() noreturn {
     mod.impl.abort("llama-batch.cpp", 0, "out of memory");
 }
 
-/// Ports `LLAMA_MAX_SEQ` (llama-cparams.h:8 @b1b770d90).
+/// Ports `LLAMA_MAX_SEQ` (llama-cparams.h:8 @171527522).
 pub const max_seq: u32 = 256;
 
 /// Ports `llama_batch_allocr`'s `seq_set_t`, `std::bitset<LLAMA_MAX_SEQ>`:
@@ -83,7 +83,7 @@ fn cInt(v: u32) c_int {
 // -----------------------------------------------------------------------------
 // llama_ubatch
 
-/// Ports `llama_ubatch`'s `data_t` (llama-batch.h:65 @b1b770d90): the arrays a
+/// Ports `llama_ubatch`'s `data_t` (llama-batch.h:66 @171527522): the arrays a
 /// `Ubatch` built by the allocator points into, with the reference count
 /// `std`'s `shared_ptr` keeps beside them.
 pub const UbatchData = struct {
@@ -109,6 +109,7 @@ pub const UbatchData = struct {
     /// Each token's index in the original batch.
     batch_idxs: std.ArrayList(i32) = .empty,
     decision_order: std.ArrayList(i32) = .empty,
+    decision_group: std.ArrayList(i32) = .empty,
 
     seq_id_data: std.ArrayList(mod.impl.llama_c.llama_seq_id) = .empty,
 
@@ -136,12 +137,13 @@ pub const UbatchData = struct {
         self.type.deinit(std.heap.c_allocator);
         self.batch_idxs.deinit(std.heap.c_allocator);
         self.decision_order.deinit(std.heap.c_allocator);
+        self.decision_group.deinit(std.heap.c_allocator);
         self.seq_id_data.deinit(std.heap.c_allocator);
         std.heap.c_allocator.destroy(self);
     }
 };
 
-/// Ports `llama_ubatch` (llama-batch.h:17 @b1b770d90).
+/// Ports `llama_ubatch` (llama-batch.h:17 @171527522).
 ///
 /// A value type, as in the C++, and default-initializable to the empty
 /// ubatch the splitters return when the batch is consumed. Its pointers
@@ -194,25 +196,28 @@ pub const Ubatch = struct {
     /// `[n_tokens]`, or null when no entry has one: see
     /// `llama_batch_ext_set_decision_order`.
     decision_order: [*c]i32 = null,
+    /// `[n_tokens]`, or null when no entry has one: see
+    /// `llama_batch_ext_set_decision_group`.
+    decision_group: [*c]i32 = null,
 
     /// The arrays above, when this ubatch owns them.
     data: ?*UbatchData = null,
 
-    /// Ports `llama_ubatch`'s `equal_seqs` (llama-batch.h:18 @b1b770d90).
+    /// Ports `llama_ubatch`'s `equal_seqs` (llama-batch.h:18 @171527522).
     ///
     /// Return: whether every sequence set has `n_seq_tokens` tokens.
     pub fn equalSeqs(self: *const Ubatch) bool {
         return self.b_equal_seqs != 0;
     }
 
-    /// Ports `llama_ubatch`'s `is_pos_2d` (llama-batch.h:27 @b1b770d90).
+    /// Ports `llama_ubatch`'s `is_pos_2d` (llama-batch.h:27 @171527522).
     ///
     /// Return: whether positions are M-RoPE's, three or more per token.
     pub fn isPos2d(self: *const Ubatch) bool {
         return self.n_pos >= 3;
     }
 
-    /// Ports `llama_ubatch`'s `is_mixed` (llama-batch.h:33 @b1b770d90).
+    /// Ports `llama_ubatch`'s `is_mixed` (llama-batch.h:33 @171527522).
     ///
     /// Return: whether `type` picks a token or an embedding per row, with
     /// `n_pos` position sections for every row.
@@ -220,7 +225,7 @@ pub const Ubatch = struct {
         return self.type != null;
     }
 
-    /// Ports `ASSERT_EMBD_OR_TOKEN` (llama-batch.h:89 @b1b770d90): aborts
+    /// Ports `ASSERT_EMBD_OR_TOKEN` (llama-batch.h:91 @171527522): aborts
     /// when a mixed ubatch reaches code that takes only tokens or only
     /// embeddings.
     ///
@@ -295,7 +300,7 @@ const PosSet = struct {
 // -----------------------------------------------------------------------------
 // llama_batch_allocr
 
-/// Ports `llama_batch_allocr` (llama-batch.h:161 @b1b770d90): converts a
+/// Ports `llama_batch_allocr` (llama-batch.h:165 @171527522): converts a
 /// `llama_batch_ext` into the flat `llama_batch` it keeps, sanitizes it,
 /// and splits it into ubatches.
 pub const BatchAllocr = struct {
@@ -340,6 +345,8 @@ pub const BatchAllocr = struct {
     output: std.ArrayList(i8) = .empty,
     /// Empty when no entry has one.
     decision_order: std.ArrayList(i32) = .empty,
+    /// Empty when no entry has one.
+    decision_group: std.ArrayList(i32) = .empty,
 
     /// Whether any token in the batch belongs to more than one sequence.
     has_cpl: bool = false,
@@ -365,7 +372,7 @@ pub const BatchAllocr = struct {
     debug: c_int = 0,
 
     /// Ports the constructor of `llama_batch_allocr` (llama-batch.cpp:15
-    /// @b1b770d90), which reads `LLAMA_BATCH_DEBUG` once, here.
+    /// @171527522), which reads `LLAMA_BATCH_DEBUG` once, here.
     ///
     /// Parameters:
     /// - `n_pos_per_embd`: positions per token, 4 for M-RoPE.
@@ -389,6 +396,7 @@ pub const BatchAllocr = struct {
         self.state_row_vec.deinit(std.heap.c_allocator);
         self.seq_id_data.deinit(std.heap.c_allocator);
         self.decision_order.deinit(std.heap.c_allocator);
+        self.decision_group.deinit(std.heap.c_allocator);
         self.pos.deinit(std.heap.c_allocator);
         self.n_seq_id.deinit(std.heap.c_allocator);
         self.seq_id.deinit(std.heap.c_allocator);
@@ -409,7 +417,7 @@ pub const BatchAllocr = struct {
         self.seq_set_map.clearRetainingCapacity();
     }
 
-    /// Ports `llama_batch_allocr`'s `init` (llama-batch.cpp:28 @b1b770d90):
+    /// Ports `llama_batch_allocr`'s `init` (llama-batch.cpp:28 @171527522):
     /// converts the extended batch into the flat batch this allocator keeps,
     /// validates it, and checks it against the memory the extended batch
     /// names.
@@ -655,6 +663,12 @@ pub const BatchAllocr = struct {
                 }
                 self.decision_order.items[i] = t.decision_order;
             }
+            if (t.decision_group != 0) {
+                if (self.decision_group.items.len < n_tokens) {
+                    self.decision_group.appendNTimes(std.heap.c_allocator, 0, n_tokens - self.decision_group.items.len) catch oom();
+                }
+                self.decision_group.items[i] = t.decision_group;
+            }
         }
 
         //
@@ -746,6 +760,7 @@ pub const BatchAllocr = struct {
                 .output = self.batch.logits,
                 .type = dataPtr(i8, &self.is_embd_vec),
                 .decision_order = dataPtr(i32, &self.decision_order),
+                .decision_group = dataPtr(i32, &self.decision_group),
                 .data = null,
             };
 
@@ -905,8 +920,8 @@ pub const BatchAllocr = struct {
         return true;
     }
 
-    /// Ports `llama_batch_allocr`'s `ubatch_reserve` (llama-batch.cpp:537
-    /// @b1b770d90): a well-defined ubatch of `n_seqs` sequences of
+    /// Ports `llama_batch_allocr`'s `ubatch_reserve` (llama-batch.cpp:542
+    /// @171527522): a well-defined ubatch of `n_seqs` sequences of
     /// `n_seq_tokens` tokens, all zero, for sizing compute buffers. It clears
     /// the allocator's batch.
     ///
@@ -954,39 +969,40 @@ pub const BatchAllocr = struct {
             .output = dataPtr(i8, &udata.output),
             .type = null,
             .decision_order = null,
+            .decision_group = null,
             .data = udata,
         };
     }
 
-    /// Ports `llama_batch_allocr`'s `get_batch` (llama-batch.cpp:588 @b1b770d90).
+    /// Ports `llama_batch_allocr`'s `get_batch` (llama-batch.cpp:594 @171527522).
     ///
     /// Return: the sanitized batch, borrowed from the allocator.
     pub fn getBatch(self: *const BatchAllocr) *const mod.impl.llama_c.llama_batch {
         return &self.batch;
     }
 
-    /// Ports `llama_batch_allocr`'s `get_n_tokens` (llama-batch.cpp:592 @b1b770d90).
+    /// Ports `llama_batch_allocr`'s `get_n_tokens` (llama-batch.cpp:598 @171527522).
     ///
     /// Return: the batch's token count.
     pub fn getNTokens(self: *const BatchAllocr) u32 {
         return @bitCast(self.batch.n_tokens);
     }
 
-    /// Ports `llama_batch_allocr`'s `get_n_outputs` (llama-batch.cpp:596 @b1b770d90).
+    /// Ports `llama_batch_allocr`'s `get_n_outputs` (llama-batch.cpp:602 @171527522).
     ///
     /// Return: how many tokens are outputs.
     pub fn getNOutputs(self: *const BatchAllocr) u32 {
         return self.n_outputs;
     }
 
-    /// Ports `llama_batch_allocr`'s `get_n_used` (llama-batch.cpp:600 @b1b770d90).
+    /// Ports `llama_batch_allocr`'s `get_n_used` (llama-batch.cpp:606 @171527522).
     ///
     /// Return: how many tokens the splits since `splitReset` took.
     pub fn getNUsed(self: *const BatchAllocr) u32 {
         return self.n_used;
     }
 
-    /// Ports `llama_batch_allocr`'s `get_out_ids` (llama-batch.cpp:604 @b1b770d90).
+    /// Ports `llama_batch_allocr`'s `get_out_ids` (llama-batch.cpp:610 @171527522).
     ///
     /// Return: the output indices in the order the splits met them; the
     /// list is the allocator's, and the caller may change it, as the C++'s
@@ -995,7 +1011,7 @@ pub const BatchAllocr = struct {
         return &self.out_ids;
     }
 
-    /// Ports `llama_batch_allocr`'s `seq_pos_min` (llama-batch.cpp:608 @b1b770d90).
+    /// Ports `llama_batch_allocr`'s `seq_pos_min` (llama-batch.cpp:614 @171527522).
     ///
     /// Parameters:
     /// - `seq_id`: the sequence, in `[0, LLAMA_MAX_SEQ)`.
@@ -1006,7 +1022,7 @@ pub const BatchAllocr = struct {
         return if (p.len == 0) -1 else p[0];
     }
 
-    /// Ports `llama_batch_allocr`'s `seq_pos_max` (llama-batch.cpp:612 @b1b770d90).
+    /// Ports `llama_batch_allocr`'s `seq_pos_max` (llama-batch.cpp:618 @171527522).
     ///
     /// Parameters:
     /// - `seq_id`: the sequence, in `[0, LLAMA_MAX_SEQ)`.
@@ -1017,8 +1033,8 @@ pub const BatchAllocr = struct {
         return if (p.len == 0) -1 else p[p.len - 1];
     }
 
-    /// Ports `llama_batch_allocr`'s `split_reset` (llama-batch.cpp:616
-    /// @b1b770d90): call once before splitting.
+    /// Ports `llama_batch_allocr`'s `split_reset` (llama-batch.cpp:622
+    /// @171527522): call once before splitting.
     ///
     /// Return: nothing.
     pub fn splitReset(self: *BatchAllocr) void {
@@ -1030,8 +1046,8 @@ pub const BatchAllocr = struct {
         self.used.appendNTimes(std.heap.c_allocator, false, self.getNTokens()) catch oom();
     }
 
-    /// Ports `llama_batch_allocr`'s `split_simple` (llama-batch.cpp:625
-    /// @b1b770d90): the next `n_ubatch` unused tokens, in batch order, as
+    /// Ports `llama_batch_allocr`'s `split_simple` (llama-batch.cpp:631
+    /// @171527522): the next `n_ubatch` unused tokens, in batch order, as
     /// sequence sets of one token each.
     ///
     /// Parameters:
@@ -1071,8 +1087,8 @@ pub const BatchAllocr = struct {
         return self.seq_set_map.getPtr(set).?.items;
     }
 
-    /// Ports `llama_batch_allocr`'s `split_equal` (llama-batch.cpp:659
-    /// @b1b770d90): ubatches of non-overlapping sequence sets with the same
+    /// Ports `llama_batch_allocr`'s `split_equal` (llama-batch.cpp:665
+    /// @171527522): ubatches of non-overlapping sequence sets with the same
     /// number of tokens each.
     ///
     /// Parameters:
@@ -1179,7 +1195,7 @@ pub const BatchAllocr = struct {
         // least n_keep_tail tokens for later, so no set's trailing
         // n_keep_tail tokens are split across ubatches
         if (n_keep_tail > 0) {
-            mod.impl.assert(n_ubatch > n_keep_tail, "llama-batch.cpp", 758, "n_ubatch > n_keep_tail");
+            mod.impl.assert(n_ubatch > n_keep_tail, "llama-batch.cpp", 764, "n_ubatch > n_keep_tail");
 
             const Remaining = struct {
                 fn of(a: *BatchAllocr, sets: []const SeqSet, idx: []const i32, s: usize) u32 {
@@ -1253,8 +1269,8 @@ pub const BatchAllocr = struct {
         return self.ubatchAdd(idxs.items, n_seqs, true);
     }
 
-    /// Ports `llama_batch_allocr`'s `split_seq` (llama-batch.cpp:830
-    /// @b1b770d90): one sequence set per ubatch, taking later tokens whose
+    /// Ports `llama_batch_allocr`'s `split_seq` (llama-batch.cpp:836
+    /// @171527522): one sequence set per ubatch, taking later tokens whose
     /// set is a subset of the current one.
     ///
     /// Parameters:
@@ -1299,7 +1315,7 @@ pub const BatchAllocr = struct {
         return self.ubatchAdd(idxs.items, 1, true);
     }
 
-    /// Ports `llama_batch_allocr`'s `clear` (llama-batch.cpp:872 @b1b770d90).
+    /// Ports `llama_batch_allocr`'s `clear` (llama-batch.cpp:878 @171527522).
     /// `has_cpl`, `used`, `out_ids` and `n_used` survive it, as in the C++.
     fn clear(self: *BatchAllocr) void {
         self.n_outputs = 0;
@@ -1319,6 +1335,7 @@ pub const BatchAllocr = struct {
         self.seq_id_unq.clearRetainingCapacity();
         self.output.clearRetainingCapacity();
         self.decision_order.clearRetainingCapacity();
+        self.decision_group.clearRetainingCapacity();
 
         for (&self.seq_pos) |*p| p.items.clearRetainingCapacity();
 
@@ -1331,8 +1348,8 @@ pub const BatchAllocr = struct {
         @memset(self.seq_idx.items, -1);
     }
 
-    /// Ports `llama_batch_allocr`'s `ubatch_add` (llama-batch.cpp:906
-    /// @b1b770d90): copies the tokens at `idxs` into a new ubatch and
+    /// Ports `llama_batch_allocr`'s `ubatch_add` (llama-batch.cpp:913
+    /// @171527522): copies the tokens at `idxs` into a new ubatch and
     /// records its outputs in `out_ids`. From a mixed batch, a ubatch whose
     /// rows are all of one kind is a plain token or embedding ubatch.
     fn ubatchAdd(self: *BatchAllocr, idxs: []const i32, n_seqs: u32, equal_seqs: bool) Ubatch {
@@ -1369,6 +1386,7 @@ pub const BatchAllocr = struct {
         udata.output.appendNTimes(std.heap.c_allocator, 0, n_tokens) catch oom();
         udata.type.appendNTimes(std.heap.c_allocator, 0, if (mixed) n_tokens else 0) catch oom();
         udata.decision_order.appendNTimes(std.heap.c_allocator, 0, if (self.decision_order.items.len == 0) 0 else n_tokens) catch oom();
+        udata.decision_group.appendNTimes(std.heap.c_allocator, 0, if (self.decision_group.items.len == 0) 0 else n_tokens) catch oom();
 
         udata.batch_idxs.appendSlice(std.heap.c_allocator, idxs) catch oom();
         udata.seq_id_data.ensureTotalCapacity(std.heap.c_allocator, n_tokens) catch oom();
@@ -1416,6 +1434,9 @@ pub const BatchAllocr = struct {
             if (self.decision_order.items.len != 0) {
                 udata.decision_order.items[i] = self.decision_order.items[idx];
             }
+            if (self.decision_group.items.len != 0) {
+                udata.decision_group.items[i] = self.decision_group.items[idx];
+            }
 
             var s: usize = 0;
             while (s < udata.n_seq_id.items[i]) : (s += 1) {
@@ -1462,6 +1483,7 @@ pub const BatchAllocr = struct {
             .output = dataPtr(i8, &udata.output),
             .type = if (mixed) dataPtr(i8, &udata.type) else null,
             .decision_order = dataPtr(i32, &udata.decision_order),
+            .decision_group = dataPtr(i32, &udata.decision_group),
             .data = udata,
         };
 
@@ -1474,8 +1496,8 @@ pub const BatchAllocr = struct {
         return res;
     }
 
-    /// Ports `llama_batch_allocr`'s `ubatch_print` (llama-batch.cpp:1045
-    /// @b1b770d90), for `LLAMA_BATCH_DEBUG`.
+    /// Ports `llama_batch_allocr`'s `ubatch_print` (llama-batch.cpp:1057
+    /// @171527522), for `LLAMA_BATCH_DEBUG`.
     fn ubatchPrint(self: *const BatchAllocr, ubatch: *const Ubatch, debug: c_int) void {
         if (debug <= 0) return;
         const f = "ubatch_print";
@@ -1561,7 +1583,7 @@ pub const BatchAllocr = struct {
             const ii: c_int = @intCast(i);
             if (ubatch.token != null and !(ubatch.isMixed() and ubatch.type[i] != 0)) {
                 var exc: mod.impl.Exception = .{};
-                const text = self.vocab.?.cachedPiece(ubatch.token[i], &exc) catch exc.terminate("llama-batch.cpp", 1117);
+                const text = self.vocab.?.cachedPiece(ubatch.token[i], &exc) catch exc.terminate("llama-batch.cpp", 1129);
                 piece.clearRetainingCapacity();
                 piece.appendSlice(std.heap.c_allocator, text) catch oom();
                 piece.append(std.heap.c_allocator, 0) catch oom();
@@ -1633,8 +1655,8 @@ pub const SeqIdSet = struct {
     }
 };
 
-/// Ports `llama_batch_ext_select_n_embd_inp` (llama-batch.cpp:1194
-/// @b1b770d90): the width of a batch's embedding rows. DFlash batches carry
+/// Ports `llama_batch_ext_select_n_embd_inp` (llama-batch.cpp:1206
+/// @171527522): the width of a batch's embedding rows. DFlash batches carry
 /// the fused target features at the encoder's input width, the rest token
 /// embeddings; the context type no longer matters.
 ///
@@ -1652,10 +1674,10 @@ pub fn selectNEmbdInp(ctx_type: mod.impl.llama_c.enum_llama_context_type, arch: 
     return hparams.nEmbdInp();
 }
 
-/// Ports `llama_batch_ext_select_n_embd_state` (llama-batch.cpp:1202
-/// @b1b770d90): the width of a batch's state embedding rows. An MTP context
+/// Ports `llama_batch_ext_select_n_embd_state` (llama-batch.cpp:1214
+/// @171527522): the width of a batch's state embedding rows. An MTP context
 /// takes the target model's hidden state, a LiliCorr model its token
-/// embeddings; 0 takes none.
+/// embeddings, an Inkling2 DSpark rnn head `n_embd`; 0 takes none.
 ///
 /// Parameters:
 /// - `ctx_type`: the context's type.
@@ -1670,10 +1692,15 @@ pub fn selectNEmbdState(ctx_type: mod.impl.llama_c.enum_llama_context_type, hpar
     if (hparams.lilicorr_candidate_topk > 0) {
         return hparams.nEmbdInp();
     }
+    if (hparams.dspark_f_rnn) {
+        // Inkling2 DSpark rnn head: f_rnn on the anchor row, [uniform |
+        // 1/temp] on the draft rows
+        return hparams.n_embd;
+    }
     return 0;
 }
 
-/// Ports `llama_batch_ext` (llama-batch.h:100 @b1b770d90): the extended
+/// Ports `llama_batch_ext` (llama-batch.h:102 @171527522): the extended
 /// batch, a list of entries each carrying a token id, an embedding or both,
 /// its sequences, positions and output flag. The handle behind
 /// `struct llama_batch_ext *`.
@@ -1703,7 +1730,7 @@ pub const BatchExt = struct {
     embd: std.ArrayList(f32) = .empty,
     state: std.ArrayList(f32) = .empty,
 
-    /// Ports `llama_batch_ext`'s `token` (llama-batch.h:114 @b1b770d90).
+    /// Ports `llama_batch_ext`'s `token` (llama-batch.h:116 @171527522).
     pub const Entry = struct {
         id: mod.impl.llama_c.llama_token = null_token,
         /// Whether `embd_off` is set.
@@ -1722,13 +1749,14 @@ pub const BatchExt = struct {
         state_row: i32 = -1,
         output: bool = false,
         decision_order: i32 = 0,
+        decision_group: i32 = 0,
         seq_ids: SeqIdSet = .{},
         pos: [mrope_sections]mod.impl.llama_c.llama_pos = .{ 0, 0, 0, 0 },
     };
 
-    /// Ports the test constructor of `llama_batch_ext` (llama-batch.cpp:1225
-    /// @b1b770d90), which takes no state embedding; `Context.batchExtCreate`
-    /// ports the context constructor (llama-batch.cpp:1213 @b1b770d90) and
+    /// Ports the test constructor of `llama_batch_ext` (llama-batch.cpp:1241
+    /// @171527522), which takes no state embedding; `Context.batchExtCreate`
+    /// ports the context constructor (llama-batch.cpp:1229 @171527522) and
     /// sets `n_embd_state` after this.
     ///
     /// Return: an empty batch on the heap; free it with `destroy`.
@@ -1765,7 +1793,7 @@ pub const BatchExt = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_batch_ext`'s `clear` (llama-batch.cpp:1244 @b1b770d90).
+    /// Ports `llama_batch_ext`'s `clear` (llama-batch.cpp:1260 @171527522).
     ///
     /// Return: nothing.
     pub fn clear(self: *BatchExt) void {
@@ -1780,8 +1808,8 @@ pub const BatchExt = struct {
         return idx >= 0 and idx < @as(i32, @truncate(@as(isize, @bitCast(self.tokens.items.len))));
     }
 
-    /// Ports `llama_batch_ext`'s `add_token` (llama-batch.cpp:1251
-    /// @b1b770d90): an entry in one sequence, with no position yet.
+    /// Ports `llama_batch_ext`'s `add_token` (llama-batch.cpp:1267
+    /// @171527522): an entry in one sequence, with no position yet.
     ///
     /// Return: its index, -1 when the batch is full, -3 for an invalid
     /// sequence id.
@@ -1801,7 +1829,7 @@ pub const BatchExt = struct {
         return @truncate(@as(isize, @bitCast(self.tokens.items.len - 1)));
     }
 
-    /// Ports `llama_batch_ext`'s `add_seq` (llama-batch.cpp:1268 @b1b770d90).
+    /// Ports `llama_batch_ext`'s `add_seq` (llama-batch.cpp:1284 @171527522).
     ///
     /// Return: false for an invalid index or sequence id.
     pub fn addSeq(self: *BatchExt, idx: i32, seq_id: mod.impl.llama_c.llama_seq_id) bool {
@@ -1817,8 +1845,8 @@ pub const BatchExt = struct {
         return true;
     }
 
-    /// Ports `llama_batch_ext`'s `set_token_id` (llama-batch.cpp:1283
-    /// @b1b770d90).
+    /// Ports `llama_batch_ext`'s `set_token_id` (llama-batch.cpp:1299
+    /// @171527522).
     ///
     /// Return: false for an invalid index or token id.
     pub fn setTokenId(self: *BatchExt, idx: i32, id: mod.impl.llama_c.llama_token) bool {
@@ -1832,8 +1860,8 @@ pub const BatchExt = struct {
         return true;
     }
 
-    /// Ports `llama_batch_ext`'s `set_token_embd` (llama-batch.cpp:1294
-    /// @b1b770d90): the entry's embedding, `n_rows * n_embd` floats, which
+    /// Ports `llama_batch_ext`'s `set_token_embd` (llama-batch.cpp:1310
+    /// @171527522): the entry's embedding, `n_rows * n_embd` floats, which
     /// must be the batch's row width -- the first one sets it.
     ///
     /// Return: false for an invalid index, a null or mis-sized embedding, or
@@ -1873,8 +1901,8 @@ pub const BatchExt = struct {
         return true;
     }
 
-    /// Ports `llama_batch_ext`'s `set_token_state` (llama-batch.cpp:1330
-    /// @b1b770d90): the entry's state embedding, `n_embd_state` floats.
+    /// Ports `llama_batch_ext`'s `set_token_state` (llama-batch.cpp:1346
+    /// @171527522): the entry's state embedding, `n_embd_state` floats.
     ///
     /// Return: false for an invalid index, a null or mis-sized state, a
     /// context that takes none, or an entry that has one already.
@@ -1910,8 +1938,8 @@ pub const BatchExt = struct {
         return true;
     }
 
-    /// Ports `llama_batch_ext`'s `set_token_embd_row` (llama-batch.cpp:1362
-    /// @b1b770d90): the entry's embedding is row `row` of `ctx_other`'s
+    /// Ports `llama_batch_ext`'s `set_token_embd_row` (llama-batch.cpp:1378
+    /// @171527522): the entry's embedding is row `row` of `ctx_other`'s
     /// layer input device buffer.
     ///
     /// Return: false for an invalid index, a negative row, or an entry with
@@ -1937,8 +1965,8 @@ pub const BatchExt = struct {
         return true;
     }
 
-    /// Ports `llama_batch_ext`'s `set_token_state_row` (llama-batch.cpp:1382
-    /// @b1b770d90): the entry's state is row `row` of `ctx_state_src`'s
+    /// Ports `llama_batch_ext`'s `set_token_state_row` (llama-batch.cpp:1398
+    /// @171527522): the entry's state is row `row` of `ctx_state_src`'s
     /// `h_nextn` device buffer.
     ///
     /// Return: false for an invalid index, a negative row, or an entry with
@@ -1961,8 +1989,8 @@ pub const BatchExt = struct {
         return true;
     }
 
-    /// Ports `llama_batch_ext`'s `set_token_pos` (llama-batch.cpp:1399
-    /// @b1b770d90): one position for an entry with a token id, and
+    /// Ports `llama_batch_ext`'s `set_token_pos` (llama-batch.cpp:1415
+    /// @171527522): one position for an entry with a token id, and
     /// `n_pos_per_embd` for an embedding.
     ///
     /// Return: false for an invalid index or a null `pos_in`.
@@ -1984,8 +2012,8 @@ pub const BatchExt = struct {
         return true;
     }
 
-    /// Ports `llama_batch_ext`'s `set_output` (llama-batch.cpp:1417
-    /// @b1b770d90).
+    /// Ports `llama_batch_ext`'s `set_output` (llama-batch.cpp:1433
+    /// @171527522).
     ///
     /// Return: false for an invalid index.
     pub fn setOutput(self: *BatchExt, idx: i32, output_last: bool) bool {
@@ -1996,8 +2024,8 @@ pub const BatchExt = struct {
         return true;
     }
 
-    /// Ports `llama_batch_ext`'s `set_decision_order` (llama-batch.cpp:1425
-    /// @b1b770d90).
+    /// Ports `llama_batch_ext`'s `set_decision_order` (llama-batch.cpp:1441
+    /// @171527522).
     ///
     /// Return: false for an invalid index.
     pub fn setDecisionOrder(self: *BatchExt, idx: i32, order: i32) bool {
@@ -2007,9 +2035,22 @@ pub const BatchExt = struct {
         self.tokens.items[@intCast(idx)].decision_order = order;
         return true;
     }
+
+    /// Ports `llama_batch_ext`'s `set_decision_group` (llama-batch.cpp:1449
+    /// @171527522): questions packed after a shared state in one sequence;
+    /// 0 is the state, k > 0 the k-th question.
+    ///
+    /// Return: false for an invalid index or a negative group.
+    pub fn setDecisionGroup(self: *BatchExt, idx: i32, group: i32) bool {
+        if (!self.validIdx(idx) or group < 0) {
+            return false;
+        }
+        self.tokens.items[@intCast(idx)].decision_group = group;
+        return true;
+    }
 };
 
-/// Ports `llama_batch_compat`'s `init` (llama-batch.cpp:1518 @b1b770d90):
+/// Ports `llama_batch_compat`'s `init` (llama-batch.cpp:1546 @171527522):
 /// fills an extended batch from a `llama_batch`, generating what the old API
 /// leaves out -- one sequence 0, positions continuing from the memory along
 /// each entry's first sequence, and the last entry as the only output.
@@ -2099,7 +2140,7 @@ pub fn compatInit(dst: *BatchExt, batch_inp: mod.impl.llama_c.llama_batch, n_emb
 // -----------------------------------------------------------------------------
 // The C interface
 
-/// Ports `llama_batch_get_one` (llama-batch.cpp:1133 @b1b770d90): a batch of
+/// Ports `llama_batch_get_one` (llama-batch.cpp:1145 @171527522): a batch of
 /// one sequence over `tokens`, everything else left for `initBatch` to fill.
 ///
 /// Parameters:
@@ -2127,7 +2168,7 @@ fn cMalloc(comptime T: type, n: usize) [*c]T {
     return @ptrCast(@alignCast(std.c.malloc(n)));
 }
 
-/// Ports `llama_batch_init` (llama-batch.cpp:1147 @b1b770d90): a batch whose
+/// Ports `llama_batch_init` (llama-batch.cpp:1159 @171527522): a batch whose
 /// arrays are `malloc`ed for `n_tokens_alloc` tokens, with `n_tokens` 0.
 ///
 /// Parameters:
@@ -2162,7 +2203,7 @@ pub fn batchInit(n_tokens_alloc: i32, embd: i32, n_seq_max: i32) mod.impl.llama_
     return batch;
 }
 
-/// Ports `llama_batch_free` (llama-batch.cpp:1177 @b1b770d90).
+/// Ports `llama_batch_free` (llama-batch.cpp:1189 @171527522).
 ///
 /// Parameters:
 /// - `batch`: a batch from `batchInit`, or the C's `llama_batch_init`.

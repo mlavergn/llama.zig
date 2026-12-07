@@ -258,7 +258,10 @@ PHRASES = [
     "from_names 'bogus' -> invalid_argument: unknown speculative type: bogus",
     "invalid_argument: synthetic acceptance rates must contain",
     "invalid_argument: synthetic acceptance length must be finite",
-    "auto-detected speculative type 'draft-dspark'",
+    # v1.1.0 auto-detects every DFlash-family draft as draft-dflash (the
+    # loaded draft's head then picks DSpark, DFlash2 or LiliCorr):
+    # common_speculative_types_from_gguf, speculative.cpp:2981 @171527522.
+    "auto-detected speculative type 'draft-dflash'",
     "from_gguf " + Q + " -> ''",
     "load missing: Unable to open file",
     "budget exhausted, forcing end sequence",

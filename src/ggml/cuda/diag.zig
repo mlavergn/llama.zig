@@ -3,14 +3,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/diag.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/diag.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/diag.cuh` at v1.1.0 (`171527522`). The
 //! kernel, `diag_kernel`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_DIAG_BLOCK_SIZE` (diag.cuh:3 @b1b770d90).
+/// Ports `CUDA_DIAG_BLOCK_SIZE` (diag.cuh:3 @171527522).
 const block_size = 256;
 
-/// Ports `ggml_cuda_op_diag` (diag.cu:36 @b1b770d90), which launches with
+/// Ports `ggml_cuda_op_diag` (diag.cu:36 @171527522), which launches with
 /// `<<<>>>`.
 pub fn opDiag(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);

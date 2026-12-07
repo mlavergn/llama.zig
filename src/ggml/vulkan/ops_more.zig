@@ -5,8 +5,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h` at v1.0.0
-//! (`b1b770d90`).
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h` at v1.1.0
+//! (`171527522`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -20,7 +20,7 @@ fn f32Param(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) f32 {
     return @bitCast(t.op_params[i]);
 }
 
-/// Ports `ggml_vk_make_rope_constants` (ggml-vulkan.cpp:11217 @b1b770d90).
+/// Ports `ggml_vk_make_rope_constants` (ggml-vulkan.cpp:11950 @171527522).
 pub fn makeRopeConstants(dst: *const ggml.impl.ggml_c.ggml_tensor, src0: *const ggml.impl.ggml_c.ggml_tensor, has_ff: bool, backprop: bool, set_rows_stride: u32) ggml.vulkan.push.Rope {
     const op = dst.op_params;
     const n_dims = op[1];
@@ -88,12 +88,12 @@ fn bindingOf(ctx: *const ggml.vulkan.context.BackendCtx, t: *const ggml.impl.ggm
     offset.* = ggml.vulkan.buffer.tensorOffset(t) + t.view_offs;
 }
 
-/// Ports `ggml_vk_rms_norm_push_constants` (ggml-vulkan-push-constants.h:1129 @b1b770d90).
+/// Ports `ggml_vk_rms_norm_push_constants` (ggml-vulkan-push-constants.h:1241 @171527522).
 fn rmsNormPushConstants(src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, eps: f32, num_partials: u32) ggml.vulkan.push.Binary {
     return ggml.vulkan.ops.binaryPc(ggml.vulkan.ops.u32Of(ggml.types.ggml_nelements(src0)), src0, src1, dst, eps, 0, @bitCast(num_partials));
 }
 
-/// Ports `ggml_vk_rms_norm_finish` (ggml-vulkan.cpp:11264 @b1b770d90).
+/// Ports `ggml_vk_rms_norm_finish` (ggml-vulkan.cpp:11997 @171527522).
 fn rmsNormFinish(ctx: *ggml.vulkan.context.BackendCtx, src0: *const ggml.impl.ggml_c.ggml_tensor) void {
     if (ctx.do_add_rms_partials_offset_calculation) {
         ctx.prealloc_size_add_rms_partials_offset += ggml.vulkan.ops.rmsPartialsSize(ctx, src0);
@@ -102,7 +102,7 @@ fn rmsNormFinish(ctx: *ggml.vulkan.context.BackendCtx, src0: *const ggml.impl.gg
     }
 }
 
-/// Ports `ggml_vk_rms_norm` (ggml-vulkan.cpp:11272 @b1b770d90): plain, or
+/// Ports `ggml_vk_rms_norm` (ggml-vulkan.cpp:12005 @171527522): plain, or
 /// heading whichever fusion `fused_rms_norm_mode` names -- MUL; MUL and ADD
 /// (and a second MUL); MUL and ROPE (and the SET_ROWS a view of the rope
 /// feeds); or the SET_ROWS a view of the norm feeds.
@@ -150,10 +150,15 @@ pub fn rmsNorm(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
         ggml.vulkan.ops.initPushconstTensorOffsets(ctx, &pc, src0, weight, residual, post_scale, dst);
 
         const dev = ctx.device;
-        const pipeline = (if (ctx.do_add_rms_partials)
-            (if (do_post_multiply) dev.pipeline_rms_norm_mul_add_mul_partials_f32 else dev.pipeline_rms_norm_mul_add_partials_f32)
-        else
-            ggml.vulkan.op_pipeline.rmsNormPipeline(if (do_post_multiply) &dev.pipeline_rms_norm_mul_add_mul_f32 else &dev.pipeline_rms_norm_mul_add_f32, src0.ne[0])).?;
+        var pipeline: *ggml.vulkan.pipeline.Pipeline = undefined;
+        if (ctx.do_add_rms_partials) {
+            ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+            pipeline = (if (do_post_multiply) dev.pipeline_rms_norm_mul_add_mul_partials_f32 else dev.pipeline_rms_norm_mul_add_partials_f32).?;
+        } else {
+            const src0_bf16 = src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16;
+            const residual_bf16 = residual.type == ggml.impl.ggml_c.GGML_TYPE_BF16;
+            pipeline = ggml.vulkan.op_pipeline.rmsNormPipeline(&dev.pipeline_rms_norm_mul_add[@intFromBool(src0_bf16)][@intFromBool(residual_bf16)][@intFromBool(do_post_multiply)], src0.ne[0]).?;
+        }
         ggml.vulkan.context.requestDescriptorSets(ctx, pipeline, 1);
         if (ctx.do_add_rms_partials) {
             ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{
@@ -256,8 +261,8 @@ pub fn rmsNorm(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
     rmsNormFinish(ctx, src0);
 }
 
-/// Ports `ggml_vk_op_f32_wkv` (ggml-vulkan.cpp:10583 @b1b770d90) with
-/// `ggml_vk_rwkv_wkv6` and `ggml_vk_rwkv_wkv7` (ggml-vulkan.cpp:10624, 10642 @b1b770d90).
+/// Ports `ggml_vk_op_f32_wkv` (ggml-vulkan.cpp:11195 @171527522) with
+/// `ggml_vk_rwkv_wkv6` and `ggml_vk_rwkv_wkv7` (ggml-vulkan.cpp:11236, 11254 @171527522).
 pub fn rwkvWkv(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, dst: *ggml.impl.ggml_c.ggml_tensor, version: u32) void {
     ggml.impl.assert(version == 6 or version == 7, "version == 6 || version == 7");
     const num_srcs: usize = if (version == 6) 6 else 7;
@@ -280,7 +285,7 @@ pub fn rwkvWkv(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, bufs[0 .. num_srcs + 1], &pc, .{ pc.B *% pc.H, 1, 1 });
 }
 
-/// Ports `ggml_vk_gated_linear_attn` (ggml-vulkan.cpp:10660 @b1b770d90).
+/// Ports `ggml_vk_gated_linear_attn` (ggml-vulkan.cpp:11272 @171527522).
 pub fn gatedLinearAttn(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const s0 = dst.src[0].*;
     const n_seqs = ggml.vulkan.ops.u32Of(dst.src[4].*.ne[1]);
@@ -297,7 +302,7 @@ pub fn gatedLinearAttn(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulka
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &bufs, &pc, .{ ggml.vulkan.ops.u32Of(@as(i64, @intCast(dst.src[4].*.ne[1])) *% s0.ne[1]), 1, 1 });
 }
 
-/// Ports `ggml_vk_lightning_indexer` (ggml-vulkan.cpp:10695 @b1b770d90): one
+/// Ports `ggml_vk_lightning_indexer` (ggml-vulkan.cpp:11307 @171527522): one
 /// score per (kv cell, token, stream) from the indexer's q, k, head weights
 /// and mask.
 pub fn lightningIndexer(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -351,11 +356,17 @@ pub fn lightningIndexer(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulk
     }, &pc, .{ n_tiles_kv, n_tiles_t, n_streams });
 }
 
-/// Ports `ggml_vk_gated_delta_net` (ggml-vulkan.cpp:10744 @b1b770d90).
+/// Ports `ggml_vk_gated_delta_net` (ggml-vulkan.cpp:11356 @171527522): the
+/// recurrent scan, or for long enough sequences of scalar-gated heads of
+/// 128 the chunked coopmat shaders -- V=32 (coopmat2), 32, 64 or 128 values
+/// per workgroup, V=128 mirroring its state through `prealloc_x` -- and,
+/// with the replay sources of `ggml_gated_delta_net_ext`, pending tokens
+/// applied first.
 pub fn gatedDeltaNet(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src_q = dst.src[0].*;
-    const src_v = dst.src[2].*;
-    const src_beta = dst.src[4].*;
+    const src_q: *const ggml.impl.ggml_c.ggml_tensor = dst.src[0];
+    const src_k: *const ggml.impl.ggml_c.ggml_tensor = dst.src[1];
+    const src_v: *const ggml.impl.ggml_c.ggml_tensor = dst.src[2];
+    const src_beta: *const ggml.impl.ggml_c.ggml_tensor = dst.src[4];
     ggml.impl.assert(dst.buffer != null, "dst->buffer != nullptr");
 
     const S_v = ggml.vulkan.ops.u32Of(src_v.ne[0]);
@@ -366,12 +377,76 @@ pub fn gatedDeltaNet(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
     const K: u32 = @bitCast(dst.op_params[0]);
     const s_off = S_v *% H *% n_tokens *% n_seqs;
 
-    const pipeline = ggml.vulkan.op_pipeline.getPipeline(ctx, dst.src[0], dst.src[1], dst.src[2], dst, dst.op) orelse ggml.impl.abort("GGML_ASSERT(pipeline != nullptr) failed");
+    const dev = ctx.device;
+    const src_g: *const ggml.impl.ggml_c.ggml_tensor = dst.src[3];
+    const replay = dst.src[6] != null;
+    const keep = replay and dst.op_params[2] != 0;
+    const ri = @intFromBool(replay);
+    const cm = dev.pipeline_gated_delta_net_cm[ri];
+    const cm_v32 = dev.pipeline_gated_delta_net_cm_v32[ri];
+    const cm_v128 = dev.pipeline_gated_delta_net_cm_v128[ri];
+    const rdna3 = dev.architecture == .amd_rdna3;
+    // RDNA3: the scan is faster below ~4k tokens
+    const cm_min_tokens: u32 = if (rdna3) 4096 else 64;
+    const use_cm = (cm != null or cm_v32 != null or cm_v128 != null) and
+        src_g.ne[0] == 1 and S_v == 128 and src_q.ne[0] == 128 and K == 1 and n_tokens >= cm_min_tokens and !keep;
+
+    const use_cm2 = use_cm and dev.coopmat2;
+    const have_v64 = cm != null;
+    var use_v32 = use_cm and !use_cm2 and !have_v64 and cm_v32 != null;
+    var use_v128 = use_cm and !use_cm2 and !have_v64 and !use_v32;
+    const nsm = dev.shader_core_count;
+    if (use_cm and !use_cm2 and have_v64 and nsm != 0) {
+        const wg64 = 2 *% H *% n_seqs;
+        // V=32 only pays off while V=64 leaves at least half the cores idle
+        use_v32 = cm_v32 != null and 2 *% wg64 <= nsm;
+        // Strix Halo favors V=64 at equal CU fill.
+        if (!rdna3 and !use_v32 and cm_v128 != null) {
+            const wg128 = H *% n_seqs;
+            const waves64 = (wg64 +% nsm -% 1) / nsm;
+            const waves128 = (wg128 +% nsm -% 1) / nsm;
+            // prefer v128 when occupancy (wgs / (waves * nsm)) is at least as good
+            use_v128 = @as(u64, wg128) * waves64 >= @as(u64, wg64) * waves128;
+        }
+    }
+
+    const cm_V: u32 = if (use_cm2) ggml.vulkan.device.gdn_cm2_v else if (use_v128) 128 else if (use_v32) 32 else ggml.vulkan.device.gdn_cm_v;
+
+    const pipeline = (if (use_v128)
+        cm_v128
+    else if (use_v32)
+        cm_v32
+    else if (use_cm)
+        cm
+    else
+        ggml.vulkan.op_pipeline.getPipeline(ctx, dst.src[0], dst.src[1], dst.src[2], dst, dst.op)) orelse ggml.impl.abort("GGML_ASSERT(pipeline != nullptr) failed");
     ggml.vulkan.context.requestDescriptorSets(ctx, pipeline, 1);
 
-    var bufs: [7]ggml.vulkan.buffer.Subbuffer = undefined;
-    for (0..6) |i| bufs[i] = ggml.vulkan.context.tensorSubbuffer(ctx, dst.src[i], false);
-    bufs[6] = ggml.vulkan.context.tensorSubbuffer(ctx, dst, false);
+    const dst_buf = ggml.vulkan.context.tensorSubbuffer(ctx, dst, false);
+    var src_buf: [10]ggml.vulkan.buffer.Subbuffer = undefined;
+    for (0..10) |i| {
+        // the replay sources 6..9 bind q when the op has no replay
+        const t: *const ggml.impl.ggml_c.ggml_tensor = if (dst.src[i]) |s| s else src_q;
+        src_buf[i] = ggml.vulkan.context.tensorSubbuffer(ctx, t, false);
+    }
+
+    var mirror_buf: ggml.vulkan.buffer.Subbuffer = .{};
+    if (use_v128) {
+        const LDP = ggml.vulkan.device.gdn_cm_ldp;
+        const blocks = (S_v / cm_V) *% n_seqs *% H;
+        const scratch_size: usize = @as(usize, blocks) *% LDP *% cm_V *% 2 *% @sizeOf(u16);
+        if (ctx.prealloc_size_x < scratch_size) {
+            ctx.prealloc_size_x = scratch_size;
+            ggml.vulkan.nodes.preallocateBuffers(ctx, subctx);
+        }
+        if (ctx.prealloc_x_need_sync) ggml.vulkan.context.syncBuffers(ctx, subctx);
+        mirror_buf = .{ .buffer = ctx.prealloc_x, .offset = 0, .size = ctx.prealloc_x.?.size };
+    }
+
+    // replay of pending tokens, see ggml_gated_delta_net_ext
+    const src_pk: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[6];
+    const src_pv: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[7];
+    const src_pgb: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[8];
 
     const f = @sizeOf(f32);
     const pc: ggml.vulkan.push.GatedDeltaNet = .{
@@ -382,6 +457,9 @@ pub fn gatedDeltaNet(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
         .sq1 = @truncate(src_q.nb[1] / f),
         .sq2 = @truncate(src_q.nb[2] / f),
         .sq3 = @truncate(src_q.nb[3] / f),
+        .sk1 = @truncate(src_k.nb[1] / f),
+        .sk2 = @truncate(src_k.nb[2] / f),
+        .sk3 = @truncate(src_k.nb[3] / f),
         .sv1 = @truncate(src_v.nb[1] / f),
         .sv2 = @truncate(src_v.nb[2] / f),
         .sv3 = @truncate(src_v.nb[3] / f),
@@ -392,11 +470,34 @@ pub fn gatedDeltaNet(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
         .rq3 = ggml.vulkan.ops.u32Of(@divTrunc(src_v.ne[3], src_q.ne[3])),
         .scale = 1.0 / @sqrt(@as(f32, @floatFromInt(S_v))),
         .K = K,
+        .n_pend = if (src_pk != null) @bitCast(dst.op_params[1]) else 0,
+        .keep = if (src_pk != null) @bitCast(dst.op_params[2]) else 0,
+        .spk1 = if (src_pk) |t| @truncate(t.nb[1] / f) else 0,
+        .spk2 = if (src_pk) |t| @truncate(t.nb[2] / f) else 0,
+        .spk3 = if (src_pk) |t| @truncate(t.nb[3] / f) else 0,
+        .spv1 = if (src_pv) |t| @truncate(t.nb[1] / f) else 0,
+        .spv2 = if (src_pv) |t| @truncate(t.nb[2] / f) else 0,
+        .spv3 = if (src_pv) |t| @truncate(t.nb[3] / f) else 0,
+        .spg1 = if (src_pgb) |t| @truncate(t.nb[1] / f) else 0,
+        .spg2 = if (src_pgb) |t| @truncate(t.nb[2] / f) else 0,
+        .spg3 = if (src_pgb) |t| @truncate(t.nb[3] / f) else 0,
     };
-    ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &bufs, &pc, .{ H, n_seqs, S_v });
+
+    const groups: [3]u32 = if (use_cm) .{ S_v / cm_V, n_seqs, H } else .{ H, n_seqs, S_v };
+    const b = &src_buf;
+    if (use_v128 and replay) {
+        ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ b[0], b[1], b[2], b[3], b[4], b[5], dst_buf, b[6], b[7], b[8], b[9], mirror_buf }, &pc, groups);
+    } else if (use_v128) {
+        ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ b[0], b[1], b[2], b[3], b[4], b[5], dst_buf, mirror_buf }, &pc, groups);
+    } else if (use_cm and !replay) {
+        ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ b[0], b[1], b[2], b[3], b[4], b[5], dst_buf }, &pc, groups);
+    } else {
+        ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ b[0], b[1], b[2], b[3], b[4], b[5], dst_buf, b[6], b[7], b[8], b[9] }, &pc, groups);
+    }
+    if (use_v128) ctx.prealloc_x_need_sync = true;
 }
 
-/// Ports `ggml_vk_ssm_scan` (ggml-vulkan.cpp:10801 @b1b770d90): Mamba-2 only.
+/// Ports `ggml_vk_ssm_scan` (ggml-vulkan.cpp:11508 @171527522): Mamba-2 only.
 pub fn ssmScan(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = dst.src[0].*;
     const src1 = dst.src[1].*;
@@ -447,12 +548,12 @@ pub fn ssmScan(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
     bufs[7] = ggml.vulkan.context.tensorSubbuffer(ctx, dst, false);
 
     const d_state = ggml.vulkan.ops.u32Of(src0.ne[0]);
-    const num_subgroups = d_state / ctx.device.subgroup_size;
+    const num_subgroups = (if (d_state == 96) 128 else d_state) / ctx.device.subgroup_size;
     const num_workgroups_x = ggml.vulkan.ops.ceilDiv(n_head *% head_dim, num_subgroups);
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &bufs, &pc, .{ num_workgroups_x, n_seq, 1 });
 }
 
-/// Ports `ggml_vk_ssm_conv` (ggml-vulkan.cpp:10858 @b1b770d90): plain, or
+/// Ports `ggml_vk_ssm_conv` (ggml-vulkan.cpp:11565 @171527522): plain, or
 /// fused with SILU, or with a bias ADD and SILU.
 pub fn ssmConv(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, cgraph: *const ggml.impl.CGraph, node_idx: c_int) void {
     const conv = at(cgraph, node_idx);
@@ -487,7 +588,7 @@ pub fn ssmConv(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
 }
 
 /// Ports `ggml_vk_op_f32_opt_step_adamw` and `ggml_vk_opt_step_adamw`
-/// (ggml-vulkan.cpp:10891, 10932 @b1b770d90).
+/// (ggml-vulkan.cpp:11598, 11639 @171527522).
 pub fn optStepAdamw(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const x = dst.src[0];
     const g = dst.src[1];
@@ -516,7 +617,7 @@ pub fn optStepAdamw(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.s
     }, &pc, .{ n, 1, 1 });
 }
 
-/// Ports `ggml_vk_opt_step_sgd` (ggml-vulkan.cpp:10941 @b1b770d90).
+/// Ports `ggml_vk_opt_step_sgd` (ggml-vulkan.cpp:11648 @171527522).
 pub fn optStepSgd(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, src2: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const n = ggml.vulkan.ops.u32Of(ggml.types.ggml_nelements(dst.src[0]));
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, src2, null, dst, ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD, ggml.vulkan.push.Op{ .KX = n, .KY = 0, .param1 = 0, .param2 = 0, .param3 = 0, .param4 = 0 });

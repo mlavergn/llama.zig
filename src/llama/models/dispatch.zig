@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports the class mapping in `llama.cpp/src/llama-model.cpp` (v1.0.0,
-//! `b1b770d90`): upstream picks a `llama_model` subclass per architecture;
+//! Ports the class mapping in `llama.cpp/src/llama-model.cpp` (v1.1.0,
+//! `171527522`): upstream picks a `llama_model` subclass per architecture;
 //! here a class is a file under this directory exporting
 //! `loadArchHparams`, `loadArchTensors` and `buildArchGraph`, and `forArch`
 //! is the mapping.
@@ -15,19 +15,23 @@ const llama = @import("../module.zig");
 /// The type of `get_rope_params` and `get_rope_params_indexer`.
 pub const RopeParamsFn = *const fn (model: *const llama.model.Model, cparams: *const llama.cparams.Cparams, il: u32) llama.model.RopeParams;
 
-/// An architecture's three overrides, and the two optional ones,
-/// `get_rope_params` and `get_rope_params_indexer` (llama-model.h:994, 997
-/// @b1b770d90): a null one is `llama_model`'s own.
+/// An architecture's three overrides, and the optional ones,
+/// `get_rope_params`, `get_rope_params_indexer`, `graph_nodes_per_tensor`,
+/// `lid_k_hdmd` and `post_arch_tensors` (llama-model.h:1085, 1088, 1098,
+/// 1101, 1116 @171527522): a null one is `llama_model`'s own.
 pub const Entry = struct {
     loadArchHparams: *const fn (self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void,
     loadArchTensors: *const fn (self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void,
     buildArchGraph: *const fn (model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void,
     getRopeParams: ?RopeParamsFn = null,
     getRopeParamsIndexer: ?RopeParamsFn = null,
+    graphNodesPerTensor: ?*const fn (model: *const llama.model.Model) u32 = null,
+    lidKHdmd: ?*const fn (model: *const llama.model.Model) bool = null,
+    postArchTensors: ?*const fn (self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void = null,
 };
 
-/// An entry from a file's declarations: the three overrides, and
-/// `getRopeParams` or `getRopeParamsIndexer` where the class overrides one.
+/// An entry from a file's declarations: the three overrides, and each
+/// optional one the class overrides.
 fn entryOf(comptime M: type) Entry {
     return .{
         .loadArchHparams = M.loadArchHparams,
@@ -35,6 +39,9 @@ fn entryOf(comptime M: type) Entry {
         .buildArchGraph = M.buildArchGraph,
         .getRopeParams = if (@hasDecl(M, "getRopeParams")) M.getRopeParams else null,
         .getRopeParamsIndexer = if (@hasDecl(M, "getRopeParamsIndexer")) M.getRopeParamsIndexer else null,
+        .graphNodesPerTensor = if (@hasDecl(M, "graphNodesPerTensor")) M.graphNodesPerTensor else null,
+        .lidKHdmd = if (@hasDecl(M, "lidKHdmd")) M.lidKHdmd else null,
+        .postArchTensors = if (@hasDecl(M, "postArchTensors")) M.postArchTensors else null,
     };
 }
 
@@ -78,6 +85,7 @@ pub fn forArch(arch: llama.arch_table.Arch) ?Entry {
         .deepseek4 => entryOf(llama.models.deepseek4),
         .deepseek41 => entryOf(llama.models.deepseek41),
         .dflash => entryOf(llama.models.dflash),
+        .domyn_edge => entryOf(llama.models.domyn_edge),
         .dots1 => entryOf(llama.models.dots1),
         .dots3note => entryOf(llama.models.dots3note),
         .dream => entryOf(llama.models.dream),
@@ -118,6 +126,9 @@ pub fn forArch(arch: llama.arch_table.Arch) ?Entry {
         .hunyuan_vl => entryOf(llama.models.hunyuan_vl),
         .hy_v3 => entryOf(llama.models.hy_v3),
         .hy_v4 => entryOf(llama.models.hy_v4),
+        .hy_v4_flash => entryOf(llama.models.hy_v4_flash),
+        .inkling2 => entryOf(llama.models.inkling2),
+        .inkling2_loop => entryOf(llama.models.inkling2_loop),
         .internlm2 => entryOf(llama.models.internlm2),
         .jais => entryOf(llama.models.jais),
         .jais2 => entryOf(llama.models.jais2),
@@ -128,6 +139,7 @@ pub fn forArch(arch: llama.arch_table.Arch) ?Entry {
         .kimi_k3 => entryOf(llama.models.kimi_k3),
         .kimi_k31 => entryOf(llama.models.kimi_k31),
         .kimi_linear => entryOf(llama.models.kimi_linear),
+        .kokoro => entryOf(llama.models.kokoro),
         .kolibri1 => entryOf(llama.models.kolibri1),
         .laguna => entryOf(llama.models.laguna),
         .lfm2 => entryOf(llama.models.lfm2),
@@ -145,17 +157,18 @@ pub fn forArch(arch: llama.arch_table.Arch) ?Entry {
         .mamba2 => entryOf(llama.models.mamba2),
         .maple => entryOf(llama.models.maple),
         .mellum => entryOf(llama.models.mellum),
+        .metis16 => entryOf(llama.models.metis16),
         .mimo2 => entryOf(llama.models.mimo2),
         .minicpm => entryOf(llama.models.minicpm),
         .minicpm3 => entryOf(llama.models.minicpm3),
         .minimax_01 => entryOf(llama.models.minimax_01),
         .minimax_m2 => entryOf(llama.models.minimax_m2),
         .minimax_m3 => entryOf(llama.models.minimax_m3),
-        .metis16 => entryOf(llama.models.metis16),
         .mistral3 => entryOf(llama.models.mistral3),
         .mistral4 => .{ .loadArchHparams = llama.models.deepseek2.loadArchHparams, .loadArchTensors = llama.models.deepseek2.loadArchTensors, .buildArchGraph = llama.models.mistral4.buildArchGraph },
         .mistral_large4 => entryOf(llama.models.mistral_large4),
         .modern_bert => entryOf(llama.models.modern_bert),
+        .moshi => entryOf(llama.models.moshi),
         .mpt => entryOf(llama.models.mpt),
         .muse_glimmer => entryOf(llama.models.muse_glimmer),
         .muse_spark => entryOf(llama.models.muse_spark),
@@ -195,6 +208,7 @@ pub fn forArch(arch: llama.arch_table.Arch) ?Entry {
         .qwen3vl => entryOf(llama.models.qwen3vl),
         .qwen3vlmoe => entryOf(llama.models.qwen3vlmoe),
         .qwen4exp => entryOf(llama.models.qwen4exp),
+        .raon1_mini => entryOf(llama.models.raon1_mini),
         .refact => entryOf(llama.models.refact),
         .ricursive => entryOf(llama.models.ricursive),
         .rnd1 => entryOf(llama.models.rnd1),
@@ -213,10 +227,13 @@ pub fn forArch(arch: llama.arch_table.Arch) ?Entry {
         .t5 => entryOf(llama.models.t5),
         .t5encoder => entryOf(llama.models.t5encoder),
         .talkie => entryOf(llama.models.talkie),
+        .tiny_voca => entryOf(llama.models.tiny_voca),
         .vllm_decision2 => entryOf(llama.models.vllm_decision2),
         .wavtokenizer_dec => entryOf(llama.models.wavtokenizer_dec),
         .xing4_0 => entryOf(llama.models.xing4_0),
         .xverse => entryOf(llama.models.xverse),
+        .zaya1 => entryOf(llama.models.zaya1),
+        .zonos3 => entryOf(llama.models.zonos3),
         else => null,
     };
 }

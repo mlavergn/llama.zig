@@ -26,22 +26,29 @@
 # and defines `gate_run <exe> <package name> [args...]`.
 #
 #   X86_CPU=x86_64_v3          the Windows level; the laptop has no AVX-512
+#   WIN_TARGET=x86_64-windows-gnu  or aarch64-windows-gnu for the arm64 laptop
+#                              (X86_CPU=generic or oryon_1, X86_AGENT=LAPTOP-7VRPJ0S9)
 #   X86_AGENT, ZIGLINK   as testing/scripts/win-run takes them
 #   X86_BUILD_ONLY=1           build the program and stop
 
 if [ -n "${WIN_X86:-}" ]; then
     X86_CPU="${X86_CPU:-x86_64_v3}"
-    GATE_CC=(-target x86_64-windows-gnu -mcpu="$X86_CPU")
-    GATE_EXE=(-target x86_64-windows-gnu -mcpu "$X86_CPU")
+    WIN_TARGET="${WIN_TARGET:-x86_64-windows-gnu}"
+    GATE_CC=(-target "$WIN_TARGET" -mcpu="$X86_CPU")
+    GATE_EXE=(-target "$WIN_TARGET" -mcpu "$X86_CPU")
     # No -lc: `zig translate-c -target x86_64-windows-gnu -lc` spins at
     # 100% CPU for minutes and never finishes (Zig 0.17.0), and llama.h needs
     # nothing beyond the freestanding headers Zig supplies anyway.
-    GATE_TC=(-target x86_64-windows-gnu)
+    GATE_TC=(-target "$WIN_TARGET")
+    # aarch64 needs it: without -lc, `zig translate-c -target
+    # aarch64-windows-gnu` falls back to the host's macOS SDK headers (same
+    # architecture as this Mac) and fails on them; with it, it finishes.
+    case "$WIN_TARGET" in aarch64-*) GATE_TC+=(-lc) ;; esac
     GATE_LIBDIR="$ROOT/zig-out/win-host/$X86_CPU/port/lib"
     GATE_GGML="$GATE_LIBDIR/ggml.lib"
     GATE_LLAMA_REF="$GATE_LIBDIR/llama-ref.lib"
     GATE_COMMON_REF="$GATE_LIBDIR/llama-common-ref.lib"
-    GATE_BUILD=(-Dtarget=x86_64-windows-gnu -Dcpu="$X86_CPU" -p "$ROOT/zig-out/win-host/$X86_CPU/port")
+    GATE_BUILD=(-Dtarget="$WIN_TARGET" -Dcpu="$X86_CPU" -p "$ROOT/zig-out/win-host/$X86_CPU/port")
     GATE_SUFFIX=.exe
     PLATFORM_LIBS=()
     # The program is kept under zig-out/win-host/, with the raw stream

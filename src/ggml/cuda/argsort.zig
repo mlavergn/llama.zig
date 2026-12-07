@@ -3,13 +3,13 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/argsort.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/argsort.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/argsort.cuh` at v1.1.0 (`171527522`). The
 //! kernels -- `init_indices`, `init_offsets`, `k_argsort_f32_i32` -- stay
 //! CUDA.
 //!
 //! # CUB
 //!
-//! `GGML_CUDA_USE_CUB` is defined for this build (common.cuh:117 @b1b770d90), so rows
+//! `GGML_CUDA_USE_CUB` is defined for this build (common.cuh:118 @171527522), so rows
 //! too long for the bitonic kernel go to CUB's device-wide sorts. Their
 //! host-side dispatch is CUB's header templates, which Zig cannot
 //! instantiate; `cub_shim.cu` wraps exactly upstream's six calls behind a C
@@ -49,7 +49,7 @@ comptime {
 // -----------------------------------------------------------------------------
 // CUB
 
-/// Ports `ggml_cuda_chunk_nrows` (argsort.cu:32 @b1b770d90): the suggested
+/// Ports `ggml_cuda_chunk_nrows` (argsort.cu:32 @171527522): the suggested
 /// maximum number of rows to process at once, given the temporary buffer
 /// bytes per row. It is outside `GGML_CUDA_USE_CUB`, for `top_k.zig`'s chunking too.
 pub fn chunkNrows(row_bytes: usize, nrows: i64) c_int {
@@ -64,7 +64,7 @@ pub fn chunkNrows(row_bytes: usize, nrows: i64) c_int {
     return @truncate(@min(@as(i64, chunk_nrows), nrows));
 }
 
-/// Ports `argsort_f32_i32_cuda_cub` (argsort.cu:46 @b1b770d90). The keys
+/// Ports `argsort_f32_i32_cuda_cub` (argsort.cu:46 @171527522). The keys
 /// sort out of place, into `temp_keys_out`: CUB's device-wide sorts do not
 /// allow their input and output to alias.
 pub fn argsortF32I32CudaCub(pool: *ggml.cuda.common.Pool, x: ?*const anyopaque, dst: [*]c_int, ncols: c_int, nrows: c_int, order: ggml.impl.ggml_c.ggml_sort_order, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
@@ -148,7 +148,7 @@ pub fn argsortF32I32CudaCub(pool: *ggml.cuda.common.Pool, x: ?*const anyopaque, 
 // -----------------------------------------------------------------------------
 // Bitonic
 
-/// Ports `next_power_of_2` (argsort.cu:230 @b1b770d90).
+/// Ports `next_power_of_2` (argsort.cu:230 @171527522).
 pub fn nextPowerOf2(x: c_int) c_int {
     var n: c_int = 1;
     while (n < x) {
@@ -157,10 +157,10 @@ pub fn nextPowerOf2(x: c_int) c_int {
     return n;
 }
 
-/// Ports `CUDA_ARGSORT_BLOCK_SIZE` (argsort.cuh:3 @b1b770d90).
+/// Ports `CUDA_ARGSORT_BLOCK_SIZE` (argsort.cuh:3 @171527522).
 pub const argsort_block_size: c_int = 1024;
 
-/// Ports `argsort_f32_i32_cuda_bitonic` (argsort.cu:238 @b1b770d90).
+/// Ports `argsort_f32_i32_cuda_bitonic` (argsort.cu:238 @171527522).
 pub fn argsortF32I32CudaBitonic(x: ?*const anyopaque, dst: ?*anyopaque, ncols: c_int, nrows: c_int, order: ggml.impl.ggml_c.ggml_sort_order, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     // bitonic sort requires ncols to be power of 2
     const ncols_pad = nextPowerOf2(ncols);
@@ -188,7 +188,7 @@ pub fn argsortF32I32CudaBitonic(x: ?*const anyopaque, dst: ?*anyopaque, ncols: c
 // -----------------------------------------------------------------------------
 // The op
 
-/// Ports `ggml_cuda_op_argsort` (argsort.cu:267 @b1b770d90), the
+/// Ports `ggml_cuda_op_argsort` (argsort.cu:267 @171527522), the
 /// `GGML_CUDA_USE_CUB` arm.
 pub fn opArgsort(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);

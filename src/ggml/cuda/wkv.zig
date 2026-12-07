@@ -4,12 +4,12 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/wkv.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/wkv.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/wkv.cuh` at v1.1.0 (`171527522`). The
 //! kernels -- `rwkv_wkv_f32`, `rwkv_wkv7_f32` and
 //! `rwkv_wkv7_f32_t1_warp_row` -- stay CUDA. Every launch is `<<<>>>`.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_WKV_BLOCK_SIZE` (wkv.cuh:3 @b1b770d90).
+/// Ports `CUDA_WKV_BLOCK_SIZE` (wkv.cuh:3 @171527522).
 const block_size = 64;
 
 /// An `int64_t` into a `dim3` member, which is `unsigned int`.
@@ -26,7 +26,7 @@ fn srcData(dst: *const ggml.impl.ggml_c.ggml_tensor, i: usize) ?*const anyopaque
     return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[i]).data;
 }
 
-/// Ports `ggml_cuda_op_rwkv_wkv6` (wkv.cu:193 @b1b770d90).
+/// Ports `ggml_cuda_op_rwkv_wkv6` (wkv.cu:193 @171527522).
 pub fn opRwkvWkv6(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const k_d = srcData(dst, 0);
     const v_d = srcData(dst, 1);
@@ -57,7 +57,7 @@ pub fn opRwkvWkv6(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_te
     }
 }
 
-/// Ports `ggml_cuda_op_rwkv_wkv7` (wkv.cu:221 @b1b770d90).
+/// Ports `ggml_cuda_op_rwkv_wkv7` (wkv.cu:221 @171527522).
 pub fn opRwkvWkv7(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const r_d = srcData(dst, 0);
     const w_d = srcData(dst, 1);

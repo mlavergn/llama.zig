@@ -8,7 +8,7 @@
 //! `llama.cpp/vendor/sheredom/subprocess.h` it calls --
 //! `subprocess_create_ex`, `subprocess_join`, `subprocess_destroy`,
 //! `subprocess_terminate`, `subprocess_alive` and the pipe helpers -- at
-//! llama.cpp v1.0.0 (`b1b770d90`). Each declaration names what it ports
+//! llama.cpp v1.1.0 (`171527522`). Each declaration names what it ports
 //! and the line it began at.
 //!
 //! # Which arm
@@ -166,7 +166,7 @@ pub fn setNonBlocking(fd: std.posix.fd_t) void {
     _ = std.posix.system.fcntl(fd, std.posix.F.SETFL, @as(c_int, @intCast(fl)) | @as(c_int, @bitCast(nonblock)));
 }
 
-/// Ports `subprocess_option_e` (subprocess.h:75 @b1b770d90).
+/// Ports `subprocess_option_e` (subprocess.h:75 @171527522).
 pub const option_combined_stdout_stderr: c_int = 0x1;
 pub const option_inherit_environment: c_int = 0x2;
 pub const option_enable_async: c_int = 0x4;
@@ -174,7 +174,7 @@ pub const option_no_window: c_int = 0x8;
 pub const option_search_user_path: c_int = 0x10;
 pub const option_enable_async_no_wait: c_int = 0x20;
 
-/// Ports `subprocess_error_e` (subprocess.h:101 @b1b770d90).
+/// Ports `subprocess_error_e` (subprocess.h:101 @171527522).
 const err_unknown: c_int = -1;
 const err_invalid_options: c_int = -2;
 const err_invalid_environment: c_int = -3;
@@ -184,7 +184,7 @@ const err_no_memory: c_int = -6;
 const err_pipe: c_int = -7;
 const err_spawn: c_int = -8;
 
-/// Ports `subprocess_s` (subprocess.h:563 @b1b770d90): the POSIX members,
+/// Ports `subprocess_s` (subprocess.h:563 @171527522): the POSIX members,
 /// or the `_WIN32` ones (`hEventOutput` and `hEventError` belong to the
 /// unported async pipes).
 const Process = struct {
@@ -199,7 +199,7 @@ const Process = struct {
     no_wait: c_int = 0,
 };
 
-/// Ports `subprocess_error_from_windows_error` (subprocess.h:587 @b1b770d90).
+/// Ports `subprocess_error_from_windows_error` (subprocess.h:587 @171527522).
 fn errorFromWindowsError(err: win.DWORD) c_int {
     return switch (err) {
         2, 3, 15, 161, 267 => err_not_found, // file, path, drive, pathname, directory
@@ -218,7 +218,7 @@ fn windowsError(fallback: c_int) c_int {
 }
 
 /// Ports the command-line building in the `_WIN32` arm of `subprocess_create_ex`
-/// (subprocess.h:826 @b1b770d90): the arguments joined by spaces, one with
+/// (subprocess.h:826 @171527522): the arguments joined by spaces, one with
 /// a space, tab or vertical tab -- or an empty one -- quoted, a quote
 /// escaped after doubling the backslashes before it, and the backslashes
 /// before a closing quote doubled.
@@ -256,7 +256,7 @@ fn windowsCommandLine(a: std.mem.Allocator, argv: []const []const u8) std.mem.Al
     return out.toOwnedSlice(a);
 }
 
-/// Ports `subprocess_create_ex` (subprocess.h:826 @b1b770d90), its `_WIN32`
+/// Ports `subprocess_create_ex` (subprocess.h:826 @171527522), its `_WIN32`
 /// arm: three anonymous pipes whose ends the child gets, made the only
 /// handles it inherits, and `CreateProcessW` over the quoted command line.
 /// UTF-8 is converted by std where the C calls `MultiByteToWideChar` with
@@ -428,7 +428,7 @@ fn createExWindows(argv: []const []const u8, options: c_int, environment: ?[]con
     return result;
 }
 
-/// Ports `subprocess_error_from_errno` (subprocess.h:622 @b1b770d90), over
+/// Ports `subprocess_error_from_errno` (subprocess.h:622 @171527522), over
 /// std's errors for the same `errno`s; `subprocess_error_spawn` for one
 /// with no class of its own, as each spawn step of `subprocess_create_ex`
 /// does.
@@ -441,7 +441,7 @@ fn spawnError(err: anyerror) c_int {
     };
 }
 
-/// Ports `subprocess_fds_above_std` (subprocess.h:732 @b1b770d90): moves a
+/// Ports `subprocess_fds_above_std` (subprocess.h:732 @171527522): moves a
 /// pipe end off 0, 1 or 2, keeping it close-on-exec, so the child's
 /// `dup2` onto its standard streams never meets it there.
 fn fdsAboveStd(fds: *[2]std.posix.fd_t) error{Pipe}!void {
@@ -459,7 +459,7 @@ fn fdsAboveStd(fds: *[2]std.posix.fd_t) error{Pipe}!void {
     }
 }
 
-/// Ports `subprocess_pipe_cloexec` (subprocess.h:774 @b1b770d90): a pipe
+/// Ports `subprocess_pipe_cloexec` (subprocess.h:774 @171527522): a pipe
 /// whose ends later children do not inherit.
 fn pipeCloexec() error{Pipe}![2]std.posix.fd_t {
     var fds = std.Io.Threaded.pipe2(.{ .CLOEXEC = true }) catch return error.Pipe;
@@ -467,7 +467,7 @@ fn pipeCloexec() error{Pipe}![2]std.posix.fd_t {
     return fds;
 }
 
-/// Ports `subprocess_create_ex` (subprocess.h:826 @b1b770d90), its POSIX
+/// Ports `subprocess_create_ex` (subprocess.h:826 @171527522), its POSIX
 /// arm, over `std.process.spawn`.
 ///
 /// Parameters:
@@ -578,7 +578,7 @@ fn waitPid(pid: std.posix.pid_t, status: *c_int, flags: u32) std.posix.pid_t {
     return @intCast(rc);
 }
 
-/// Ports `subprocess_join` (subprocess.h:1903 @b1b770d90), its POSIX and
+/// Ports `subprocess_join` (subprocess.h:1903 @171527522), its POSIX and
 /// `_WIN32` arms.
 fn processJoin(p: *Process, out_return_code: ?*c_int) c_int {
     if (comptime is_windows) {
@@ -611,7 +611,7 @@ fn processJoin(p: *Process, out_return_code: ?*c_int) c_int {
     return 0;
 }
 
-/// Ports `subprocess_destroy` (subprocess.h:1963 @b1b770d90).
+/// Ports `subprocess_destroy` (subprocess.h:1963 @171527522).
 fn processDestroy(p: *Process) void {
     const io = spawner();
     if (p.stdin_file) |f| {
@@ -634,7 +634,7 @@ fn processDestroy(p: *Process) void {
     }
 }
 
-/// Ports `subprocess_alive` (subprocess.h:2140 @b1b770d90): reaps the child
+/// Ports `subprocess_alive` (subprocess.h:2140 @171527522): reaps the child
 /// when it has exited.
 fn processAlive(p: *Process) c_int {
     var is_alive = p.alive;
@@ -658,19 +658,19 @@ fn processAlive(p: *Process) c_int {
     return is_alive;
 }
 
-/// Ports `common_subproc` (subproc.h:22 @b1b770d90): a RAII wrapper around
+/// Ports `common_subproc` (subproc.h:22 @171527522): a RAII wrapper around
 /// `subprocess_s`. Not copyable: hold it in place.
 pub const Subproc = struct {
     proc: Process = .{},
     is_created: std.atomic.Value(bool) = .init(false),
 
-    /// Ports `common_subproc`'s `is_supported` (subproc.cpp:3 @b1b770d90): true
+    /// Ports `common_subproc`'s `is_supported` (subproc.cpp:3 @171527522): true
     /// where the reference defines `LLAMA_SUBPROCESS`.
     pub fn isSupported() bool {
         return comptime builtin.os.tag != .ios;
     }
 
-    /// Ports `common_subproc`'s destructor (subproc.cpp:23 @b1b770d90).
+    /// Ports `common_subproc`'s destructor (subproc.cpp:23 @171527522).
     pub fn deinit(self: *Subproc) void {
         if (self.is_created.load(.seq_cst)) {
             processDestroy(&self.proc);
@@ -678,7 +678,7 @@ pub const Subproc = struct {
         }
     }
 
-    /// Ports `common_subproc`'s `create` (subproc.cpp:30 @b1b770d90): spawns a
+    /// Ports `common_subproc`'s `create` (subproc.cpp:30 @171527522): spawns a
     /// child; a non-empty `env` replaces its environment (do not combine
     /// with `option_inherit_environment`).
     ///
@@ -706,7 +706,7 @@ pub const Subproc = struct {
         return result == 0;
     }
 
-    /// Ports `to_cstr_vec` (subproc.cpp:13 @b1b770d90) for the environment:
+    /// Ports `to_cstr_vec` (subproc.cpp:13 @171527522) for the environment:
     /// the `KEY=VALUE` strings as std's map. A name given twice keeps its
     /// first value, the one the child's `getenv` reads from the C's vector;
     /// an entry without `=`, which `getenv` never matches, is left out.
@@ -718,7 +718,7 @@ pub const Subproc = struct {
         }
     }
 
-    /// Ports `common_subproc`'s `has_handle` (subproc.cpp:49 @b1b770d90): a
+    /// Ports `common_subproc`'s `has_handle` (subproc.cpp:49 @171527522): a
     /// process handle on `_WIN32`, a pid elsewhere.
     fn hasHandle(self: *const Subproc) bool {
         if (!self.is_created.load(.seq_cst)) return false;
@@ -726,24 +726,24 @@ pub const Subproc = struct {
         return self.proc.child > 0;
     }
 
-    /// Ports `common_subproc`'s `alive` (subproc.cpp:60 @b1b770d90).
+    /// Ports `common_subproc`'s `alive` (subproc.cpp:60 @171527522).
     pub fn alive(self: *Subproc) bool {
         if (comptime !isSupported()) return false;
         return self.is_created.load(.seq_cst) and processAlive(&self.proc) != 0;
     }
 
-    /// Ports `common_subproc`'s `stdin_file` (subproc.cpp:64 @b1b770d90).
+    /// Ports `common_subproc`'s `stdin_file` (subproc.cpp:64 @171527522).
     pub fn stdinFile(self: *Subproc) ?std.Io.File {
         return if (self.is_created.load(.seq_cst)) self.proc.stdin_file else null;
     }
 
-    /// Ports `common_subproc`'s `stdout_file` (subproc.cpp:68 @b1b770d90).
+    /// Ports `common_subproc`'s `stdout_file` (subproc.cpp:68 @171527522).
     pub fn stdoutFile(self: *Subproc) ?std.Io.File {
         return if (self.is_created.load(.seq_cst)) self.proc.stdout_file else null;
     }
 
-    /// Ports `common_subproc`'s `stderr_file` (subproc.cpp:72 @b1b770d90), over
-    /// `subprocess_stderr` (subprocess.h:1895 @b1b770d90): null when stderr
+    /// Ports `common_subproc`'s `stderr_file` (subproc.cpp:72 @171527522), over
+    /// `subprocess_stderr` (subprocess.h:1895 @171527522): null when stderr
     /// is combined with stdout.
     pub fn stderrFile(self: *Subproc) ?std.Io.File {
         if (!self.is_created.load(.seq_cst)) return null;
@@ -754,7 +754,7 @@ pub const Subproc = struct {
         return err;
     }
 
-    /// Ports `common_subproc`'s `close_stdin` (subproc.cpp:76 @b1b770d90):
+    /// Ports `common_subproc`'s `close_stdin` (subproc.cpp:76 @171527522):
     /// EOF to the child while it runs.
     pub fn closeStdin(self: *Subproc) void {
         if (self.is_created.load(.seq_cst)) {
@@ -765,8 +765,8 @@ pub const Subproc = struct {
         }
     }
 
-    /// Ports `common_subproc`'s `terminate` (subproc.cpp:83 @b1b770d90), over
-    /// `subprocess_terminate` (subprocess.h:2002 @b1b770d90): `SIGKILL`, or
+    /// Ports `common_subproc`'s `terminate` (subproc.cpp:83 @171527522), over
+    /// `subprocess_terminate` (subprocess.h:2002 @171527522): `SIGKILL`, or
     /// `TerminateProcess` with exit code 99 on `_WIN32`.
     pub fn terminate(self: *Subproc) void {
         if (comptime !isSupported()) return;
@@ -778,7 +778,7 @@ pub const Subproc = struct {
         _ = std.posix.system.kill(self.proc.child, .KILL);
     }
 
-    /// Ports `common_subproc`'s `join` (subproc.cpp:89 @b1b770d90): waits for
+    /// Ports `common_subproc`'s `join` (subproc.cpp:89 @171527522): waits for
     /// the child, releases it.
     ///
     /// Return: its exit code -- `EXIT_FAILURE` when a signal ended it, -1

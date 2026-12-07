@@ -92,6 +92,7 @@ Exactly four markdown files. Never add another.
 | Mac (M5 Max) | Metal, Apple CPU, macOS-only gates, the xcframework | CUDA, Vulkan |
 | GB10 (`spark-dbff`, Linux aarch64, compute 12.1, CUDA 13.0) | CUDA, Vulkan (SDK 1.4.363 in `.tools/vulkan/`), Linux arm64 CPU | Metal |
 | DESKTOP-BR7J5S9 (Windows, Haswell) | x86 AVX2 gates via `testing/scripts/win-run` | everything else |
+| LAPTOP-7VRPJ0S9 (Windows 11 arm64, Snapdragon X, `oryon_1`) | `make arm-win-gates`, `arm-win-host-diffs` (`WIN_TARGET=aarch64-windows-gnu`) at `generic` and `oryon_1` | everything else |
 | JWHLPTOP (Windows, Tiger Lake) | AVX-512; **excluded** (no access) | |
 
 - Reached through `../ziglink`'s `linksvc` (`SYNC.md`, Step 8). Work a machine cannot finish goes on `SYNC.md`'s open pickups, never skipped silently.
@@ -118,7 +119,7 @@ Exactly four markdown files. Never add another.
 | Gate | What only it sees |
 |---|---|
 | `graph-diff` | Constructor output (op, shape, strides, `op_params`, `src`); a halved softmax scale |
-| `backend-ops` (`--diff`) | 26,751 op configs, Metal vs CPU at a tolerance; crashes and missing kernels, not values |
+| `backend-ops` (`--diff`) | 29,137 op configs, Metal vs CPU at a tolerance; crashes and missing kernels, not values |
 | goldens (`vecdot-`, `vec-`, `quants-golden`) | Unreachable `_generic` dot products and float reductions, exact bits; `generic` siblings |
 | `ops-diff` | Every CPU op on bits, 1 and 3 threads, amplitudes 1 and 30; reference writes quantized blocks, port replays |
 | `repack-diff` | The 36 repack kernels and 12 converters, 4 and 20 rows |
@@ -150,6 +151,7 @@ Exactly four markdown files. Never add another.
 | `cuda-ops-`, `cuda-node-`, `cuda-backend-diff`, `cuda-parity-cli` | CUDA (GB10) |
 | `vk-repro`, `vk-ops-`, `vk-node-`, `vk-backend-diff`, `vk-push-layout`, `vk-parity-cli` | Vulkan (GB10); `test-backend-ops` never calls `graph_optimize`, `vk-node-diff` does |
 | `x86-gates`, `win-host-diffs` | x86 kernels and host arms on Windows silicon |
+| `arm-win-gates`, `arm-win-host-diffs` | CPU ops, a real decode and host arms on Windows arm64 silicon, at `generic` and `oryon_1` |
 | `port-links`, `port-coverage` | Citations; symbol contracts (maintenance, not correctness) |
 | `xcframework-check` | Drop-in compatibility with upstream's xcframework |
 
@@ -180,7 +182,7 @@ Zig **0.17.0**, 0.16-style std (`std.process.Init`, explicit `std.Io`, `std.Io.W
 
 - Quantizers (`src/ggml/quants/`): never fused; goldens built `-ffp-contract=off`.
 - NEON kernels, `xielu`, repack epilogues (`cpu/repack/epilogue.zig`): fused where measured. Clang fuses the **left** operand of the `+`. In `sumf += d*x - m*y` only `fmadd(d, x, -(m*y))` fuses.
-- Vectorized reductions `acc += a[i]*b[i]`: groups rounded, only the tail fused (`simd.strictDot`, `strictLoopVectorized`, `strictSplit`). Interleave is per CPU model (`simd.strict_loop`; A14+ = 4, `generic` and A7-A13 = 8); an unmeasured model is a compile error.
+- Vectorized reductions `acc += a[i]*b[i]`: groups rounded, only the tail fused (`stdlib.strict`: `strictDot`, `strictLoopVectorized`, `strictSplit`; libmtmd uses it too). Interleave is per CPU model (`stdlib.strict.strict_loop`; A14+ and `oryon_1` = 4, `generic` and A7-A13 = 8); an unmeasured model is a compile error.
 - Darwin folds `sinf`/`cosf` into `__sincosf_stret` (`ops/common.zig`'s `sinCos`); Linux does not (`-fmath-errno`, `simd.math_errno`).
 - Read the whole loop's disassembly, not one `fmadd`.
 

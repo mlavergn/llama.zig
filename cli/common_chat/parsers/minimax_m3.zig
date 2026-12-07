@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/minimax-m3.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/minimax-m3.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -42,9 +42,9 @@ const Build = struct {
         var reasoning = try b.eps();
         if (self.extract_reasoning) {
             const block = if (self.inputs.enable_thinking)
-                try b.plus(try b.plus(try b.literal(think_start), try b.space()), try b.acOne(try b.plus(try p.reasoning(try b.until(think_end)), try b.literal(think_end)), think_end))
+                try b.plus(try b.plus(try b.literal(think_start), try b.space()), try b.throughLit(try p.reasoning(try b.until(think_end)), think_end))
             else
-                try b.plus(try b.literal(think_start), try b.acOne(try b.plus(try b.until(think_end), try b.literal(think_end)), think_end));
+                try b.plus(try b.literal(think_start), try b.throughLit(try b.until(think_end), think_end));
 
             // A turn without reasoning is prefixed with a bare </mm:think>, written either by the
             // generation prompt (thinking_mode = "disabled") or by the model itself.
@@ -60,14 +60,14 @@ const Build = struct {
             return b.plus(try b.plus(try b.plus(generation_prompt, reasoning), response_format), end);
         }
 
-        if (!self.has_tools or self.inputs.tool_choice == .none) {
+        if (!self.has_tools or self.inputs.tool_choice.mode == .none) {
             return b.plus(try b.plus(try b.plus(generation_prompt, reasoning), try p.content(try b.rest())), end);
         }
 
         self.tool_choice = try b.choiceEmpty();
         common_chat.parsers.foreachFunction(&self.inputs.tools, self, tool) catch |e| return common_chat.util.toPeg(e);
 
-        const require_tools = self.inputs.tool_choice == .required;
+        const require_tools = self.inputs.tool_choice.mode == .required;
 
         var tool_calls = try b.eps();
         if (self.inputs.parallel_tool_calls) {
@@ -143,7 +143,7 @@ const Build = struct {
 
         // A string accepts anything, so a union with a string alternative is a string
         if (schema.mayBeString() catch |e| return peg.errors.fromSchema(e)) {
-            return b.acOne(try b.plus(try p.toolArgStringValue(try b.until(close)), close_tag), close);
+            return b.throughOne(try p.toolArgStringValue(try b.until(close)), close_tag);
         }
 
         switch (schema.*) {
@@ -200,7 +200,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_minimax_m3` (parsers/minimax-m3.cpp:3 @b1b770d90).
+/// Ports `common_chat_params_init_minimax_m3` (parsers/minimax-m3.cpp:3 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -224,7 +224,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = !inputs.json_schema.isNull() and inputs.json_schema.isObject();
     const extract_reasoning = inputs.reasoning_format != .none;
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
     const gen_prompt = data.generation_prompt;
 
@@ -254,7 +254,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice == .required));
+        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice.mode == .required));
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
         try data.addWordTrigger(a, fc_start);
     }

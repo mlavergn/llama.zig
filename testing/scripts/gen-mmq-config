@@ -41,7 +41,7 @@ def kv(s):
 def entry(m):
     t, nthreads, occ, I, J, layout, k, sk, fb = m.groups()
     layout = layout[len("GGML_CUDA_MMQ_SRAM_LAYOUT_"):].lower()
-    return f".{{ .type = c.{t}, .nthreads = {nthreads}, .occupancy = {occ}, .I = {I}, .J = {J}, .sram_layout = .{layout}, .K_vram = {kv(k)}, .stream_k = {sk}, .fallback = {fb} }}"
+    return f".{{ .type = ggml.impl.ggml_c.{t}, .nthreads = {nthreads}, .occupancy = {occ}, .I = {I}, .J = {J}, .sram_layout = .{layout}, .K_vram = {kv(k)}, .stream_k = {sk}, .fallback = {fb} }}"
 
 
 def stem(family):
@@ -79,16 +79,12 @@ out += [
     "//! order; the first entry matching (type, J, fallback) wins, else the",
     "//! function's last line: a default entry, or another family's table.",
     "",
-    'const impl = @import("../impl.zig");',
-    'const Config = @import("mmq.zig").Config;',
-    "",
-    "const c = impl.c;",
-    "",
+    'const ggml = @import("../module.zig");',
     "pub const Table = struct {",
-    "    cases: []const Config,",
+    "    cases: []const ggml.cuda.mmq.Config,",
     "    /// The config returned when no case matches; null when the family",
     "    /// falls through to `fallthrough`.",
-    "    default: ?Config,",
+    "    default: ?ggml.cuda.mmq.Config,",
     "    fallthrough: ?*const Table,",
     "};",
     "",

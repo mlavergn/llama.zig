@@ -4,8 +4,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.0.0
-//! (`b1b770d90`).
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
+//! (`171527522`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -15,7 +15,7 @@ fn u(x: i64) u64 {
     return @bitCast(x);
 }
 
-/// Ports `ggml_vk_get_node_flops` (ggml-vulkan.cpp:201 @b1b770d90): the
+/// Ports `ggml_vk_get_node_flops` (ggml-vulkan.cpp:201 @171527522): the
 /// floating-point operations of a matmul, convolution or attention node,
 /// zero for anything else. Unsigned and wrapping, as the C++'s `uint64_t`.
 pub fn getNodeFlops(node: *const ggml.impl.ggml_c.ggml_tensor) u64 {
@@ -50,7 +50,7 @@ pub fn getNodeFlops(node: *const ggml.impl.ggml_c.ggml_tensor) u64 {
     return 0;
 }
 
-/// Ports `ggml_vk_print_node_list` (ggml-vulkan.cpp:232 @b1b770d90).
+/// Ports `ggml_vk_print_node_list` (ggml-vulkan.cpp:232 @171527522).
 pub fn printNodeList(cgraph: *const ggml.impl.CGraph, start: c_int, end: c_int) void {
     var total_flops: u64 = 0;
     var n_ops: c_int = 0;
@@ -84,34 +84,34 @@ fn srcOf(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *ggml.impl.ggml_c.ggm
 // The fused patterns the graph walk recognises, with the edges that make
 // them one subgraph. Each edge is {node, src index, node it must be}.
 
-/// Ports `topk_moe_early_softmax_norm` (ggml-vulkan-types.h:513 @b1b770d90).
+/// Ports `topk_moe_early_softmax_norm` (ggml-vulkan-types.h:537 @171527522).
 pub const topk_moe_early_softmax_norm = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-/// Ports `topk_moe_sigmoid_norm_bias` (ggml-vulkan-types.h:518 @b1b770d90).
+/// Ports `topk_moe_sigmoid_norm_bias` (ggml-vulkan-types.h:542 @171527522).
 pub const topk_moe_sigmoid_norm_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-/// Ports `topk_moe_sqrt_softplus_norm_bias` (ggml-vulkan-types.h:523 @b1b770d90).
+/// Ports `topk_moe_sqrt_softplus_norm_bias` (ggml-vulkan-types.h:547 @171527522).
 pub const topk_moe_sqrt_softplus_norm_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-/// Ports `topk_moe_early_softmax` (ggml-vulkan-types.h:530 @b1b770d90).
+/// Ports `topk_moe_early_softmax` (ggml-vulkan-types.h:554 @171527522).
 pub const topk_moe_early_softmax = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS };
-/// Ports `topk_moe_late_softmax` (ggml-vulkan-types.h:533 @b1b770d90).
+/// Ports `topk_moe_late_softmax` (ggml-vulkan-types.h:557 @171527522).
 pub const topk_moe_late_softmax = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-/// Ports `snake_pattern` (ggml-vulkan-types.h:537 @b1b770d90).
+/// Ports `snake_pattern` (ggml-vulkan-types.h:561 @171527522).
 pub const snake_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
-/// Ports `rms_norm_mul_add_mul_pattern` (ggml-vulkan-types.h:555 @b1b770d90).
+/// Ports `rms_norm_mul_add_mul_pattern` (ggml-vulkan-types.h:579 @171527522).
 pub const rms_norm_mul_add_mul_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_MUL };
-/// Ports `rms_norm_mul_add_pattern` (ggml-vulkan-types.h:557 @b1b770d90).
+/// Ports `rms_norm_mul_add_pattern` (ggml-vulkan-types.h:581 @171527522).
 pub const rms_norm_mul_add_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
-/// Ports `rms_norm_mul_rope_view_set_rows_pattern` (ggml-vulkan-types.h:559 @b1b770d90).
+/// Ports `rms_norm_mul_rope_view_set_rows_pattern` (ggml-vulkan-types.h:583 @171527522).
 pub const rms_norm_mul_rope_view_set_rows_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
-/// Ports `rms_norm_view_set_rows_pattern` (ggml-vulkan-types.h:561 @b1b770d90).
+/// Ports `rms_norm_view_set_rows_pattern` (ggml-vulkan-types.h:585 @171527522).
 pub const rms_norm_view_set_rows_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
-/// Ports `rope_view_set_rows_pattern` (ggml-vulkan-types.h:563 @b1b770d90).
+/// Ports `rope_view_set_rows_pattern` (ggml-vulkan-types.h:587 @171527522).
 pub const rope_view_set_rows_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
 
 // scale_out*sigmoid(scale_in*x) as the hc_post weights (qwen4exp hc_combine)
 
-/// Ports `hc_post_gate_pattern` (ggml-vulkan-types.h:566 @b1b770d90).
+/// Ports `hc_post_gate_pattern` (ggml-vulkan-types.h:590 @171527522).
 pub const hc_post_gate_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DSV4_HC_POST };
-/// Ports `hc_post_gate_edges` (ggml-vulkan-types.h:568 @b1b770d90).
+/// Ports `hc_post_gate_edges` (ggml-vulkan-types.h:592 @171527522).
 const hc_post_gate_edges = [_][3]c_int{
     .{ 1, 0, 0 }, // sigmoid->src[0] == scale
     .{ 2, 0, 1 }, // scale->src[0]   == sigmoid
@@ -121,9 +121,9 @@ const hc_post_gate_edges = [_][3]c_int{
 // qwen4 QSA indexer: gather per-block scores to cells + add f16 mask (cast+reshape) + top-k,
 // fused into one radix-select. The cast/reshape are elided; the raw f16 mask is read in-shader.
 
-/// Ports `topk_qsa_pattern` (ggml-vulkan-types.h:541 @b1b770d90).
+/// Ports `topk_qsa_pattern` (ggml-vulkan-types.h:565 @171527522).
 pub const topk_qsa_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_PERMUTE, ggml.impl.ggml_c.GGML_OP_CONT, ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_TOP_K };
-/// Ports `topk_qsa_edges` (ggml-vulkan-types.h:546 @b1b770d90).
+/// Ports `topk_qsa_edges` (ggml-vulkan-types.h:570 @171527522).
 const topk_qsa_edges = [_][3]c_int{
     .{ 1, 0, 0 }, // permute->src[0] == get_rows
     .{ 2, 0, 1 }, // cont->src[0]    == permute
@@ -133,27 +133,27 @@ const topk_qsa_edges = [_][3]c_int{
     .{ 6, 0, 5 }, // top_k->src[0]   == add
 };
 
-/// Ports `topk_moe_early_softmax_norm_edges` (ggml-vulkan-types.h:574 @b1b770d90).
+/// Ports `topk_moe_early_softmax_norm_edges` (ggml-vulkan-types.h:598 @171527522).
 const topk_moe_early_softmax_norm_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 0 }, .{ 3, 0, 2 }, .{ 4, 0, 1 }, .{ 4, 1, 3 }, .{ 5, 0, 4 }, .{ 6, 0, 5 }, .{ 7, 0, 6 }, .{ 8, 0, 5 }, .{ 8, 1, 7 }, .{ 9, 0, 8 } };
-/// Ports `topk_moe_sigmoid_norm_bias_edges` (ggml-vulkan-types.h:588 @b1b770d90).
+/// Ports `topk_moe_sigmoid_norm_bias_edges` (ggml-vulkan-types.h:612 @171527522).
 const topk_moe_sigmoid_norm_bias_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 0 }, .{ 3, 0, 2 }, .{ 4, 0, 3 }, .{ 5, 0, 1 }, .{ 5, 1, 4 }, .{ 6, 0, 5 }, .{ 7, 0, 6 }, .{ 8, 0, 7 }, .{ 9, 0, 6 }, .{ 9, 1, 8 }, .{ 10, 0, 9 } };
-/// Ports `topk_moe_sqrt_softplus_norm_bias_edges` (ggml-vulkan-types.h:603 @b1b770d90).
+/// Ports `topk_moe_sqrt_softplus_norm_bias_edges` (ggml-vulkan-types.h:627 @171527522).
 const topk_moe_sqrt_softplus_norm_bias_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 1 }, .{ 3, 0, 1 }, .{ 4, 0, 3 }, .{ 5, 0, 4 }, .{ 6, 0, 2 }, .{ 6, 1, 5 }, .{ 7, 0, 6 }, .{ 8, 0, 7 }, .{ 9, 0, 8 }, .{ 10, 0, 7 }, .{ 10, 1, 9 }, .{ 11, 0, 10 } };
-/// Ports `topk_moe_early_softmax_edges` (ggml-vulkan-types.h:619 @b1b770d90).
+/// Ports `topk_moe_early_softmax_edges` (ggml-vulkan-types.h:643 @171527522).
 const topk_moe_early_softmax_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 0 }, .{ 3, 0, 2 }, .{ 4, 0, 1 }, .{ 4, 1, 3 } };
-/// Ports `topk_moe_late_softmax_edges` (ggml-vulkan-types.h:627 @b1b770d90).
+/// Ports `topk_moe_late_softmax_edges` (ggml-vulkan-types.h:651 @171527522).
 const topk_moe_late_softmax_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 1, 1 }, .{ 3, 0, 2 }, .{ 4, 0, 3 }, .{ 5, 0, 4 } };
-/// Ports `rope_view_set_rows_edges` (ggml-vulkan-types.h:654 @b1b770d90).
+/// Ports `rope_view_set_rows_edges` (ggml-vulkan-types.h:678 @171527522).
 const rope_view_set_rows_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 1 } };
-/// Ports `rms_norm_mul_rope_view_set_rows_edges` (ggml-vulkan-types.h:659 @b1b770d90).
+/// Ports `rms_norm_mul_rope_view_set_rows_edges` (ggml-vulkan-types.h:683 @171527522).
 const rms_norm_mul_rope_view_set_rows_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 1 }, .{ 3, 0, 2 }, .{ 4, 0, 3 } };
-/// Ports `rms_norm_view_set_rows_edges` (ggml-vulkan-types.h:666 @b1b770d90).
+/// Ports `rms_norm_view_set_rows_edges` (ggml-vulkan-types.h:690 @171527522).
 const rms_norm_view_set_rows_edges = [_][3]c_int{
     .{ 1, 0, 0 }, // view->src[0]     == rms_norm
     .{ 2, 0, 1 }, // set_rows->src[0] == view
 };
 
-/// Ports `ggml_vk_is_empty` (ggml-vulkan.cpp:13998 @b1b770d90).
+/// Ports `ggml_vk_is_empty` (ggml-vulkan.cpp:14750 @171527522).
 pub fn isEmpty(node: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return ggml.types.ggml_is_empty(node) or node.op == ggml.impl.ggml_c.GGML_OP_NONE or node.op == ggml.impl.ggml_c.GGML_OP_RESHAPE or node.op == ggml.impl.ggml_c.GGML_OP_TRANSPOSE or node.op == ggml.impl.ggml_c.GGML_OP_VIEW or node.op == ggml.impl.ggml_c.GGML_OP_PERMUTE;
 }
@@ -162,7 +162,7 @@ fn opsAre(ops: []const ggml.impl.ggml_c.enum_ggml_op, want: []const ggml.impl.gg
     return std.mem.eql(ggml.impl.ggml_c.enum_ggml_op, ops, want);
 }
 
-/// Ports `ggml_vk_can_fuse_unary_mul` (ggml-vulkan.cpp:14002 @b1b770d90):
+/// Ports `ggml_vk_can_fuse_unary_mul` (ggml-vulkan.cpp:14754 @171527522):
 /// whether the MUL at `mul_idx` can take the UNARY at `unary_idx` as one
 /// dispatch.
 pub fn canFuseUnaryMul(cgraph: *const ggml.impl.CGraph, unary_idx: c_int, mul_idx: c_int) bool {
@@ -170,7 +170,7 @@ pub fn canFuseUnaryMul(cgraph: *const ggml.impl.CGraph, unary_idx: c_int, mul_id
     const mul = nodeAt(cgraph, mul_idx);
 
     if (ggml.vulkan.ops_basic.unaryMulOpIndex(ggml.types.ggml_get_unary_op(unary)) < 0) return false;
-    if (unary.type != ggml.impl.ggml_c.GGML_TYPE_F32 and unary.type != ggml.impl.ggml_c.GGML_TYPE_F16) return false;
+    if (unary.type != ggml.impl.ggml_c.GGML_TYPE_F32 and unary.type != ggml.impl.ggml_c.GGML_TYPE_F16 and unary.type != ggml.impl.ggml_c.GGML_TYPE_BF16) return false;
     if (unary.type != mul.type) return false;
     if (mul.src[0] != unary and mul.src[1] != unary) return false;
     const other_opt = if (mul.src[0] == unary) mul.src[1] else mul.src[0];
@@ -182,13 +182,13 @@ pub fn canFuseUnaryMul(cgraph: *const ggml.impl.CGraph, unary_idx: c_int, mul_id
     return ggml.types.ggml_can_repeat(unary, mul.src[0]);
 }
 
-/// Ports `ggml_vk_can_fuse_unary_mul_pair` (ggml-vulkan.cpp:14032 @b1b770d90).
+/// Ports `ggml_vk_can_fuse_unary_mul_pair` (ggml-vulkan.cpp:14784 @171527522).
 fn canFuseUnaryMulPair(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     return ggml.graph.canFuseSubgraph(cgraph, node_idx, &.{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_MUL }, &.{node_idx + 1}) and
         canFuseUnaryMul(cgraph, node_idx, node_idx + 1);
 }
 
-/// Ports `ggml_vk_can_fuse_hc_post_gate` (ggml-vulkan.cpp:14039 @b1b770d90):
+/// Ports `ggml_vk_can_fuse_hc_post_gate` (ggml-vulkan.cpp:14791 @171527522):
 /// the shader folds scale -> sigmoid -> scale; a bias on either scale is not
 /// handled.
 fn canFuseHcPostGate(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
@@ -205,7 +205,7 @@ fn canFuseHcPostGate(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
         ggml.types.ggml_are_same_shape(scale_in.src[0], scale_out);
 }
 
-/// Ports `ggml_vk_can_fuse` (ggml-vulkan.cpp:14052 @b1b770d90): ggml's
+/// Ports `ggml_vk_can_fuse` (ggml-vulkan.cpp:14804 @171527522): ggml's
 /// structural test, then each fusion's own conditions.
 pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.impl.ggml_c.enum_ggml_op) bool {
     if (ops.len == 2 and ops[0] == ggml.impl.ggml_c.GGML_OP_UNARY and ops[1] == ggml.impl.ggml_c.GGML_OP_MUL) {
@@ -217,10 +217,16 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
     if ((ops.len == 2 or ops.len == 3 or ops.len == 4) and ops[0] == ggml.impl.ggml_c.GGML_OP_RMS_NORM and ops[1] == ggml.impl.ggml_c.GGML_OP_MUL) {
         const rms_norm = nodeAt(cgraph, node_idx);
         const mul = nodeAt(cgraph, node_idx + 1);
-        ggml.impl.assert(srcOf(rms_norm, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32, "rms_norm->src[0]->type == GGML_TYPE_F32");
-        ggml.impl.assert(rms_norm.type == ggml.impl.ggml_c.GGML_TYPE_F32, "rms_norm->type == GGML_TYPE_F32");
-        // rms_norm only supports f32
-        if (srcOf(mul, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or srcOf(mul, 1).type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+        const t = rms_norm.type;
+        if (t == ggml.impl.ggml_c.GGML_TYPE_F32) {
+            if (srcOf(mul, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or srcOf(mul, 1).type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+        } else if (t == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+            // bf16 activations, f32 weights
+            if (srcOf(mul, 0) != rms_norm or srcOf(mul, 1).type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != ggml.impl.ggml_c.GGML_TYPE_BF16) return false;
+            if (ops.len >= 3 and ops[2] != ggml.impl.ggml_c.GGML_OP_ADD) return false;
+        } else {
+            return false;
+        }
         // if rms_norm is the B operand, then we don't handle broadcast
         if (rms_norm == srcOf(mul, 1) and !ggml.types.ggml_are_same_shape(srcOf(mul, 0), rms_norm)) return false;
         // rms_norm shader assumes contiguous rows
@@ -230,7 +236,7 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
             const add = nodeAt(cgraph, node_idx + 2);
             const residual = if (srcOf(add, 0) == mul) srcOf(add, 1) else srcOf(add, 0);
             if (srcOf(add, 0) != mul and srcOf(add, 1) != mul) return false;
-            if (residual.type != ggml.impl.ggml_c.GGML_TYPE_F32 or add.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
+            if ((residual.type != ggml.impl.ggml_c.GGML_TYPE_F32 and residual.type != t) or add.type != t or
                 !ggml.types.ggml_are_same_shape(add, residual) or !ggml.types.ggml_is_contiguous(residual) or
                 !ggml.types.ggml_is_contiguous(add) or ggml.vulkan.context.getMisalignBytes(ctx, residual) != 0) return false;
 
@@ -241,7 +247,7 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
                 const scale = if (srcOf(post_mul, 0) == add) srcOf(post_mul, 1) else srcOf(post_mul, 0);
                 if (srcOf(post_mul, 0) != add and srcOf(post_mul, 1) != add) return false;
                 // The shader reads data_e[0], so the final multiply must use a scalar.
-                if (scale.type != ggml.impl.ggml_c.GGML_TYPE_F32 or post_mul.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
+                if (scale.type != ggml.impl.ggml_c.GGML_TYPE_F32 or post_mul.type != t or
                     ggml.types.ggml_nelements(scale) != 1 or !ggml.types.ggml_is_contiguous(post_mul) or
                     ggml.vulkan.context.getMisalignBytes(ctx, scale) != 0) return false;
                 dst = post_mul;
@@ -321,7 +327,7 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_ssm_conv` (ggml-vulkan.cpp:14248 @b1b770d90):
+/// Ports `ggml_vk_can_fuse_ssm_conv` (ggml-vulkan.cpp:15012 @171527522):
 /// SSM_CONV + UNARY(SILU), or with an ADD between; `num_extra` is 1 or 2.
 fn canFuseSsmConv(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, num_extra: c_int) bool {
     const conv = nodeAt(cgraph, node_idx);
@@ -353,7 +359,7 @@ fn canFuseSsmConv(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_topk_moe` (ggml-vulkan.cpp:14303 @b1b770d90).
+/// Ports `ggml_vk_can_fuse_topk_moe` (ggml-vulkan.cpp:15067 @171527522).
 fn canFuseTopkMoe(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, mode: ggml.vulkan.context.TopkMoeMode) bool {
     var softmax: *const ggml.impl.ggml_c.ggml_tensor = undefined;
     var weights: *const ggml.impl.ggml_c.ggml_tensor = undefined;
@@ -429,7 +435,7 @@ fn canFuseTopkMoe(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
     return true;
 }
 
-/// Ports `ggml_vk_match_ops` (ggml-vulkan.cpp:14414 @b1b770d90): a manual
+/// Ports `ggml_vk_match_ops` (ggml-vulkan.cpp:15178 @171527522): a manual
 /// op-sequence match, since `ggml_can_fuse_subgraph` rejects the mask's
 /// external reshape/cpy.
 fn matchOps(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.impl.ggml_c.enum_ggml_op) bool {
@@ -446,7 +452,7 @@ fn matchOps(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_topk_qsa` (ggml-vulkan.cpp:14430 @b1b770d90):
+/// Ports `ggml_vk_can_fuse_topk_qsa` (ggml-vulkan.cpp:15194 @171527522):
 /// whether the qwen4 QSA indexer top-k can be fused at `node_idx`, the
 /// GET_ROWS.
 fn canFuseTopkQsa(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
@@ -513,7 +519,7 @@ fn canFuseTopkQsa(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_rope_set_rows` (ggml-vulkan.cpp:14498 @b1b770d90).
+/// Ports `ggml_vk_can_fuse_rope_set_rows` (ggml-vulkan.cpp:15262 @171527522).
 fn canFuseRopeSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     const rope = nodeAt(cgraph, node_idx + 0);
     const view = nodeAt(cgraph, node_idx + 1);
@@ -536,7 +542,7 @@ fn canFuseRopeSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_rms_norm_set_rows` (ggml-vulkan.cpp:14537 @b1b770d90).
+/// Ports `ggml_vk_can_fuse_rms_norm_set_rows` (ggml-vulkan.cpp:15301 @171527522).
 fn canFuseRmsNormSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     const rms = nodeAt(cgraph, node_idx);
     const view = nodeAt(cgraph, node_idx + 1);
@@ -554,7 +560,7 @@ fn canFuseRmsNormSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *co
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_snake` (ggml-vulkan.cpp:14563 @b1b770d90): the
+/// Ports `ggml_vk_can_fuse_snake` (ggml-vulkan.cpp:15327 @171527522): the
 /// five-op chain y = x + sin(a*x)^2 * inv_b with [1, C] operands.
 fn canFuseSnake(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     if (!ggml.graph.canFuse(cgraph, node_idx, &snake_pattern)) return false;
@@ -589,7 +595,7 @@ fn canFuseSnake(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     return true;
 }
 
-/// Ports `ggml_vk_tensors_overlap` (ggml-vulkan.cpp:14619 @b1b770d90):
+/// Ports `ggml_vk_tensors_overlap` (ggml-vulkan.cpp:15383 @171527522):
 /// whether two tensors share bytes of one buffer, not counting an exact
 /// alias when the fusion is elementwise.
 fn tensorsOverlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.ggml_tensor, elementwise: bool) bool {
@@ -602,12 +608,13 @@ fn tensorsOverlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.gg
     return (b_base <= a_base and a_base < b_base + b_size) or (a_base <= b_base and b_base < a_base + a_size);
 }
 
-/// Ports `ggml_vk_can_fuse_rms_norm_mul_rope` (ggml-vulkan.cpp:14642 @b1b770d90).
+/// Ports `ggml_vk_can_fuse_rms_norm_mul_rope` (ggml-vulkan.cpp:15406 @171527522).
 fn canFuseRmsNormMulRope(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     const rms = nodeAt(cgraph, node_idx + 0);
     const mul = nodeAt(cgraph, node_idx + 1);
     const rope = nodeAt(cgraph, node_idx + 2);
     const mode = rope.op_params[2];
+    if (rms.type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
     // noncontig tensors aren't tested, and don't seem common in practice
     if (!ggml.types.ggml_is_contiguous(rms) or !ggml.types.ggml_is_contiguous(mul) or !ggml.types.ggml_is_contiguous(rope)) return false;
     // only norm/neox are handled in the shader
@@ -619,7 +626,7 @@ fn canFuseRmsNormMulRope(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *co
     return true;
 }
 
-/// Ports `ggml_vk_fuse_multi_add` (ggml-vulkan.cpp:14675 @b1b770d90): how
+/// Ports `ggml_vk_fuse_multi_add` (ggml-vulkan.cpp:15443 @171527522): how
 /// many consecutive ADDs one multi_add dispatch can do, or 0.
 fn fuseMultiAdd(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) u32 {
     const first_node = nodeAt(cgraph, node_idx);
@@ -657,7 +664,7 @@ fn fuseMultiAdd(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.
     return @intCast(num_adds);
 }
 
-/// Ports `find_first_set` (ggml-vulkan.cpp:14727 @b1b770d90).
+/// Ports `find_first_set` (ggml-vulkan.cpp:15495 @171527522).
 fn findFirstSet(x_in: u32) i32 {
     if (x_in == 0) return -1;
     return @intCast(@ctz(x_in));
@@ -824,7 +831,7 @@ fn topkMoe(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph
     return true;
 }
 
-/// Ports `ggml_backend_vk_graph_compute` (ggml-vulkan.cpp:14739 @b1b770d90):
+/// Ports `ggml_backend_vk_graph_compute` (ggml-vulkan.cpp:15507 @171527522):
 /// records the graph node by node, fusing where it can, and submits in
 /// batches sized by node count and estimated flops so the GPU starts while
 /// the rest is recorded.
@@ -1176,7 +1183,7 @@ fn perfEnd(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph
     logger.printTimings(false);
 }
 
-/// Ports `ggml_vk_graph_optimize` (ggml-vulkan.cpp:15255 @b1b770d90):
+/// Ports `ggml_vk_graph_optimize` (ggml-vulkan.cpp:16023 @171527522):
 /// reorders the graph so independent nodes run together -- fewer barriers
 /// -- without splitting any fusion pattern. A kept topk_moe or HC_POST_GATE pattern tells
 /// the scheduler, through `params`' `add_alloc_dep`, to keep its external

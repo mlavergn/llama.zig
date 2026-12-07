@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # `MIN` and `MAX` are ternaries, not `@min` and `@max`
@@ -31,12 +31,12 @@ const stdlib = @import("stdlib");
 
 /// Typed pointer at a byte offset; see `common.ptr`.
 /// Stride as `i64`; see `common.sz`.
-/// The C's `MIN` macro (ggml-impl.h:36 @b1b770d90), over `f32`.
+/// The C's `MIN` macro (ggml-impl.h:36 @171527522), over `f32`.
 inline fn minF(a: f32, b: f32) f32 {
     return if (a < b) a else b;
 }
 
-/// The C's `MAX` macro (ggml-impl.h:40 @b1b770d90), over `f32`.
+/// The C's `MAX` macro (ggml-impl.h:40 @171527522), over `f32`.
 inline fn maxF(a: f32, b: f32) f32 {
     return if (a > b) a else b;
 }
@@ -44,7 +44,7 @@ inline fn maxF(a: f32, b: f32) f32 {
 // -----------------------------------------------------------------------------
 // soft_max
 
-/// Ports `ggml_compute_forward_soft_max_f32` (ops.cpp:5709 @b1b770d90).
+/// Ports `ggml_compute_forward_soft_max_f32` (ops.cpp:5940 @171527522).
 fn softMaxF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[1];
@@ -151,7 +151,7 @@ fn softMaxF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_compute_forward_soft_max` (ops.cpp:5821 @b1b770d90).
+/// Ports `ggml_compute_forward_soft_max` (ops.cpp:6052 @171527522).
 pub fn ggml_compute_forward_soft_max(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -164,7 +164,7 @@ pub fn ggml_compute_forward_soft_max(params: *const ggml.cpu.defs.ComputeParams,
 // -----------------------------------------------------------------------------
 // soft_max_ext_back
 
-/// Ports `ggml_compute_forward_soft_max_ext_back_f32` (ops.cpp:5842 @b1b770d90).
+/// Ports `ggml_compute_forward_soft_max_ext_back_f32` (ops.cpp:6073 @171527522).
 ///
 /// `dx = scale * (dy - dot(y, dy)) * y`, one element at a time, in the C's
 /// order: one loop, not four passes, so `(dy - dot)*y` is not rounded
@@ -215,7 +215,7 @@ fn softMaxExtBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl
     }
 }
 
-/// Ports `ggml_compute_forward_soft_max_ext_back` (ops.cpp:5925 @b1b770d90).
+/// Ports `ggml_compute_forward_soft_max_ext_back` (ops.cpp:6156 @171527522).
 pub fn ggml_compute_forward_soft_max_ext_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -228,10 +228,10 @@ pub fn ggml_compute_forward_soft_max_ext_back(params: *const ggml.cpu.defs.Compu
 // -----------------------------------------------------------------------------
 // clamp
 
-/// Ports `ggml_compute_forward_clamp_f32` and `ggml_compute_forward_clamp_f16`
-/// (ops.cpp:5945, 5981 @b1b770d90).
+/// Ports `ggml_compute_forward_clamp_f32` and `ggml_compute_forward_clamp_half`
+/// (ops.cpp:6176, 6213 @171527522).
 ///
-/// The two differ only in the element type, so they are one function over a
+/// They differ only in the element type, so they are one function over a
 /// comptime type. `MAX(MIN(v, max), min)` is the C's macro pair, NaN
 /// behaviour included: a NaN `v` makes `MIN` return `max`. Each
 /// row is addressed through all three outer strides, so a non-contiguous view
@@ -279,13 +279,14 @@ fn clamp(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggm
     }
 }
 
-/// Ports `ggml_compute_forward_clamp` (ops.cpp:6018 @b1b770d90).
+/// Ports `ggml_compute_forward_clamp` (ops.cpp:6250 @171527522).
 pub fn ggml_compute_forward_clamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => clamp(f32, params, dst),
         ggml.impl.ggml_c.GGML_TYPE_F16 => clamp(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_BF16 => clamp(ggml.impl.ggml_c.ggml_bf16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }

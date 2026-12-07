@@ -6,37 +6,87 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/gated_delta_net.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/gated_delta_net.cuh` at v1.0.0
-//! (`b1b770d90`). The kernel, `gated_delta_net_cuda`, stays CUDA. Each
+//! `llama.cpp/ggml/src/ggml-cuda/gated_delta_net.cuh` at v1.1.0
+//! (`171527522`). The kernel, `gated_delta_net_cuda`, stays CUDA. Each
 //! warp owns four state columns (#30087), and a long non-KDA
 //! prefill goes to the chunked kernel in `gated_delta_net_mma.zig` first
 //! (#29353).
 
 const ggml = @import("../module.zig");
 /// Ports `ggml_cuda_gated_delta_net_fused_cache` (gated_delta_net.cuh:5
-/// @b1b770d90): the fused kernel's recurrent-state output. Strides in
+/// @171527522): the fused kernel's recurrent-state output. Strides in
 /// elements; the per-sequence stride is always `D`, set in-kernel.
 pub const FusedCache = struct {
     /// Rollback slot 0.
     data: ?*f32,
     /// Between rollback slots (0 when K == 1).
     slot_stride: i64,
+
+    /// rs_replay: the cpys of the k, v, g, beta inputs into the pending rows, null when not fused
+    in_dst: [4]?*f32 = @splat(null),
+    /// Token stride in elements.
+    in_nb2: [4]i64 = @splat(0),
+    /// Seq stride in elements.
+    in_nb3: [4]i64 = @splat(0),
 };
+
+/// Ports `gdn_replay_args` (gated_delta_net.cu:10 @171527522): the pending
+/// tokens to run before the new ones (see `ggml_gated_delta_net_ext`),
+/// passed to the kernel by value.
+const ReplayArgs = extern struct {
+    /// [S_v, H_k, n_pend, n_seqs]
+    pk: ?*const f32 = null,
+    /// [S_v, H, n_pend, n_seqs]
+    pv: ?*const f32 = null,
+    /// [g0, H, 2*n_pend, n_seqs], gates then betas
+    pgb: ?*const f32 = null,
+    /// [n_seqs]
+    n_rep: ?*const i32 = null,
+    // head, token and seq strides in floats
+    sk1: i64 = 0,
+    sk2: i64 = 0,
+    sk3: i64 = 0,
+    sv1: i64 = 0,
+    sv2: i64 = 0,
+    sv3: i64 = 0,
+    sg1: i64 = 0,
+    sg2: i64 = 0,
+    sg3: i64 = 0,
+    n_pend: c_int = 0,
+    /// write the state after the replay, not the final one
+    keep: bool = false,
+
+    /// optional: store the k, v, g, beta inputs of the new tokens (fused cpys)
+    st: [4]?*f32 = @splat(null),
+    /// token stride in floats
+    st2: [4]i64 = @splat(0),
+    /// seq stride in floats
+    st3: [4]i64 = @splat(0),
+};
+
+comptime {
+    // Four pointers, nine int64_t, an int and a bool padded to 8, then four
+    // pointers and eight int64_t: what the kernel reads by offset.
+    if (@sizeOf(ReplayArgs) != 208 or @offsetOf(ReplayArgs, "n_pend") != 104 or @offsetOf(ReplayArgs, "keep") != 108 or @offsetOf(ReplayArgs, "st") != 112) {
+        @compileError("gdn_replay_args: a field is not where the kernel reads it");
+    }
+}
 
 /// An `int64_t` into a `dim3` member, which is `unsigned int`.
 fn dim(x: i64) u32 {
     return @truncate(@as(u64, @bitCast(x)));
 }
 
-/// Ports `gdn_cols_per_warp` (gated_delta_net.cu:7 @b1b770d90): the state
+/// Ports `gdn_cols_per_warp` (gated_delta_net.cu:7 @171527522): the state
 /// columns one warp owns, and the kernel's defaulted fourth template
 /// argument.
 const gdn_cols_per_warp = 4;
 
-/// Ports `launch_gated_delta_net` (gated_delta_net.cu:182 @b1b770d90).
+/// Ports `launch_gated_delta_net` (gated_delta_net.cu:277 @171527522).
 fn launchGatedDeltaNet(
     comptime kda: bool,
     comptime keep_rs_t: bool,
+    comptime replay: bool,
     q_d: ?*const anyopaque,
     k_d: ?*const anyopaque,
     v_d: ?*const anyopaque,
@@ -63,6 +113,7 @@ fn launchGatedDeltaNet(
     scale: f32,
     state_slot_stride: i64,
     K: c_int,
+    rep: *const ReplayArgs,
     stream: ggml.cuda.common.cuda_c.cudaStream_t,
 ) void {
     //TODO: Add chunked kernel for even faster pre-fill
@@ -86,16 +137,16 @@ fn launchGatedDeltaNet(
     const args = .{
         q_d,      k_d,    v_d,         g_d,       b_d,   s_d,               dst_d, state_d, H,
         n_tokens, n_seqs, sq1,         sq2,       sq3,   sv1,               sv2,   sv3,     sb1,
-        sb2,      sb3,    neqk1_magic, rq3_magic, scale, state_slot_stride, K,
+        sb2,      sb3,    neqk1_magic, rq3_magic, scale, state_slot_stride, K,     rep.*,
     };
     switch (S_v) {
-        inline 16, 32, 64, 128 => |s| ggml.cuda.kernels.launchPdl(ggml.cuda.kernels.get("gated_delta_net", ggml.cuda.kernels.tmpl("gated_delta_net_cuda", &.{ ggml.cuda.kernels.int(s), ggml.cuda.kernels.boolean(kda), ggml.cuda.kernels.boolean(keep_rs_t), ggml.cuda.kernels.int(gdn_cols_per_warp) })), params, args),
+        inline 16, 32, 64, 128 => |s| ggml.cuda.kernels.launchPdl(ggml.cuda.kernels.get("gated_delta_net", ggml.cuda.kernels.tmpl("gated_delta_net_cuda", &.{ ggml.cuda.kernels.int(s), ggml.cuda.kernels.boolean(kda), ggml.cuda.kernels.boolean(keep_rs_t), ggml.cuda.kernels.boolean(replay), ggml.cuda.kernels.int(gdn_cols_per_warp) })), params, args),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
-/// Ports `ggml_cuda_gdn_mma_args_from_tensor` (gated_delta_net.cu:242
-/// @b1b770d90): the chunked kernel's arguments; `state_out` is the
+/// Ports `ggml_cuda_gdn_mma_args_from_tensor` (gated_delta_net.cu:337
+/// @171527522): the chunked kernel's arguments; `state_out` is the
 /// caller's.
 fn gdnMmaArgsFromTensor(dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.cuda.gated_delta_net_mma.Args {
     const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -136,8 +187,9 @@ fn gdnMmaArgsFromTensor(dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.cuda.gate
     };
 }
 
-/// Ports `ggml_cuda_op_gated_delta_net_impl` (gated_delta_net.cu:280
-/// @b1b770d90).
+/// Ports `ggml_cuda_op_gated_delta_net_impl` (gated_delta_net.cu:375
+/// @171527522): with `src[6..9]` set (`ggml_gated_delta_net_ext`), the
+/// pending tokens are replayed into the state before the new ones.
 fn opGatedDeltaNetImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, cache: ?*const FusedCache) void {
     const src_q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src_k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -223,36 +275,121 @@ fn opGatedDeltaNetImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.gg
         state_slot_stride = fc.slot_stride;
     }
 
-    {
+    const src_pend: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[6];
+
+    var rep: ReplayArgs = .{};
+    if (src_pend) |pend| {
+        const src_pv = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[7]);
+        const src_pgb = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[8]);
+
+        ggml.impl.assert(K == 1, "K == 1");
+        rep.pk = @ptrCast(@alignCast(pend.data));
+        rep.pv = @ptrCast(@alignCast(src_pv.data));
+        rep.pgb = @ptrCast(@alignCast(src_pgb.data));
+        rep.n_rep = @ptrCast(@alignCast(ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[9]).data));
+        rep.sk1 = @intCast(pend.nb[1] / @sizeOf(f32));
+        rep.sk2 = @intCast(pend.nb[2] / @sizeOf(f32));
+        rep.sk3 = @intCast(pend.nb[3] / @sizeOf(f32));
+        rep.sv1 = @intCast(src_pv.nb[1] / @sizeOf(f32));
+        rep.sv2 = @intCast(src_pv.nb[2] / @sizeOf(f32));
+        rep.sv3 = @intCast(src_pv.nb[3] / @sizeOf(f32));
+        rep.sg1 = @intCast(src_pgb.nb[1] / @sizeOf(f32));
+        rep.sg2 = @intCast(src_pgb.nb[2] / @sizeOf(f32));
+        rep.sg3 = @intCast(src_pgb.nb[3] / @sizeOf(f32));
+        rep.n_pend = ggml.impl.getOpParamsI32(dst, 1);
+        rep.keep = ggml.impl.getOpParamsI32(dst, 2) != 0;
+        if (cache) |fc| {
+            for (0..4) |i| {
+                rep.st[i] = fc.in_dst[i];
+                rep.st2[i] = fc.in_nb2[i];
+                rep.st3[i] = fc.in_nb3[i];
+            }
+        }
+    }
+
+    // GDN_LAUNCH_N / GDN_LAUNCH: every argument but the template's, the
+    // token count and the replay arguments.
+    const L = struct {
+        q_d: ?*const anyopaque,
+        k_d: ?*const anyopaque,
+        v_d: ?*const anyopaque,
+        g_d: ?*const anyopaque,
+        b_d: ?*const anyopaque,
+        s_d: ?*const anyopaque,
+        dst_d: ?*anyopaque,
+        state_d: ?*anyopaque,
+        S_v: i64,
+        H: i64,
+        n_seqs: i64,
+        sq1: i64,
+        sq2: i64,
+        sq3: i64,
+        sv1: i64,
+        sv2: i64,
+        sv3: i64,
+        sb1: i64,
+        sb2: i64,
+        sb3: i64,
+        neqk1: i64,
+        rq3: i64,
+        scale: f32,
+        state_slot_stride: i64,
+        K: c_int,
+        stream: ggml.cuda.common.cuda_c.cudaStream_t,
+
+        fn n(l: @This(), comptime KDA: bool, comptime KEEP: bool, comptime REPLAY: bool, N_TOKENS: i64, REP: *const ReplayArgs) void {
+            launchGatedDeltaNet(KDA, KEEP, REPLAY, l.q_d, l.k_d, l.v_d, l.g_d, l.b_d, l.s_d, l.dst_d, l.state_d, l.S_v, l.H, N_TOKENS, l.n_seqs, l.sq1, l.sq2, l.sq3, l.sv1, l.sv2, l.sv3, l.sb1, l.sb2, l.sb3, l.neqk1, l.rq3, l.scale, l.state_slot_stride, l.K, REP, l.stream);
+        }
+    };
+    const l: L = .{ .q_d = q_d, .k_d = k_d, .v_d = v_d, .g_d = g_d, .b_d = b_d, .s_d = s_d, .dst_d = @ptrCast(dst_d), .state_d = state_d, .S_v = S_v, .H = H, .n_seqs = n_seqs, .sq1 = sq1, .sq2 = sq2, .sq3 = sq3, .sv1 = sv1, .sv2 = sv2, .sv3 = sv3, .sb1 = sb1, .sb2 = sb2, .sb3 = sb3, .neqk1 = neqk1, .rq3 = rq3, .scale = scale, .state_slot_stride = state_slot_stride, .K = K, .stream = stream };
+
+    if (src_pend == null) {
         var mma_args = gdnMmaArgsFromTensor(dst);
         mma_args.state_out = @ptrCast(@alignCast(state_d));
         if (ggml.cuda.gated_delta_net_mma.launch(ctx.device, &mma_args, stream)) {
             return;
         }
+    } else if (!rep.keep and rep.st[0] == null) {
+        // the chunked kernels (not KDA) do not replay: replay the pending tokens into the state output, then
+        // run the new tokens from there in place (each thread reads and writes the same state elements)
+        var mma_args = gdnMmaArgsFromTensor(dst);
+        mma_args.state = @ptrCast(@alignCast(state_d));
+        mma_args.state_out = @ptrCast(@alignCast(state_d));
+        if (ggml.cuda.gated_delta_net_mma.supported(ctx.device, &mma_args)) {
+            var rep_only = rep;
+            rep_only.keep = true;
+            l.n(false, false, true, 0, &rep_only);
+            _ = ggml.cuda.gated_delta_net_mma.launch(ctx.device, &mma_args, stream);
+            return;
+        }
     }
-    const args = .{ q_d, k_d, v_d, g_d, b_d, s_d, @as(?*anyopaque, dst_d), state_d, S_v, H, n_tokens, n_seqs, sq1, sq2, sq3, sv1, sv2, sv3, sb1, sb2, sb3, neqk1, rq3, scale, state_slot_stride, K, stream };
+
     if (kda) {
         if (keep_rs) {
-            @call(.auto, launchGatedDeltaNet, .{ true, true } ++ args);
+            l.n(true, true, false, n_tokens, &rep);
+        } else if (src_pend != null) {
+            l.n(true, false, true, n_tokens, &rep);
         } else {
-            @call(.auto, launchGatedDeltaNet, .{ true, false } ++ args);
+            l.n(true, false, false, n_tokens, &rep);
         }
     } else {
         if (keep_rs) {
-            @call(.auto, launchGatedDeltaNet, .{ false, true } ++ args);
+            l.n(false, true, false, n_tokens, &rep);
+        } else if (src_pend != null) {
+            l.n(false, false, true, n_tokens, &rep);
         } else {
-            @call(.auto, launchGatedDeltaNet, .{ false, false } ++ args);
+            l.n(false, false, false, n_tokens, &rep);
         }
     }
 }
 
-/// Ports `ggml_cuda_op_gated_delta_net` (gated_delta_net.cu:386 @b1b770d90).
+/// Ports `ggml_cuda_op_gated_delta_net` (gated_delta_net.cu:532 @171527522).
 pub fn opGatedDeltaNet(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     opGatedDeltaNetImpl(ctx, dst, null);
 }
 
-/// Ports `ggml_cuda_op_gated_delta_net_fused_cache` (gated_delta_net.cu:390
-/// @b1b770d90): the same op, writing the snapshot(s) into the cache
+/// Ports `ggml_cuda_op_gated_delta_net_fused_cache` (gated_delta_net.cu:536
+/// @171527522): the same op, writing the snapshot(s) into the cache
 /// instead of `dst`.
 pub fn opGatedDeltaNetFusedCache(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, cache: FusedCache) void {
     opGatedDeltaNetImpl(ctx, dst, &cache);

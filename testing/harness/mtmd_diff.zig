@@ -154,7 +154,9 @@ const Api = struct {
     mtmd_helper_eval_chunks: *const fn (P, OptP, P, llama_c.llama_pos, llama_c.llama_seq_id, i32, bool, *llama_c.llama_pos) callconv(.c) i32,
     mtmd_helper_decode_image_chunk: *const fn (P, OptP, P, ?[*]f32, llama_c.llama_pos, llama_c.llama_seq_id, i32, *llama_c.llama_pos, mtmd_port.helper.PostDecodeCallback, OptP) callconv(.c) i32,
     mtmd_helper_model_can_chat: *const fn (OptP, OptP) callconv(.c) bool,
-    mtmd_helper_gen_audio_init: *const fn (OptP, P) callconv(.c) P,
+    // null when the backbone context cannot run the pipeline (v1.1.0)
+    mtmd_helper_gen_audio_init: *const fn (OptP, P) callconv(.c) OptP,
+    mtmd_helper_gen_audio_max_frames: *const fn (OptP) callconv(.c) i32,
     mtmd_helper_gen_audio_free: *const fn (OptP) callconv(.c) void,
     mtmd_helper_gen_audio_set_input: *const fn (P, *const mtmd_port.helper_gen.Inp) callconv(.c) i32,
     mtmd_helper_gen_audio_step_prompt: *const fn (P, i32) callconv(.c) i32,
@@ -204,6 +206,13 @@ const Api = struct {
     llama_vocab_n_tokens: *const fn (?*const llama_c.llama_vocab) callconv(.c) i32,
     llama_vocab_get_text: *const fn (?*const llama_c.llama_vocab, llama_c.llama_token) callconv(.c) [*c]const u8,
     llama_vocab_eos: *const fn (?*const llama_c.llama_vocab) callconv(.c) llama_c.llama_token,
+    // full duplex: the harness drives the backbone with embedding rows
+    llama_batch_ext_init: *const fn (?*llama_c.llama_context) callconv(.c) ?*llama_c.struct_llama_batch_ext,
+    llama_batch_ext_free: *const fn (?*llama_c.struct_llama_batch_ext) callconv(.c) void,
+    llama_batch_ext_add_embd: *const fn (?*llama_c.struct_llama_batch_ext, llama_c.llama_seq_id, llama_c.struct_llama_embd) callconv(.c) i32,
+    llama_batch_ext_set_pos: *const fn (?*llama_c.struct_llama_batch_ext, i32, [*c]const llama_c.llama_pos) callconv(.c) bool,
+    llama_batch_ext_set_output_embd: *const fn (?*llama_c.struct_llama_batch_ext, i32, bool) callconv(.c) bool,
+    llama_process: *const fn (?*llama_c.llama_context, llama_c.enum_llama_process_type, ?*llama_c.struct_llama_batch_ext) callconv(.c) i32,
 };
 
 /// The port's definition of `name`: libmtmd's three files, then libllama's
@@ -782,16 +791,27 @@ fn runResampler(api: *const Api) void {
 /// 2d99adb10) for the next generations; -1 is the model default.
 var g_tts_temp: f32 = -1.0;
 
+/// The prompt each pipeline expects, as `run_tts` of
+/// testing/harness/mmproj_fixtures.cpp gives it: YuE2's and MiniMax Music 3's
+/// "tts" templates, tiny-voca's phonemes (stress marks before the vowels).
+fn promptFor(modality: []const u8) [:0]const u8 {
+    if (std.mem.startsWith(u8, modality, "tts-lfm3a")) return "hello<|audio_start|>";
+    if (std.mem.eql(u8, modality, "tts-yue2")) return "<|endoftext|>make a song\n<abc>X:1</abc><|music_start|>";
+    if (std.mem.eql(u8, modality, "tts-music3")) return "<|im_start|>make a song<|audio_start|>";
+    if (std.mem.eql(u8, modality, "tts-tiny-voca")) return "h \xcb\x88e l o , w \xcb\x8co r l d .";
+    return "hello there, test.";
+}
+
 fn runTts(x: *const Ctx, modality: []const u8, steps: c_int) void {
     const pocket = std.mem.eql(u8, modality, "tts-pocket");
     const lfm3a = std.mem.startsWith(u8, modality, "tts-lfm3a");
-    runTtsPrompt(x, modality, steps, if (lfm3a) "hello<|audio_start|>" else "hello there, test.");
+    runTtsPrompt(x, modality, steps, promptFor(modality));
     // the two pipelines that read inp.temp: greedy / no noise, and a set value
     if (pocket or lfm3a) {
         for ([_]f32{ 0.0, 0.5 }) |t| {
             g_tts_temp = t;
             print("tts temp {d}\n", .{t});
-            runTtsPrompt(x, modality, steps, if (lfm3a) "hello<|audio_start|>" else "hello there, test.");
+            runTtsPrompt(x, modality, steps, promptFor(modality));
         }
         g_tts_temp = -1.0;
     }
@@ -818,7 +838,10 @@ fn runTts(x: *const Ctx, modality: []const u8, steps: c_int) void {
     } else {
         // only LFM3-Audio continues a sequence
         const lctx = x.lctx orelse return;
-        const gen = x.api.mtmd_helper_gen_audio_init(lctx, x.mctx);
+        const gen = x.api.mtmd_helper_gen_audio_init(lctx, x.mctx) orelse {
+            print("tts gen init null\n", .{});
+            return;
+        };
         defer x.api.mtmd_helper_gen_audio_free(gen);
         var inp = x.api.mtmd_helper_gen_audio_inp_default();
         inp.n_past = 3;
@@ -837,7 +860,7 @@ fn runTts(x: *const Ctx, modality: []const u8, steps: c_int) void {
         const v = x.api.mtmd_gen_audio_get_voice(x.mctx, buf[0..up.len :0].ptr);
         defer x.api.mtmd_bitmap_free(v);
         print("tts voice {s} found {}\n", .{ n, v != null });
-        if (v != null) runTtsPromptRef(x, modality, steps, if (lfm3a) "hello<|audio_start|>" else "hello there, test.", v);
+        if (v != null) runTtsPromptRef(x, modality, steps, promptFor(modality), v);
     }
 }
 
@@ -896,7 +919,12 @@ fn runTtsPrompt(x: *const Ctx, modality: []const u8, steps: c_int, prompt: [:0]c
     defer x.a.free(spk);
     const spk_bm = api.mtmd_bitmap_init_from_audio(spk.len, spk.ptr);
     defer api.mtmd_bitmap_free(spk_bm);
-    runTtsPromptRef(x, modality, steps, prompt, if (soprano) null else spk_bm);
+    // YuE2, MiniMax Music 3, Kokoro and tiny-voca take no clip; zonos3 and
+    // fish_s2 clone through a speaker encoder of the same mmproj, if it has one
+    const no_clip = soprano or std.mem.eql(u8, modality, "tts-yue2") or std.mem.eql(u8, modality, "tts-music3") or
+        std.mem.eql(u8, modality, "tts-kokoro") or std.mem.eql(u8, modality, "tts-tiny-voca") or
+        ((std.mem.eql(u8, modality, "tts-zonos3") or std.mem.eql(u8, modality, "tts-fish-s2")) and !api.mtmd_support_audio(x.mctx));
+    runTtsPromptRef(x, modality, steps, prompt, if (no_clip) null else spk_bm);
 }
 
 /// One generation of `prompt` with `spk` (a speaker clip, a voice bitmap or
@@ -920,7 +948,10 @@ fn runTtsPromptRefLang(x: *const Ctx, modality: []const u8, steps: c_int, prompt
     const soprano = std.mem.eql(u8, modality, "tts-soprano");
     const api = x.api;
     const lctx = x.lctx orelse return;
-    const gen = api.mtmd_helper_gen_audio_init(lctx, x.mctx);
+    const gen = api.mtmd_helper_gen_audio_init(lctx, x.mctx) orelse {
+        print("tts gen init null\n", .{});
+        return;
+    };
     defer api.mtmd_helper_gen_audio_free(gen);
     api.llama_memory_clear(api.llama_get_memory(lctx), true);
     var inp = api.mtmd_helper_gen_audio_inp_default();
@@ -1273,17 +1304,95 @@ fn runGenApi(x: *const Ctx, modality: []const u8) void {
     Show.out(api, "wav none", api.mtmd_gen_audio_process(x.mctx, st, &inp, &o), &o, n_embd);
 }
 
+/// Full duplex (moshi), as `run_duplex` of testing/harness/mmproj_fixtures.cpp:
+/// each stream row plus the feedback of the previous frame goes through the
+/// backbone, the text token is a fixed one, step_gen gives the codes of the
+/// frame and their feedback; every step's audio is hashed.
+fn runDuplex(x: *const Ctx, n_frames: c_int) void {
+    const api = x.api;
+    print("duplex {d} frames, stream {}\n", .{ n_frames, api.mtmd_support_audio_stream(x.mctx) });
+    if (!api.mtmd_support_audio_stream(x.mctx)) return;
+    const lctx = x.lctx orelse return;
+    api.llama_memory_clear(api.llama_get_memory(lctx), true);
+    const gen = api.mtmd_helper_gen_audio_init(lctx, x.mctx) orelse {
+        print("duplex gen init null\n", .{});
+        return;
+    };
+    defer api.mtmd_helper_gen_audio_free(gen);
+    const s = api.mtmd_audio_stream_init(x.mctx, api.mtmd_audio_stream_params_default()) orelse {
+        print("duplex stream init null\n", .{});
+        return;
+    };
+    defer api.mtmd_audio_stream_free(s);
+    var inp = api.mtmd_helper_gen_audio_inp_default();
+    inp.stream = true;
+    inp.out_type = .pcm;
+    inp.seed = 42;
+    const rc_in = api.mtmd_helper_gen_audio_set_input(gen, &inp);
+    print("duplex set_input {d}\n", .{rc_in});
+    if (rc_in != 0) return;
+    const n_embd: usize = @intCast(api.llama_model_n_embd_inp(x.model));
+    const pcm = x.a.alloc(f32, @as(usize, @intCast(n_frames)) * 1920 + 700) catch return;
+    defer x.a.free(pcm);
+    for (pcm, 0..) |*v, i| v.* = 0.4 * @sin(0.05 * @as(f32, @floatFromInt(i)));
+    print("duplex push {d} flush {d}\n", .{ api.mtmd_audio_stream_push(s, pcm.ptr, pcm.len), api.mtmd_audio_stream_flush(s, true) });
+    const fb = x.a.alloc(f32, n_embd) catch return;
+    defer x.a.free(fb);
+    @memset(fb, 0.0);
+    const row = x.a.alloc(f32, n_embd) catch return;
+    defer x.a.free(row);
+    var tok: llama_c.llama_token = -1;
+    var p: llama_c.llama_pos = 0;
+    while (true) : (p += 1) {
+        const r = api.mtmd_audio_stream_step(s, tok);
+        if (r != 1) {
+            print("duplex step {d} returned {d}\n", .{ p, r });
+            break;
+        }
+        const e = api.mtmd_audio_stream_get_output_embd(s).?;
+        for (row, 0..) |*v, i| v.* = e[i] + fb[i];
+        const b = api.llama_batch_ext_init(lctx);
+        const emb: llama_c.struct_llama_embd = .{ .data = row.ptr, .n_rows = 1, .n_embd = n_embd };
+        const idx = api.llama_batch_ext_add_embd(b, 0, emb);
+        _ = api.llama_batch_ext_set_pos(b, idx, &p);
+        _ = api.llama_batch_ext_set_output_embd(b, idx, true);
+        const rc = api.llama_process(lctx, llama_c.LLAMA_PROCESS_TYPE_DECODE, b);
+        api.llama_batch_ext_free(b);
+        if (idx < 0 or rc != 0) {
+            print("duplex decode failed at {d}\n", .{p});
+            break;
+        }
+        tok = 5;
+        var h_next: ?[*]const f32 = null;
+        var stop = false;
+        const rg = api.mtmd_helper_gen_audio_step_gen(gen, tok, api.llama_get_embeddings_ith(lctx, -1), &h_next, &stop);
+        print("duplex step_gen {d} rc {d} stop {} fb {x:0>16}\n", .{ p, rg, stop, hashF32(h_next, n_embd) });
+        if (rg != 0 or h_next == null) break;
+        @memcpy(fb, h_next.?[0..n_embd]);
+        var sr: i32 = 0;
+        var data: ?[*]const u8 = null;
+        var len: usize = 0;
+        var n: i64 = 0;
+        const ro = api.mtmd_helper_gen_audio_get_output(gen, &sr, &data, &len, &n);
+        print("duplex output rc {d} sr {d} samples {d} data {x:0>16}\n", .{ ro, sr, n, if (data != null and len != 0) hashBytes(data.?[0..len]) else 0 });
+        flush();
+        if (ro != 0) break;
+    }
+}
+
 /// The pipelines in streaming mode: every step's new audio, then the flush.
 fn runTtsStream(x: *const Ctx, modality: []const u8, out_type: mtmd_port.helper_gen.OutType, steps: c_int) void {
     const api = x.api;
     const lctx = x.lctx orelse return;
-    const gen = api.mtmd_helper_gen_audio_init(lctx, x.mctx);
+    const gen = api.mtmd_helper_gen_audio_init(lctx, x.mctx) orelse {
+        print("tts gen init null\n", .{});
+        return;
+    };
     defer api.mtmd_helper_gen_audio_free(gen);
     api.llama_memory_clear(api.llama_get_memory(lctx), true);
     const qwen = std.mem.eql(u8, modality, "tts-qwen3");
     const soprano = std.mem.eql(u8, modality, "tts-soprano");
-    const lfm3a = std.mem.startsWith(u8, modality, "tts-lfm3a");
-    const prompt: [:0]const u8 = if (lfm3a) "hello<|audio_start|>" else "hello there, test.";
+    const prompt: [:0]const u8 = promptFor(modality);
     var inp = api.mtmd_helper_gen_audio_inp_default();
     print("gen inp default top_k {d} top_p {x} seed {d} out {d}\n", .{ inp.top_k, @as(u32, @bitCast(inp.top_p)), inp.seed, @backingInt(inp.out_type) });
     inp.stream = true;
@@ -1340,7 +1449,10 @@ fn runTtsStream(x: *const Ctx, modality: []const u8, out_type: mtmd_port.helper_
 fn runLfm3aContinue(x: *const Ctx) void {
     const api = x.api;
     const lctx = x.lctx orelse return;
-    const gen = api.mtmd_helper_gen_audio_init(lctx, x.mctx);
+    const gen = api.mtmd_helper_gen_audio_init(lctx, x.mctx) orelse {
+        print("tts gen init null\n", .{});
+        return;
+    };
     defer api.mtmd_helper_gen_audio_free(gen);
     const n_embd: usize = @intCast(api.llama_model_n_embd(x.model));
     const t_end = tokenOf(x, "<|text_end|>");
@@ -1542,9 +1654,10 @@ pub fn main(init: std.process.Init) !u8 {
     cp.n_ctx = 8192;
     cp.n_batch = 2048;
     cp.n_ubatch = 2048;
-    cp.embeddings = std.mem.startsWith(u8, modality, "tts");
+    cp.embeddings = std.mem.startsWith(u8, modality, "tts") or std.mem.startsWith(u8, modality, "duplex");
     // chatterbox's multilingual cfg pairs seq 0 with n_seq_max / 2
-    if (std.mem.startsWith(u8, modality, "tts-chatterbox")) cp.n_seq_max = 2;
+    // music3's cfg too
+    if (std.mem.startsWith(u8, modality, "tts-chatterbox") or std.mem.eql(u8, modality, "tts-music3")) cp.n_seq_max = 2;
     cp.n_threads = 4;
     cp.n_threads_batch = 4;
     const lctx = api.llama_init_from_model(model, cp);
@@ -1575,11 +1688,16 @@ pub fn main(init: std.process.Init) !u8 {
     const gi = api.mtmd_gen_inp_default(mctx);
     print("gen type {d} rate {d} variant {s} default top_k {d} top_p {x} temp {x}\n", .{ @backingInt(info.type), info.sample_rate, if (info.model_variant) |v| std.mem.span(v) else "(null)", gi.top_k, @as(u32, @bitCast(gi.top_p)), @as(u32, @bitCast(gi.temp)) });
     print("can_chat {}\n", .{api.mtmd_helper_model_can_chat(lctx, mctx)});
+    {
+        const g = api.mtmd_helper_gen_audio_init(lctx, mctx);
+        print("gen init {} max_frames {d}\n", .{ g != null, api.mtmd_helper_gen_audio_max_frames(g) });
+        api.mtmd_helper_gen_audio_free(g);
+    }
     const hc = api.mtmd_helper_get_capabilities(model, mctx);
     const hc0 = api.mtmd_helper_get_capabilities(model, null);
-    print("helper cap chat {} vision {} audio {} video {} stream {} text {} gen {} spk {} support_video {} null chat {} text {}\n", .{
-        hc.chat,                             hc.vision, hc.audio,     hc.video, hc.audio_stream, hc.text_gen, hc.audio_gen, hc.audio_gen_spk_ref,
-        api.mtmd_helper_support_video(mctx), hc0.chat,  hc0.text_gen,
+    print("helper cap chat {} vision {} audio {} video {} stream {} duplex {} text {} gen {} spk {} support_video {} null chat {} text {}\n", .{
+        hc.chat,     hc.vision,    hc.audio,             hc.video,                            hc.audio_stream, hc.audio_duplex,
+        hc.text_gen, hc.audio_gen, hc.audio_gen_spk_ref, api.mtmd_helper_support_video(mctx), hc0.chat,        hc0.text_gen,
     });
     flush();
 
@@ -1596,6 +1714,9 @@ pub fn main(init: std.process.Init) !u8 {
         try runVideo(&ctx);
         if (std.mem.indexOf(u8, inputs, "strm:")) |i| {
             try runStreams(&ctx, std.mem.sliceTo(inputs[i + 5 ..], ';'));
+            if (std.mem.indexOf(u8, inputs, "dplx:")) |j| {
+                runDuplex(&ctx, std.fmt.parseInt(c_int, std.mem.sliceTo(inputs[j + 5 ..], ';'), 10) catch 6);
+            }
         } else {
             print("stream init on a non-stream model\n", .{});
             runStream(&ctx, .{ .label = "unsupported", .n = 100 });

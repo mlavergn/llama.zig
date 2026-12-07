@@ -7,14 +7,14 @@
 //!
 //! Ports `llama.cpp/tools/mtmd/models/granite4-vision.cpp` and the
 //! `mtmd_graph_granite4_vision` declaration in
-//! `llama.cpp/tools/mtmd/models/models.h`, at v1.0.0 (`b1b770d90`). Each
+//! `llama.cpp/tools/mtmd/models/models.h`, at v1.1.0 (`171527522`). Each
 //! declaration names the C++ it replaces and the line it began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `mtmd_graph_granite4_vision` (tools/mtmd/models/models.h:601 @b1b770d90): the
+/// Ports `mtmd_graph_granite4_vision` (tools/mtmd/models/models.h:1018 @171527522): the
 /// members the derived graph adds to `mtmd_graph`.
 const Granite4Vision = struct {
     g: *mtmd.graph.Graph,
@@ -23,7 +23,7 @@ const Granite4Vision = struct {
     n_tiles: c_int,
     tile_side: c_int, // patches per tile side
 
-    /// Ports `build_tile_inp` (granite4-vision.cpp:25 @b1b770d90): split
+    /// Ports `build_tile_inp` (granite4-vision.cpp:25 @171527522): split
     /// the stacked tiles into the batch axis, then run the usual patch
     /// embedding.
     fn buildTileInp(self: *const Granite4Vision) mtmd.graph.T {
@@ -45,7 +45,7 @@ const Granite4Vision = struct {
         return inp;
     }
 
-    /// Ports `gather` (granite4-vision.cpp:44 @b1b770d90).
+    /// Ports `gather` (granite4-vision.cpp:44 @171527522).
     fn gather(self: *const Granite4Vision, src: mtmd.graph.T, name: [*:0]const u8, idx_len: c_int) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         // one index row per tile, all rows hold the same permutation
@@ -55,7 +55,7 @@ const Granite4Vision = struct {
         return llama.impl.llama_c.ggml_get_rows(ctx0, src, idx);
     }
 
-    /// Ports `interp_down` (granite4-vision.cpp:55 @b1b770d90).
+    /// Ports `interp_down` (granite4-vision.cpp:55 @171527522).
     fn interpDown(self: *const Granite4Vision, src: mtmd.graph.T, side: c_int, new_side: c_int) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const n_embd: c_int = @truncate(mtmd.graph.ne(src, 0));
@@ -70,14 +70,14 @@ const Granite4Vision = struct {
         return llama.impl.llama_c.ggml_reshape_3d(ctx0, t, n_embd, new_side * new_side, self.n_tiles);
     }
 
-    /// The `cbx` lambda (granite4-vision.cpp:94 @b1b770d90) of `build_block`.
+    /// The `cbx` lambda (granite4-vision.cpp:94 @171527522) of `build_block`.
     fn cbx(t: mtmd.graph.T, bid: c_int, step: []const u8) void {
         var buf: [256]u8 = undefined;
         const name = std.fmt.bufPrintSentinel(&buf, "g4v_blk{d}_{s}", .{ bid, step }, 0) catch unreachable;
         _ = llama.impl.llama_c.ggml_set_name(t, name.ptr);
     }
 
-    /// The `linear` lambda (granite4-vision.cpp:145 @b1b770d90) of
+    /// The `linear` lambda (granite4-vision.cpp:145 @171527522) of
     /// `build_block`: a projection with the windows batched.
     fn linear(self: *const Granite4Vision, x: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
@@ -87,7 +87,7 @@ const Granite4Vision = struct {
         return t;
     }
 
-    /// Ports `build_block` (granite4-vision.cpp:75 @b1b770d90): one
+    /// Ports `build_block` (granite4-vision.cpp:75 @171527522): one
     /// WindowQFormer block.
     fn buildBlock(self: *const Granite4Vision, blk: *const mtmd.model.QfBlock, h: mtmd.graph.T, bid: c_int, spatial_offset: c_int, image_side: c_int, window_side: c_int, query_side: c_int, qformer_eps: f32) mtmd.graph.T {
         const g = self.g;
@@ -226,7 +226,7 @@ const Granite4Vision = struct {
         return out;
     }
 
-    /// Ports `build_newline_row` (granite4-vision.cpp:247 @b1b770d90): the
+    /// Ports `build_newline_row` (granite4-vision.cpp:247 @171527522): the
     /// K-tiled newline row, shape (n_mmproj_embd, 1).
     fn buildNewlineRow(self: *const Granite4Vision, ctx0: ?*llama.impl.llama_c.ggml_context) mtmd.graph.T {
         const g = self.g;
@@ -254,7 +254,7 @@ const Granite4Vision = struct {
         return llama.impl.llama_c.ggml_reshape_2d(ctx0, nl_row_2d, g.n_mmproj_embd, 1);
     }
 
-    /// Ports `build_anyres_assembly` (granite4-vision.cpp:275 @b1b770d90):
+    /// Ports `build_anyres_assembly` (granite4-vision.cpp:275 @171527522):
     /// the overview tokens first, then the tile grid in raster order with
     /// one newline per row.
     fn buildAnyresAssembly(self: *const Granite4Vision, cur: mtmd.graph.T, out_side: c_int) mtmd.graph.T {
@@ -294,13 +294,13 @@ const Granite4Vision = struct {
     }
 };
 
-/// Ports `build` (granite4-vision.cpp:310 @b1b770d90), a member of `mtmd_graph_granite4_vision`.
+/// Ports `build` (granite4-vision.cpp:310 @171527522), a member of `mtmd_graph_granite4_vision`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
     const model = g.model;
     const hparams = g.hparams;
-    // the member initializers of `mtmd_graph_granite4_vision` (tools/mtmd/models/models.h:602 @b1b770d90)
+    // the member initializers of `mtmd_graph_granite4_vision` (tools/mtmd/models/models.h:1019 @171527522)
     const self: Granite4Vision = .{
         .g = g,
         .anyres = g.img.anyres,

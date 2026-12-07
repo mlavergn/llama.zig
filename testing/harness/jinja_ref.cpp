@@ -4,8 +4,8 @@
 // `llama.cpp/common/jinja` is the Jinja engine upstream's `llama-cli` renders
 // chat templates with; ours renders them through `zigjinja`. This compiles the unmodified engine and renders a
 // template the way `common_chat_template` and
-// `common_chat_template_direct_apply_impl` do (chat.cpp:1445, 1074
-// @b1b770d90): `lexer::tokenize`, `parse_from_tokens`, a `context` over the
+// `common_chat_template_direct_apply_impl` do (chat.cpp:1536, 1159
+// @171527522): `lexer::tokenize`, `parse_from_tokens`, a `context` over the
 // lexer's source, `global_from_json` with input marking on, then `bos_token`
 // and `eos_token` set again unmarked -- they come from the model, not the
 // user -- `runtime::execute` and `gather_string_parts`.
@@ -96,11 +96,13 @@ extern "C" int jinja_ref_render(const char * tmpl, size_t tmpl_len, const char *
 }
 
 // The capabilities `jinja::caps_get` reads off `tmpl`, as
-// `common_chat_template`'s constructor computes them (chat.cpp:1445 @b1b770d90),
-// in `caps::to_map`'s order: one byte each, and `levels` (holding `levels_cap`
-// bytes) the reasoning effort levels, comma-separated, NUL-terminated. Returns
-// 1 if the template fails to lex or parse.
-extern "C" int jinja_ref_caps(const char * tmpl, size_t tmpl_len, unsigned char * out, char * levels, size_t levels_cap) {
+// `common_chat_template`'s constructor computes them (chat.cpp:1536 @171527522),
+// in `caps::to_map`'s order: one byte each, `levels` (holding `levels_cap`
+// bytes) the reasoning effort levels and `rejected` (holding `rejected_cap`)
+// the levels the template raises on, each comma-separated, NUL-terminated.
+// Returns 1 if the template fails to lex or parse.
+extern "C" int jinja_ref_caps(const char * tmpl, size_t tmpl_len, unsigned char * out, char * levels, size_t levels_cap,
+                              char * rejected, size_t rejected_cap) {
     try {
         jinja::lexer lexer;
         auto lexed = lexer.tokenize(std::string(tmpl, tmpl_len));
@@ -115,6 +117,11 @@ extern "C" int jinja_ref_caps(const char * tmpl, size_t tmpl_len, unsigned char 
             joined += (joined.empty() ? "" : ",") + level;
         }
         std::snprintf(levels, levels_cap, "%s", joined.c_str());
+        joined.clear();
+        for (const auto & level : c.reasoning_effort_rejected) {
+            joined += (joined.empty() ? "" : ",") + level;
+        }
+        std::snprintf(rejected, rejected_cap, "%s", joined.c_str());
         return 0;
     } catch (const std::exception &) {
         return 1;
@@ -124,8 +131,10 @@ extern "C" int jinja_ref_caps(const char * tmpl, size_t tmpl_len, unsigned char 
 // ---------------------------------------------------------------------------
 // TTS normalization patterns (common/chat-tts-norm.cpp), for the tts-norm
 // phase: `common_tts_norm_sub` and `common_tts_norm_scan` on bytes, and a task
-// template rendered as `common_chat_template_render` (chat.cpp:809
-// @b1b770d90) renders one, with `common_chat_tts_norm_add_builtins`.
+// template rendered as `common_chat_template_render` (chat.cpp:866
+// @171527522) renders one, with `common_chat_tts_norm_add_builtins` -- given
+// no dictionaries and no G2P callback, as for a model that ships neither:
+// `tts_dict` then throws on any name and `tts_g2p` returns "".
 
 // `common_tts_norm_sub(text, pattern, repl)`. Returns 0 with the result in
 // `*out`, or 1 with the exception's `what()` there.

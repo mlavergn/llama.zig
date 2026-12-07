@@ -1,5 +1,6 @@
 // Not a port. Writes fixtures for the five architectures upstream's
-// `test-llama-archs.cpp` cannot: graniteswitch, eagle3, dflash, clef and
+// `test-llama-archs.cpp` cannot: graniteswitch, eagle3, dflash (its DFlash2,
+// LiliCorr and DSpark heads among them), clef and
 // vllm-decision2 -- and variants of architectures it can: Qwen3.5 with fused
 // QKV and with merged linear-attention weights, a ModernBERT and an LFM2
 // decision model. Clef is built as the qwen35 it
@@ -15,9 +16,11 @@
 // builds the model through the C++ on the CPU, and writes its tensors. Two
 // things the user-data path cannot do are done by hand afterwards:
 // `get_tensor_meta` sees no tensors there, so eagle3's own `token_embd`, and
-// the optional `d2t` and DSpark tensors, are added to the file as extra
-// tensors filled the same way. Each written file is then reloaded from disk
-// through the C++ and decoded once, so a fixture the C++ refuses is reported.
+// the optional `d2t`, DFlash2 and DSpark tensors, are added to the file as
+// extra tensors filled the same way; and it creates every optional tensor
+// whose shape it can, so one a fixture must not have is left out of the file
+// (`Extra::replaces`). Each written file is then reloaded from disk through
+// the C++ and decoded once, so a fixture the C++ refuses is reported.
 //
 // Usage: arch_fixtures_draft <out-dir> <seed>, as testing/scripts/gen-arch-fixtures runs it.
 
@@ -87,7 +90,9 @@ static void batch_add(llama_batch & batch, llama_token id, llama_pos pos, bool l
 
 // `embeddings`: a model with no LM head (clef, a ModernBERT decision
 // model), which is checked for an embeddings output instead of logits.
-static bool decode_check(const std::string & path, bool embeddings = false) {
+// `target`: a target model whose context the draft reads what it lacks from
+// (`ctx_other`), as a DFlash draft without its own LM head does.
+static bool decode_check(const std::string & path, bool embeddings = false, const std::string & target = "") {
     llama_model_params mp = llama_model_default_params();
     mp.progress_callback = silent_model_load_progress;
     ggml_backend_dev_t devs[2] = { ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU), nullptr };
@@ -97,13 +102,30 @@ static bool decode_check(const std::string & path, bool embeddings = false) {
         printf("failed %s: the C++ cannot load it\n", path.c_str());
         return false;
     }
+    llama_model   * tmodel = nullptr;
+    llama_context * tctx   = nullptr;
+    if (!target.empty()) {
+        tmodel = llama_model_load_from_file(target.c_str(), mp);
+        llama_context_params tp = llama_context_default_params();
+        tp.n_ctx = 512;
+        tctx = tmodel ? llama_init_from_model(tmodel, tp) : nullptr;
+        if (!tctx) {
+            printf("failed %s: the C++ cannot load the target %s\n", path.c_str(), target.c_str());
+            if (tmodel) llama_model_free(tmodel);
+            llama_model_free(model);
+            return false;
+        }
+    }
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx = 0;
     cp.n_ubatch = 64;
     cp.embeddings = embeddings;
+    cp.ctx_other = tctx;
     llama_context * ctx = llama_init_from_model(model, cp);
     if (!ctx) {
         printf("failed %s: the C++ cannot create a context\n", path.c_str());
+        if (tctx) llama_free(tctx);
+        if (tmodel) llama_model_free(tmodel);
         llama_model_free(model);
         return false;
     }
@@ -132,11 +154,13 @@ static bool decode_check(const std::string & path, bool embeddings = false) {
     }
     llama_batch_free(b);
     llama_free(ctx);
+    if (tctx) llama_free(tctx);
+    if (tmodel) llama_model_free(tmodel);
     llama_model_free(model);
     return ok;
 }
 
-// LiliCorr's lattice (models/dflash.cpp:756 @b1b770d90) builds only for a
+// LiliCorr's lattice (models/lilicorr.cpp:82 @171527522) builds only for a
 // token batch of exactly one block per sequence that carries state
 // embeddings, as common/speculative.cpp drafts: so a LiliCorr fixture is
 // also run that way once, and must produce the lattice.
@@ -188,11 +212,69 @@ static bool lilicorr_check(const std::string & path, int block_size, int top_k) 
     return lattice != nullptr;
 }
 
+// The DSpark RNN head over a context state (`has_markov_context`,
+// models/dspark.cpp:232 @171527522) runs only for a token block whose
+// entries carry n_embd-wide state rows, as common/speculative.cpp drafts
+// one: the anchor's row the context state, each drafted row its uniform and
+// 1/temp. A plain decode never reaches it, so the fixture is also run that
+// way once, and the graph must draw the block into the NextN embeddings.
+static bool dspark_rnn_check(const std::string & path, int block_size) {
+    llama_model_params mp = llama_model_default_params();
+    mp.progress_callback = silent_model_load_progress;
+    ggml_backend_dev_t devs[2] = { ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU), nullptr };
+    mp.devices = devs;
+    llama_model * model = llama_model_load_from_file(path.c_str(), mp);
+    if (!model) {
+        printf("failed %s: the C++ cannot load it\n", path.c_str());
+        return false;
+    }
+    llama_context_params cp = llama_context_default_params();
+    cp.n_ctx = 0;
+    cp.n_ubatch = 64;
+    llama_context * ctx = llama_init_from_model(model, cp);
+    if (!ctx) {
+        printf("failed %s: the C++ cannot create a context\n", path.c_str());
+        llama_model_free(model);
+        return false;
+    }
+    llama_set_embeddings_nextn(ctx, true, false);
+    const int n_embd = llama_model_n_embd(model);
+    const int n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(model));
+    std::vector<float> state((size_t) block_size * n_embd, 0.0f);
+    for (int i = 0; i < n_embd; i++) {
+        state[i] = (float) (((size_t) i * 2654435761u) % 2003) / 1001.0f - 1.0f;
+    }
+    for (int k = 1; k < block_size; k++) {
+        state[(size_t) k * n_embd]     = (float) ((k * 7) % 16) / 16.0f; // the uniform of the draw
+        state[(size_t) k * n_embd + 1] = 1.25f;                          // 1/temp
+    }
+    llama_batch_ext * eb = llama_batch_ext_init(ctx);
+    bool ok = eb != nullptr;
+    for (int k = 0; ok && k < block_size; k++) {
+        const int32_t idx = llama_batch_ext_add_token(eb, 0, (k * 37 + 11) % n_vocab);
+        const llama_pos pos[4] = { k, 0, 0, 0 };
+        ok = idx >= 0 && llama_batch_ext_set_pos(eb, idx, pos) && llama_batch_ext_set_output_logits(eb, idx, true) &&
+            llama_batch_ext_set_embd_state(eb, idx, { state.data() + (size_t) k * n_embd, 1, (size_t) n_embd });
+    }
+    const int ret = ok ? llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, eb) : -100;
+    const float * draws = ret == 0 ? llama_get_embeddings_nextn(ctx) : nullptr;
+    if (draws) {
+        // row 1: the first drafted position's token and candidate count
+        printf("checked %s: dspark rnn draws ok, row 1 token %g of %g candidates\n", path.c_str(), draws[n_embd], draws[n_embd + 1]);
+    } else {
+        printf("failed %s: dspark rnn process returned %d\n", path.c_str(), ret);
+    }
+    if (eb) llama_batch_ext_free(eb);
+    llama_free(ctx);
+    llama_model_free(model);
+    return draws != nullptr;
+}
+
 static bool write_fixture(llm_arch arch, const std::string & name, size_t seed, const std::string & dir,
         const std::function<void(gguf_context *)> & edit_meta,
         const std::function<void(Extra &, llama_model *)> & add_tensors, bool moe = false,
         const std::function<void(gguf_context *)> & edit_out = nullptr, bool embeddings = false,
-        bool check = true) {
+        bool check = true, const std::string & target = "") {
     gguf_context_ptr meta = get_gguf_ctx(arch, moe);
     edit_meta(meta.get());
 
@@ -239,7 +321,7 @@ static bool write_fixture(llm_arch arch, const std::string & name, size_t seed, 
     if (!check) {
         return true;
     }
-    return decode_check(path, embeddings);
+    return decode_check(path, embeddings, target);
 }
 
 static void none_tensors(Extra &, llama_model *) {}
@@ -383,14 +465,14 @@ int main(int argc, char ** argv) {
     // Every DFlash fixture drops them. With M-RoPE an embedding batch must
     // carry four positions per token, and the feature injection the harness
     // decodes carries one: the C++ batch allocator then reads past the
-    // positions it was given (llama-batch.cpp:786), and the two sides hash
+    // positions it was given (llama-batch.cpp:986), and the two sides hash
     // whatever lies there. DSV4 could not keep them anyway: DeepSeek-V4's
     // graph ropes with ggml_rope_ext, and the C++ aborts on an M-RoPE type.
     const llm_arch df = LLM_ARCH_DFLASH;
     // Every one drops `attention.kv_lora_rank` too, which the
     // recipe writes for every architecture: its presence alone selects the
     // Mistral Large 4 DSpark branch of load_arch_hparams (models/dflash.cpp:7
-    // @b1b770d90), which then requires the MLA head sizes.
+    // @171527522), which then requires the MLA head sizes.
     auto df_meta = [&](gguf_context * m) {
         const int32_t tl[2] = {1, 2};
         gguf_set_arr_data(m, kv(df, "target_layers").c_str(), GGUF_TYPE_INT32, tl, 2);
@@ -413,11 +495,12 @@ int main(int argc, char ** argv) {
     // DFlash2: the dynamic convolution around every attention and FFN block,
     // the target's logit transforms, and the selector lattice -- kernel 3
     // over groups of 64 channels, a rank-16 selector over the top 4
-    // candidates, blocks of 4. The selector tensors are extra tensors:
-    // load_arch_tensors creates them only when the file already has
-    // `selector_hidden.weight`. It creates the conv tensors
-    // from the conv keys alone (models/dflash.cpp:190, 392 @b1b770d90), so
-    // the user-data path builds those.
+    // candidates, blocks of 4. Both are extra tensors: load_arch_tensors
+    // takes a DFlash2 only when the file already has `selector_hidden.weight`
+    // (models/dflash.cpp:7, 91 @171527522), and creates the conv tensors for
+    // a DFlash2 or a LiliCorr alone (load_tensors_dflash2_conv,
+    // models/dflash2.cpp:5, 28 @171527522), so the user-data path builds
+    // neither.
     run([&] {
         return write_fixture(df, "dflash2", seed, dir, [&](gguf_context * m) {
             df_meta(m);
@@ -429,39 +512,44 @@ int main(int argc, char ** argv) {
             gguf_set_val_u32(m, kv(df, "selector_top_k").c_str(), 4);
             gguf_set_val_f32(m, kv(df, "logit_scale").c_str(), 0.5f);
             gguf_set_val_f32(m, kv(df, "final_logit_softcapping").c_str(), 30.0f);
-        }, [&](Extra & x, llama_model *) {
+        }, [&](Extra & x, llama_model * model) {
             x.f32("selector_predecessor.weight", {16, 128}, seed);
             x.f32("selector_successor.weight",   {16, 128}, seed);
             x.f32("selector_hidden.weight",      {256, 16}, seed);
+            // kernel 3 over 256/64 groups, both sides: 2*3*4 projected
+            for (int il = 0; il < llama_model_n_layer(model); il++) {
+                const std::string blk = "blk." + std::to_string(il) + ".";
+                for (const char * c : {"attn", "ffn"}) {
+                    x.f32((blk + c + "_conv_base").c_str(),        {256, 3, 2}, seed);
+                    x.f32((blk + c + "_conv_proj.weight").c_str(), {256, 24},   seed);
+                }
+            }
         });
     });
-    // DFlash2's dynamic convolution without the selector: the
-    // conv keys alone make load_arch_tensors create the conv tensors
-    // (models/dflash.cpp:190, 392 @b1b770d90), where before they needed
-    // `selector_hidden.weight` in the file.
-    run([&] {
-        return write_fixture(df, "dflash2-conv", seed, dir, [&](gguf_context * m) {
-            df_meta(m);
-            gguf_remove_key(m, kv(df, "attention.sliding_window").c_str());
-            gguf_set_val_u32(m, kv(df, "block_size").c_str(), 4);
-            gguf_set_val_u32(m, kv(df, "conv_kernel_size").c_str(), 3);
-            gguf_set_val_u32(m, kv(df, "conv_group_size").c_str(), 64);
-        }, none_tensors);
-    });
-    // LiliCorr (models/dflash.cpp:7, 155, 756 @b1b770d90): a
+    // LiliCorr (models/lilicorr.cpp:3, 18, 244 @171527522): a
     // lattice scorer over each block's top-4 candidates, blocks of 4. Its
-    // keys are all it needs: load_arch_tensors creates every lilicorr.* and
-    // blk.{n_layer_all + i}.* tensor from them, so the user-data path builds
-    // the head. `dflash-lilicorr` has a 64-wide head over two heads and one
+    // keys are all it needs: load_arch_tensors takes a LiliCorr from
+    // `lilicorr.hidden_size` and creates every lilicorr.* and
+    // blk.{n_layer_all + i}.* tensor from the keys, so the user-data path
+    // builds the head. `dflash-lilicorr` has a 64-wide head over two heads and one
     // layer, so the token embeddings go through token_proj; `-wide` is as
     // wide as the decoder (no token_proj), with two layers over four heads,
-    // the top 3 of blocks of 5. Each is also run once as a LiliCorr draft
+    // the top 3 of blocks of 5; `-conv` is `dflash-lilicorr` with DFlash2's
+    // dynamic convolution around every attention and FFN block, which a
+    // LiliCorr draft also loads from the conv keys alone
+    // (models/lilicorr.cpp:79 @171527522), and so the user-data path builds
+    // too. Each is also run once as a LiliCorr draft
     // block (lilicorr_check), which the plain decode check never reaches.
-    auto lilicorr = [&](const char * name, uint32_t hidden, uint32_t heads, uint32_t layers, uint32_t top_k, uint32_t block) {
+    auto lilicorr = [&](const char * name, uint32_t hidden, uint32_t heads, uint32_t layers, uint32_t top_k, uint32_t block,
+            bool conv = false) {
         const bool ok = write_fixture(df, name, seed, dir, [&](gguf_context * m) {
             df_meta(m);
             gguf_remove_key(m, kv(df, "attention.sliding_window").c_str());
             gguf_set_val_u32(m, kv(df, "block_size").c_str(), block);
+            if (conv) {
+                gguf_set_val_u32(m, kv(df, "conv_kernel_size").c_str(), 3);
+                gguf_set_val_u32(m, kv(df, "conv_group_size").c_str(), 64);
+            }
             gguf_set_val_u32(m, "lilicorr.hidden_size",     hidden);
             gguf_set_val_u32(m, "lilicorr.candidate_topk",  top_k);
             gguf_set_val_u32(m, "lilicorr.num_heads",       heads);
@@ -475,8 +563,9 @@ int main(int argc, char ** argv) {
     };
     run([&] { return lilicorr("dflash-lilicorr", 64, 2, 1, 4, 4); });
     run([&] { return lilicorr("dflash-lilicorr-wide", 256, 4, 2, 3, 5); });
-    // A Gemma-style DFlash backbone (models/dflash.cpp:7, 155,
-    // 922 @b1b770d90): an embedding and an attention scale, a GELU FFN, K
+    run([&] { return lilicorr("dflash-lilicorr-conv", 64, 2, 1, 4, 4, true); });
+    // A Gemma-style DFlash backbone (models/dflash.cpp:7, 91,
+    // 444 @171527522): an embedding and an attention scale, a GELU FFN, K
     // and V sharing one projection (no attn_v, V RMS-normed bare). The
     // recipe already writes the post norms, the per-layer output scale and
     // rope_freqs, so every DFlash fixture has those. It also
@@ -502,8 +591,8 @@ int main(int argc, char ** argv) {
         });
     });
     // A DFlash with token embeddings and no output head (#30111,
-    // models/dflash.cpp:284 @b1b770d90): its decoder takes the target's
-    // head through ctx_other and asserts on one (dflash.cpp:1170) without
+    // models/dflash.cpp:128 @171527522): its decoder takes the target's
+    // head through ctx_other and asserts on one (dflash.cpp:277) without
     // it. A token decode
     // without a target aborts in the C++, so it gets no decode check.
     run([&] {
@@ -517,7 +606,7 @@ int main(int argc, char ** argv) {
     // Qwen3.5 with its full-attention layers' Q (and Q gate), K and V fused
     // into one attn_qkv, which create_tensor_qkv takes when the file has it.
     // Upstream splits that tensor across devices by its own segments
-    // (llama-model.cpp:647, 745 @b1b770d90): the recipe writes the three
+    // (`get_split_segments`, llama-model.cpp:708, 733 @171527522): the recipe writes the three
     // separately, so without this no fixture reaches them.
     run([&] {
         return write_fixture(LLM_ARCH_QWEN35, "qwen35-fusedqkv", seed, dir, [&](gguf_context *) {
@@ -596,8 +685,8 @@ int main(int argc, char ** argv) {
             gguf_set_val_u32(m, kv(df, "expert_gating_func").c_str(), 4);
         }, none_tensors, true);
     });
-    // DeepSeek-V4.1's DSpark draft (models/dflash.cpp:1395
-    // @b1b770d90): the same backbone with single-pass hyper-connections, no
+    // DeepSeek-V4.1's DSpark draft (models/dspark.cpp:646
+    // @171527522): the same backbone with single-pass hyper-connections, no
     // hc_head, and a window one wider. With a Markov head in `-dspark`.
     auto dsv41 = [&](const char * name, bool markov) {
         return write_fixture(df, name, seed, dir, [&](gguf_context * m) {
@@ -635,13 +724,13 @@ int main(int argc, char ** argv) {
     };
     run([&] { return dsv41("dflash-dsv41-moe", false); });
     run([&] { return dsv41("dflash-dsv41-dspark-moe", true); });
-    // Mistral Large 4's DSpark draft (models/dflash.cpp:1622
-    // @b1b770d90): dense MLA stages over a 64-wide latent with a 32-wide RoPE
+    // Mistral Large 4's DSpark draft (models/dspark.cpp:849
+    // @171527522): dense MLA stages over a 64-wide latent with a 32-wide RoPE
     // tail, one sliding window, mask embeddings for the block's draft slots.
     // `-dspark` adds the Markov head in its RNN form -- the joint projection
-    // that carries a gated state across block positions (models/dflash.cpp:455
-    // @b1b770d90), which only this graph reaches, since it alone passes the
-    // hidden state.
+    // that carries a gated state across block positions (models/dspark.cpp:232
+    // @171527522), which this graph reaches without a context state, since
+    // it passes the hidden state itself (`dflash-dspark-rnn` has one).
     auto ml4 = [&](const char * name, bool markov) {
         return write_fixture(df, name, seed, dir, [&](gguf_context * m) {
             df_meta(m);
@@ -673,7 +762,113 @@ int main(int argc, char ** argv) {
     run([&] { return dspark("dflash-dspark", false); });
     run([&] { return dspark("dflash-dspark-noconf", false, false); });
 
-    // clef (models/clef.cpp:8, 26 @b1b770d90): a Qwen3.5
+    // The DSpark heads v1.1.0 added on the plain backbone
+    // (models/dspark.cpp:79, 194, 232, 457 @171527522), whose tensors are all
+    // extra: load_arch_tensors takes a DSpark only from `markov_w1.weight` in
+    // the file. Each also has the anchor norm (`token_embd_norm`), which the
+    // user-data path builds for every DFlash fixture but only a block with
+    // mask embeddings reads.
+    //
+    // `-rnn`: Inkling2's head. No fc: each layer mixes the target features
+    // into its own context K/V (`build_inject_ctx_mix`, models/dflash.cpp:390
+    // @171527522), and a last mix, f_rnn, comes back from the injection as
+    // the NextN embeddings; with `has_markov_context` the Markov head is the
+    // RNN form over [state, w1, hidden, f_rnn] that draws the block itself
+    // from the state rows of its tokens, softcapping after the Markov bias,
+    // with a bonus anchor slot and no confidence head, as its converter
+    // writes it (conversion/inkling2.py). Blocks of 8 over mask embeddings,
+    // on the iSWA backbone, which then gives the whole block the window of
+    // its anchor (`block_uniform`). A plain decode builds none of the head
+    // (no state rows), so it is also run once as a drafting block
+    // (dspark_rnn_check).
+    run([&] {
+        const bool ok = write_fixture(df, "dflash-dspark-rnn", seed, dir, [&](gguf_context * m) {
+            df_meta(m);
+            const uint32_t pat[2] = {1, 0};
+            gguf_set_arr_data(m, kv(df, "attention.sliding_window_pattern").c_str(), GGUF_TYPE_UINT32, pat, 2);
+            gguf_set_val_u32(m, "dflash.block_size", 8);
+            gguf_set_val_bool(m, "dflash.sample_from_anchor", false);
+            gguf_set_val_bool(m, kv(df, "has_markov_context").c_str(), true);
+            gguf_set_val_f32(m, kv(df, "final_logit_softcapping").c_str(), 30.0f);
+        }, [&](Extra & x, llama_model * model) {
+            // the shared fc and its encoder norm, which the user-data path
+            // builds because it sees no per-layer ctx_mix in a file
+            for (const auto & [tname, t] : llama_internal_get_tensor_map(model)) {
+                if (tname.rfind("fc.", 0) == 0 || tname.rfind("enc.output_norm.", 0) == 0) x.replaces.insert(tname);
+            }
+            x.f32("markov_w1.weight",       {16, 128},              seed);
+            x.f32("markov_w2.weight",       {16, 128},              seed);
+            x.f32("markov_w2.bias",         {128},                  seed);
+            x.f32("joint_proj.weight",      {2*256 + 2*16, 3*16},   seed);
+            x.f32("joint_proj.bias",        {3*16},                 seed);
+            x.f32("markov_ctx_mix.weight",  {2},                    seed);
+            x.f32("markov_ctx_norm.weight", {256},                  seed);
+            x.f32("mask_embd.weight",       {256, 7},               seed);
+        });
+        return ok && dspark_rnn_check(dir + "/dflash-dspark-rnn.gguf", 8);
+    });
+    // `-oai`: the plain Markov head with its optional bias -- added before
+    // the d2t scatter, over a 64-token draft vocabulary -- and the
+    // confidence head, on a dense backbone with a swigluoai FFN, mask
+    // embeddings for the block's draft slots, and no RoPE on its second
+    // layer (`attention.rope_pattern`, which every DFlash now reads).
+    run([&] {
+        return write_fixture(df, "dflash-dspark-oai", seed, dir, [&](gguf_context * m) {
+            df_meta(m);
+            gguf_remove_key(m, kv(df, "attention.sliding_window").c_str());
+            gguf_set_val_u32(m, "dflash.block_size", 8);
+            gguf_set_val_str(m, kv(df, "hidden_activation").c_str(), "swigluoai");
+            const uint32_t rope[2] = {1, 0};
+            gguf_set_arr_data(m, kv(df, "attention.rope_pattern").c_str(), GGUF_TYPE_UINT32, rope, 2);
+        }, [&](Extra & x, llama_model *) {
+            x.replaces.insert("output.weight");
+            x.f32("output.weight", {256, 64}, seed);
+            ggml_tensor * d2t = ggml_new_tensor_1d(x.ctx, GGML_TYPE_I64, 64);
+            ggml_set_name(d2t, "d2t");
+            for (int j = 0; j < 64; j++) ((int64_t *) d2t->data)[j] = (j * 7 + 1) % 128;
+            x.tensors.push_back(d2t);
+            x.f32("markov_w1.weight", {16, 128},     seed);
+            x.f32("markov_w2.weight", {16, 64},      seed);
+            x.f32("markov_w2.bias",   {64},          seed);
+            x.f32("conf_proj.weight", {256 + 16, 1}, seed);
+            x.f32("conf_proj.bias",   {1},           seed);
+            x.f32("mask_embd.weight", {256, 7},      seed);
+        });
+    });
+    // `-padhead`: a DSpark without its own LM head over a 96-token
+    // vocabulary, which shares a target's head through ctx_other, as an
+    // Inkling2 draft shares its target's padded unembedding: the target's
+    // logits have more rows than the draft's vocabulary, and `build_logits`
+    // keeps the first 96 (models/dflash.cpp:557 @171527522). The recipe's
+    // 128-token, 256-wide qwen3-dense is the target, so the decode check
+    // loads it; a token decode without one aborts in the C++, so
+    // arch-model-diff, which passes none, only loads it, and
+    // testing/scripts/context-diff runs it with `--target`.
+    run([&] {
+        return write_fixture(df, "dflash-dspark-padhead", seed, dir, [&](gguf_context * m) {
+            df_meta(m);
+            gguf_remove_key(m, kv(df, "attention.sliding_window").c_str());
+            gguf_set_val_u32(m, "dflash.block_size", 8);
+            gguf_set_val_u32(m, kv(df, "vocab_size").c_str(), 96);
+            std::vector<std::string> toks(96);
+            std::vector<const char *> ptrs(96);
+            std::vector<float> scores(96, 0.0f);
+            for (int i = 0; i < 96; i++) {
+                toks[i] = "tok_" + std::to_string(i);
+                ptrs[i] = toks[i].c_str();
+            }
+            gguf_set_arr_str(m, "tokenizer.ggml.tokens", ptrs.data(), ptrs.size());
+            gguf_set_arr_data(m, "tokenizer.ggml.scores", GGUF_TYPE_FLOAT32, scores.data(), scores.size());
+        }, [&](Extra & x, llama_model *) {
+            x.replaces.insert("output.weight");
+            x.f32("markov_w1.weight", {16, 96},      seed);
+            x.f32("markov_w2.weight", {16, 96},      seed);
+            x.f32("conf_proj.weight", {256 + 16, 1}, seed);
+            x.f32("conf_proj.bias",   {1},           seed);
+        }, false, nullptr, false, true, dir + "/qwen3-dense.gguf");
+    });
+
+    // clef (models/clef.cpp:8, 26 @171527522): a Qwen3.5
     // backbone with a joint decision head. Upstream's recipe skips it ("TODO
     // decision head tensors") and the user-data path cannot build it, since
     // load_arch_tensors sizes the head from tensors it finds in the file. So
@@ -738,7 +933,7 @@ int main(int argc, char ** argv) {
     });
 
     // vllm-decision2 (models/vllm-decision2.cpp:7, 17
-    // @b1b770d90): a Qwen3 backbone with a decision head. Upstream's recipe
+    // @171527522): a Qwen3 backbone with a decision head. Upstream's recipe
     // skips it ("TODO decision head tensors"), and its load_arch_tensors
     // sizes the head from `decision.key` in the file, so it is built as
     // qwen3 -- whose recipe keys, layer_norm_epsilon among them, it reads
@@ -771,7 +966,7 @@ int main(int argc, char ** argv) {
     });
 
     // A ModernBERT decision model (models/modern-bert.cpp:6,
-    // 61, 237 @b1b770d90): the recipe's second block becomes the head's --
+    // 61, 237 @171527522): the recipe's second block becomes the head's --
     // LayerNorms, QKV, output and FFN all with biases, the FFN not gated --
     // over three token types, scored through the classifier. The user-data
     // path builds all of it from the keys.
@@ -789,7 +984,7 @@ int main(int argc, char ** argv) {
     });
 
     // An LFM2 decision model (LiquidAI's d1-omni)
-    // (models/lfm2.cpp:29, 53, 325 @b1b770d90): four blocks, the first two
+    // (models/lfm2.cpp:29, 53, 325 @171527522): four blocks, the first two
     // -- an attention and a short convolution, as the recipe has them --
     // the non-causal trunk, the last two the head: LayerNorms, fused QKV,
     // output and an ungated FFN narrower than the trunk's, all with biases,
@@ -819,8 +1014,8 @@ int main(int argc, char ** argv) {
         }, false, nullptr, true);
     });
 
-    // Voxtral Realtime's adaptive RMS norm (models/mistral3.cpp:58,
-    // 99, 215 @b1b770d90): Mistral 3 with a per-layer two-matrix MLP over a
+    // Voxtral Realtime's adaptive RMS norm (models/mistral3.cpp:56,
+    // 97, 213 @171527522): Mistral 3 with a per-layer two-matrix MLP over a
     // sinusoid of the output delay. load_arch_tensors finds it in the file,
     // so the tensors are extra.
     run([&] {
@@ -838,7 +1033,7 @@ int main(int argc, char ** argv) {
     });
 
     // Qwen4exp with the merged weights the converter writes
-    // (`create_merged`, models/qwen4exp.cpp:235 @b1b770d90): each pair of
+    // (`create_merged`, models/qwen4exp.cpp:240 @171527522): each pair of
     // matmuls that read one input in one tensor, the rows split in the graph.
     // The user-data path skips them, being virtual there.
     run([&] {
@@ -873,7 +1068,7 @@ int main(int argc, char ** argv) {
     });
 
     // Qwen3.5 with the merged linear-attention weights the converter writes
-    // (3ba1ce0e2, models/qwen35.cpp:33 @b1b770d90): `attn_qkv`
+    // (3ba1ce0e2, models/qwen35.cpp:33 @171527522): `attn_qkv`
     // and `attn_gate` in one `attn_qkv_gate`, `ssm_beta` and `ssm_alpha` in
     // one `ssm_beta_alpha`, the rows split in the graph (build_qkvz, and the
     // beta/alpha views in build_layer_attn_linear). Built as qwen4exp-merged

@@ -8,8 +8,8 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-realtime.cpp` and
-//! `llama.cpp/tools/server/server-realtime.h` (llama.cpp v1.0.0,
-//! `b1b770d90`) whole: `server_realtime_deps`,
+//! `llama.cpp/tools/server/server-realtime.h` (llama.cpp v1.1.0,
+//! `171527522`) whole: `server_realtime_deps`,
 //! `server_realtime_conversation`, `realtime_conversation`,
 //! `server_realtime_op` and `server_realtime_slot`. Each declaration names
 //! what it ports and the line it began at.
@@ -78,7 +78,7 @@ fn randomId(a: std.mem.Allocator, prefix: []const u8) common_chat.exception.Erro
 // -----------------------------------------------------------------------------
 // request values
 
-/// Ports `parse_output_modalities` (server-realtime.cpp:35 @b1b770d90):
+/// Ports `parse_output_modalities` (server-realtime.cpp:37 @171527522):
 /// output_modalities of a response, unset: the model switches between text
 /// and audio itself.
 ///
@@ -110,7 +110,7 @@ fn parseOutputModalities(a: std.mem.Allocator, j: *const json.Value, mode: *mtmd
     return null;
 }
 
-/// Ports `parse_max_output_tokens` (server-realtime.cpp:64 @b1b770d90).
+/// Ports `parse_max_output_tokens` (server-realtime.cpp:66 @171527522).
 fn parseMaxOutputTokens(j: *const json.Value, n: *i32) bool {
     if (valueIs(j, "inf")) {
         n.* = -1;
@@ -132,16 +132,16 @@ fn parseMaxOutputTokens(j: *const json.Value, n: *i32) bool {
     return true;
 }
 
-/// Ports `tool_choice_str` (server-realtime.cpp:106 @b1b770d90).
+/// Ports `tool_choice_str` (server-realtime.cpp:108 @171527522).
 fn toolChoiceStr(choice: common_chat.ToolChoice) []const u8 {
-    return switch (choice) {
+    return switch (choice.mode) {
         .none => "none",
         .required => "required",
         else => "auto",
     };
 }
 
-/// Ports `output_modalities_json` (server-realtime.cpp:114 @b1b770d90).
+/// Ports `output_modalities_json` (server-realtime.cpp:116 @171527522).
 fn outputModalitiesJson(a: std.mem.Allocator, mode: mtmd.helper_gen.OutMode) common_chat.exception.Error!json.Value {
     return switch (mode) {
         mtmd.helper_gen.OutMode.text => array(a, .{"text"}),
@@ -151,14 +151,15 @@ fn outputModalitiesJson(a: std.mem.Allocator, mode: mtmd.helper_gen.OutMode) com
     };
 }
 
-/// Ports `parse_tool_choice` (server-realtime.cpp:92 @b1b770d90).
+/// Ports `parse_tool_choice` (server-realtime.cpp:94 @171527522).
 ///
 /// Return: null, or the error's text in `a`.
 fn parseToolChoice(a: std.mem.Allocator, j: *const json.Value, choice: *common_chat.ToolChoice) common_chat.exception.Error!?[]const u8 {
     if (!j.isString()) {
         return "tool_choice must be \"auto\", \"none\" or \"required\"";
     }
-    choice.* = common_chat.msg.toolChoiceParseOaicompat(j.string) catch |e| switch (e) {
+    // a string names a mode, nothing is allocated
+    choice.* = common_chat.msg.toolChoiceParseOaicompat(a, j, &.{}) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return try a.dupe(u8, mod.context.whatOf(e)),
     };
@@ -168,7 +169,7 @@ fn parseToolChoice(a: std.mem.Allocator, j: *const json.Value, choice: *common_c
 // -----------------------------------------------------------------------------
 // server_realtime_deps
 
-/// Ports `server_realtime_deps` (server-realtime.h:23 @b1b770d90).
+/// Ports `server_realtime_deps` (server-realtime.h:23 @171527522).
 pub const Deps = struct {
     queue_tasks: *mod.context.TaskQueue,
     queue_results: *mod.context.ResultQueue,
@@ -193,7 +194,7 @@ const Stop = struct {
 /// `tool_call_index -> output index`, a `std::map`: walked in key order.
 const CallItem = struct { index: usize, idx: usize };
 
-/// Ports `realtime_conversation` (server-realtime.cpp:123 @b1b770d90).
+/// Ports `realtime_conversation` (server-realtime.cpp:125 @171527522).
 const Conversation = struct {
     deps: Deps,
     conn: *mod.http.WsConn,
@@ -208,6 +209,7 @@ const Conversation = struct {
     type: []const u8 = "realtime",
     instructions: []const u8 = "",
     language: []const u8 = "", // transcription
+    prompt: []const u8 = "", // transcription
     out_language: []const u8 = "", // `deps.params.tts_lang` at first
     out_voice: []const u8 = "", // `deps.params.tts_voice` at first
     out_mode: mtmd.helper_gen.OutMode = mtmd.helper_gen.OutMode.auto,
@@ -218,7 +220,7 @@ const Conversation = struct {
     // tools, in the system turn
     tools_json: json.Value = json.Value.emptyArray(), // as the client sent them
     tools: std.ArrayList(common_chat.Tool) = .empty,
-    tool_choice: common_chat.ToolChoice = .auto,
+    tool_choice: common_chat.ToolChoice = .{},
 
     // the text around a turn, from the chat template
     first_header: []const u8 = "", // system prompt + first user header
@@ -233,6 +235,7 @@ const Conversation = struct {
     started: bool = false, // something went into the slot, the session config is fixed
     turn_open: bool = false, // a user turn is being filled
     has_audio: bool = false, // the open turn has audio not committed yet
+    n_turn_samples: i64 = 0, // audio of the open turn, at the model rate
     tool_results: bool = false, // tool results went in after the last response, the next one answers them
     n_turns: c_int = 0,
     next_header: []const u8 = "", // text that goes in before the next user turn
@@ -255,6 +258,11 @@ const Conversation = struct {
     parse: ?mod.task.TaskResultState = null, // the tool call parser, with tools
 
     closed: std.atomic.Value(bool) = .init(false),
+
+    // full duplex: no turns, the first audio opens a response that runs until response.cancel
+    duplex: bool, // `deps.cap.audio_duplex`, fixed
+    duplex_open: bool = false, // guarded by mutex
+    duplex_done: stdlib.sync.Condition = .{}, // the cancelled response is done
 
     fn lock(self: *Conversation) void {
         self.mutex.lock();
@@ -290,7 +298,7 @@ const Conversation = struct {
     // events
     //
 
-    /// Ports `send_event` (server-realtime.cpp:188 @b1b770d90). `ev` is
+    /// Ports `send_event` (server-realtime.cpp:198 @171527522). `ev` is
     /// allocated in `ea`, an arena that outlives the call.
     fn sendEvent(self: *Conversation, ea: std.mem.Allocator, ev: json.Value) !void {
         var e = ev;
@@ -298,7 +306,7 @@ const Conversation = struct {
         _ = self.conn.send(try mod.common.safeJsonToStr(ea, &e));
     }
 
-    /// Ports `send_error` (server-realtime.cpp:193 @b1b770d90).
+    /// Ports `send_error` (server-realtime.cpp:203 @171527522).
     fn sendError(self: *Conversation, ea: std.mem.Allocator, message: []const u8, type_err: []const u8) !void {
         try self.sendEvent(ea, try object(ea, .{
             .{ "type", "error" },
@@ -315,7 +323,7 @@ const Conversation = struct {
         return self.sendError(ea, message, "invalid_request_error");
     }
 
-    /// Ports `session_json` (server-realtime.cpp:200 @b1b770d90).
+    /// Ports `session_json` (server-realtime.cpp:210 @171527522).
     fn sessionJson(self: *Conversation, ea: std.mem.Allocator) !json.Value {
         var audio_in = try object(ea, .{
             .{ "format", try object(ea, .{ .{ "type", "audio/pcm" }, .{ "rate", self.input_rate } }) },
@@ -325,6 +333,7 @@ const Conversation = struct {
             try audio_in.set(ea, "transcription", try object(ea, .{
                 .{ "model", self.deps.meta.model_name },
                 .{ "language", try orNull(ea, self.language) },
+                .{ "prompt", self.prompt },
             }));
             return object(ea, .{
                 .{ "id", self.id },
@@ -360,7 +369,7 @@ const Conversation = struct {
     // slot controls, run on the slot in the order they are posted
     //
 
-    /// Ports `control` (server-realtime.cpp:237 @b1b770d90).
+    /// Ports `control` (server-realtime.cpp:251 @171527522).
     fn control(self: *Conversation, action: mod.task.ControlAction, text: []const u8, audio: []const f32, response: ?*const mod.task.ControlResponse) !bool {
         var ctl = try mod.context.Reader.init(std.heap.c_allocator, self.deps.queue_tasks, self.deps.queue_results, 1);
         defer ctl.deinit();
@@ -383,7 +392,7 @@ const Conversation = struct {
         };
     }
 
-    /// Ports `response_sampling` (server-realtime.cpp:254 @b1b770d90):
+    /// Ports `response_sampling` (server-realtime.cpp:268 @171527522):
     /// sampling of a response: the server defaults, with the tool call
     /// grammar of `session`.
     fn responseSampling(self: *Conversation, ea: std.mem.Allocator, session: ?*const common_chat.session.Session) !tools_common.params.Sampling {
@@ -398,7 +407,7 @@ const Conversation = struct {
     // chat template
     //
 
-    /// Ports `chat_inputs` (server-realtime.cpp:266 @b1b770d90).
+    /// Ports `chat_inputs` (server-realtime.cpp:280 @171527522).
     fn chatInputs(self: *Conversation, ea: std.mem.Allocator, messages: []const common_chat.Msg, add_generation_prompt: bool) !common_chat.templates.TemplatesInputs {
         const params = self.deps.meta.chat_params;
         return .{
@@ -412,7 +421,7 @@ const Conversation = struct {
         };
     }
 
-    /// Ports `render` (server-realtime.cpp:279 @b1b770d90).
+    /// Ports `render` (server-realtime.cpp:293 @171527522).
     fn render(self: *Conversation, ea: std.mem.Allocator, messages: []const common_chat.Msg, add_generation_prompt: bool) ![]const u8 {
         const inputs = try self.chatInputs(ea, messages, add_generation_prompt);
         const params = try common_chat.templates.apply(ea, self.deps.meta.chat_params.tmpls, &inputs);
@@ -425,7 +434,7 @@ const Conversation = struct {
         return self.render(ea, all, add_generation_prompt);
     }
 
-    /// Ports `derive_turn_text` (server-realtime.cpp:284 @b1b770d90): the
+    /// Ports `derive_turn_text` (server-realtime.cpp:298 @171527522): the
     /// text around a user and an assistant turn, from placeholder messages.
     fn deriveTurnText(self: *Conversation, instructions: []const u8) !bool {
         var tmp = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -486,13 +495,33 @@ const Conversation = struct {
     // conversation
     //
 
-    /// Ports `ensure_turn` (server-realtime.cpp:345 @b1b770d90): the header
+    /// Ports `asr_user_text` (server-realtime.cpp:359 @171527522): the
+    /// transcription instruction, built the same way as
+    /// /v1/audio/transcriptions.
+    ///
+    /// Return: owned by `ea`, or borrowed.
+    fn asrUserText(self: *const Conversation, ea: std.mem.Allocator, preset: *const common_chat.templates.PromptPreset) ![]const u8 {
+        var text: []const u8 = if (self.prompt.len == 0 or preset.has_context) preset.user else self.prompt;
+        if (self.language.len != 0 and !preset.has_language) {
+            text = try std.mem.concat(ea, u8, &.{ text, " (language: ", self.language, ")" });
+        }
+        return text;
+    }
+
+    /// Ports `ensure_turn` (server-realtime.cpp:368 @171527522): the header
     /// of a user turn goes in before its first audio or text.
     fn ensureTurn(self: *Conversation, ea: std.mem.Allocator) !bool {
         if (self.turn_open) {
             return true;
         }
-        const header = if (self.n_turns == 0) self.first_header else try std.mem.concat(ea, u8, &.{ self.next_header, self.user_header });
+        var header = if (self.n_turns == 0) self.first_header else try std.mem.concat(ea, u8, &.{ self.next_header, self.user_header });
+        if (std.mem.eql(u8, self.type, "transcription")) {
+            // most models take the instruction before the audio, the others get it in on_commit
+            const preset = try common_chat.templates.getAsrPrompt(ea, self.deps.meta.chat_params.tmpls, self.language, 0.0, self.prompt);
+            if (!preset.media_first) {
+                header = try std.mem.concat(ea, u8, &.{ header, try self.asrUserText(ea, &preset) });
+            }
+        }
         if (!try self.control(.text_append, header, &.{}, null)) {
             return false;
         }
@@ -502,7 +531,7 @@ const Conversation = struct {
         return true;
     }
 
-    /// Ports `on_append` (server-realtime.cpp:359 @b1b770d90).
+    /// Ports `on_append` (server-realtime.cpp:389 @171527522).
     fn onAppend(self: *Conversation, ea: std.mem.Allocator, ev: *const json.Value) !void {
         const pcm = mod.tokens.base64HppDecode(ea, mod.common.jsonValue(ev, "audio", []const u8, "")) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -512,15 +541,35 @@ const Conversation = struct {
         if (samples.len == 0) {
             return;
         }
+        if (self.duplex) {
+            if (!try self.resample(ea, &samples) or samples.len == 0) {
+                return;
+            }
+            var open = false;
+            {
+                self.lock();
+                defer self.unlock();
+                open = !self.duplex_open;
+                self.duplex_open = true;
+            }
+            if (open) {
+                self.started = true;
+                try self.openResponse(ea, mtmd.helper_gen.OutMode.mixed, null);
+            }
+            _ = try self.control(.audio_append, "", samples, null);
+            return;
+        }
         if (!try self.resample(ea, &samples) or samples.len == 0 or !try self.ensureTurn(ea)) {
             return;
         }
+        const n: i64 = @intCast(samples.len);
         if (try self.control(.audio_append, "", samples, null)) {
             self.has_audio = true;
+            self.n_turn_samples += n;
         }
     }
 
-    /// Ports `resample` (server-realtime.cpp:384 @b1b770d90): `samples` at
+    /// Ports `resample` (server-realtime.cpp:433 @171527522): `samples` at
     /// `input_rate` to the model's rate, the resampler made on first use;
     /// false after sending the error.
     fn resample(self: *Conversation, ea: std.mem.Allocator, samples: *[]f32) !bool {
@@ -543,7 +592,7 @@ const Conversation = struct {
         return true;
     }
 
-    /// Ports `commit` (server-realtime.cpp:405 @b1b770d90): ends the audio
+    /// Ports `commit` (server-realtime.cpp:454 @171527522): ends the audio
     /// of the open turn, it becomes a user item.
     fn commit(self: *Conversation, ea: std.mem.Allocator) !bool {
         if (!self.has_audio) {
@@ -554,6 +603,7 @@ const Conversation = struct {
             return false;
         }
         self.has_audio = false;
+        self.n_turn_samples = 0;
 
         self.lock();
         defer self.unlock();
@@ -590,8 +640,12 @@ const Conversation = struct {
         }));
     }
 
-    /// Ports `on_commit` (server-realtime.cpp:426 @b1b770d90).
+    /// Ports `on_commit` (server-realtime.cpp:476 @171527522).
     fn onCommit(self: *Conversation, ea: std.mem.Allocator) !void {
+        if (self.duplex) {
+            return self.sendInvalid(ea, "input_audio_buffer.commit: the model answers while it listens, there is no turn to commit");
+        }
+        const n_audio = self.n_turn_samples;
         if (!try self.commit(ea) or !std.mem.eql(u8, self.type, "transcription")) {
             return;
         }
@@ -602,11 +656,20 @@ const Conversation = struct {
             try self.setTranscribeItem(self.last_item_id);
             self.transcript.clearRetainingCapacity();
         }
+        // some models (VibeVoice-ASR) take an instruction after the audio, with its length
+        const tmpls = self.deps.meta.chat_params.tmpls;
+        var preset = try common_chat.templates.getAsrPrompt(ea, tmpls, self.language, 0.0, self.prompt);
+        if (preset.needs_audio_length) {
+            const rate: f64 = @floatFromInt(mtmd.mtmd.mtmd_get_audio_sample_rate(self.deps.mctx.?));
+            preset = try common_chat.templates.getAsrPrompt(ea, tmpls, self.language, @as(f64, @floatFromInt(n_audio)) / rate, self.prompt);
+        }
+        const after_audio: []const u8 = if (preset.media_first) try self.asrUserText(ea, &preset) else "";
+
         var response: mod.task.ControlResponse = .{};
         response.n_predict = self.max_output_tokens;
         response.out_mode = mtmd.helper_gen.OutMode.text;
         response.sampling = try self.responseSampling(ea, null);
-        const prompt = try std.mem.concat(ea, u8, &.{ self.user_footer, self.assistant_header });
+        const prompt = try std.mem.concat(ea, u8, &.{ after_audio, self.user_footer, self.assistant_header });
         if (!try self.control(.response_create, prompt, &.{}, &response)) {
             return;
         }
@@ -624,8 +687,11 @@ const Conversation = struct {
         return randomId(ea, "item_");
     }
 
-    /// Ports `on_item_create` (server-realtime.cpp:448 @b1b770d90).
+    /// Ports `on_item_create` (server-realtime.cpp:511 @171527522).
     fn onItemCreate(self: *Conversation, ea: std.mem.Allocator, ev: *const json.Value) !void {
+        if (self.duplex) {
+            return self.sendInvalid(ea, "conversation.item.create: the model only takes audio");
+        }
         if (std.mem.eql(u8, self.type, "transcription")) {
             return self.sendInvalid(ea, "conversation.item.create: not supported in a transcription session");
         }
@@ -681,7 +747,7 @@ const Conversation = struct {
         return true;
     }
 
-    /// Ports `on_tool_output` (server-realtime.cpp:484 @b1b770d90): the
+    /// Ports `on_tool_output` (server-realtime.cpp:551 @171527522): the
     /// result of a tool call of the last response, the next response
     /// answers it.
     fn onToolOutput(self: *Conversation, ea: std.mem.Allocator, item: *const json.Value) !void {
@@ -711,8 +777,11 @@ const Conversation = struct {
         try self.sendItemEvents(ea, &prev, &out);
     }
 
-    /// Ports `on_response_create` (server-realtime.cpp:505 @b1b770d90).
+    /// Ports `on_response_create` (server-realtime.cpp:572 @171527522).
     fn onResponseCreate(self: *Conversation, ea: std.mem.Allocator, ev: *const json.Value) !void {
+        if (self.duplex) {
+            return self.sendInvalid(ea, "response.create: the model answers while it listens, its response opens with the first audio");
+        }
         if (std.mem.eql(u8, self.type, "transcription")) {
             return self.sendInvalid(ea, "response.create: not supported in a transcription session");
         }
@@ -771,36 +840,7 @@ const Conversation = struct {
         }
         response.sampling = try self.responseSampling(ea, if (session) |*ss| ss else null);
 
-        {
-            self.lock();
-            defer self.unlock();
-            _ = self.resp_arena.reset(.retain_capacity);
-            const rsa = self.ra();
-            self.response_id = try randomId(rsa, "resp_");
-            self.response_item_id = try randomId(rsa, "item_");
-            self.response_text = .empty;
-            self.parts = json.Value.emptyArray();
-            self.idx_text = -1;
-            self.idx_audio = -1;
-            self.output = json.Value.emptyArray();
-            self.idx_message = -1;
-            self.call_items = .empty;
-            if (self.parse) |*p| p.deinit(std.heap.c_allocator);
-            self.parse = null;
-            if (session) |*ss| {
-                self.parse = try mod.task.TaskResultState.init(std.heap.c_allocator, ss);
-            }
-            try self.sendEvent(ea, try object(ea, .{
-                .{ "type", "response.created" },
-                .{ "response", try object(ea, .{
-                    .{ "id", self.response_id },
-                    .{ "object", "realtime.response" },
-                    .{ "status", "in_progress" },
-                    .{ "output_modalities", try outputModalitiesJson(ea, mode) },
-                    .{ "output", json.Value.emptyArray() },
-                }) },
-            }));
-        }
+        try self.openResponse(ea, mode, if (session) |*ss| ss else null);
         if (!try self.control(.response_create, prompt, &.{}, &response)) {
             return;
         }
@@ -811,7 +851,40 @@ const Conversation = struct {
         self.n_turns += 1;
     }
 
-    /// Ports `on_session_update` (server-realtime.cpp:603 @b1b770d90).
+    /// Ports `open_response` (server-realtime.cpp:658 @171527522): the
+    /// results that follow belong to a new response.
+    fn openResponse(self: *Conversation, ea: std.mem.Allocator, mode: mtmd.helper_gen.OutMode, chat: ?*common_chat.session.Session) !void {
+        self.lock();
+        defer self.unlock();
+        _ = self.resp_arena.reset(.retain_capacity);
+        const rsa = self.ra();
+        self.response_id = try randomId(rsa, "resp_");
+        self.response_item_id = try randomId(rsa, "item_");
+        self.response_text = .empty;
+        self.parts = json.Value.emptyArray();
+        self.idx_text = -1;
+        self.idx_audio = -1;
+        self.output = json.Value.emptyArray();
+        self.idx_message = -1;
+        self.call_items = .empty;
+        if (self.parse) |*p| p.deinit(std.heap.c_allocator);
+        self.parse = null;
+        if (chat) |ss| {
+            self.parse = try mod.task.TaskResultState.init(std.heap.c_allocator, ss);
+        }
+        try self.sendEvent(ea, try object(ea, .{
+            .{ "type", "response.created" },
+            .{ "response", try object(ea, .{
+                .{ "id", self.response_id },
+                .{ "object", "realtime.response" },
+                .{ "status", "in_progress" },
+                .{ "output_modalities", try outputModalitiesJson(ea, mode) },
+                .{ "output", json.Value.emptyArray() },
+            }) },
+        }));
+    }
+
+    /// Ports `on_session_update` (server-realtime.cpp:677 @171527522).
     fn onSessionUpdate(self: *Conversation, ea: std.mem.Allocator, ev: *const json.Value) !void {
         const session = try valueOr(ev, "session");
         if (!session.isObject()) {
@@ -823,6 +896,9 @@ const Conversation = struct {
                 const t = st.string;
                 if (!std.mem.eql(u8, t, "realtime") and !std.mem.eql(u8, t, "transcription")) {
                     return self.sendInvalid(ea, try std.mem.concat(ea, u8, &.{ "session.update: unknown session type ", t }));
+                }
+                if (self.duplex) {
+                    return self.sendInvalid(ea, "session.update: the model only holds \"realtime\" sessions");
                 }
                 if (self.started) {
                     return self.sendInvalid(ea, "session.update: the session type cannot change after the first audio or message");
@@ -876,6 +952,7 @@ const Conversation = struct {
         }
         if (in.contains("transcription") and (try in.at("transcription")).isObject()) {
             self.language = try self.a().dupe(u8, mod.common.jsonValue(try in.at("transcription"), "language", []const u8, self.language));
+            self.prompt = try self.a().dupe(u8, mod.common.jsonValue(try in.at("transcription"), "prompt", []const u8, self.prompt));
         }
         const out = try valueOr(&audio, "output");
         if (out.contains("voice") or out.contains("language")) {
@@ -901,7 +978,7 @@ const Conversation = struct {
             self.out_voice = try self.a().dupe(u8, voice);
             self.out_language = try self.a().dupe(u8, lang);
         }
-        if (!self.started and !try self.configure(ea)) {
+        if (!self.duplex and !self.started and !try self.configure(ea)) {
             return self.sendError(ea, "the chat template does not fit the realtime turn format", "server_error");
         }
         try self.sendEvent(ea, try object(ea, .{
@@ -910,7 +987,7 @@ const Conversation = struct {
         }));
     }
 
-    /// Ports `parse_tools` (server-realtime.cpp:77 @b1b770d90): realtime
+    /// Ports `parse_tools` (server-realtime.cpp:79 @171527522): realtime
     /// tools have the format of the Responses API. A schema that would
     /// fail later, when the chat template builds the tool call grammar, is
     /// rejected here.
@@ -940,14 +1017,14 @@ const Conversation = struct {
         return null;
     }
 
-    /// Ports `configure` (server-realtime.cpp:702 @b1b770d90): turn text of
+    /// Ports `configure` (server-realtime.cpp:781 @171527522): turn text of
     /// the session type, before anything went into the slot; a model that
     /// speaks takes the speech system prompt of its chat template before
     /// the instructions.
     fn configure(self: *Conversation, ea: std.mem.Allocator) !bool {
         var instructions = self.instructions;
         if (std.mem.eql(u8, self.type, "transcription")) {
-            const preset = try common_chat.templates.getAsrPrompt(ea, self.deps.meta.chat_params.tmpls, self.language);
+            const preset = try common_chat.templates.getAsrPrompt(ea, self.deps.meta.chat_params.tmpls, self.language, 0.0, "");
             instructions = preset.system;
         } else if (self.deps.cap.audio_gen) {
             const speech = try common_chat.templates.getSpeechSystemPrompt(ea, self.deps.meta.chat_params.tmpls, self.out_language, self.out_voice);
@@ -958,7 +1035,7 @@ const Conversation = struct {
         return self.deriveTurnText(instructions);
     }
 
-    /// Ports `handle` (server-realtime.cpp:718 @b1b770d90).
+    /// Ports `handle` (server-realtime.cpp:797 @171527522).
     fn handle(self: *Conversation, ea: std.mem.Allocator, msg: []const u8) !void {
         var ev = json.parse(ea, msg) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -980,6 +1057,15 @@ const Conversation = struct {
             try self.onResponseCreate(ea, &ev);
         } else if (std.mem.eql(u8, t, "response.cancel")) {
             _ = try self.control(.response_cancel, "", &.{}, null);
+            if (self.duplex) {
+                // the next audio opens another response, once the results of this one are out
+                self.lock();
+                defer self.unlock();
+                const deadline = stdlib.clock.steadyNs() + 10 * std.time.ns_per_s;
+                while (!(!self.duplex_open or self.closed.load(.seq_cst))) {
+                    if (!self.duplex_done.waitUntil(&self.mutex, deadline)) break;
+                }
+            }
         } else {
             try self.sendInvalid(ea, try std.mem.concat(ea, u8, &.{ "unknown event type: ", t }));
         }
@@ -989,7 +1075,7 @@ const Conversation = struct {
     // results of the slot
     //
 
-    /// Ports `open_message` (server-realtime.cpp:756 @b1b770d90): the message
+    /// Ports `open_message` (server-realtime.cpp:840 @171527522): the message
     /// item of the response is added with its first delta.
     fn openMessage(self: *Conversation, ea: std.mem.Allocator) !void {
         if (self.idx_message >= 0) {
@@ -1013,7 +1099,7 @@ const Conversation = struct {
         }));
     }
 
-    /// Ports `open_part` (server-realtime.cpp:768 @b1b770d90): a part of the
+    /// Ports `open_part` (server-realtime.cpp:852 @171527522): a part of the
     /// message is opened on its first delta, in order of appearance.
     fn openPart(self: *Conversation, ea: std.mem.Allocator, part_type: []const u8) !i32 {
         try self.openMessage(ea);
@@ -1035,7 +1121,7 @@ const Conversation = struct {
         return @intCast(n - 1);
     }
 
-    /// Ports `on_text` (server-realtime.cpp:777 @b1b770d90).
+    /// Ports `on_text` (server-realtime.cpp:861 @171527522).
     fn onText(self: *Conversation, ea: std.mem.Allocator, text: []const u8) !void {
         if (self.idx_text < 0) {
             self.idx_text = try self.openPart(ea, "output_text");
@@ -1051,7 +1137,7 @@ const Conversation = struct {
         }));
     }
 
-    /// Ports `on_tool_call` (server-realtime.cpp:787 @b1b770d90): a tool call
+    /// Ports `on_tool_call` (server-realtime.cpp:871 @171527522): a tool call
     /// is an output item of its own: its name comes first, then its
     /// arguments.
     fn onToolCall(self: *Conversation, ea: std.mem.Allocator, diff: *const common_chat.MsgDiff) !void {
@@ -1100,7 +1186,7 @@ const Conversation = struct {
         }));
     }
 
-    /// Ports `on_result` (server-realtime.cpp:807 @b1b770d90).
+    /// Ports `on_result` (server-realtime.cpp:891 @171527522).
     fn onResult(self: *Conversation, ea: std.mem.Allocator, res: *const mod.result.Realtime) !void {
         self.lock();
         defer self.unlock();
@@ -1221,6 +1307,8 @@ const Conversation = struct {
         }));
         if (self.parse) |*p| p.deinit(std.heap.c_allocator);
         self.parse = null;
+        self.duplex_open = false;
+        self.duplex_done.broadcast();
     }
 
     //
@@ -1252,7 +1340,7 @@ const Conversation = struct {
         }
     }
 
-    /// Ports `run` (server-realtime.cpp:892 @b1b770d90).
+    /// Ports `run` (server-realtime.cpp:978 @171527522).
     fn run(self: *Conversation) !void {
         var ev_arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
         defer ev_arena.deinit();
@@ -1263,7 +1351,7 @@ const Conversation = struct {
         if (self.deps.cap.audio_gen) {
             self.output_rate = mtmd.mtmd.mtmd_gen_audio_get_info(self.deps.mctx.?).sample_rate;
         }
-        if (!try self.configure(ea)) {
+        if (!self.duplex and !try self.configure(ea)) {
             try self.sendError(ea, "the chat template does not fit the realtime turn format", "server_error");
             self.conn.close();
             return;
@@ -1340,7 +1428,7 @@ fn valueOr(v: *const json.Value, key: []const u8) !json.Value {
     return json.Value.emptyObject();
 }
 
-/// Ports `encode_pcm16` (server-realtime.cpp:751 @b1b770d90).
+/// Ports `encode_pcm16` (server-realtime.cpp:835 @171527522).
 ///
 /// Return: owned by `a`.
 fn encodePcm16(a: std.mem.Allocator, samples: []const f32) common_chat.exception.Error![]u8 {
@@ -1359,10 +1447,12 @@ pub fn pcm16ToF32(a: std.mem.Allocator, pcm: []const u8) common_chat.exception.E
     return samples;
 }
 
-/// Ports `server_realtime_conversation` (server-realtime.cpp:967 @b1b770d90):
+/// Ports `server_realtime_conversation` (server-realtime.cpp:1053 @171527522):
 /// a realtime conversation over websocket, for models that answer after the
 /// audio (e.g. LFM3-Audio): the audio is prefilled as it arrives, responses
-/// follow output_modalities or the model's own switching.
+/// follow output_modalities or the model's own switching. Full duplex models
+/// (e.g. Hibiki) answer while they listen: the first audio opens a response
+/// that runs until it is cancelled.
 pub fn conversation(deps: Deps, conn: *mod.http.WsConn) void {
     var session: Conversation = .{
         .deps = deps,
@@ -1371,6 +1461,7 @@ pub fn conversation(deps: Deps, conn: *mod.http.WsConn) void {
         .resp_arena = std.heap.ArenaAllocator.init(std.heap.c_allocator),
         .out_language = deps.params.tts_lang,
         .out_voice = deps.params.tts_voice,
+        .duplex = deps.cap.audio_duplex,
     };
     defer {
         if (session.resampler) |r| mtmd.helper.mtmd_helper_resampler_free(r);
@@ -1392,7 +1483,7 @@ pub fn conversation(deps: Deps, conn: *mod.http.WsConn) void {
 // -----------------------------------------------------------------------------
 // server_realtime_slot
 
-/// Ports `server_realtime_op` (server-realtime.h:38 @b1b770d90): one control
+/// Ports `server_realtime_op` (server-realtime.h:39 @171527522): one control
 /// of a realtime conversation. Its strings are `arena`'s, the control task's
 /// own.
 const Op = struct {
@@ -1411,7 +1502,7 @@ const Op = struct {
     }
 };
 
-/// Ports `server_realtime_slot` (server-realtime.h:47 @b1b770d90): the
+/// Ports `server_realtime_slot` (server-realtime.h:48 @171527522): the
 /// conversation of a slot that holds a realtime session
 /// (SERVER_TASK_TYPE_REALTIME), it runs on the server thread. The controls
 /// run in order; the sequence is decoded by its own calls, not in the shared
@@ -1426,7 +1517,8 @@ pub const RealtimeSlot = struct {
     mctx: ?*mtmd.mtmd.Context,
     seq_id: llama.impl.llama_c.llama_seq_id,
     n_ctx: i32,
-    seed: u32,
+    sampling: tools_common.params.Sampling, // `sampling_arena`'s
+    sampling_arena: std.heap.ArenaAllocator,
     queue_results: *mod.context.ResultQueue,
     id_task: c_int,
     index: usize,
@@ -1439,13 +1531,20 @@ pub const RealtimeSlot = struct {
     n_decoded: i32 = 0,
     sampled: llama.impl.llama_c.llama_token = mod.common.token_null, // next text token of the response, sampled right after the slot's own decode
 
-    stream: ?*mtmd.mtmd.AudioStream = null, // the audio of the open turn
+    stream: ?*mtmd.mtmd.AudioStream = null, // the audio of the open turn, or of the whole response of a full duplex model
     gen: ?*mtmd.helper_gen.GenAudio = null, // set if the model generates audio
     h_state: std.ArrayList(f32) = .empty, // hidden state that the gen-audio pipeline steps from
     smpl: ?*tools_common.sampling.Sampler = null,
     preserved: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // special tokens of the response that go out as text (tool calls)
 
-    /// Ports the constructor of `server_realtime_slot` (server-realtime.cpp:976 @b1b770d90).
+    // full duplex: one frame per update(), h_state holds the embedding of the generated audio for the next row
+    duplex: bool = false,
+    duplex_pending: bool = false, // the stream may have a row ready
+    // past the attention window: the first rows of the stream stay, 1/duplex_discard_div of the window goes at once
+    const duplex_n_keep: i32 = 3;
+    const duplex_discard_div: i32 = 6;
+
+    /// Ports the constructor of `server_realtime_slot` (server-realtime.cpp:1062 @171527522).
     pub fn create(ctx: ?*llama.impl.llama_c.llama_context, mctx: ?*mtmd.mtmd.Context, seq_id: llama.impl.llama_c.llama_seq_id, n_ctx: i32, params: *const tools_common.params.Sampling, queue_results: *mod.context.ResultQueue, id_task: c_int, index: usize) !*RealtimeSlot {
         const self = try std.heap.c_allocator.create(RealtimeSlot);
         const model = llama.api.context.llama_get_model(ctx);
@@ -1456,14 +1555,21 @@ pub const RealtimeSlot = struct {
             .mctx = mctx,
             .seq_id = seq_id,
             .n_ctx = n_ctx,
-            .seed = params.seed,
+            .sampling = undefined,
+            .sampling_arena = .init(std.heap.c_allocator),
             .queue_results = queue_results,
             .id_task = id_task,
             .index = index,
         };
+        errdefer {
+            self.sampling_arena.deinit();
+            std.heap.c_allocator.destroy(self);
+        }
+        self.sampling = try mod.task.deepClone(self.sampling_arena.allocator(), params.*);
         if (mtmd.mtmd.mtmd_gen_audio_get_info(mctx.?).type != mtmd.mtmd.GenAudioType.none) {
             self.gen = mtmd.helper_gen.mtmd_helper_gen_audio_init(ctx, mctx.?);
         }
+        self.duplex = mtmd.helper.mtmd_helper_get_capabilities(model, mctx).audio_duplex;
         return self;
     }
 
@@ -1476,10 +1582,11 @@ pub const RealtimeSlot = struct {
         if (self.smpl) |s| s.destroy();
         self.preserved.deinit(std.heap.c_allocator);
         std.heap.c_allocator.free(self.err_msg);
+        self.sampling_arena.deinit();
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `push` (server-realtime.cpp:985 @b1b770d90): takes the control
+    /// Ports `push` (server-realtime.cpp:1072 @171527522): takes the control
     /// task's parameters, its arena with them.
     pub fn push(self: *RealtimeSlot, task: *mod.task.Task) !void {
         try self.ops.append(std.heap.c_allocator, .{
@@ -1492,19 +1599,28 @@ pub const RealtimeSlot = struct {
         task.arena = null;
     }
 
-    /// Ports `cancel` (server-realtime.cpp:989 @b1b770d90): stops the
+    /// Ports `cancel` (server-realtime.cpp:1076 @171527522): stops the
     /// response being generated.
-    pub fn cancel(self: *RealtimeSlot) void {
+    pub fn cancel(self: *RealtimeSlot) !void {
+        if (self.duplex) {
+            // in order with the audio: the response of a full duplex model may still be opening
+            try self.ops.append(std.heap.c_allocator, .{ .action = .response_cancel, .text = "", .audio = &.{}, .response = .{}, .arena = null });
+            return;
+        }
         self.cancelled = self.responding;
     }
 
-    /// Ports `is_idle` (server-realtime.cpp:993 @b1b770d90): nothing to run
+    /// Ports `is_idle` (server-realtime.cpp:1085 @171527522): nothing to run
     /// until the next control.
     pub fn isIdle(self: *const RealtimeSlot) bool {
+        if (self.duplex) {
+            // a full duplex response waits for the next audio
+            return self.ops.items.len == 0 and !(self.responding and self.duplex_pending);
+        }
         return self.ops.items.len == 0 and !self.responding;
     }
 
-    /// Ports `fail` (server-realtime.cpp:997 @b1b770d90).
+    /// Ports `fail` (server-realtime.cpp:1093 @171527522).
     fn fail(self: *RealtimeSlot, msg: []const u8, ty: mod.common.ErrorType) !bool {
         std.heap.c_allocator.free(self.err_msg);
         self.err_msg = "";
@@ -1513,7 +1629,7 @@ pub const RealtimeSlot = struct {
         return false;
     }
 
-    /// Ports `send_result` (server-realtime.cpp:1003 @b1b770d90): the text
+    /// Ports `send_result` (server-realtime.cpp:1099 @171527522): the text
     /// goes with its tokens.
     fn sendResult(self: *RealtimeSlot, content: *const common_chat.input.Input, audio: []const f32, response_done: bool) !void {
         const res = try mod.result.Result.create(std.heap.c_allocator, .realtime);
@@ -1529,36 +1645,32 @@ pub const RealtimeSlot = struct {
         try self.queue_results.send(res);
     }
 
-    /// Ports `decode` (server-realtime.cpp:1016 @b1b770d90): appends tokens or
+    /// Ports `decode` (server-realtime.cpp:1112 @171527522): appends tokens or
     /// embedding rows to the conversation, logits of the last one if asked.
     fn decode(self: *RealtimeSlot, tokens: ?[*]const llama.impl.llama_c.llama_token, rows: ?[*]const f32, n: i32, logits_last: bool) !bool {
         const n_embd: usize = @intCast(llama.api.model.llama_model_n_embd_inp(self.model));
         const n_batch: i32 = @intCast(llama.api.context.llama_n_batch(self.ctx));
-        if (self.n_past + n >= self.n_ctx) {
+        // a full duplex model attends to a sliding window, its stream has no end
+        if (!self.duplex and self.n_past + n >= self.n_ctx) {
             return self.fail("the conversation does not fit in the context", .exceed_context_size);
         }
-        var c_i0: i32 = 0;
-        while (c_i0 < n) : (c_i0 += n_batch) {
-            const n_cur = @min(n_batch, n - c_i0);
-            var b = llama.api.batch.llama_batch_init(n_cur, if (rows != null) @intCast(n_embd) else 0, 1);
-            var i: i32 = 0;
-            while (i < n_cur) : (i += 1) {
-                const ui: usize = @intCast(i);
-                const src: usize = @intCast(c_i0 + i);
-                if (rows) |r| {
-                    @memcpy(b.embd[ui * n_embd ..][0..n_embd], r[src * n_embd ..][0..n_embd]);
-                } else {
-                    b.token[ui] = tokens.?[src];
-                }
-                b.pos[ui] = self.n_past + c_i0 + i;
-                b.n_seq_id[ui] = 1;
-                b.seq_id[ui][0] = self.seq_id;
-                b.logits[ui] = @intFromBool(logits_last and c_i0 + i == n - 1);
+        var batch = tools_common.common.Batch.init(std.heap.c_allocator, self.ctx);
+        defer batch.deinit();
+        var i: i32 = 0;
+        while (i < n) : (i += 1) {
+            const pos: llama.impl.llama_c.llama_pos = self.n_past + i;
+            const output = logits_last and i == n - 1;
+            if (rows) |r| {
+                const e: llama.impl.llama_c.llama_embd = .{ .data = r + @as(usize, @intCast(i)) * n_embd, .n_rows = 1, .n_embd = n_embd };
+                _ = batch.addEmbd(e, @ptrCast(&pos), self.seq_id, output);
+            } else {
+                _ = batch.add(tokens.?[@intCast(i)], pos, self.seq_id, output);
             }
-            b.n_tokens = n_cur;
-            const ret = llama.api.context.llama_decode(self.ctx, b);
-            llama.api.batch.llama_batch_free(b);
-            if (ret != 0) {
+        }
+        i = 0;
+        while (i < n) : (i += n_batch) {
+            const n_cur = @min(n_batch, n - i);
+            if (llama.api.context.llama_process(self.ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.getSubBatch(i, n_cur)) != 0) {
                 return self.fail("failed to decode the conversation", .server);
             }
         }
@@ -1566,7 +1678,7 @@ pub const RealtimeSlot = struct {
         return true;
     }
 
-    /// Ports `audio_rows` (server-realtime.cpp:1048 @b1b770d90): decodes the
+    /// Ports `audio_rows` (server-realtime.cpp:1141 @171527522): decodes the
     /// rows the audio stream has ready.
     fn audioRows(self: *RealtimeSlot) !bool {
         while (true) {
@@ -1583,7 +1695,7 @@ pub const RealtimeSlot = struct {
         }
     }
 
-    /// Ports `sample_next` (server-realtime.cpp:1065 @b1b770d90): samples the
+    /// Ports `sample_next` (server-realtime.cpp:1158 @171527522): samples the
     /// next text token of a response from the logits of the slot's own last
     /// decode; several slots respond in turns on the same context, so this
     /// runs before any other slot decodes.
@@ -1596,7 +1708,7 @@ pub const RealtimeSlot = struct {
         self.smpl.?.accept(self.sampled, true);
     }
 
-    /// Ports `response_start` (server-realtime.cpp:1074 @b1b770d90).
+    /// Ports `response_start` (server-realtime.cpp:1167 @171527522).
     fn responseStart(self: *RealtimeSlot, op: *Op) !bool {
         const sparams = &op.response.sampling;
         self.n_predict = op.response.n_predict;
@@ -1611,7 +1723,7 @@ pub const RealtimeSlot = struct {
             inp.prompt_str = try ar.dupeSentinel(u8, op.text, 0);
             inp.data.seq_id = self.seq_id;
             inp.data.n_past = self.n_past;
-            inp.data.seed = self.seed;
+            inp.data.seed = self.sampling.seed;
             inp.data.stream = true;
             inp.data.out_type = mtmd.helper_gen.OutType.pcm;
             inp.data.out_mode = op.response.out_mode;
@@ -1665,7 +1777,7 @@ pub const RealtimeSlot = struct {
         return true;
     }
 
-    /// Ports `piece` (server-realtime.cpp:1132 @b1b770d90): control tokens
+    /// Ports `piece` (server-realtime.cpp:1225 @171527522): control tokens
     /// stay out of the text, except the preserved ones the client parses
     /// (tool calls).
     ///
@@ -1678,7 +1790,7 @@ pub const RealtimeSlot = struct {
         return "";
     }
 
-    /// Ports `response_step` (server-realtime.cpp:1138 @b1b770d90): one text
+    /// Ports `response_step` (server-realtime.cpp:1231 @171527522): one text
     /// token or audio frame of the response being generated.
     fn responseStep(self: *RealtimeSlot) !bool {
         var tmp = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -1744,21 +1856,175 @@ pub const RealtimeSlot = struct {
                 // the pipeline decoded the response, the sequence ends where it stopped
                 self.n_past = llama.api.context.llama_memory_seq_pos_max(llama.api.context.llama_get_memory(self.ctx), self.seq_id) + 1;
             }
-            const none = common_chat.input.Input.init(ta);
-            try self.sendResult(&none, &.{}, true);
-            self.responding = false;
-            self.cancelled = false;
+            try self.responseEnd();
         }
         return true;
     }
 
-    /// Ports `update` (server-realtime.cpp:1199 @b1b770d90): runs the queued
+    /// Ports `response_end` (server-realtime.cpp:1290 @171527522).
+    fn responseEnd(self: *RealtimeSlot) !void {
+        var tmp = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+        defer tmp.deinit();
+        const none = common_chat.input.Input.init(tmp.allocator());
+        try self.sendResult(&none, &.{}, true);
+        self.responding = false;
+        self.cancelled = false;
+    }
+
+    //
+    // full duplex (e.g. Hibiki): one row per frame of input audio, the model speaks while it listens
+    // row = the stream row (input audio + previous text token) + the embedding of the audio generated at the previous frame
+    //
+
+    /// Ports `duplex_start` (server-realtime.cpp:1301 @171527522).
+    fn duplexStart(self: *RealtimeSlot) !bool {
+        // the cells past the window are reused, the window itself must fit
+        const n_swa = llama.api.model.llama_model_n_swa(self.model);
+        if (self.n_ctx < n_swa) {
+            const msg = try std.fmt.allocPrint(std.heap.c_allocator, "the context of a slot ({d}) must hold the attention window of the model ({d}), see -c and -np", .{ self.n_ctx, n_swa });
+            defer std.heap.c_allocator.free(msg);
+            return self.fail(msg, .server);
+        }
+        if (self.stream) |st| mtmd.mtmd.mtmd_audio_stream_free(st);
+        self.stream = mtmd.mtmd.mtmd_audio_stream_init(self.mctx.?, mtmd.mtmd.mtmd_audio_stream_params_default());
+        if (self.stream == null) {
+            return self.fail("failed to initialize the audio stream", .server);
+        }
+        var inp = mod.task.TtsInp.init();
+        defer inp.deinit();
+        inp.data.seq_id = self.seq_id;
+        inp.data.seed = self.sampling.seed;
+        inp.data.stream = true;
+        inp.data.out_type = mtmd.helper_gen.OutType.pcm;
+        if (mtmd.helper_gen.mtmd_helper_gen_audio_set_input(self.gen.?, inp.get()) != 0 or
+            mtmd.helper_gen.mtmd_helper_gen_audio_step_prompt(self.gen.?, @intCast(llama.api.context.llama_n_batch(self.ctx))) != 0)
+        {
+            return self.fail("failed to start the response", .server);
+        }
+        _ = llama.api.context.llama_memory_seq_rm(llama.api.context.llama_get_memory(self.ctx), self.seq_id, -1, -1);
+        self.n_past = 0;
+        self.n_decoded = 0;
+        self.sampled = mod.common.token_null;
+        self.h_state.clearRetainingCapacity();
+        try self.h_state.appendNTimes(std.heap.c_allocator, 0.0, @intCast(llama.api.model.llama_model_n_embd_inp(self.model)));
+        if (self.smpl) |sm| sm.destroy();
+        self.smpl = null;
+        self.smpl = try tools_common.sampling.init(self.model, &self.sampling);
+        self.responding = true;
+        self.cancelled = false;
+        return true;
+    }
+
+    /// Ports `duplex_frame` (server-realtime.cpp:1331 @171527522).
+    fn duplexFrame(self: *RealtimeSlot) !bool {
+        const n = mtmd.mtmd.mtmd_audio_stream_step(self.stream.?, self.sampled);
+        if (n == -2) {
+            return self.fail("audio stream error", .server);
+        }
+        if (n <= 0) {
+            self.duplex_pending = false;
+            return true;
+        }
+        if (n != 1) {
+            _ = llama.impl.llama_c.ggml_abort("server-realtime.cpp", 1340, "GGML_ASSERT(%s) failed", "n == 1");
+        }
+
+        // the model was trained on streams no longer than its window, so it always saw their start (it acts as an attention sink)
+        // once the window is full: the first rows stay, the oldest rows after them go and the rest shifts back, like StreamingLLM
+        const mem = llama.api.context.llama_get_memory(self.ctx);
+        const n_swa = llama.api.model.llama_model_n_swa(self.model);
+        if (n_swa > 0 and self.n_past >= n_swa and llama.api.context.llama_memory_can_shift(mem)) {
+            const n_discard = @divTrunc(n_swa, duplex_discard_div);
+            _ = llama.api.context.llama_memory_seq_rm(mem, self.seq_id, duplex_n_keep, duplex_n_keep + n_discard);
+            llama.api.context.llama_memory_seq_add(mem, self.seq_id, duplex_n_keep + n_discard, -1, -n_discard);
+            self.n_past -= n_discard;
+        }
+
+        var tmp = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+        defer tmp.deinit();
+        const ta = tmp.allocator();
+
+        const row = mtmd.mtmd.mtmd_audio_stream_get_output_embd(self.stream.?).?;
+        const inp = try ta.dupe(f32, row[0..self.h_state.items.len]);
+        for (inp, self.h_state.items) |*x, h| {
+            x.* += h;
+        }
+        if (!try self.decode(null, inp.ptr, 1, true)) {
+            return false;
+        }
+        self.sampled = try self.smpl.?.sample(self.ctx, -1, false);
+        self.smpl.?.accept(self.sampled, true);
+
+        // copy the hidden state before any other slot decodes
+        const h = llama.api.context.llama_get_embeddings_ith(self.ctx, -1).?;
+        const h_cur = try ta.dupe(f32, h[0..@intCast(llama.api.model.llama_model_n_embd(self.model))]);
+        var fb: ?[*]const f32 = null;
+        if (mtmd.helper_gen.mtmd_helper_gen_audio_step_gen(self.gen.?, self.sampled, h_cur.ptr, &fb, null) != 0 or fb == null) {
+            return self.fail("response generation failed", .server);
+        }
+        @memcpy(self.h_state.items, fb.?[0..self.h_state.items.len]);
+        self.n_decoded += 1;
+
+        var content = common_chat.input.Input.init(ta);
+        try content.append(try self.piece(ta, self.sampled), self.sampled);
+        var audio: []const f32 = &.{};
+        var sample_rate: i32 = 0;
+        var data: ?[*]const u8 = null;
+        var data_len: usize = 0;
+        if (mtmd.helper_gen.mtmd_helper_gen_audio_get_output(self.gen.?, &sample_rate, &data, &data_len, null) == 0 and data_len > 0) {
+            const n_samples = data_len / @sizeOf(f32);
+            const samples = try ta.alloc(f32, n_samples);
+            @memcpy(std.mem.sliceAsBytes(samples), data.?[0 .. n_samples * @sizeOf(f32)]);
+            audio = samples;
+        }
+        if (!content.empty() or audio.len != 0) {
+            try self.sendResult(&content, audio, false);
+        }
+        return true;
+    }
+
+    /// Ports `duplex_update` (server-realtime.cpp:1389 @171527522).
+    fn duplexUpdate(self: *RealtimeSlot) !bool {
+        while (self.ops.items.len != 0) {
+            var op = self.ops.orderedRemove(0);
+            defer op.deinit();
+            switch (op.action) {
+                .audio_append => {
+                    // the first audio opens the response
+                    if (!self.responding and !try self.duplexStart()) {
+                        return false;
+                    }
+                    _ = mtmd.mtmd.mtmd_audio_stream_push(self.stream.?, op.audio.ptr, op.audio.len);
+                    self.duplex_pending = true;
+                },
+                .response_cancel => {
+                    // the audio after it opens another response
+                    if (self.responding) {
+                        if (self.stream) |st| mtmd.mtmd.mtmd_audio_stream_free(st);
+                        self.stream = null;
+                        mtmd.helper_gen.mtmd_helper_gen_audio_reset(self.gen);
+                        self.duplex_pending = false;
+                        self.cancelled = true;
+                        try self.responseEnd();
+                    }
+                },
+                else => {},
+            }
+        }
+        return !self.responding or !self.duplex_pending or try self.duplexFrame();
+    }
+
+    /// Ports `update` (server-realtime.cpp:1421 @171527522): runs the queued
     /// controls, or one step of the response. Only the gen-audio pipeline
     /// steps from the hidden state, so only it turns embeddings on.
     ///
     /// Return: false on error, see `err_msg` and `err_type`.
     pub fn update(self: *RealtimeSlot) !bool {
         llama.api.context.llama_set_embeddings(self.ctx, self.gen != null);
+
+        if (self.duplex) {
+            return self.duplexUpdate();
+        }
 
         if (self.responding) {
             return self.responseStep();

@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.0.0
-//! (`b1b770d90`), the `__ARM_FEATURE_MATMUL_INT8` arms of five gemms. Each
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.0
+//! (`171527522`), the `__ARM_FEATURE_MATMUL_INT8` arms of five gemms. Each
 //! declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Where these sit
@@ -74,8 +74,8 @@ inline fn deltas(p: *const [8]ggml.impl.ggml_c.ggml_half, j: usize) ggml.cpu.qua
 // -----------------------------------------------------------------------------
 // q4_0: hand-written aarch64
 
-/// Ports `ggml_gemm_q4_0_4x8_q8_0` (arch/arm/repack.cpp:2570 @b1b770d90),
-/// the `__ARM_FEATURE_MATMUL_INT8` arm at line 2327.
+/// Ports `ggml_gemm_q4_0_4x8_q8_0` (arch/arm/repack.cpp:2711 @171527522),
+/// the `__ARM_FEATURE_MATMUL_INT8` arm at line 2731.
 ///
 /// Like its 4x4 sibling in `q4_0_gemm.zig`, this is **hand-written
 /// aarch64** in the C, and is reproduced instruction for instruction with
@@ -601,9 +601,9 @@ inline fn storeTile(s: [*]f32, bs: usize, y: usize, x: usize, acc_f32: *const [t
 /// The two formats `gemmQ45K8x8` serves.
 const Q45 = enum { q4_K, q5_K };
 
-/// Ports `ggml_gemm_q4_K_8x8_q8_K` (arch/arm/repack.cpp:4015 @b1b770d90),
+/// Ports `ggml_gemm_q4_K_8x8_q8_K` (arch/arm/repack.cpp:4214 @171527522),
 /// the `__ARM_FEATURE_MATMUL_INT8` arm at line 4083, and
-/// `ggml_gemm_q5_K_8x8_q8_K` (arch/arm/repack.cpp:4535 @b1b770d90), the arm
+/// `ggml_gemm_q5_K_8x8_q8_K` (arch/arm/repack.cpp:4734 @171527522), the arm
 /// at line 4293.
 ///
 /// One body for both because the C's two arms differ only in how a column
@@ -759,7 +759,7 @@ pub fn gemmQ5_K_8x8(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *c
     gemmQ45K8x8(.q5_K, n, s, bs, vx, vy, nr, nc);
 }
 
-/// Ports `ggml_gemm_q6_K_8x8_q8_K` (arch/arm/repack.cpp:4984 @b1b770d90),
+/// Ports `ggml_gemm_q6_K_8x8_q8_K` (arch/arm/repack.cpp:5183 @171527522),
 /// the `__ARM_NEON && __ARM_FEATURE_MATMUL_INT8` arm at line 5193. The SVE
 /// arm before it is not ported: no Apple core has SVE.
 ///
@@ -893,8 +893,8 @@ pub fn gemmQ6_K_8x8(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *c
 // -----------------------------------------------------------------------------
 // q8_0
 
-/// Ports `ggml_gemm_q8_0_4x8_q8_0` (arch/arm/repack.cpp:5456 @b1b770d90),
-/// the `__ARM_FEATURE_MATMUL_INT8` arm at line 5091.
+/// Ports `ggml_gemm_q8_0_4x8_q8_0` (arch/arm/repack.cpp:5655 @171527522),
+/// the `__ARM_FEATURE_MATMUL_INT8` arm at line 5740.
 ///
 /// Activations go in as `smmla`'s first operand here, so each accumulator
 /// is a row-major 2x2 tile -- `[r0c0, r0c1, r1c0, r1c1]` -- and four

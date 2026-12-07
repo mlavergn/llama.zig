@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/set.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/set.cuh` at v1.0.0 (`b1b770d90`). It has no
+//! `llama.cpp/ggml/src/ggml-cuda/set.cuh` at v1.1.0 (`171527522`). It has no
 //! kernel of its own.
 
 const ggml = @import("../module.zig");
@@ -14,7 +14,7 @@ fn opParamSize(dst: *const ggml.impl.ggml_c.ggml_tensor, i: usize) usize {
     return @bitCast(@as(i64, ggml.impl.getOpParamsI32(dst, i)));
 }
 
-/// Ports `ggml_cuda_op_set` (set.cu:4 @b1b770d90).
+/// Ports `ggml_cuda_op_set` (set.cu:4 @171527522).
 pub fn opSet(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/kimi-k3.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/kimi-k3.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_kimi_k3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, `kimi_k3_situ`, `kimi_k3_conv1d`, and its `graph`
 //! with `res_push`, `res_mix`, `build_kda_layer`, `build_mla_layer` and
@@ -16,7 +16,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_kimi_k3`'s `load_arch_hparams` (models/kimi-k3.cpp:15 @b1b770d90).
+/// Ports `llama_model_kimi_k3`'s `load_arch_hparams` (models/kimi-k3.cpp:15 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -57,7 +57,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_kimi_k3`'s `load_arch_tensors` (models/kimi-k3.cpp:52 @b1b770d90).
+/// Ports `llama_model_kimi_k3`'s `load_arch_tensors` (models/kimi-k3.cpp:52 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -176,19 +176,19 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// `conv`, a lambda of `load_arch_tensors` (models/kimi-k3.cpp:52
-/// @b1b770d90): a conv1d weight, 4D or else 3D.
+/// @171527522): a conv1d weight, 4D or else 3D.
 fn loadConv(self: *llama.model.Model, tid: llama.arch_table.Tensor, il: i32, d_conv: i64, d_inner: i64, exc: *llama.impl.Exception) llama.impl.Thrown!?*llama.impl.llama_c.ggml_tensor {
     const t = try self.createTensor(.{ .tensor = tid, .suffix = "weight", .bid = il }, &.{ d_conv, 1, d_inner, 1 }, llama.loader.tensor_not_required, exc);
     return t orelse try self.createTensor(.{ .tensor = tid, .suffix = "weight", .bid = il }, &.{ d_conv, 1, d_inner }, 0, exc);
 }
 
-/// Ports `llama_model_kimi_k3`'s `build_arch_graph` (models/kimi-k3.cpp:168 @b1b770d90).
+/// Ports `llama_model_kimi_k3`'s `build_arch_graph` (models/kimi-k3.cpp:168 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     var g: Graph = .{ .model = model, .b = b };
     g.build();
 }
 
-/// Ports `kimi_k3_situ` (models/kimi-k3.cpp:174 @b1b770d90):
+/// Ports `kimi_k3_situ` (models/kimi-k3.cpp:174 @171527522):
 /// situ(gate, up) = beta*tanh(gate/beta)*sigmoid(gate) *
 /// linear_beta*tanh(up/linear_beta); a linear_beta <= 0 leaves the up
 /// branch as it is.
@@ -203,33 +203,6 @@ fn situ(ctx: *llama.impl.llama_c.ggml_context, gate: *llama.impl.llama_c.ggml_te
     return llama.impl.llama_c.ggml_mul(ctx, a, up);
 }
 
-/// Ports `llama_model_kimi_k3::graph`'s `build_kda_conv1d`
-/// (models/kimi-k3.cpp:355 @b1b770d90): the causal conv1d over one of Q, K
-/// or V; `qkv` picks which third of the conv state. The conv history of the
-/// ubatch's cells is stored through `build_conv_state_store`.
-fn buildKdaConv1d(b: *const llama.graph.Builder, inp_rs: *llama.graph.InpRs, conv_states_all: *llama.impl.llama_c.ggml_tensor, conv_state_all: *llama.impl.llama_c.ggml_tensor, qkv: i64, x: *llama.impl.llama_c.ggml_tensor, proj_w: ?*llama.impl.llama_c.ggml_tensor, conv_w: ?*llama.impl.llama_c.ggml_tensor, d_conv: i64, head_dim: i64, n_head_kda: i64, n_seq_tokens: i64, n_seqs: i64) *llama.impl.llama_c.ggml_tensor {
-    const ctx = b.ctx0;
-    const d_inner = head_dim * n_head_kda;
-    const conv_state_size = (d_conv - 1) * d_inner;
-    const n_embd_r_total = 3 * conv_state_size;
-
-    const es_state: usize = llama.impl.llama_c.ggml_element_size(conv_state_all);
-    const conv_state_x = llama.impl.llama_c.ggml_view_3d(ctx, conv_state_all, d_conv - 1, d_inner, n_seqs, @as(usize, @intCast(d_conv - 1)) * es_state, @as(usize, @intCast(n_embd_r_total)) * es_state, @as(usize, @intCast(qkv * conv_state_size)) * es_state);
-
-    const x_proj = llama.impl.llama_c.ggml_mul_mat(ctx, proj_w, x);
-    const x_3d = llama.impl.llama_c.ggml_reshape_3d(ctx, x_proj, d_inner, n_seq_tokens, n_seqs);
-    const conv_x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, conv_state_x, llama.impl.llama_c.ggml_transpose(ctx, x_3d), 0);
-
-    b.buildConvStateStore(inp_rs, conv_states_all, conv_x, d_conv - 1, llama.impl.llama_c.ggml_row_size(conv_states_all.type, qkv * conv_state_size));
-
-    const conv_weight = llama.impl.llama_c.ggml_reshape_2d(ctx, conv_w, d_conv, d_inner);
-    var Xcur = llama.impl.llama_c.ggml_ssm_conv(ctx, conv_x, conv_weight);
-    Xcur = llama.impl.llama_c.ggml_reshape_2d(ctx, Xcur, d_inner, b.n_tokens);
-    Xcur = llama.impl.llama_c.ggml_silu(ctx, Xcur);
-
-    return llama.impl.llama_c.ggml_reshape_4d(ctx, Xcur, head_dim, n_head_kda, n_seq_tokens, n_seqs);
-}
-
 /// `llama_model_kimi_k3`'s `graph`: the builder, and the stack of banked
 /// residual checkpoints the cross-layer residual attention reads.
 const Graph = struct {
@@ -239,7 +212,7 @@ const Graph = struct {
     resi_stack: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llama_model_kimi_k3::graph`'s `res_push` (models/kimi-k3.cpp:191
-    /// @b1b770d90): append the new checkpoint without refolding the chain.
+    /// @171527522): append the new checkpoint without refolding the chain.
     /// The layout is `[n_embd, n_ckpt, n_tokens]`: rms_norm reduces over
     /// ne0, dsv4_hc_pre over ne1.
     fn resPush(self: *Graph, cur: *llama.impl.llama_c.ggml_tensor, n_embd: i64, n_tokens: i64) void {
@@ -250,7 +223,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_kimi_k3::graph`'s `res_mix` (models/kimi-k3.cpp:197
-    /// @b1b770d90): a softmax over the banked checkpoints and the current
+    /// @171527522): a softmax over the banked checkpoints and the current
     /// stream, scored by `score_w`, and their weighted sum.
     fn resMix(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, score_w: ?*llama.impl.llama_c.ggml_tensor, n_tokens: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
@@ -288,7 +261,7 @@ const Graph = struct {
     }
 
     /// Ports the constructor of `llama_model_kimi_k3`'s `graph`
-    /// (models/kimi-k3.cpp:235 @b1b770d90).
+    /// (models/kimi-k3.cpp:235 @171527522).
     fn build(self: *Graph) void {
         const model = self.model;
         const b = self.b;
@@ -404,7 +377,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_kimi_k3::graph`'s `build_kda_layer`
-    /// (models/kimi-k3.cpp:383 @b1b770d90).
+    /// (models/kimi-k3.cpp:354 @171527522).
     fn buildKdaLayer(self: *const Graph, cur_: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, inp_rs: *llama.graph.InpRs, d_conv: i64, head_dim: i64, n_head_kda: i64, d_inner: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
@@ -415,11 +388,11 @@ const Graph = struct {
         const mctx_cur = inp_rs.mctx;
 
         const conv_states_all = mctx_cur.getRL(il);
-        const conv_state_all = b.buildRs(inp_rs, conv_states_all, @intCast(hp.nEmbdR()), @intCast(n_seqs), null);
+        const conv_state_all = b.buildRs(inp_rs, conv_states_all, @intCast(conv_states_all.ne[0]), @intCast(n_seqs), null);
 
-        var Qcur = buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 0, cur, layer.wq, layer.ssm_q_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs);
-        var Kcur = buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 1, cur, layer.wk, layer.ssm_k_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs);
-        const Vcur = buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 2, cur, layer.wv, layer.ssm_v_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs);
+        var Qcur = llama.models.delta_net.buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 0, llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq, cur), layer.ssm_q_conv.?, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs, il);
+        var Kcur = llama.models.delta_net.buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 1, llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk, cur), layer.ssm_k_conv.?, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs, il);
+        const Vcur = llama.models.delta_net.buildKdaConv1d(b, inp_rs, conv_states_all, conv_state_all, 2, llama.impl.llama_c.ggml_mul_mat(ctx, layer.wv, cur), layer.ssm_v_conv.?, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs, il);
         b.cb(Qcur, "kda_q_conv", il);
         b.cb(Kcur, "kda_k_conv", il);
         b.cb(Vcur, "kda_v_conv", il);
@@ -497,7 +470,7 @@ const Graph = struct {
     };
 
     /// Ports `llama_model_kimi_k3::graph`'s `build_mla_layer`
-    /// (models/kimi-k3.cpp:465 @b1b770d90): nope-only MLA, with K3's
+    /// (models/kimi-k3.cpp:439 @171527522): nope-only MLA, with K3's
     /// sigmoid output gate.
     fn buildMlaLayer(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, inp_attn_k: ?*llama.graph.InpAttnK, inp_attn_kv: ?*llama.graph.InpAttnKv, d: *const Mla, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -568,7 +541,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_kimi_k3::graph`'s `build_latent_moe`
-    /// (models/kimi-k3.cpp:550 @b1b770d90): down-project, run the routed
+    /// (models/kimi-k3.cpp:524 @171527522): down-project, run the routed
     /// experts in the latent space, norm, up-project; the shared experts
     /// stay at n_embd and read the input as it came.
     fn buildLatentMoe(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, n_embd_latent: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -623,6 +596,14 @@ const Graph = struct {
         return moe_out;
     }
 };
+
+/// Ports `llama_model_kimi_k3`'s `graph_nodes_per_tensor` (src/models/models.h:3296
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 64.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 64;
+}
 
 // -----------------------------------------------------------------------------
 // Unit Tests

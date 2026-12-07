@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/gigachat-v3.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/gigachat-v3.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -23,7 +23,7 @@ const Build = struct {
     fn parser(self: *Build, p: *common_chat.chat_peg.ChatBuilder) peg.Error!peg.ParserId {
         const b = &p.b;
         var ret = try b.eps();
-        if (self.has_tools and self.inputs.tool_choice != .none) {
+        if (self.has_tools and self.inputs.tool_choice.mode != .none) {
             // Build a choice of all available tools
             var tool_choice = try b.choiceEmpty();
             for (0..self.inputs.tools.size()) |i| {
@@ -44,7 +44,7 @@ const Build = struct {
             }
 
             // Define the tool call structure
-            const min_calls: c_int = if (self.inputs.tool_choice == .required) 1 else 0;
+            const min_calls: c_int = if (self.inputs.tool_choice.mode == .required) 1 else 0;
             const max_calls: c_int = 1; // parallel toolcalls are not supported
             const tool_call = try b.rule("tool-call", try b.plus(try b.literal(tool_call_start_prefix), tool_choice), false);
             const tool_calls = try b.triggerRule("tool-call-root", try b.repeat(tool_call, min_calls, max_calls));
@@ -60,7 +60,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_gigachat_v3` (parsers/gigachat-v3.cpp:3 @b1b770d90).
+/// Ports `common_chat_params_init_gigachat_v3` (parsers/gigachat-v3.cpp:3 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -83,14 +83,14 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
         .a = a,
         .inputs = inputs,
         .has_tools = has_tools,
-        .include_grammar = has_tools and inputs.tool_choice != .none,
+        .include_grammar = has_tools and inputs.tool_choice.mode != .none,
     };
 
     data.parser = common_chat.chat_peg.buildChatPegParser(a, &build, Build.parser) catch |e| return common_chat.util.fromPeg(e);
     const arena = &data.parser.?;
 
     if (build.include_grammar) {
-        data.grammar_lazy = has_tools and inputs.tool_choice == .auto;
+        data.grammar_lazy = has_tools and inputs.tool_choice.mode == .auto;
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
         try data.addWordTrigger(a, tool_call_start_prefix);
     }

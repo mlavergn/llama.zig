@@ -10,7 +10,7 @@
 //! - `llama.cpp/src/llama-context.cpp` -- the seven `llama_io_*` stream
 //!   classes, and `llama_context`'s `state_*` and `state_seq_*` methods
 //!
-//! All at v1.0.0 (`b1b770d90`).
+//! All at v1.1.0 (`171527522`).
 //!
 //! # Destructors
 //!
@@ -30,7 +30,7 @@ fn endOfBuffer(exc: *mod.impl.Exception) mod.impl.Thrown {
     return exc.throw(.runtime_error, "unexpectedly reached end of buffer", .{});
 }
 
-/// Ports `llama_memory_buffer` (llama-context.h:31 @b1b770d90): one buffer
+/// Ports `llama_memory_buffer` (llama-context.h:31 @171527522): one buffer
 /// type's copies of a sequence's state tensors.
 pub const MemoryBuffer = struct {
     n_tensors: c_int = 0,
@@ -49,7 +49,7 @@ pub const MemoryBuffer = struct {
     }
 };
 
-/// Ports `llama_memory_buffers` (llama-context.h:43 @b1b770d90), a
+/// Ports `llama_memory_buffers` (llama-context.h:43 @171527522), a
 /// `std`'s `map` from buffer type to its buffer: iterated in pointer order.
 pub const MemoryBuffers = struct {
     entries: std.ArrayList(Entry) = .empty,
@@ -79,7 +79,7 @@ pub const MemoryBuffers = struct {
     }
 };
 
-/// `mem_storage` (llama-context.h:490 @b1b770d90): each sequence's
+/// `mem_storage` (llama-context.h:490 @171527522): each sequence's
 /// on-device copy, a `std`'s `map` by sequence.
 pub const MemStorage = struct {
     entries: std.ArrayList(Entry) = .empty,
@@ -151,7 +151,7 @@ fn tensorCopyN(srcs: []const *mod.impl.llama_c.ggml_tensor, dsts: []const *mod.i
     mod.impl.llama_c.ggml_backend_tensor_copy_n(@ptrCast(srcs.ptr), @ptrCast(dsts.ptr), srcs.len);
 }
 
-/// Ports `llama_io_write_dummy` (llama-context.cpp:3269 @b1b770d90): counts
+/// Ports `llama_io_write_dummy` (llama-context.cpp:3265 @171527522): counts
 /// what would be written.
 const WriteDummy = struct {
     skip_tensors: bool,
@@ -175,7 +175,7 @@ const WriteDummy = struct {
     }
 };
 
-/// Ports `llama_io_write_host` (llama-context.cpp:3295 @b1b770d90): into a
+/// Ports `llama_io_write_host` (llama-context.cpp:3291 @171527522): into a
 /// host buffer, the tensors read back in one batch when the stream
 /// finishes.
 const WriteHost = struct {
@@ -188,7 +188,7 @@ const WriteHost = struct {
         return .{ .ptr = self, .vtable = &.{ .write = write, .writeTensor = writeTensor, .nBytes = nBytes } };
     }
 
-    /// The destructor of `llama_io_write_host` (llama-context.cpp:3300 @b1b770d90).
+    /// The destructor of `llama_io_write_host` (llama-context.cpp:3296 @171527522).
     fn finish(self: *WriteHost) void {
         defer self.winfos.deinit(std.heap.c_allocator);
         if (self.winfos.items.len == 0) {
@@ -226,7 +226,7 @@ const WriteHost = struct {
     }
 };
 
-/// Ports `llama_io_read_host` (llama-context.cpp:3367 @b1b770d90): from a
+/// Ports `llama_io_read_host` (llama-context.cpp:3363 @171527522): from a
 /// host buffer, the tensors written in one batch when the stream finishes,
 /// unless a failed restore discarded them.
 const ReadHost = struct {
@@ -239,13 +239,13 @@ const ReadHost = struct {
         return .{ .ptr = self, .vtable = &.{ .read = read, .readTensor = readTensor, .nBytes = nBytes, .discard = discard } };
     }
 
-    /// Ports `llama_io_read_host`'s `discard` (llama-context.cpp:3418 @b1b770d90).
+    /// Ports `llama_io_read_host`'s `discard` (llama-context.cpp:3414 @171527522).
     fn discard(p: *anyopaque) void {
         const self: *ReadHost = @ptrCast(@alignCast(p));
         self.rinfos.clearRetainingCapacity();
     }
 
-    /// The destructor of `llama_io_read_host` (llama-context.cpp:3371 @b1b770d90).
+    /// The destructor of `llama_io_read_host` (llama-context.cpp:3367 @171527522).
     fn finish(self: *ReadHost) void {
         defer self.rinfos.deinit(std.heap.c_allocator);
         if (self.rinfos.items.len == 0) {
@@ -283,7 +283,7 @@ const ReadHost = struct {
     }
 };
 
-/// Ports `llama_io_write_file` (llama-context.cpp:3441 @b1b770d90).
+/// Ports `llama_io_write_file` (llama-context.cpp:3437 @171527522).
 const WriteFile = struct {
     file: *mod.mmap.File,
     size_written: usize = 0,
@@ -313,7 +313,7 @@ const WriteFile = struct {
     }
 };
 
-/// Ports `llama_io_read_file` (llama-context.cpp:3466 @b1b770d90).
+/// Ports `llama_io_read_file` (llama-context.cpp:3462 @171527522).
 const ReadFile = struct {
     file: *mod.mmap.File,
     size_read: usize = 0,
@@ -343,7 +343,7 @@ const ReadFile = struct {
     }
 };
 
-/// Ports `llama_io_write_device` (llama-context.cpp:3491 @b1b770d90): the
+/// Ports `llama_io_write_device` (llama-context.cpp:3487 @171527522): the
 /// metadata into a host buffer, the tensors copied into buffers kept on
 /// their own device for the sequence.
 const WriteDevice = struct {
@@ -357,7 +357,7 @@ const WriteDevice = struct {
         return .{ .ptr = self, .vtable = &.{ .write = write, .writeTensor = writeTensor, .nBytes = nBytes } };
     }
 
-    /// The destructor of `llama_io_write_device` (llama-context.cpp:3496 @b1b770d90): lay out one
+    /// The destructor of `llama_io_write_device` (llama-context.cpp:3492 @171527522): lay out one
     /// copy per tensor range, reuse the sequence's buffers where the
     /// layout is unchanged, then copy on the device.
     fn finish(self: *WriteDevice) void {
@@ -379,7 +379,7 @@ const WriteDevice = struct {
         }
         for (self.winfos.items) |w| {
             const buft = mod.impl.llama_c.ggml_backend_buffer_get_type(w.tensor.buffer);
-            mod.impl.assert(w.size % mod.impl.llama_c.ggml_type_size(w.tensor.type) == 0, "llama-context.cpp", 3522, "winfo.size % ggml_type_size(winfo.tensor->type) == 0");
+            mod.impl.assert(w.size % mod.impl.llama_c.ggml_type_size(w.tensor.type) == 0, "llama-context.cpp", 3518, "winfo.size % ggml_type_size(winfo.tensor->type) == 0");
             const n: i64 = @as(i64, @intCast(w.size / mod.impl.llama_c.ggml_type_size(w.tensor.type))) * mod.impl.llama_c.ggml_blck_size(w.tensor.type);
             const mb = mbufs_new.at(buft);
             mb.org.append(std.heap.c_allocator, mod.impl.llama_c.ggml_view_1d(mb.ctx, w.tensor, n, w.offset)) catch oom();
@@ -457,7 +457,7 @@ const WriteDevice = struct {
     }
 };
 
-/// Ports `llama_io_read_device` (llama-context.cpp:3624 @b1b770d90): the
+/// Ports `llama_io_read_device` (llama-context.cpp:3620 @171527522): the
 /// metadata from a host buffer, the tensors copied back from the
 /// sequence's device buffers.
 const ReadDevice = struct {
@@ -471,14 +471,14 @@ const ReadDevice = struct {
         return .{ .ptr = self, .vtable = &.{ .read = read, .readTensor = readTensor, .nBytes = nBytes, .discard = discard } };
     }
 
-    /// Ports `llama_io_read_device`'s `discard` (llama-context.cpp:3783 @b1b770d90).
+    /// Ports `llama_io_read_device`'s `discard` (llama-context.cpp:3779 @171527522).
     fn discard(p: *anyopaque) void {
         const self: *ReadDevice = @ptrCast(@alignCast(p));
         self.rinfos.clearRetainingCapacity();
         self.buf_size = 0;
     }
 
-    /// The destructor of `llama_io_read_device` (llama-context.cpp:3629 @b1b770d90).
+    /// The destructor of `llama_io_read_device` (llama-context.cpp:3625 @171527522).
     fn finish(self: *ReadDevice) void {
         defer self.rinfos.deinit(std.heap.c_allocator);
         var mbufs_new: MemoryBuffers = .{};
@@ -497,7 +497,7 @@ const ReadDevice = struct {
         }
         for (self.rinfos.items) |r| {
             const buft = mod.impl.llama_c.ggml_backend_buffer_get_type(r.tensor.buffer);
-            mod.impl.assert(r.size % mod.impl.llama_c.ggml_type_size(r.tensor.type) == 0, "llama-context.cpp", 3654, "rinfo.size % ggml_type_size(rinfo.tensor->type) == 0");
+            mod.impl.assert(r.size % mod.impl.llama_c.ggml_type_size(r.tensor.type) == 0, "llama-context.cpp", 3650, "rinfo.size % ggml_type_size(rinfo.tensor->type) == 0");
             const n: i64 = @as(i64, @intCast(r.size / mod.impl.llama_c.ggml_type_size(r.tensor.type))) * mod.impl.llama_c.ggml_blck_size(r.tensor.type);
             const mb = mbufs_new.at(buft);
             const view = mod.impl.llama_c.ggml_view_1d(mb.ctx, r.tensor, n, r.offset);
@@ -507,9 +507,9 @@ const ReadDevice = struct {
         for (mbufs_new.entries.items) |*e| {
             // `mbufs.at()` throws out of a destructor where there is no
             // entry, which terminates.
-            const mbuf_cur = self.mbufs.find(e.buft) orelse mod.impl.abort("llama-context.cpp", 3665, "map::at:  key not found");
+            const mbuf_cur = self.mbufs.find(e.buft) orelse mod.impl.abort("llama-context.cpp", 3661, "map::at:  key not found");
             if (mbuf_cur.buf == null or mbuf_cur.total_size != e.mbuf.total_size) {
-                mod.impl.llama_c.ggml_abort("llama-context.cpp", 3668, "%s: memory buffer mismatch\n", "~llama_io_read_device");
+                mod.impl.llama_c.ggml_abort("llama-context.cpp", 3664, "%s: memory buffer mismatch\n", "~llama_io_read_device");
             }
 
             if (mbuf_cur.n_tensors == e.mbuf.n_tensors) {
@@ -565,7 +565,7 @@ const ReadDevice = struct {
 
                 const n_copy = @min(src_size - src_off, dst_size - dst_off);
 
-                mod.impl.assert(n_copy % mod.impl.llama_c.ggml_type_size(src_t.type) == 0, "llama-context.cpp", 3727, "n_copy % ggml_type_size(src_t->type) == 0");
+                mod.impl.assert(n_copy % mod.impl.llama_c.ggml_type_size(src_t.type) == 0, "llama-context.cpp", 3723, "n_copy % ggml_type_size(src_t->type) == 0");
                 const n_el: i64 = @as(i64, @intCast(n_copy / mod.impl.llama_c.ggml_type_size(src_t.type))) * mod.impl.llama_c.ggml_blck_size(src_t.type);
 
                 const src_v = mod.impl.llama_c.ggml_view_1d(ctx_scratch, src_t, n_el, src_off);
@@ -589,17 +589,17 @@ const ReadDevice = struct {
                 }
             }
 
-            mod.impl.assert(src_pos == total and dst_pos == total, "llama-context.cpp", 3751, "src_pos == total && dst_pos == total");
+            mod.impl.assert(src_pos == total and dst_pos == total, "llama-context.cpp", 3747, "src_pos == total && dst_pos == total");
             // Tensors left unvisited hold no data.
-            for (mbuf_cur.cpy.items[src_j..]) |t| mod.impl.assert(mod.impl.llama_c.ggml_nbytes(t) == 0, "llama-context.cpp", 3754, "ggml_nbytes(mbuf_cur.cpy[i]) == 0");
-            for (e.mbuf.org.items[dst_i..]) |t| mod.impl.assert(mod.impl.llama_c.ggml_nbytes(t) == 0, "llama-context.cpp", 3757, "ggml_nbytes(mbuf.org[i]) == 0");
+            for (mbuf_cur.cpy.items[src_j..]) |t| mod.impl.assert(mod.impl.llama_c.ggml_nbytes(t) == 0, "llama-context.cpp", 3750, "ggml_nbytes(mbuf_cur.cpy[i]) == 0");
+            for (e.mbuf.org.items[dst_i..]) |t| mod.impl.assert(mod.impl.llama_c.ggml_nbytes(t) == 0, "llama-context.cpp", 3753, "ggml_nbytes(mbuf.org[i]) == 0");
 
             tensorCopyN(chunk_srcs.items, chunk_dsts.items);
 
             mod.impl.llama_c.ggml_free(ctx_scratch);
         }
 
-        mod.impl.assert(self.buf_size == 0, "llama-context.cpp", 3765, "buf_size == 0");
+        mod.impl.assert(self.buf_size == 0, "llama-context.cpp", 3761, "buf_size == 0");
     }
 
     fn read(p: *anyopaque, dst: []u8, exc: *mod.impl.Exception) mod.impl.Thrown!void {
@@ -620,10 +620,10 @@ const ReadDevice = struct {
     }
 };
 
-/// Ports `io_magic` (llama-context.cpp:3839 @b1b770d90).
+/// Ports `io_magic` (llama-context.cpp:3835 @171527522).
 const io_magic: u32 = 0xaf143cd8;
 
-/// Ports `llama_context`'s `state_get_size` (llama-context.cpp:3808 @b1b770d90).
+/// Ports `llama_context`'s `state_get_size` (llama-context.cpp:3804 @171527522).
 pub fn stateGetSize(ctx: *mod.context.Context) usize {
     var dummy: WriteDummy = .{ .skip_tensors = false };
     var exc: mod.impl.Exception = .{};
@@ -633,7 +633,7 @@ pub fn stateGetSize(ctx: *mod.context.Context) usize {
     };
 }
 
-/// Ports `llama_context`'s `state_get_data` (llama-context.cpp:3818 @b1b770d90).
+/// Ports `llama_context`'s `state_get_data` (llama-context.cpp:3814 @171527522).
 pub fn stateGetData(ctx: *mod.context.Context, dst: [*]u8, size: usize) usize {
     var host: WriteHost = .{ .ptr = dst, .buf_size = size };
     defer host.finish();
@@ -644,7 +644,7 @@ pub fn stateGetData(ctx: *mod.context.Context, dst: [*]u8, size: usize) usize {
     };
 }
 
-/// Ports `llama_context`'s `state_set_data` (llama-context.cpp:3828 @b1b770d90):
+/// Ports `llama_context`'s `state_set_data` (llama-context.cpp:3824 @171527522):
 /// a failed restore discards the tensor data read but not yet applied.
 pub fn stateSetData(ctx: *mod.context.Context, src: [*]const u8, size: usize) usize {
     var host: ReadHost = .{ .ptr = src, .buf_size = size };
@@ -658,7 +658,7 @@ pub fn stateSetData(ctx: *mod.context.Context, src: [*]const u8, size: usize) us
     };
 }
 
-/// Ports `llama_context`'s `state_seq_get_size` (llama-context.cpp:3841 @b1b770d90).
+/// Ports `llama_context`'s `state_seq_get_size` (llama-context.cpp:3837 @171527522).
 pub fn stateSeqGetSize(ctx: *mod.context.Context, seq_id: i32, flags: u32) usize {
     var dummy: WriteDummy = .{ .skip_tensors = flags & mod.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_ON_DEVICE != 0 };
     const w = dummy.writer();
@@ -675,7 +675,7 @@ fn seqPrelude(ctx: *mod.context.Context, w: mod.io.Writer, seq_id: i32, flags: u
     return stateSeqWriteData(ctx, w, seq_id, flags, exc);
 }
 
-/// Ports `llama_context`'s `state_seq_get_data` (llama-context.cpp:3854 @b1b770d90).
+/// Ports `llama_context`'s `state_seq_get_data` (llama-context.cpp:3850 @171527522).
 pub fn stateSeqGetData(ctx: *mod.context.Context, seq_id: i32, dst: [*]u8, size: usize, flags: u32) usize {
     var exc: mod.impl.Exception = .{};
     if (flags & mod.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_ON_DEVICE != 0) {
@@ -701,26 +701,41 @@ fn seqReadPrelude(ctx: *mod.context.Context, r: mod.io.Reader, seq_id: i32, flag
     return stateSeqReadData(ctx, r, seq_id, flags, exc);
 }
 
-/// Ports `llama_context`'s `state_seq_set_data` (llama-context.cpp:3873
-/// @b1b770d90): a failed restore discards the tensor data read but not yet
+/// The host-side preamble of an `LLAMA_STATE_SEQ_FLAGS_ON_DEVICE` restore in
+/// `state_seq_set_data`: the magic and the source sequence, read with the
+/// host stream before the C++ switches to the device stream.
+///
+/// Return: the device buffers stored for the source sequence, or
+/// `error.Thrown` where the C++ throws.
+fn seqDevicePrelude(ctx: *mod.context.Context, r: mod.io.Reader, exc: *mod.impl.Exception) mod.impl.Thrown!*const MemoryBuffers {
+    const magic_read = try r.readValue(u32, exc);
+    if (magic_read != io_magic) return exc.throw(.runtime_error, "wrong sequence state magic", .{});
+    const seq_id_read = try r.readValue(i32, exc);
+    if (!ctx.mem_storage.contains(seq_id_read)) {
+        return exc.throw(.runtime_error, "no device state stored for seq_id {d}", .{seq_id_read});
+    }
+    return ctx.mem_storage.at(seq_id_read);
+}
+
+/// Ports `llama_context`'s `state_seq_set_data` (llama-context.cpp:3869
+/// @171527522): a failed restore discards the tensor data read but not yet
 /// applied.
 pub fn stateSeqSetData(ctx: *mod.context.Context, seq_id: i32, src: [*]const u8, size: usize, flags: u32) usize {
     var exc: mod.impl.Exception = .{};
+    var host: ReadHost = .{ .ptr = src, .buf_size = size };
     if (flags & mod.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_ON_DEVICE != 0) {
-        // A first stream for the magic and the source sequence, outside the
-        // C++'s try: what it throws escapes.
-        var probe: ReadHost = .{ .ptr = src, .buf_size = size };
-        const pr = probe.reader();
-        const magic_read = pr.readValue(u32, &exc) catch exc.terminate("llama-context.cpp", 3882);
-        if (magic_read != io_magic) {
-            exc.set(.runtime_error, "wrong sequence state magic", .{});
-            exc.terminate("llama-context.cpp", 3884);
-        }
-        const seq_id_read = pr.readValue(i32, &exc) catch exc.terminate("llama-context.cpp", 3888);
-        probe.finish();
-        mod.impl.assert(ctx.mem_storage.contains(seq_id_read), "llama-context.cpp", 3888, "mem_storage.find(seq_id_read) != mem_storage.end()");
+        // read the magic and the src seq_id with the host io, then switch to
+        // the device io
+        const hr = host.reader();
+        const mbufs = seqDevicePrelude(ctx, hr, &exc) catch {
+            mod.impl.logError("%s: error loading state: %s\n", .{ "state_seq_set_data", exc.whatZ() });
+            hr.discard();
+            host.finish();
+            return 0;
+        };
+        host.finish();
 
-        var dev: ReadDevice = .{ .ptr = src, .buf_size = size, .mbufs = ctx.mem_storage.at(seq_id_read) };
+        var dev: ReadDevice = .{ .ptr = src, .buf_size = size, .mbufs = mbufs };
         defer dev.finish();
         const r = dev.reader();
         return seqReadPrelude(ctx, r, seq_id, flags, &exc) catch {
@@ -729,7 +744,6 @@ pub fn stateSeqSetData(ctx: *mod.context.Context, seq_id: i32, src: [*]const u8,
             return 0;
         };
     }
-    var host: ReadHost = .{ .ptr = src, .buf_size = size };
     defer host.finish();
     const r = host.reader();
     return seqReadPrelude(ctx, r, seq_id, flags, &exc) catch {
@@ -739,7 +753,7 @@ pub fn stateSeqSetData(ctx: *mod.context.Context, seq_id: i32, src: [*]const u8,
     };
 }
 
-/// Ports `llama_context`'s `state_load_file` (llama-context.cpp:3913 @b1b770d90).
+/// Ports `llama_context`'s `state_load_file` (llama-context.cpp:3909 @171527522).
 ///
 /// Return: whether it loaded, or `error.Thrown` for the caller to catch.
 pub fn stateLoadFile(ctx: *mod.context.Context, filepath: [:0]const u8, tokens_out: [*]mod.impl.llama_c.llama_token, n_token_capacity: usize, n_token_count_out: *usize, exc: *mod.impl.Exception) mod.impl.Thrown!bool {
@@ -777,7 +791,7 @@ pub fn stateLoadFile(ctx: *mod.context.Context, filepath: [:0]const u8, tokens_o
     return true;
 }
 
-/// Ports `llama_context`'s `state_save_file` (llama-context.cpp:3956 @b1b770d90).
+/// Ports `llama_context`'s `state_save_file` (llama-context.cpp:3952 @171527522).
 pub fn stateSaveFile(ctx: *mod.context.Context, filepath: [:0]const u8, tokens: [*]const mod.impl.llama_c.llama_token, n_token_count: usize, exc: *mod.impl.Exception) mod.impl.Thrown!bool {
     var file = try mod.mmap.File.open(filepath, "wb", false, exc);
     defer file.close();
@@ -794,7 +808,7 @@ pub fn stateSaveFile(ctx: *mod.context.Context, filepath: [:0]const u8, tokens: 
     return true;
 }
 
-/// Ports `llama_context`'s `state_seq_load_file` (llama-context.cpp:3973 @b1b770d90).
+/// Ports `llama_context`'s `state_seq_load_file` (llama-context.cpp:3969 @171527522).
 pub fn stateSeqLoadFile(ctx: *mod.context.Context, seq_id: i32, filepath: [:0]const u8, tokens_out: ?[*]mod.impl.llama_c.llama_token, n_token_capacity: usize, n_token_count_out: *usize, exc: *mod.impl.Exception) mod.impl.Thrown!usize {
     const func = "state_seq_load_file";
     var file = try mod.mmap.File.open(filepath, "rb", false, exc);
@@ -835,13 +849,13 @@ pub fn stateSeqLoadFile(ctx: *mod.context.Context, seq_id: i32, filepath: [:0]co
             mod.impl.logError("%s: failed to restore sequence state\n", .{func});
             return 0;
         }
-        mod.impl.assert(nread <= state_size, "llama-context.cpp", 4020, "nread <= state_size");
-        mod.impl.assert(nread + @sizeOf(u32) * 3 + @sizeOf(mod.impl.llama_c.llama_token) * n_token_count_out.* == try file.tell(exc), "llama-context.cpp", 4021, "nread + sizeof(uint32_t) * 3 + sizeof(llama_token) * *n_token_count_out == file.tell()");
+        mod.impl.assert(nread <= state_size, "llama-context.cpp", 4016, "nread <= state_size");
+        mod.impl.assert(nread + @sizeOf(u32) * 3 + @sizeOf(mod.impl.llama_c.llama_token) * n_token_count_out.* == try file.tell(exc), "llama-context.cpp", 4017, "nread + sizeof(uint32_t) * 3 + sizeof(llama_token) * *n_token_count_out == file.tell()");
     }
     return file.tell(exc);
 }
 
-/// Ports `llama_context`'s `state_seq_save_file` (llama-context.cpp:4027 @b1b770d90).
+/// Ports `llama_context`'s `state_seq_save_file` (llama-context.cpp:4023 @171527522).
 pub fn stateSeqSaveFile(ctx: *mod.context.Context, seq_id: i32, filepath: [:0]const u8, tokens: [*]const mod.impl.llama_c.llama_token, n_token_count: usize, exc: *mod.impl.Exception) mod.impl.Thrown!usize {
     var file = try mod.mmap.File.open(filepath, "wb", false, exc);
     defer file.close();
@@ -857,11 +871,11 @@ pub fn stateSeqSaveFile(ctx: *mod.context.Context, seq_id: i32, filepath: [:0]co
     _ = try stateSeqWriteData(ctx, wf.writer(), seq_id, 0, exc);
 
     const res = try file.tell(exc);
-    mod.impl.assert(res == @sizeOf(u32) * 3 + @sizeOf(mod.impl.llama_c.llama_token) * n_token_count + wf.size_written, "llama-context.cpp", 4042, "res == sizeof(uint32_t) * 3 + sizeof(llama_token) * n_token_count + io.n_bytes()");
+    mod.impl.assert(res == @sizeOf(u32) * 3 + @sizeOf(mod.impl.llama_c.llama_token) * n_token_count + wf.size_written, "llama-context.cpp", 4038, "res == sizeof(uint32_t) * 3 + sizeof(llama_token) * n_token_count + io.n_bytes()");
     return res;
 }
 
-/// Ports `llama_context`'s `state_write_data` (llama-context.cpp:4047 @b1b770d90).
+/// Ports `llama_context`'s `state_write_data` (llama-context.cpp:4043 @171527522).
 pub fn stateWriteData(ctx: *mod.context.Context, w: mod.io.Writer, exc: *mod.impl.Exception) mod.impl.Thrown!usize {
     const func = "state_write_data";
     mod.impl.logDebug("%s: writing state\n", .{func});
@@ -876,7 +890,7 @@ pub fn stateWriteData(ctx: *mod.context.Context, w: mod.io.Writer, exc: *mod.imp
     return w.nBytes();
 }
 
-/// Ports `llama_context`'s `state_read_data` (llama-context.cpp:4067 @b1b770d90).
+/// Ports `llama_context`'s `state_read_data` (llama-context.cpp:4063 @171527522).
 pub fn stateReadData(ctx: *mod.context.Context, r: mod.io.Reader, exc: *mod.impl.Exception) mod.impl.Thrown!usize {
     const func = "state_read_data";
     mod.impl.logDebug("%s: reading state\n", .{func});
@@ -897,13 +911,13 @@ pub fn stateReadData(ctx: *mod.context.Context, r: mod.io.Reader, exc: *mod.impl
     return r.nBytes();
 }
 
-/// Ports `llama_context`'s `state_seq_write_data` (llama-context.cpp:4093 @b1b770d90).
+/// Ports `llama_context`'s `state_seq_write_data` (llama-context.cpp:4089 @171527522).
 pub fn stateSeqWriteData(ctx: *mod.context.Context, w: mod.io.Writer, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!usize {
     if (ctx.mem) |m| try m.stateWrite(w, seq_id, flags, exc);
     return w.nBytes();
 }
 
-/// Ports `llama_context`'s `state_seq_read_data` (llama-context.cpp:4101 @b1b770d90).
+/// Ports `llama_context`'s `state_seq_read_data` (llama-context.cpp:4097 @171527522).
 pub fn stateSeqReadData(ctx: *mod.context.Context, r: mod.io.Reader, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!usize {
     if (ctx.mem) |m| try m.stateRead(r, seq_id, flags, exc);
     return r.nBytes();

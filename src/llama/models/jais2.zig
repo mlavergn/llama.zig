@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/jais2.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/jais2.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_jais2`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_jais2`'s `load_arch_hparams` (models/jais2.cpp:3 @b1b770d90).
+/// Ports `llama_model_jais2`'s `load_arch_hparams` (models/jais2.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     hp.f_norm_eps = (try ml.meta.getKey(f32, .attention_layernorm_eps, true, exc)).?;
@@ -24,7 +24,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_jais2`'s `load_arch_tensors` (models/jais2.cpp:13 @b1b770d90).
+/// Ports `llama_model_jais2`'s `load_arch_tensors` (models/jais2.cpp:13 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
 
@@ -58,24 +58,28 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
         layer.ffn_up_b = try self.createTensor(.{ .tensor = .ffn_up, .suffix = "bias", .bid = i }, &.{l.n_ff}, 0, exc);
         layer.ffn_down = try self.createTensor(.{ .tensor = .ffn_down, .suffix = "weight", .bid = i }, &.{ l.n_ff, l.n_embd }, 0, exc);
         layer.ffn_down_b = try self.createTensor(.{ .tensor = .ffn_down, .suffix = "bias", .bid = i }, &.{l.n_embd}, 0, exc);
+
+        // Numerical issues with F16 accumulators.
+        self.prec_policy.setAcc(layer.wo, llama.impl.llama_c.GGML_PREC_BF16);
+        self.prec_policy.setAcc(layer.ffn_down, llama.impl.llama_c.GGML_PREC_BF16);
     }
 }
 
-/// Ports `llama_model_jais2`'s `build_arch_graph` (models/jais2.cpp:48 @b1b770d90).
+/// Ports `llama_model_jais2`'s `build_arch_graph` (models/jais2.cpp:52 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports the constructor of `llama_model_jais2`'s `graph` (models/jais2.cpp:54
-/// @b1b770d90): LayerNorm rather than RMSNorm, the squared-ReLU activation,
+/// Ports the constructor of `llama_model_jais2`'s `graph` (models/jais2.cpp:58
+/// @171527522): LayerNorm rather than RMSNorm, the squared-ReLU activation,
 /// separate Q, K and V, and RoPE.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/jais2.cpp", 57, "n_embd_head == hparams.n_embd_head_k()");
-    llama.impl.assert(n_embd_head == b.n_rot, "models/jais2.cpp", 58, "n_embd_head == n_rot");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/jais2.cpp", 61, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == b.n_rot, "models/jais2.cpp", 62, "n_embd_head == n_rot");
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 

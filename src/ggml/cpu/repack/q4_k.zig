@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.0
+//! (`171527522`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # The super-block scales are unpacked first
@@ -52,7 +52,7 @@ inline fn unpackScales(utmp: *[32]u32, bl: *const ggml.cpu.repack.blocks.block_q
 
 /// Ports `ggml_gemv_q4_K_8x4_q8_K_generic` and
 /// `ggml_gemv_q4_K_8x8_q8_K_generic`
-/// (ggml-cpu/repack.cpp:887, 958 @b1b770d90).
+/// (ggml-cpu/repack.cpp:887, 958 @171527522).
 fn gemv(
     comptime blocklen: i32,
     n: c_int,
@@ -135,7 +135,7 @@ fn gemv(
 
 /// Ports `ggml_gemm_q4_K_8x4_q8_K_generic` and
 /// `ggml_gemm_q4_K_8x8_q8_K_generic`
-/// (ggml-cpu/repack.cpp:1949, 2032 @b1b770d90).
+/// (ggml-cpu/repack.cpp:1949, 2032 @171527522).
 fn gemm(
     comptime blocklen: i32,
     n: c_int,

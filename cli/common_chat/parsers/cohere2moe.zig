@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/cohere2moe.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/cohere2moe.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -61,12 +61,12 @@ const Build = struct {
             break :blk try b.plus(head, try b.optional(try b.literal(TEXT_END)));
         };
 
-        if (!self.has_tools or self.inputs.tool_choice == .none) {
+        if (!self.has_tools or self.inputs.tool_choice.mode == .none) {
             const x = try b.plus(try b.plus(generation_prompt, reasoning), text_content);
             return b.plus(try b.plus(x, try b.optional(try b.literal(TURN_END))), end);
         }
 
-        const require_tools = self.inputs.tool_choice == .required;
+        const require_tools = self.inputs.tool_choice.mode == .required;
 
         // <|START_ACTION|>[ {"tool_call_id": "0", "tool_name": "f", "parameters": {...}}, ... ]<|END_ACTION|>
         const tool_calls = try p.standardJsonTools(ACTION_START, ACTION_END, &self.inputs.tools, self.inputs.parallel_tool_calls, true, .{
@@ -87,7 +87,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_cohere2moe` (parsers/cohere2moe.cpp:19 @b1b770d90).
+/// Ports `common_chat_params_init_cohere2moe` (parsers/cohere2moe.cpp:19 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -116,7 +116,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = common_chat.parsers.hasResponseFormat(&inputs.json_schema);
     const extract_reasoning = inputs.reasoning_format != .none;
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
     if (inputs.hasContinuation()) {
         const m = &inputs.continue_msg;
@@ -139,7 +139,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !has_response_format and inputs.tool_choice == .auto;
+        data.grammar_lazy = !has_response_format and inputs.tool_choice.mode == .auto;
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
 
         data.grammar_triggers = .empty;

@@ -112,7 +112,7 @@ void ref_audio_free(float * p) {
 
 }
 
-// `mtmd_helper_resampler` (mtmd-helper.cpp:363-429 @b1b770d90), copied
+// `mtmd_helper_resampler` (mtmd-helper.cpp:354-420 @171527522), copied
 // verbatim apart from the `ref_` names and LOG_ERR: the helper's body cannot
 // be compiled alone (it includes all of libmtmd), and `MA_API static`
 // makes miniaudio's resampler visible only in this unit.

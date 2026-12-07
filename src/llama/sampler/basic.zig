@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.0.0, `b1b770d90`):
+//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.1.0, `171527522`):
 //! greedy, dist, top-k, top-p, min-p, typical, temp, temp-ext, XTC and
 //! top-n-sigma, with the backend graph builders of those that have one. Each
 //! declaration below names the C++ it replaces and the line it began at.
@@ -30,7 +30,7 @@ const stdlib = @import("stdlib");
 
 const inf = std.math.inf(f32);
 
-/// Ports `llama_sampler_backend_copy_state` (llama-sampler.cpp:575 @b1b770d90)
+/// Ports `llama_sampler_backend_copy_state` (llama-sampler.cpp:575 @171527522)
 /// for the samplers whose only state is immutable configuration:
 /// `llama_sampler_backend::copy_state` does nothing.
 fn copyStateNone(src_smpl: [*c]const llama.impl.llama_c.struct_llama_sampler, dst_smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
@@ -41,33 +41,33 @@ fn copyStateNone(src_smpl: [*c]const llama.impl.llama_c.struct_llama_sampler, ds
 // -----------------------------------------------------------------------------
 // greedy
 
-/// Ports `llama_sampler_greedy` (llama-sampler.cpp:1022 @b1b770d90).
+/// Ports `llama_sampler_greedy` (llama-sampler.cpp:1022 @171527522).
 const Greedy = struct {
     base: llama.sampler.core.Backend,
 };
 
-/// Ports `llama_sampler_greedy_name` (llama-sampler.cpp:1025 @b1b770d90).
+/// Ports `llama_sampler_greedy_name` (llama-sampler.cpp:1025 @171527522).
 fn greedyName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     return llama.sampler.core.ctxOf(Greedy, smpl).base.getName();
 }
 
-/// Ports `llama_sampler_greedy_reset` (llama-sampler.cpp:1030 @b1b770d90).
+/// Ports `llama_sampler_greedy_reset` (llama-sampler.cpp:1030 @171527522).
 fn greedyReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     _ = smpl;
 }
 
-/// Ports `llama_sampler_greedy_clone` (llama-sampler.cpp:1035 @b1b770d90).
+/// Ports `llama_sampler_greedy_clone` (llama-sampler.cpp:1035 @171527522).
 fn greedyClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     _ = smpl;
     return llama_sampler_init_greedy();
 }
 
-/// Ports `llama_sampler_greedy_free` (llama-sampler.cpp:1050 @b1b770d90).
+/// Ports `llama_sampler_greedy_free` (llama-sampler.cpp:1050 @171527522).
 fn greedyFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(Greedy, llama.sampler.core.ctxOf(Greedy, smpl));
 }
 
-/// Ports `llama_sampler_greedy_apply` (llama-sampler.cpp:1054 @b1b770d90).
+/// Ports `llama_sampler_greedy_apply` (llama-sampler.cpp:1054 @171527522).
 ///
 /// Selects the first maximum.
 fn greedyApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
@@ -80,7 +80,7 @@ fn greedyApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]lla
     }
 }
 
-/// Ports `llama_sampler_greedy_backend_init` (llama-sampler.cpp:1063 @b1b770d90).
+/// Ports `llama_sampler_greedy_backend_init` (llama-sampler.cpp:1063 @171527522).
 fn greedyBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
     _ = n_outputs_max_per_seq;
     const sctx = llama.sampler.core.ctxOf(Greedy, smpl);
@@ -89,7 +89,7 @@ fn greedyBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: ll
     return res;
 }
 
-/// Ports `llama_sampler_greedy_backend_apply` (llama-sampler.cpp:1077 @b1b770d90).
+/// Ports `llama_sampler_greedy_backend_apply` (llama-sampler.cpp:1077 @171527522).
 ///
 /// A chain whose earlier samplers left `candidates` -- a
 /// filtered list, so the argmax is a position in it -- maps the argmax back
@@ -112,7 +112,7 @@ fn greedyBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*
     data.*.sampled = curl;
 }
 
-/// Ports `llama_sampler_greedy_i` (llama-sampler.cpp:1099 @b1b770d90).
+/// Ports `llama_sampler_greedy_i` (llama-sampler.cpp:1099 @171527522).
 var greedy_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = greedyName,
     .accept = null,
@@ -128,7 +128,7 @@ var greedy_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .copy_state = copyStateNone,
 };
 
-/// Ports `llama_sampler_init_greedy` (llama-sampler.cpp:1114 @b1b770d90).
+/// Ports `llama_sampler_init_greedy` (llama-sampler.cpp:1114 @171527522).
 ///
 /// Return: the sampler.
 pub fn llama_sampler_init_greedy() callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
@@ -138,7 +138,7 @@ pub fn llama_sampler_init_greedy() callconv(.c) [*c]llama.impl.llama_c.struct_ll
 // -----------------------------------------------------------------------------
 // dist
 
-/// Ports `llama_sampler_dist` (llama-sampler.cpp:1125 @b1b770d90).
+/// Ports `llama_sampler_dist` (llama-sampler.cpp:1125 @171527522).
 pub const Dist = struct {
     base: llama.sampler.core.Backend,
     seed: u32,
@@ -156,7 +156,7 @@ pub const Dist = struct {
     /// The current sampling graph's inputs.
     inp_uniforms: std.ArrayList(*llama.impl.llama_c.struct_ggml_tensor),
 
-    /// Ports `llama_sampler_dist`'s `copy_state` (llama-sampler.cpp:1142 @b1b770d90).
+    /// Ports `llama_sampler_dist`'s `copy_state` (llama-sampler.cpp:1142 @171527522).
     fn copyState(self: *Dist, other: *const Dist) void {
         // inp_uniforms and backend_transactional belong to the current graph.
         self.seed_cur = other.seed_cur;
@@ -167,12 +167,12 @@ pub const Dist = struct {
     }
 };
 
-/// Ports `llama_sampler_dist_name` (llama-sampler.cpp:1152 @b1b770d90).
+/// Ports `llama_sampler_dist_name` (llama-sampler.cpp:1152 @171527522).
 fn distName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     return llama.sampler.core.ctxOf(Dist, smpl).base.getName();
 }
 
-/// Ports `llama_sampler_dist_apply` (llama-sampler.cpp:1157 @b1b770d90).
+/// Ports `llama_sampler_dist_apply` (llama-sampler.cpp:1157 @171527522).
 ///
 /// Softmax and the draw in one pass: the probabilities are summed in
 /// `double`, the target is that sum times one `uniform<double>` draw, and the
@@ -230,7 +230,7 @@ fn distApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama
     }
 }
 
-/// Ports `llama_sampler_dist_reset` (llama-sampler.cpp:1232 @b1b770d90).
+/// Ports `llama_sampler_dist_reset` (llama-sampler.cpp:1232 @171527522).
 fn distReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Dist, smpl);
     ctx.seed_cur = llama.sampler.core.getRngSeed(ctx.seed);
@@ -240,7 +240,7 @@ fn distReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) voi
     ctx.n_backend_draws_committed = 0;
 }
 
-/// Ports `llama_sampler_dist_clone` (llama-sampler.cpp:1241 @b1b770d90).
+/// Ports `llama_sampler_dist_clone` (llama-sampler.cpp:1241 @171527522).
 fn distClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(Dist, smpl);
     const result = llama_sampler_init_dist(ctx.seed);
@@ -256,14 +256,14 @@ fn distClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.
     return result;
 }
 
-/// Ports `llama_sampler_dist_free` (llama-sampler.cpp:1260 @b1b770d90).
+/// Ports `llama_sampler_dist_free` (llama-sampler.cpp:1260 @171527522).
 fn distFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Dist, smpl);
     ctx.inp_uniforms.deinit(std.heap.c_allocator);
     llama.sampler.core.destroy(Dist, ctx);
 }
 
-/// Ports `llama_sampler_dist_backend_init` (llama-sampler.cpp:1264 @b1b770d90).
+/// Ports `llama_sampler_dist_backend_init` (llama-sampler.cpp:1264 @171527522).
 fn distBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
     const sctx = llama.sampler.core.ctxOf(Dist, smpl);
 
@@ -278,7 +278,7 @@ fn distBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llam
     return res;
 }
 
-/// Ports `llama_sampler_dist_backend_apply` (llama-sampler.cpp:1281 @b1b770d90).
+/// Ports `llama_sampler_dist_backend_apply` (llama-sampler.cpp:1281 @171527522).
 ///
 /// Softmax, cumulative sum, and the index where the sum first exceeds a
 /// uniform input: counted as the number of steps that are past it.
@@ -326,7 +326,7 @@ fn distBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*ll
     data.*.probs = probs;
 }
 
-/// Ports `llama_sampler_dist_backend_set_input` (llama-sampler.cpp:1345 @b1b770d90).
+/// Ports `llama_sampler_dist_backend_set_input` (llama-sampler.cpp:1345 @171527522).
 ///
 /// One `uniform<double>` draw per graph input, rounded to `float`, so the
 /// backend sees the same numbers the CPU path's draws would be.
@@ -347,12 +347,12 @@ fn distBackendSetInput(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callco
     }
 }
 
-/// Ports `llama_sampler_dist_backend_reset` (llama-sampler.cpp:1371 @b1b770d90).
+/// Ports `llama_sampler_dist_backend_reset` (llama-sampler.cpp:1371 @171527522).
 fn distBackendReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.ctxOf(Dist, smpl).inp_uniforms.clearRetainingCapacity();
 }
 
-/// Ports `llama_sampler_dist_accept` (llama-sampler.cpp:1376 @b1b770d90).
+/// Ports `llama_sampler_dist_accept` (llama-sampler.cpp:1376 @171527522).
 ///
 /// Commits one transactional backend draw to the real engine.
 fn distAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
@@ -372,7 +372,7 @@ fn distCopyState(src_smpl: [*c]const llama.impl.llama_c.struct_llama_sampler, ds
     llama.sampler.core.ctxOf(Dist, dst_smpl).copyState(llama.sampler.core.ctxOf(Dist, src_smpl));
 }
 
-/// Ports `llama_sampler_dist_i` (llama-sampler.cpp:1391 @b1b770d90).
+/// Ports `llama_sampler_dist_i` (llama-sampler.cpp:1391 @171527522).
 pub var dist_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = distName,
     .accept = distAccept,
@@ -388,7 +388,7 @@ pub var dist_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .copy_state = distCopyState,
 };
 
-/// Ports `llama_sampler_init_dist` (llama-sampler.cpp:1406 @b1b770d90).
+/// Ports `llama_sampler_init_dist` (llama-sampler.cpp:1406 @171527522).
 ///
 /// Parameters:
 /// - `seed`: the seed; `LLAMA_DEFAULT_SEED` picks a random one.
@@ -412,33 +412,33 @@ pub fn llama_sampler_init_dist(seed: u32) callconv(.c) [*c]llama.impl.llama_c.st
 // -----------------------------------------------------------------------------
 // top-k
 
-/// Ports `llama_sampler_top_k` (llama-sampler.cpp:1447 @b1b770d90).
+/// Ports `llama_sampler_top_k` (llama-sampler.cpp:1447 @171527522).
 const TopK = struct {
     base: llama.sampler.core.Backend,
     k: i32,
 };
 
-/// Ports `llama_sampler_top_k_name` (llama-sampler.cpp:1451 @b1b770d90).
+/// Ports `llama_sampler_top_k_name` (llama-sampler.cpp:1451 @171527522).
 fn topKName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     return llama.sampler.core.ctxOf(TopK, smpl).base.getName();
 }
 
-/// Ports `llama_sampler_top_k_apply` (llama-sampler.cpp:1456 @b1b770d90).
+/// Ports `llama_sampler_top_k_apply` (llama-sampler.cpp:1456 @171527522).
 fn topKApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
     llama.sampler.core.topKImpl(cur_p, llama.sampler.core.ctxOf(TopK, smpl).k);
 }
 
-/// Ports `llama_sampler_top_k_clone` (llama-sampler.cpp:1461 @b1b770d90).
+/// Ports `llama_sampler_top_k_clone` (llama-sampler.cpp:1461 @171527522).
 fn topKClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     return llama_sampler_init_top_k(llama.sampler.core.ctxOf(TopK, smpl).k);
 }
 
-/// Ports `llama_sampler_top_k_free` (llama-sampler.cpp:1466 @b1b770d90).
+/// Ports `llama_sampler_top_k_free` (llama-sampler.cpp:1466 @171527522).
 fn topKFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(TopK, llama.sampler.core.ctxOf(TopK, smpl));
 }
 
-/// Ports `llama_sampler_top_k_backend_init` (llama-sampler.cpp:1470 @b1b770d90).
+/// Ports `llama_sampler_top_k_backend_init` (llama-sampler.cpp:1470 @171527522).
 fn topKBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
     _ = n_outputs_max_per_seq;
     const sctx = llama.sampler.core.ctxOf(TopK, smpl);
@@ -447,7 +447,7 @@ fn topKBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llam
     return res;
 }
 
-/// Ports `llama_sampler_top_k_backend_apply` (llama-sampler.cpp:1484 @b1b770d90).
+/// Ports `llama_sampler_top_k_backend_apply` (llama-sampler.cpp:1484 @171527522).
 fn topKBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data) callconv(.c) void {
     const sctx = llama.sampler.core.ctxOf(TopK, smpl);
 
@@ -471,7 +471,7 @@ fn topKBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*ll
     _ = gf;
 }
 
-/// Ports `llama_sampler_top_k_i` (llama-sampler.cpp:1511 @b1b770d90).
+/// Ports `llama_sampler_top_k_i` (llama-sampler.cpp:1511 @171527522).
 var top_k_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = topKName,
     .accept = null,
@@ -487,7 +487,7 @@ var top_k_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .copy_state = copyStateNone,
 };
 
-/// Ports `llama_sampler_init_top_k` (llama-sampler.cpp:1526 @b1b770d90).
+/// Ports `llama_sampler_init_top_k` (llama-sampler.cpp:1526 @171527522).
 ///
 /// Parameters:
 /// - `k`: how many candidates to keep; `<= 0` disables it.
@@ -504,7 +504,7 @@ pub fn llama_sampler_init_top_k(k: i32) callconv(.c) [*c]llama.impl.llama_c.stru
 // -----------------------------------------------------------------------------
 // top-p
 
-/// Ports `llama_sampler_top_p` (llama-sampler.cpp:1544 @b1b770d90).
+/// Ports `llama_sampler_top_p` (llama-sampler.cpp:1544 @171527522).
 const TopP = struct {
     base: llama.sampler.core.Backend,
     p: f32,
@@ -512,12 +512,12 @@ const TopP = struct {
     buf_sort: std.ArrayList(llama.impl.llama_c.llama_token_data),
 };
 
-/// Ports `llama_sampler_top_p_name` (llama-sampler.cpp:1551 @b1b770d90).
+/// Ports `llama_sampler_top_p_name` (llama-sampler.cpp:1551 @171527522).
 fn topPName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     return llama.sampler.core.ctxOf(TopP, smpl).base.getName();
 }
 
-/// Ports `llama_sampler_top_p_apply` (llama-sampler.cpp:1556 @b1b770d90).
+/// Ports `llama_sampler_top_p_apply` (llama-sampler.cpp:1556 @171527522).
 ///
 /// Over 1024 unsorted candidates it first tries a 256-wide partial sort, and
 /// widens to a full one only when the cumulative probability has not reached
@@ -568,20 +568,20 @@ fn topPApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama
     cur_p.*.size = last_idx;
 }
 
-/// Ports `llama_sampler_top_p_clone` (llama-sampler.cpp:1611 @b1b770d90).
+/// Ports `llama_sampler_top_p_clone` (llama-sampler.cpp:1611 @171527522).
 fn topPClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(TopP, smpl);
     return llama_sampler_init_top_p(ctx.p, ctx.min_keep);
 }
 
-/// Ports `llama_sampler_top_p_free` (llama-sampler.cpp:1616 @b1b770d90).
+/// Ports `llama_sampler_top_p_free` (llama-sampler.cpp:1616 @171527522).
 fn topPFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(TopP, smpl);
     ctx.buf_sort.deinit(std.heap.c_allocator);
     llama.sampler.core.destroy(TopP, ctx);
 }
 
-/// Ports `llama_sampler_top_p_backend_init` (llama-sampler.cpp:1620 @b1b770d90).
+/// Ports `llama_sampler_top_p_backend_init` (llama-sampler.cpp:1620 @171527522).
 fn topPBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
     _ = n_outputs_max_per_seq;
     const sctx = llama.sampler.core.ctxOf(TopP, smpl);
@@ -590,7 +590,7 @@ fn topPBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llam
     return res;
 }
 
-/// The `ggml_sort` lambda (llama-sampler.cpp:1644 @b1b770d90) in
+/// The `ggml_sort` lambda (llama-sampler.cpp:1644 @171527522) in
 /// `llama_sampler_top_p_backend_apply`: a 1-row tensor reordered by indices.
 fn ggmlSort(ctx: ?*llama.impl.llama_c.struct_ggml_context, a: [*c]llama.impl.llama_c.struct_ggml_tensor, b: [*c]llama.impl.llama_c.struct_ggml_tensor) [*c]llama.impl.llama_c.struct_ggml_tensor {
     llama.impl.assert(llama.impl.llama_c.ggml_nrows(a) == 1, llama.sampler.core.src, 1645, "ggml_nrows(a) == 1");
@@ -598,7 +598,7 @@ fn ggmlSort(ctx: ?*llama.impl.llama_c.struct_ggml_context, a: [*c]llama.impl.lla
     return llama.impl.llama_c.ggml_get_rows(ctx, a_reshaped, b);
 }
 
-/// Ports `llama_sampler_top_p_backend_apply` (llama-sampler.cpp:1634 @b1b770d90).
+/// Ports `llama_sampler_top_p_backend_apply` (llama-sampler.cpp:1634 @171527522).
 fn topPBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data) callconv(.c) void {
     const sctx = llama.sampler.core.ctxOf(TopP, smpl);
 
@@ -652,7 +652,7 @@ fn topPBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*ll
     _ = gf;
 }
 
-/// Ports `llama_sampler_top_p_i` (llama-sampler.cpp:1711 @b1b770d90).
+/// Ports `llama_sampler_top_p_i` (llama-sampler.cpp:1711 @171527522).
 var top_p_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = topPName,
     .accept = null,
@@ -668,7 +668,7 @@ var top_p_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .copy_state = copyStateNone,
 };
 
-/// Ports `llama_sampler_init_top_p` (llama-sampler.cpp:1726 @b1b770d90).
+/// Ports `llama_sampler_init_top_p` (llama-sampler.cpp:1726 @171527522).
 ///
 /// Parameters:
 /// - `p`: the cumulative probability to keep; `>= 1` disables it.
@@ -691,19 +691,19 @@ pub fn llama_sampler_init_top_p(p: f32, min_keep: usize) callconv(.c) [*c]llama.
 // -----------------------------------------------------------------------------
 // min-p
 
-/// Ports `llama_sampler_min_p` (llama-sampler.cpp:1746 @b1b770d90).
+/// Ports `llama_sampler_min_p` (llama-sampler.cpp:1746 @171527522).
 const MinP = struct {
     base: llama.sampler.core.Backend,
     p: f32,
     min_keep: usize,
 };
 
-/// Ports `llama_sampler_min_p_name` (llama-sampler.cpp:1751 @b1b770d90).
+/// Ports `llama_sampler_min_p_name` (llama-sampler.cpp:1751 @171527522).
 fn minPName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     return llama.sampler.core.ctxOf(MinP, smpl).base.getName();
 }
 
-/// Ports `llama_sampler_min_p_apply` (llama-sampler.cpp:1756 @b1b770d90).
+/// Ports `llama_sampler_min_p_apply` (llama-sampler.cpp:1756 @171527522).
 ///
 /// Keeps the candidates whose logit is within `log(p)` of the best. Unsorted
 /// input is filtered in place order first; only when that leaves fewer than
@@ -752,18 +752,18 @@ fn minPApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama
     }
 }
 
-/// Ports `llama_sampler_min_p_clone` (llama-sampler.cpp:1810 @b1b770d90).
+/// Ports `llama_sampler_min_p_clone` (llama-sampler.cpp:1810 @171527522).
 fn minPClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(MinP, smpl);
     return llama_sampler_init_min_p(ctx.p, ctx.min_keep);
 }
 
-/// Ports `llama_sampler_min_p_free` (llama-sampler.cpp:1815 @b1b770d90).
+/// Ports `llama_sampler_min_p_free` (llama-sampler.cpp:1815 @171527522).
 fn minPFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(MinP, llama.sampler.core.ctxOf(MinP, smpl));
 }
 
-/// Ports `llama_sampler_min_p_backend_init` (llama-sampler.cpp:1819 @b1b770d90).
+/// Ports `llama_sampler_min_p_backend_init` (llama-sampler.cpp:1819 @171527522).
 fn minPBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
     _ = n_outputs_max_per_seq;
     const sctx = llama.sampler.core.ctxOf(MinP, smpl);
@@ -772,7 +772,7 @@ fn minPBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llam
     return res;
 }
 
-/// Ports `llama_sampler_min_p_backend_apply` (llama-sampler.cpp:1833 @b1b770d90).
+/// Ports `llama_sampler_min_p_backend_apply` (llama-sampler.cpp:1833 @171527522).
 fn minPBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data) callconv(.c) void {
     const sctx = llama.sampler.core.ctxOf(MinP, smpl);
 
@@ -804,7 +804,7 @@ fn minPBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*ll
     _ = gf;
 }
 
-/// Ports `llama_sampler_min_p_i` (llama-sampler.cpp:1874 @b1b770d90).
+/// Ports `llama_sampler_min_p_i` (llama-sampler.cpp:1874 @171527522).
 var min_p_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = minPName,
     .accept = null,
@@ -820,7 +820,7 @@ var min_p_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .copy_state = copyStateNone,
 };
 
-/// Ports `llama_sampler_init_min_p` (llama-sampler.cpp:1889 @b1b770d90).
+/// Ports `llama_sampler_init_min_p` (llama-sampler.cpp:1889 @171527522).
 ///
 /// Parameters:
 /// - `p`: the probability floor, relative to the best; `<= 0` disables it.
@@ -842,13 +842,13 @@ pub fn llama_sampler_init_min_p(p: f32, min_keep: usize) callconv(.c) [*c]llama.
 // -----------------------------------------------------------------------------
 // typical
 
-/// Ports `llama_sampler_typical` (llama-sampler.cpp:1908 @b1b770d90).
+/// Ports `llama_sampler_typical` (llama-sampler.cpp:1908 @171527522).
 const Typical = struct {
     p: f32,
     min_keep: usize,
 };
 
-/// Ports `llama_sampler_typical_name` (llama-sampler.cpp:1913 @b1b770d90).
+/// Ports `llama_sampler_typical_name` (llama-sampler.cpp:1913 @171527522).
 fn typicalName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "typical";
@@ -856,13 +856,13 @@ fn typicalName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv
 
 const ScoreCtx = struct { scores: []const f32 };
 
-/// The comparator of the `sort` (llama-sampler.cpp:1945 @b1b770d90) in
+/// The comparator of the `sort` (llama-sampler.cpp:1945 @171527522) in
 /// `llama_sampler_typical_apply`.
 fn lessShiftedScore(ctx: ScoreCtx, a: usize, b: usize) bool {
     return ctx.scores[a] < ctx.scores[b];
 }
 
-/// Ports `llama_sampler_typical_apply` (llama-sampler.cpp:1917 @b1b770d90).
+/// Ports `llama_sampler_typical_apply` (llama-sampler.cpp:1917 @171527522).
 ///
 /// Keeps the candidates whose surprisal is closest to the distribution's
 /// entropy. The entropy sum is fused -- see the file header.
@@ -873,7 +873,7 @@ fn typicalApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]ll
 
     llama.sampler.core.softmaxImpl(cur_p, true);
 
-    // clang unrolls the loop summing `entropy` (llama-sampler.cpp:1931 @b1b770d90)
+    // clang unrolls the loop summing `entropy` (llama-sampler.cpp:1931 @171527522)
     // by four: in the
     // unrolled body each `p * logf(p)` is rounded and then subtracted, and
     // only the `size % 4` left over run through the fused `fmsub`. Below
@@ -925,18 +925,18 @@ fn typicalApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]ll
     cur_p.*.sorted = false;
 }
 
-/// Ports `llama_sampler_typical_clone` (llama-sampler.cpp:1977 @b1b770d90).
+/// Ports `llama_sampler_typical_clone` (llama-sampler.cpp:1977 @171527522).
 fn typicalClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(Typical, smpl);
     return llama_sampler_init_typical(ctx.p, ctx.min_keep);
 }
 
-/// Ports `llama_sampler_typical_free` (llama-sampler.cpp:1982 @b1b770d90).
+/// Ports `llama_sampler_typical_free` (llama-sampler.cpp:1982 @171527522).
 fn typicalFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(Typical, llama.sampler.core.ctxOf(Typical, smpl));
 }
 
-/// Ports `llama_sampler_typical_i` (llama-sampler.cpp:1986 @b1b770d90).
+/// Ports `llama_sampler_typical_i` (llama-sampler.cpp:1986 @171527522).
 var typical_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = typicalName,
     .accept = null,
@@ -946,7 +946,7 @@ var typical_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .free = typicalFree,
 };
 
-/// Ports `llama_sampler_init_typical` (llama-sampler.cpp:2001 @b1b770d90).
+/// Ports `llama_sampler_init_typical` (llama-sampler.cpp:2001 @171527522).
 ///
 /// Parameters:
 /// - `p`: the cumulative probability to keep; `>= 1` disables it.
@@ -964,33 +964,33 @@ pub fn llama_sampler_init_typical(p: f32, min_keep: usize) callconv(.c) [*c]llam
 // -----------------------------------------------------------------------------
 // temp
 
-/// Ports `llama_sampler_temp` (llama-sampler.cpp:2019 @b1b770d90).
+/// Ports `llama_sampler_temp` (llama-sampler.cpp:2019 @171527522).
 const Temp = struct {
     base: llama.sampler.core.Backend,
     temp: f32,
 };
 
-/// Ports `llama_sampler_temp_name` (llama-sampler.cpp:2023 @b1b770d90).
+/// Ports `llama_sampler_temp_name` (llama-sampler.cpp:2023 @171527522).
 fn tempName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     return llama.sampler.core.ctxOf(Temp, smpl).base.getName();
 }
 
-/// Ports `llama_sampler_temp_apply` (llama-sampler.cpp:2028 @b1b770d90).
+/// Ports `llama_sampler_temp_apply` (llama-sampler.cpp:2028 @171527522).
 fn tempApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
     llama.sampler.core.tempImpl(cur_p, llama.sampler.core.ctxOf(Temp, smpl).temp);
 }
 
-/// Ports `llama_sampler_temp_clone` (llama-sampler.cpp:2034 @b1b770d90).
+/// Ports `llama_sampler_temp_clone` (llama-sampler.cpp:2034 @171527522).
 fn tempClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     return llama_sampler_init_temp(llama.sampler.core.ctxOf(Temp, smpl).temp);
 }
 
-/// Ports `llama_sampler_temp_free` (llama-sampler.cpp:2039 @b1b770d90).
+/// Ports `llama_sampler_temp_free` (llama-sampler.cpp:2039 @171527522).
 fn tempFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(Temp, llama.sampler.core.ctxOf(Temp, smpl));
 }
 
-/// Ports `llama_sampler_backend_temp_sampling` (llama-sampler.cpp:2043 @b1b770d90).
+/// Ports `llama_sampler_backend_temp_sampling` (llama-sampler.cpp:2043 @171527522).
 ///
 /// At `temp <= 0` the backend keeps the argmax alone; otherwise it scales.
 fn backendTempSampling(ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data, temp: f32) void {
@@ -1018,7 +1018,7 @@ fn backendTempSampling(ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llam
     _ = gf;
 }
 
-/// Ports `llama_sampler_temp_backend_init` (llama-sampler.cpp:2073 @b1b770d90).
+/// Ports `llama_sampler_temp_backend_init` (llama-sampler.cpp:2073 @171527522).
 fn tempBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
     _ = n_outputs_max_per_seq;
     const sctx = llama.sampler.core.ctxOf(Temp, smpl);
@@ -1027,12 +1027,12 @@ fn tempBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llam
     return res;
 }
 
-/// Ports `llama_sampler_temp_backend_apply` (llama-sampler.cpp:2087 @b1b770d90).
+/// Ports `llama_sampler_temp_backend_apply` (llama-sampler.cpp:2087 @171527522).
 fn tempBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data) callconv(.c) void {
     backendTempSampling(ctx, gf, data, llama.sampler.core.ctxOf(Temp, smpl).temp);
 }
 
-/// Ports `llama_sampler_temp_i` (llama-sampler.cpp:2096 @b1b770d90).
+/// Ports `llama_sampler_temp_i` (llama-sampler.cpp:2096 @171527522).
 var temp_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = tempName,
     .accept = null,
@@ -1048,7 +1048,7 @@ var temp_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .copy_state = copyStateNone,
 };
 
-/// Ports `llama_sampler_init_temp` (llama-sampler.cpp:2111 @b1b770d90).
+/// Ports `llama_sampler_init_temp` (llama-sampler.cpp:2111 @171527522).
 ///
 /// Parameters:
 /// - `temp`: the temperature; exactly 1 disables it.
@@ -1065,7 +1065,7 @@ pub fn llama_sampler_init_temp(temp: f32) callconv(.c) [*c]llama.impl.llama_c.st
 // -----------------------------------------------------------------------------
 // temp-ext
 
-/// Ports `llama_sampler_temp_ext` (llama-sampler.cpp:2129 @b1b770d90).
+/// Ports `llama_sampler_temp_ext` (llama-sampler.cpp:2129 @171527522).
 const TempExt = struct {
     base: llama.sampler.core.Backend,
     temp: f32,
@@ -1073,12 +1073,12 @@ const TempExt = struct {
     exponent: f32,
 };
 
-/// Ports `llama_sampler_temp_ext_name` (llama-sampler.cpp:2135 @b1b770d90).
+/// Ports `llama_sampler_temp_ext_name` (llama-sampler.cpp:2135 @171527522).
 fn tempExtName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     return llama.sampler.core.ctxOf(TempExt, smpl).base.getName();
 }
 
-/// Ports `llama_sampler_temp_ext_apply` (llama-sampler.cpp:2140 @b1b770d90).
+/// Ports `llama_sampler_temp_ext_apply` (llama-sampler.cpp:2140 @171527522).
 ///
 /// Dynamic temperature: the softmax entropy, normalised by its maximum,
 /// picks a temperature within `temp ± delta`. The entropy sum and the
@@ -1129,18 +1129,18 @@ fn tempExtApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]ll
     }
 }
 
-/// Ports `llama_sampler_temp_ext_clone` (llama-sampler.cpp:2211 @b1b770d90).
+/// Ports `llama_sampler_temp_ext_clone` (llama-sampler.cpp:2211 @171527522).
 fn tempExtClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(TempExt, smpl);
     return llama_sampler_init_temp_ext(ctx.temp, ctx.delta, ctx.exponent);
 }
 
-/// Ports `llama_sampler_temp_ext_free` (llama-sampler.cpp:2216 @b1b770d90).
+/// Ports `llama_sampler_temp_ext_free` (llama-sampler.cpp:2216 @171527522).
 fn tempExtFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(TempExt, llama.sampler.core.ctxOf(TempExt, smpl));
 }
 
-/// Ports `llama_sampler_temp_ext_backend_init` (llama-sampler.cpp:2220 @b1b770d90).
+/// Ports `llama_sampler_temp_ext_backend_init` (llama-sampler.cpp:2220 @171527522).
 fn tempExtBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
     _ = n_outputs_max_per_seq;
     const sctx = llama.sampler.core.ctxOf(TempExt, smpl);
@@ -1149,7 +1149,7 @@ fn tempExtBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: l
     return res;
 }
 
-/// Ports `llama_sampler_temp_ext_backend_apply` (llama-sampler.cpp:2234 @b1b770d90).
+/// Ports `llama_sampler_temp_ext_backend_apply` (llama-sampler.cpp:2234 @171527522).
 fn tempExtBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data) callconv(.c) void {
     const sctx = llama.sampler.core.ctxOf(TempExt, smpl);
 
@@ -1197,7 +1197,7 @@ fn tempExtBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?
     data.*.logits = scaled_logits;
 }
 
-/// Ports `llama_sampler_temp_ext_i` (llama-sampler.cpp:2299 @b1b770d90).
+/// Ports `llama_sampler_temp_ext_i` (llama-sampler.cpp:2299 @171527522).
 var temp_ext_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = tempExtName,
     .accept = null,
@@ -1213,7 +1213,7 @@ var temp_ext_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .copy_state = copyStateNone,
 };
 
-/// Ports `llama_sampler_init_temp_ext` (llama-sampler.cpp:2314 @b1b770d90).
+/// Ports `llama_sampler_init_temp_ext` (llama-sampler.cpp:2314 @171527522).
 ///
 /// Parameters:
 /// - `temp`: the base temperature.
@@ -1238,7 +1238,7 @@ pub fn llama_sampler_init_temp_ext(temp: f32, delta: f32, exponent: f32) callcon
 // -----------------------------------------------------------------------------
 // xtc
 
-/// Ports `llama_sampler_xtc` (llama-sampler.cpp:2336 @b1b770d90).
+/// Ports `llama_sampler_xtc` (llama-sampler.cpp:2336 @171527522).
 const Xtc = struct {
     probability: f32,
     threshold: f32,
@@ -1250,13 +1250,13 @@ const Xtc = struct {
     rng: stdlib.libcxx.Mt19937,
 };
 
-/// Ports `llama_sampler_xtc_name` (llama-sampler.cpp:2347 @b1b770d90).
+/// Ports `llama_sampler_xtc_name` (llama-sampler.cpp:2347 @171527522).
 fn xtcName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "xtc";
 }
 
-/// Ports `llama_sample_xtc_apply` (llama-sampler.cpp:2351 @b1b770d90).
+/// Ports `llama_sample_xtc_apply` (llama-sampler.cpp:2351 @171527522).
 ///
 /// With probability `probability`, drops every top candidate above
 /// `threshold` except the last of them. The draw is `uniform<float>`: one
@@ -1285,7 +1285,7 @@ fn xtcApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.
     }
 }
 
-/// Ports `llama_sampler_xtc_clone` (llama-sampler.cpp:2384 @b1b770d90).
+/// Ports `llama_sampler_xtc_clone` (llama-sampler.cpp:2384 @171527522).
 fn xtcClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(Xtc, smpl);
     const result = llama_sampler_init_xtc(ctx.probability, ctx.threshold, ctx.min_keep, ctx.seed);
@@ -1295,19 +1295,19 @@ fn xtcClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c
     return result;
 }
 
-/// Ports `llama_sampler_xtc_free` (llama-sampler.cpp:2398 @b1b770d90).
+/// Ports `llama_sampler_xtc_free` (llama-sampler.cpp:2398 @171527522).
 fn xtcFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(Xtc, llama.sampler.core.ctxOf(Xtc, smpl));
 }
 
-/// Ports `llama_sampler_xtc_reset` (llama-sampler.cpp:2402 @b1b770d90).
+/// Ports `llama_sampler_xtc_reset` (llama-sampler.cpp:2402 @171527522).
 fn xtcReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Xtc, smpl);
     ctx.seed_cur = llama.sampler.core.getRngSeed(ctx.seed);
     ctx.rng.seed(ctx.seed_cur);
 }
 
-/// Ports `llama_sampler_xtc_i` (llama-sampler.cpp:2408 @b1b770d90).
+/// Ports `llama_sampler_xtc_i` (llama-sampler.cpp:2408 @171527522).
 var xtc_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = xtcName,
     .accept = null,
@@ -1317,7 +1317,7 @@ var xtc_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .free = xtcFree,
 };
 
-/// Ports `llama_sampler_init_xtc` (llama-sampler.cpp:2423 @b1b770d90).
+/// Ports `llama_sampler_init_xtc` (llama-sampler.cpp:2423 @171527522).
 ///
 /// Parameters:
 /// - `p`: the probability of applying it; `<= 0` disables it.
@@ -1346,18 +1346,18 @@ pub fn llama_sampler_init_xtc(p: f32, t: f32, min_keep: usize, seed: u32) callco
 // -----------------------------------------------------------------------------
 // top-n-sigma
 
-/// Ports `llama_sampler_top_n_sigma` (llama-sampler.cpp:3202 @b1b770d90).
+/// Ports `llama_sampler_top_n_sigma` (llama-sampler.cpp:3202 @171527522).
 const TopNSigma = struct {
     n: f32,
 };
 
-/// Ports `llama_sampler_top_n_sigma_name` (llama-sampler.cpp:3206 @b1b770d90).
+/// Ports `llama_sampler_top_n_sigma_name` (llama-sampler.cpp:3206 @171527522).
 fn topNSigmaName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "top-n-sigma";
 }
 
-/// Ports `llama_sampler_top_n_sigma_apply` (llama-sampler.cpp:3210 @b1b770d90).
+/// Ports `llama_sampler_top_n_sigma_apply` (llama-sampler.cpp:3210 @171527522).
 ///
 /// Masks every logit more than `n` standard deviations below the best,
 /// ignoring -inf. `pow(x, 2)` is `pow(double, double)` in the C++ -- the
@@ -1395,17 +1395,17 @@ fn topNSigmaApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]
     }
 }
 
-/// Ports `llama_sampler_top_n_sigma_clone` (llama-sampler.cpp:3249 @b1b770d90).
+/// Ports `llama_sampler_top_n_sigma_clone` (llama-sampler.cpp:3249 @171527522).
 fn topNSigmaClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     return llama_sampler_init_top_n_sigma(llama.sampler.core.ctxOf(TopNSigma, smpl).n);
 }
 
-/// Ports `llama_sampler_top_n_sigma_free` (llama-sampler.cpp:3254 @b1b770d90).
+/// Ports `llama_sampler_top_n_sigma_free` (llama-sampler.cpp:3254 @171527522).
 fn topNSigmaFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     llama.sampler.core.destroy(TopNSigma, llama.sampler.core.ctxOf(TopNSigma, smpl));
 }
 
-/// Ports `llama_sampler_top_n_sigma_i` (llama-sampler.cpp:3258 @b1b770d90).
+/// Ports `llama_sampler_top_n_sigma_i` (llama-sampler.cpp:3258 @171527522).
 var top_n_sigma_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = topNSigmaName,
     .accept = null,
@@ -1415,7 +1415,7 @@ var top_n_sigma_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .free = topNSigmaFree,
 };
 
-/// Ports `llama_sampler_init_top_n_sigma` (llama-sampler.cpp:3273 @b1b770d90).
+/// Ports `llama_sampler_init_top_n_sigma` (llama-sampler.cpp:3273 @171527522).
 ///
 /// Parameters:
 /// - `n`: how many standard deviations to keep; `<= 0` disables it.

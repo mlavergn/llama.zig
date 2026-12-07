@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate `llama_layer` and its five member structs as Zig structs.
+"""Generate `llama_layer` and its six member structs as Zig structs.
 
 `llama_layer` (llama-model.h) has one tensor pointer for every tensor any
 architecture names -- 244 of them, plus `posnet`, `convnext`, `shortconv`,
@@ -31,6 +31,7 @@ STRUCTS = [
     ("llama_layer_posnet", "LayerPosnet"),
     ("llama_layer_convnext", "LayerConvnext"),
     ("llama_layer_shortconv", "LayerShortconv"),
+    ("llama_layer_zaya1", "LayerZaya1"),
     ("llama_layer_nextn", "LayerNextn"),
     ("llama_layer_switch_lora", "LayerSwitchLora"),
     ("llama_layer", "Layer"),
@@ -96,7 +97,7 @@ def emit(cxx, zig):
             out.append("    " + v)
         elif kind == "tensor":
             name, comment = v
-            out.append(f"    {name}: ?*c.ggml_tensor = null," + (f" {comment}" if comment else ""))
+            out.append(f"    {name}: ?*mod.impl.llama_c.ggml_tensor = null," + (f" {comment}" if comment else ""))
         else:
             ty, name = v
             out.append(f"    {name}: {ZIG_NAME[ty]} = .{{}},")
@@ -154,10 +155,10 @@ for kind, v in members:
             out.append("")
             out.extend(pending)
             pending = []
-        out.append(f"    {name}: ?*c.ggml_tensor = null," + (f" {comment}" if comment else ""))
+        out.append(f"    {name}: ?*mod.impl.llama_c.ggml_tensor = null," + (f" {comment}" if comment else ""))
         mnames.add(name)
         morder.append(name)
-for name in re.findall(r"^\s+(\w+): \?\*c\.ggml_tensor", mold, re.M):
+for name in re.findall(r"^\s+(\w+): \?\*mod\.impl\.llama_c\.ggml_tensor", mold, re.M):
     if name not in mnames:
         sys.exit(f"gen-layer: Model.{name} exists in {OUT} but not in {HDR}")
 src = mhead + MBEGIN + "\n" + "\n".join(out) + "\n" + MEND + mtail

@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.0.0,
-//! `b1b770d90`), the `__AVX2__` arms. Each function names the C it replaces
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.1.0,
+//! `171527522`), the `__AVX2__` arms. Each function names the C it replaces
 //! and the line it began at.
 //!
 //! # Which scalar tails are live
@@ -25,17 +25,17 @@
 const std = @import("std");
 const ggml = @import("../../../module.zig");
 
-/// `GGML_CPU_E8M0_TO_FP32_HALF`: on x86 a lookup (simd-mappings.h:136 @b1b770d90).
+/// `GGML_CPU_E8M0_TO_FP32_HALF`: on x86 a lookup (simd-mappings.h:136 @171527522).
 inline fn e8m0Half(x: u8) f32 {
     return ggml.cpu.convert.ggml_table_f32_e8m0_half[x];
 }
 
-/// `GGML_CPU_UE4M3_TO_FP32`: a lookup on x86 too (simd-mappings.h:143 @b1b770d90).
+/// `GGML_CPU_UE4M3_TO_FP32`: a lookup on x86 too (simd-mappings.h:143 @171527522).
 inline fn ue4m3(x: u8) f32 {
     return ggml.cpu.convert.ggml_table_f32_ue4m3[x];
 }
 
-/// Ports `ggml_vec_dot_q1_0_q8_0` (arch/x86/quants.c:555 @b1b770d90), the
+/// Ports `ggml_vec_dot_q1_0_q8_0` (arch/x86/quants.c:555 @171527522), the
 /// `__AVX2__` arm.
 ///
 /// One sign bit per weight. Each bit is spread to a byte mask by a shuffle
@@ -102,28 +102,45 @@ pub fn ggml_vec_dot_q1_0_q8_0(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc);
 }
 
-/// Ports `q2_0_unpack_32_avx2` (arch/x86/quants.c:703 @b1b770d90): four
+/// Ports `q2_0_unpack_32_avx2` (arch/x86/quants.c:703 @171527522): four
 /// consecutive Q2_0 weights per byte. Byte `b` becomes `b & 3`, `(b >> 2) & 3`,
 /// `(b >> 4) & 3`, `(b >> 6) & 3` -- OR, never add: the overlapping copies only
-/// touch masked-off bits.
+/// touch masked-off bits. With AVX512-VBMI and VL one `vpmultishiftqb` picks
+/// each field out of the broadcast eight bytes instead.
 inline fn q2_0_unpack_32_avx2(qs: [*]const u8) ggml.cpu.quants.arch.avx2.m256i {
+    if (comptime ggml.cpu.quants.arch.avx2.has_avx512vbmi_vl) {
+        const shifts = ggml.cpu.quants.arch.avx2.mm256_setr_epi8(.{
+            0,  2,  4,  6,  8,  10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30,
+            32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62,
+        });
+        const bits = ggml.cpu.quants.arch.avx2.mm256_broadcastq_epi64(ggml.cpu.quants.arch.avx2.mm_loadl_epi64(qs));
+        return ggml.cpu.quants.arch.avx2.mm256_and_si256(ggml.cpu.quants.arch.avx2.mm256_multishift_epi64_epi8(shifts, bits), ggml.cpu.quants.arch.avx2.mm256_set1_epi8(3));
+    }
     var v = ggml.cpu.quants.arch.avx2.mm256_cvtepu8_epi32(ggml.cpu.quants.arch.avx2.mm_loadl_epi64(qs));
     v = ggml.cpu.quants.arch.avx2.mm256_or_si256(v, ggml.cpu.quants.arch.avx2.mm256_slli_epi32(v, 12));
     v = ggml.cpu.quants.arch.avx2.mm256_or_si256(v, ggml.cpu.quants.arch.avx2.mm256_slli_epi32(v, 6));
     return ggml.cpu.quants.arch.avx2.mm256_and_si256(v, ggml.cpu.quants.arch.avx2.mm256_set1_epi32(0x03030303));
 }
 
-/// Ports `q2_0_dot_32_avx2` (arch/x86/quants.c:711 @b1b770d90): 32 weights
+/// Ports `q2_0_dot_32_avx2` (arch/x86/quants.c:719 @171527522): 32 weights
 /// against one Q8_0 block, as `sum(v * y) - sum(y)`, which is
-/// `sum((v - 1) * y)` exactly for every `int8` `y`.
+/// `sum((v - 1) * y)` exactly for every `int8` `y`. With AVX512-VNNI and VL
+/// both sums are one `vpdpbusd` each; the AVX-VNNI arm is refused, as
+/// everywhere in this port (`avx2.zig`).
 inline fn q2_0_dot_32_avx2(qs: [*]const u8, qy: [*]const i8) ggml.cpu.quants.arch.avx2.m256 {
     const v = q2_0_unpack_32_avx2(qs);
     const y = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(qy);
+    if (comptime ggml.cpu.quants.arch.avx2.has_avx512vnni_vl) {
+        const p = ggml.cpu.quants.arch.avx2.mm256_dpbusd_epi32(ggml.cpu.quants.arch.avx2.mm256_setzero_si256(), v, y);
+        const sy = ggml.cpu.quants.arch.avx2.mm256_dpbusd_epi32(ggml.cpu.quants.arch.avx2.mm256_setzero_si256(), ggml.cpu.quants.arch.avx2.mm256_set1_epi8(1), y);
+        return ggml.cpu.quants.arch.avx2.mm256_cvtepi32_ps(ggml.cpu.quants.arch.avx2.mm256_sub_epi32(p, sy));
+    }
+    if (comptime ggml.cpu.quants.arch.avx2.has_avxvnni_only) @compileError("the __AVXVNNI__ arm of q2_0_dot_32_avx2 is not ported");
     const p = ggml.cpu.quants.arch.avx2.mm256_sub_epi16(ggml.cpu.quants.arch.avx2.mm256_maddubs_epi16(v, y), ggml.cpu.quants.arch.avx2.mm256_maddubs_epi16(ggml.cpu.quants.arch.avx2.mm256_set1_epi8(1), y));
     return ggml.cpu.quants.arch.avx2.mm256_cvtepi32_ps(ggml.cpu.quants.arch.avx2.mm256_madd_epi16(p, ggml.cpu.quants.arch.avx2.mm256_set1_epi16(1)));
 }
 
-/// Ports `q2_0_acc_block_avx2` (arch/x86/quants.c:718 @b1b770d90), at its
+/// Ports `q2_0_acc_block_avx2` (arch/x86/quants.c:736 @171527522), at its
 /// `__FMA__` arm, which x86-64-v3 compiles: one Q2_0 block over its two Q8_0
 /// blocks into `acc`.
 inline fn q2_0_acc_block_avx2(x: *const ggml.quants.blocks.Q2_0, y: [*]const ggml.quants.blocks.Q8_0, acc_in: ggml.cpu.quants.arch.avx2.m256) ggml.cpu.quants.arch.avx2.m256 {
@@ -136,7 +153,7 @@ inline fn q2_0_acc_block_avx2(x: *const ggml.quants.blocks.Q2_0, y: [*]const ggm
     return ggml.cpu.quants.arch.avx2.mm256_fmadd_ps(d1, p1, acc);
 }
 
-/// Ports `ggml_vec_dot_q2_0_q8_0` (arch/x86/quants.c:734 @b1b770d90), its
+/// Ports `ggml_vec_dot_q2_0_q8_0` (arch/x86/quants.c:752 @171527522), its
 /// `__AVX2__` arm (#30447). The generic body is dead on x86 as on ARM.
 ///
 /// Two Q2_0 blocks per step, each into its own accumulator (two FMA chains),
@@ -176,7 +193,7 @@ pub fn ggml_vec_dot_q2_0_q8_0(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(ggml.cpu.quants.arch.avx2.mm256_add_ps(acc0, acc1));
 }
 
-/// Ports `ggml_vec_dot_q4_0_q8_0` (arch/x86/quants.c:765 @b1b770d90), the
+/// Ports `ggml_vec_dot_q4_0_q8_0` (arch/x86/quants.c:783 @171527522), the
 /// `__AVX2__` arm.
 pub fn ggml_vec_dot_q4_0_q8_0(
     n: c_int,
@@ -223,7 +240,7 @@ pub fn ggml_vec_dot_q4_0_q8_0(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc);
 }
 
-/// Ports `ggml_vec_dot_q4_1_q8_1` (arch/x86/quants.c:923 @b1b770d90), the
+/// Ports `ggml_vec_dot_q4_1_q8_1` (arch/x86/quants.c:941 @171527522), the
 /// `__AVX2__ || __AVX__` arm with its `__AVX2__` fused accumulate.
 ///
 /// The weights are unsigned, so no sign trick: `maddubs` takes them
@@ -280,7 +297,7 @@ pub fn ggml_vec_dot_q4_1_q8_1(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc) + summs;
 }
 
-/// Ports `ggml_vec_dot_mxfp4_q8_0` (arch/x86/quants.c:982 @b1b770d90), the
+/// Ports `ggml_vec_dot_mxfp4_q8_0` (arch/x86/quants.c:1000 @171527522), the
 /// `__AVX2__` arm and the scalar tail after it.
 ///
 /// Two blocks a step into two accumulators, summed only at the end; the
@@ -354,7 +371,7 @@ pub fn ggml_vec_dot_mxfp4_q8_0(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_nvfp4_q8_0` (arch/x86/quants.c:1068 @b1b770d90), the
+/// Ports `ggml_vec_dot_nvfp4_q8_0` (arch/x86/quants.c:1086 @171527522), the
 /// `__AVX2__` arm.
 ///
 /// A 64-weight block with four UE4M3 sub-block scales over two `q8_0`
@@ -423,7 +440,7 @@ pub fn ggml_vec_dot_nvfp4_q8_0(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(accum);
 }
 
-/// Ports `ggml_vec_dot_q5_0_q8_0` (arch/x86/quants.c:1206 @b1b770d90), the
+/// Ports `ggml_vec_dot_q5_0_q8_0` (arch/x86/quants.c:1224 @171527522), the
 /// `__AVX2__` arm.
 ///
 /// The fifth bit is folded in as a sign: `andnot` leaves `0xF0` where the
@@ -473,7 +490,7 @@ pub fn ggml_vec_dot_q5_0_q8_0(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc);
 }
 
-/// Ports `ggml_vec_dot_q5_1_q8_1` (arch/x86/quants.c:1286 @b1b770d90), the
+/// Ports `ggml_vec_dot_q5_1_q8_1` (arch/x86/quants.c:1304 @171527522), the
 /// `__AVX2__` arm.
 ///
 /// Unsigned five-bit weights, so the fifth bit is OR-ed in as `0x10`.
@@ -526,7 +543,7 @@ pub fn ggml_vec_dot_q5_1_q8_1(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc) + summs;
 }
 
-/// Ports `ggml_vec_dot_q8_0_q8_0` (arch/x86/quants.c:1372 @b1b770d90), the
+/// Ports `ggml_vec_dot_q8_0_q8_0` (arch/x86/quants.c:1390 @171527522), the
 /// `__AVX2__` arm.
 pub fn ggml_vec_dot_q8_0_q8_0(
     n: c_int,
@@ -567,7 +584,7 @@ pub fn ggml_vec_dot_q8_0_q8_0(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc);
 }
 
-/// Ports `ggml_vec_dot_iq4_nl_q8_0` (arch/x86/quants.c:3984 @b1b770d90), the
+/// Ports `ggml_vec_dot_iq4_nl_q8_0` (arch/x86/quants.c:4002 @171527522), the
 /// `__AVX2__` arm and the scalar tail after it.
 ///
 /// `mxfp4`'s shape over `kvalues_iq4nl`, with an fp16 delta in place of the

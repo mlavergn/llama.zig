@@ -5,13 +5,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/nemotron-omni.cpp` at v1.0.0 (`b1b770d90`).
+//! Ports `llama.cpp/tools/mtmd/models/nemotron-omni.cpp` at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `build_inp_with_temporal_merge` (nemotron-omni.cpp:3 @b1b770d90), a
+/// Ports `build_inp_with_temporal_merge` (nemotron-omni.cpp:3 @171527522), a
 /// member of `mtmd_graph_nemotron_omni`: one Conv2D over two frames stacked
 /// on the channel axis, a still image going through the plain patch embedding.
 pub fn buildInpWithTemporalMerge(g: *mtmd.graph.Graph) mtmd.graph.T {
@@ -38,7 +38,7 @@ pub fn buildInpWithTemporalMerge(g: *mtmd.graph.Graph) mtmd.graph.T {
     return llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, inp));
 }
 
-/// Ports `build` (nemotron-omni.cpp:25 @b1b770d90), a member of `mtmd_graph_nemotron_omni`.
+/// Ports `build` (nemotron-omni.cpp:25 @171527522), a member of `mtmd_graph_nemotron_omni`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

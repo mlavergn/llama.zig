@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`).
 //!
 //! Scores are summed in `double`, as there -- "to make tokenization results
 //! exactly the same as in the HF tokenizer". Nothing is multiplied, so no
@@ -18,11 +18,8 @@ fn oom() noreturn {
     llama.impl.abort("llama-vocab.cpp", 0, "out of memory");
 }
 
-/// Ports `llm_tokenizer_ugm` (llama-vocab.cpp:988 @b1b770d90).
+/// Ports `llm_tokenizer_ugm` (llama-vocab.cpp:1003 @171527522).
 pub const Tokenizer = struct {
-    /// U+2581, the escaped space.
-    pub const escaped_space = "\xE2\x96\x81";
-
     /// The replacement strings the XCDA indexes into, borrowed from the
     /// vocabulary's `precompiled_charsmap`.
     prefix_replacements: []const u8 = &.{},
@@ -85,7 +82,7 @@ pub const Tokenizer = struct {
     }
 };
 
-/// Ports `xcda_array_view` (llama-vocab.cpp:1231 @b1b770d90).
+/// Ports `xcda_array_view` (llama-vocab.cpp:1243 @171527522).
 const XcdaView = struct {
     xcda: []const u8,
 
@@ -129,8 +126,8 @@ const NormalizationResult = struct {
     consumed_input: usize,
 };
 
-/// Ports `llm_tokenizer_ugm_session`'s `tokenize` (llama-vocab.cpp:1068
-/// @b1b770d90).
+/// Ports `llm_tokenizer_ugm_session`'s `tokenize` (llama-vocab.cpp:1080
+/// @171527522).
 ///
 /// A vocabulary with `tokenizer.ggml.normalizer.nfc` set has
 /// its text NFC-normalized before the charsmap sees it. The C++ catches
@@ -256,13 +253,13 @@ pub fn tokenize(vocab: *const llama.vocab.Vocab, tokenizer: *const Tokenizer, te
     std.mem.reverse(llama.vocab.Token, output.items[output_size..]);
 }
 
-/// Ports `llm_tokenizer_ugm_session`'s `normalize` (llama-vocab.cpp:1176
-/// @b1b770d90).
+/// Ports `llm_tokenizer_ugm_session`'s `normalize` (llama-vocab.cpp:1188
+/// @171527522).
 fn normalize(vocab: *const llama.vocab.Vocab, tokenizer: *const Tokenizer, input: []const u8, normalized: *std.ArrayList(u8), exc: *llama.impl.Exception) llama.impl.Thrown!void {
     normalized.clearRetainingCapacity();
     normalized.ensureTotalCapacity(std.heap.c_allocator, input.len * 3) catch oom();
 
-    const space: []const u8 = if (vocab.escape_whitespaces) Tokenizer.escaped_space else " ";
+    const space: []const u8 = if (vocab.escape_whitespaces) llama.vocab.vocab.escaped_space else " ";
 
     const shall_prepend_space = !vocab.treat_whitespace_as_suffix and vocab.add_space_prefix;
     const shall_append_space = vocab.treat_whitespace_as_suffix and vocab.add_space_prefix;
@@ -295,8 +292,8 @@ fn normalize(vocab: *const llama.vocab.Vocab, tokenizer: *const Tokenizer, input
     if (shall_append_space) normalized.appendSlice(std.heap.c_allocator, space) catch oom();
 }
 
-/// Ports `llm_tokenizer_ugm_session`'s `normalize_prefix` (llama-vocab.cpp:1269
-/// @b1b770d90): a user-defined token passes through whole; else the
+/// Ports `llm_tokenizer_ugm_session`'s `normalize_prefix` (llama-vocab.cpp:1281
+/// @171527522): a user-defined token passes through whole; else the
 /// longest XCDA match is replaced; else one code point passes through, or
 /// an invalid byte becomes U+FFFD.
 fn normalizePrefix(tokenizer: *const Tokenizer, input: []const u8, input_offset: usize, exc: *llama.impl.Exception) llama.impl.Thrown!NormalizationResult {

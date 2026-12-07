@@ -8,8 +8,8 @@
 //! `process_mtmd_prompt`), the server's `base64_decode`, and
 //! `format_prompt_infill` and `format_prompt_rerank` from
 //! `llama.cpp/tools/server/server-common.cpp` and
-//! `llama.cpp/tools/server/server-common.h` (llama.cpp v1.0.0,
-//! `b1b770d90`). Each declaration names what it ports and the line it
+//! `llama.cpp/tools/server/server-common.h` (llama.cpp v1.1.0,
+//! `171527522`). Each declaration names what it ports and the line it
 //! began at.
 //!
 //! # Ownership
@@ -34,7 +34,7 @@ const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
 
-/// `raw_buffer` (server-common.h:42 @b1b770d90): a file's bytes.
+/// `raw_buffer` (server-common.h:43 @171527522): a file's bytes.
 pub const RawBuffer = []u8;
 
 /// One entry of `map_idx_to_media`: a media chunk's **start** index in the
@@ -44,7 +44,7 @@ pub const Media = struct {
     chunk: *mtmd.mtmd.InputChunk,
 };
 
-/// Ports `server_tokens` (server-common.h:167 @b1b770d90): the input tokens,
+/// Ports `server_tokens` (server-common.h:168 @171527522): the input tokens,
 /// where `LLAMA_TOKEN_NULL` marks a position a media chunk occupies, and the
 /// chunks by start index. For M-RoPE a chunk can occupy a different number
 /// of positions than tokens.
@@ -63,6 +63,16 @@ pub const ServerTokens = struct {
     //   otherwise, it is a normal text token
     tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
 
+    // chained hashes: entry k covers the first (k + 1) * hash_block_size tokens
+    // set_token() drops the entries after the change, the next append brings them back
+    hashes: std.ArrayList(PrefixHash) = .empty,
+
+    /// `hash_block_size` (server-common.h:171 @171527522).
+    pub const hash_block_size: usize = 64;
+
+    /// `prefix_hash` (server-common.h:173 @171527522): a SHA-256 digest.
+    pub const PrefixHash = [32]u8;
+
     /// `server_tokens()`.
     pub fn init(gpa: std.mem.Allocator) ServerTokens {
         return .{ .gpa = gpa };
@@ -73,9 +83,10 @@ pub const ServerTokens = struct {
         for (self.map_idx_to_media.items) |m| mtmd.mtmd.mtmd_input_chunk_free(m.chunk);
         self.map_idx_to_media.deinit(self.gpa);
         self.tokens.deinit(self.gpa);
+        self.hashes.deinit(self.gpa);
     }
 
-    /// Ports the constructor from `mtmd`'s `input_chunks` (server-common.cpp:521 @b1b770d90).
+    /// Ports the constructor from `mtmd`'s `input_chunks` (server-common.cpp:522 @171527522).
     pub fn fromChunks(gpa: std.mem.Allocator, mtmd_chunks: ?*const mtmd.mtmd.InputChunks, has_mtmd: bool) common_chat.exception.Error!ServerTokens {
         var self: ServerTokens = .{ .gpa = gpa, .has_mtmd = has_mtmd };
         errdefer self.deinit();
@@ -86,33 +97,36 @@ pub const ServerTokens = struct {
         return self;
     }
 
-    /// Ports the constructor from `llama_tokens` (server-common.cpp:527 @b1b770d90).
+    /// Ports the constructor from `llama_tokens` (server-common.cpp:528 @171527522).
     pub fn fromTokens(gpa: std.mem.Allocator, tokens: []const llama.impl.llama_c.llama_token, has_mtmd: bool) common_chat.exception.Error!ServerTokens {
         var self: ServerTokens = .{ .gpa = gpa, .has_mtmd = has_mtmd };
+        errdefer self.deinit();
         try self.tokens.appendSlice(gpa, tokens);
+        try self.updateHashes();
         return self;
     }
 
-    /// Ports `server_tokens`'s `operator` `[]` (server-common.h:204 @b1b770d90), the const one.
+    /// Ports `server_tokens`'s `operator` `[]` (server-common.h:215 @171527522), the const one.
     pub fn at(self: *const ServerTokens, index: usize) llama.impl.llama_c.llama_token {
         return self.tokens.items[index];
     }
 
-    /// `size` (server-common.h:684 @b1b770d90).
+    /// `size` (server-common.h:702 @171527522).
     pub fn size(self: *const ServerTokens) usize {
         return self.tokens.items.len;
     }
 
-    /// `empty` (server-common.h:660 @b1b770d90).
+    /// `empty` (server-common.h:678 @171527522).
     pub fn empty(self: *const ServerTokens) bool {
         return self.tokens.items.len == 0;
     }
 
-    /// `clear` (server-common.h:254 @b1b770d90).
+    /// `clear` (server-common.h:265 @171527522).
     pub fn clear(self: *ServerTokens) void {
         for (self.map_idx_to_media.items) |m| mtmd.mtmd.mtmd_input_chunk_free(m.chunk);
         self.map_idx_to_media.clearRetainingCapacity();
         self.tokens.clearRetainingCapacity();
+        self.hashes.clearRetainingCapacity();
     }
 
     fn mediaFind(self: *const ServerTokens, idx: usize) ?usize {
@@ -142,7 +156,7 @@ pub const ServerTokens = struct {
         };
     }
 
-    /// Ports `pos_next` (server-common.cpp:530 @b1b770d90): the next position
+    /// Ports `pos_next` (server-common.cpp:532 @171527522): the next position
     /// after `n_tokens` tokens, or after all of them when `n_tokens < 0`.
     pub fn posNext(self: *const ServerTokens, n_tokens: i64) llama.impl.llama_c.llama_pos {
         if (!self.has_mtmd) {
@@ -166,7 +180,7 @@ pub const ServerTokens = struct {
         var idx: i64 = 0;
         var pos: llama.impl.llama_c.llama_pos = 0;
 
-        tools_common.ggml.ggmlAssert(n_tokens <= @as(i64, @intCast(self.tokens.items.len)), "server-common.cpp", 553, "n_tokens <= (int64_t)tokens.size()");
+        tools_common.ggml.ggmlAssert(n_tokens <= @as(i64, @intCast(self.tokens.items.len)), "server-common.cpp", 555, "n_tokens <= (int64_t)tokens.size()");
 
         while (idx < n_tokens) {
             if (self.mediaFind(@intCast(idx))) |mi| {
@@ -185,7 +199,7 @@ pub const ServerTokens = struct {
         return pos;
     }
 
-    /// Ports `size_up_to_pos` (server-common.cpp:573 @b1b770d90): the number
+    /// Ports `size_up_to_pos` (server-common.cpp:575 @171527522): the number
     /// of tokens with a position below `max_pos`.
     pub fn sizeUpToPos(self: *const ServerTokens, max_pos: llama.impl.llama_c.llama_pos) usize {
         if (!self.has_mtmd) {
@@ -217,7 +231,7 @@ pub const ServerTokens = struct {
         return idx;
     }
 
-    /// Ports `str` (server-common.cpp:603 @b1b770d90), for debugging.
+    /// Ports `str` (server-common.cpp:605 @171527522), for debugging.
     ///
     /// Return: owned by `a`.
     pub fn str(self: *const ServerTokens, a: std.mem.Allocator) common_chat.exception.Error![]u8 {
@@ -240,7 +254,7 @@ pub const ServerTokens = struct {
         return oss.toOwnedSlice(a);
     }
 
-    /// Ports `find_chunk` (server-common.cpp:623 @b1b770d90).
+    /// Ports `find_chunk` (server-common.cpp:625 @171527522).
     ///
     /// Return: the chunk starting at `idx`, borrowed.
     pub fn findChunk(self: *const ServerTokens, idx: usize) common_chat.exception.Error!*mtmd.mtmd.InputChunk {
@@ -250,7 +264,7 @@ pub const ServerTokens = struct {
         return common_chat.exception.throw(error.RuntimeError, "Chunk not found", .{});
     }
 
-    /// Ports `find_next_media_chunk` (server-common.cpp:631 @b1b770d90): the
+    /// Ports `find_next_media_chunk` (server-common.cpp:633 @171527522): the
     /// first media chunk starting after `idx`.
     pub fn findNextMediaChunk(self: *const ServerTokens, idx: usize) ?Media {
         for (self.map_idx_to_media.items) |m| {
@@ -259,25 +273,27 @@ pub const ServerTokens = struct {
         return null;
     }
 
-    /// Ports the `push_back` overload taking a token (server-common.cpp:639 @b1b770d90).
+    /// Ports the `push_back` overload taking a token (server-common.cpp:641 @171527522).
     pub fn pushBackToken(self: *ServerTokens, tok: llama.impl.llama_c.llama_token) common_chat.exception.Error!void {
         if (tok == mod.common.token_null) {
             return common_chat.exception.throw(error.RuntimeError, "Invalid token", .{});
         }
         try self.tokens.append(self.gpa, tok);
+        try self.updateHashes();
     }
 
-    /// Ports the `push_back` overload taking a chunk (server-common.cpp:646 @b1b770d90):
+    /// Ports the `push_back` overload taking a chunk (server-common.cpp:649 @171527522):
     /// a media chunk is copied, a text chunk's tokens appended.
     pub fn pushBackChunk(self: *ServerTokens, chunk: ?*const mtmd.mtmd.InputChunk) common_chat.exception.Error!void {
         const ty = mtmd.mtmd.mtmd_input_chunk_get_type(chunk.?);
         if (ty == mtmd.mtmd.ChunkType.image or ty == mtmd.mtmd.ChunkType.audio) {
-            tools_common.ggml.ggmlAssert(self.has_mtmd, "server-common.cpp", 649, "has_mtmd");
+            tools_common.ggml.ggmlAssert(self.has_mtmd, "server-common.cpp", 652, "has_mtmd");
             const n_tokens = mtmd.mtmd.mtmd_input_chunk_get_n_tokens(chunk.?);
             const start_idx = self.tokens.items.len;
             try self.tokens.appendNTimes(self.gpa, mod.common.token_null, n_tokens);
             const new_chunk = mtmd.mtmd.mtmd_input_chunk_copy(chunk.?);
             try self.mediaPut(start_idx, new_chunk);
+            try self.updateHashes();
         } else if (ty == mtmd.mtmd.ChunkType.text) {
             var n_tokens: usize = 0;
             const text_tokens = mtmd.mtmd.mtmd_input_chunk_get_tokens_text(chunk.?, &n_tokens);
@@ -285,18 +301,18 @@ pub const ServerTokens = struct {
                 try self.pushBackToken(text_tokens.?[i]);
             }
         } else {
-            _ = llama.impl.llama_c.ggml_abort("server-common.cpp", 664, "Invalid chunk type");
+            _ = llama.impl.llama_c.ggml_abort("server-common.cpp", 668, "Invalid chunk type");
         }
     }
 
-    /// Ports `push_back_placeholder` (server-common.cpp:668 @b1b770d90): as
+    /// Ports `push_back_placeholder` (server-common.cpp:672 @171527522): as
     /// `pushBackChunk`, with a media chunk stored as a placeholder.
     pub fn pushBackPlaceholder(self: *ServerTokens, chunk: ?*const mtmd.mtmd.InputChunk) common_chat.exception.Error!void {
         const ty = mtmd.mtmd.mtmd_input_chunk_get_type(chunk.?);
         if (ty == mtmd.mtmd.ChunkType.image or ty == mtmd.mtmd.ChunkType.audio) {
-            tools_common.ggml.ggmlAssert(self.has_mtmd, "server-common.cpp", 671, "has_mtmd");
+            tools_common.ggml.ggmlAssert(self.has_mtmd, "server-common.cpp", 675, "has_mtmd");
             const new_chunk = mtmd.mtmd.mtmd_input_chunk_get_placeholder(chunk.?);
-            tools_common.ggml.ggmlAssert(new_chunk != null, "server-common.cpp", 673, "new_chunk != nullptr && \"failed to create placeholder chunk\"");
+            tools_common.ggml.ggmlAssert(new_chunk != null, "server-common.cpp", 677, "new_chunk != nullptr && \"failed to create placeholder chunk\"");
             const n_tokens = mtmd.mtmd.mtmd_input_chunk_get_n_tokens(chunk.?);
             const start_idx = self.tokens.items.len;
             self.tokens.appendNTimes(self.gpa, mod.common.token_null, n_tokens) catch |e| {
@@ -304,12 +320,13 @@ pub const ServerTokens = struct {
                 return e;
             };
             try self.mediaPut(start_idx, new_chunk.?);
+            try self.updateHashes();
         } else {
             try self.pushBackChunk(chunk);
         }
     }
 
-    /// Ports the `push_back` overload taking `server_tokens` (server-common.cpp:527 @b1b770d90):
+    /// Ports the `push_back` overload taking `server_tokens` (server-common.cpp:690 @171527522):
     /// appends `other`'s tokens and copies its chunks. Every media position
     /// holds `LLAMA_TOKEN_NULL`, which the token `push_back` refuses, so
     /// with media this throws `Invalid token` before reaching the chunk loop
@@ -322,7 +339,7 @@ pub const ServerTokens = struct {
         if (other.has_mtmd) {
             // Assert if we are copying MTMD chunks to a server_tokens that does not have mtmd.
             // We could also just check, but this will prevent silently dropping MTMD data.
-            tools_common.ggml.ggmlAssert(self.has_mtmd, "server-common.cpp", 693, "has_mtmd");
+            tools_common.ggml.ggmlAssert(self.has_mtmd, "server-common.cpp", 698, "has_mtmd");
             const items = other.map_idx_to_media.items;
             // the C++ loop's iterator is never incremented
             const it: usize = 0;
@@ -334,21 +351,22 @@ pub const ServerTokens = struct {
         }
     }
 
-    /// Ports `insert` (server-common.cpp:702 @b1b770d90): for compatibility
+    /// Ports `insert` (server-common.cpp:707 @171527522): for compatibility
     /// with context shift and prompt truncation.
     pub fn insert(self: *ServerTokens, inp_tokens: []const llama.impl.llama_c.llama_token) common_chat.exception.Error!void {
         try self.tokens.appendSlice(self.gpa, inp_tokens);
+        try self.updateHashes();
     }
 
-    /// Ports `get_tokens` (server-common.cpp:706 @b1b770d90).
+    /// Ports `get_tokens` (server-common.cpp:712 @171527522).
     ///
     /// Return: borrowed until the next change.
     pub fn getTokens(self: *const ServerTokens) []const llama.impl.llama_c.llama_token {
-        tools_common.ggml.ggmlAssert(!self.has_mtmd, "server-common.cpp", 707, "!has_mtmd");
+        tools_common.ggml.ggmlAssert(!self.has_mtmd, "server-common.cpp", 713, "!has_mtmd");
         return self.tokens.items;
     }
 
-    /// Ports `get_text_tokens` (server-common.cpp:778 @b1b770d90).
+    /// Ports `get_text_tokens` (server-common.cpp:788 @171527522).
     ///
     /// Return: owned by `a`.
     pub fn getTextTokens(self: *const ServerTokens, a: std.mem.Allocator) common_chat.exception.Error![]llama.impl.llama_c.llama_token {
@@ -363,16 +381,19 @@ pub const ServerTokens = struct {
         return res.toOwnedSlice(a);
     }
 
-    /// Ports `set_token` (server-common.cpp:789 @b1b770d90).
+    /// Ports `set_token` (server-common.cpp:799 @171527522).
     pub fn setToken(self: *ServerTokens, pos: llama.impl.llama_c.llama_pos, id: llama.impl.llama_c.llama_token) void {
-        tools_common.ggml.ggmlAssert(!self.has_mtmd, "server-common.cpp", 790, "!has_mtmd"); // only allow this if mtmd is disabled
+        tools_common.ggml.ggmlAssert(!self.has_mtmd, "server-common.cpp", 800, "!has_mtmd"); // only allow this if mtmd is disabled
         self.tokens.items[@intCast(pos)] = id;
+        // `(size_t) pos / hash_block_size`
+        const p: usize = @bitCast(@as(isize, pos));
+        self.hashes.shrinkRetainingCapacity(@min(self.hashes.items.len, p / hash_block_size));
     }
 
-    /// Ports `keep_first` (server-common.cpp:794 @b1b770d90): truncates to
+    /// Ports `keep_first` (server-common.cpp:805 @171527522): truncates to
     /// `n` tokens, refusing to cut through a media chunk.
     pub fn keepFirst(self: *ServerTokens, n: usize) common_chat.exception.Error!void {
-        tools_common.ggml.ggmlAssert(n <= self.tokens.items.len, "server-common.cpp", 795, "n <= tokens.size()");
+        tools_common.ggml.ggmlAssert(n <= self.tokens.items.len, "server-common.cpp", 806, "n <= tokens.size()");
         if (self.has_mtmd) {
             if (n == self.tokens.items.len) {
                 return; // nothing to do
@@ -399,9 +420,10 @@ pub const ServerTokens = struct {
             }
         }
         self.tokens.shrinkRetainingCapacity(n);
+        self.hashes.shrinkRetainingCapacity(@min(self.hashes.items.len, n / hash_block_size));
     }
 
-    /// Ports `detokenize` (server-common.cpp:827 @b1b770d90): the text tokens'
+    /// Ports `detokenize` (server-common.cpp:839 @171527522): the text tokens'
     /// text.
     ///
     /// Return: owned by `a`.
@@ -412,13 +434,16 @@ pub const ServerTokens = struct {
         return mod.common.detokenize(a, llama.api.model.llama_model_get_vocab(model), text_tokens, special);
     }
 
-    /// Ports `get_common_prefix` (server-common.cpp:838 @b1b770d90): equal
+    /// Ports `get_common_prefix` (server-common.cpp:850 @171527522): equal
     /// media chunks (same id, same length) count as equal tokens.
     pub fn getCommonPrefix(self: *const ServerTokens, b: *const ServerTokens) common_chat.exception.Error!usize {
         const max_idx = @min(self.tokens.items.len, b.tokens.items.len);
 
+        // the blocks with equal hashes are not compared again
+        const min_idx = self.getCommonPrefixLower(b.getPrefixHashes());
+
         if (!self.has_mtmd) {
-            for (0..max_idx) |i| {
+            for (min_idx..max_idx) |i| {
                 if (self.tokens.items[i] == b.tokens.items[i]) {
                     continue;
                 }
@@ -429,7 +454,7 @@ pub const ServerTokens = struct {
             return max_idx;
         }
 
-        var i: usize = 0;
+        var i: usize = min_idx;
         while (i < max_idx) : (i += 1) {
             const ai = self.tokens.items[i];
             const bi = b.tokens.items[i];
@@ -445,7 +470,7 @@ pub const ServerTokens = struct {
                 const n_tok_b = mtmd.mtmd.mtmd_input_chunk_get_n_tokens(b_chunk);
 
                 if (std.mem.eql(u8, id_ai, id_bi) and n_tok_a == n_tok_b) {
-                    tools_common.ggml.ggmlAssert(n_tok_a > 0, "server-common.cpp", 870, "n_tok_a > 0 && \"Invalid media chunk\""); // should never happen
+                    tools_common.ggml.ggmlAssert(n_tok_a > 0, "server-common.cpp", 885, "n_tok_a > 0 && \"Invalid media chunk\""); // should never happen
                     i += n_tok_a - 1; // will be +1 by the for loop
                     continue;
                 }
@@ -463,7 +488,83 @@ pub const ServerTokens = struct {
         return max_idx; // all tokens are equal
     }
 
-    /// Ports `find_message_spans` (server-common.cpp:888 @b1b770d90): the
+    /// Ports `update_hashes` (server-common.cpp:903 @171527522): the chained
+    /// hash of every whole block not hashed yet -- the previous hash, the
+    /// block's tokens, and each media chunk starting in it.
+    fn updateHashes(self: *ServerTokens) common_chat.exception.Error!void {
+        const n_blocks = self.tokens.items.len / hash_block_size;
+
+        var k = self.hashes.items.len;
+        while (k < n_blocks) : (k += 1) {
+            const i_begin = k * hash_block_size;
+            const i_end = i_begin + hash_block_size;
+
+            // the previous hash comes first, zeros for the first block
+            const prev: PrefixHash = if (k > 0) self.hashes.items[k - 1] else @splat(0);
+
+            var h = std.crypto.hash.sha2.Sha256.init(.{});
+            h.update(&prev);
+            h.update(std.mem.sliceAsBytes(self.tokens.items[i_begin..i_end]));
+
+            // a media chunk is hashed in the block of its first token, it can span over many blocks
+            for (self.map_idx_to_media.items) |m| {
+                if (m.idx < i_begin) continue;
+                if (m.idx >= i_end) break;
+                const id = std.mem.span(@as([*:0]const u8, @ptrCast(mtmd.mtmd.mtmd_input_chunk_get_id(m.chunk))));
+                const fields = [3]u64{ m.idx, mtmd.mtmd.mtmd_input_chunk_get_n_tokens(m.chunk), id.len };
+                h.update(std.mem.asBytes(&fields));
+                h.update(id);
+            }
+
+            try self.hashes.append(self.gpa, h.finalResult());
+        }
+    }
+
+    /// `get_prefix_hashes` (server-common.h:277 @171527522).
+    ///
+    /// Return: borrowed until the next change.
+    pub fn getPrefixHashes(self: *const ServerTokens) []const PrefixHash {
+        return self.hashes.items;
+    }
+
+    /// Ports `get_common_prefix_lower` (server-common.cpp:934 @171527522): a
+    /// lower bound of `getCommonPrefix`, `b` known only by its prefix
+    /// hashes; less than one block plus one media chunk below the exact
+    /// value.
+    pub fn getCommonPrefixLower(self: *const ServerTokens, b_hashes: []const PrefixHash) usize {
+        const a_hashes = self.hashes.items;
+
+        // a hash covers all the tokens before it, so the equal entries come first
+        var lo: usize = 0;
+        var hi: usize = @min(a_hashes.len, b_hashes.len);
+        while (lo < hi) {
+            const mid = lo + (hi - lo) / 2;
+            if (std.mem.eql(u8, &a_hashes[mid], &b_hashes[mid])) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+
+        var n = lo * hash_block_size;
+
+        // do not cut a media chunk, go back to its start
+        // `upper_bound(n)`, then the entry before it
+        var last: ?Media = null;
+        for (self.map_idx_to_media.items) |m| {
+            if (m.idx > n) break;
+            last = m;
+        }
+        if (last) |m| {
+            if (m.idx < n and n < m.idx + mtmd.mtmd.mtmd_input_chunk_get_n_tokens(m.chunk)) {
+                n = m.idx;
+            }
+        }
+
+        return n;
+    }
+
+    /// Ports `find_message_spans` (server-common.cpp:963 @171527522): the
     /// tokens split into message spans, skipping over media chunks.
     ///
     /// Return: owned by `a`.
@@ -478,7 +579,7 @@ pub const ServerTokens = struct {
         };
     }
 
-    /// Ports `validate` (server-common.cpp:896 @b1b770d90): every text token in
+    /// Ports `validate` (server-common.cpp:971 @171527522): every text token in
     /// the vocabulary, every media position covered by exactly one chunk.
     pub fn validate(self: *const ServerTokens, ctx: ?*const llama.impl.llama_c.llama_context) bool {
         const model = llama.api.context.llama_get_model(ctx);
@@ -513,12 +614,13 @@ pub const ServerTokens = struct {
         return n_media == self.map_idx_to_media.items.len;
     }
 
-    /// Ports `clone` (server-common.cpp:932 @b1b770d90): a deep copy, chunks
+    /// Ports `clone` (server-common.cpp:1007 @171527522): a deep copy, chunks
     /// included.
     pub fn clone(self: *const ServerTokens) common_chat.exception.Error!ServerTokens {
         var res: ServerTokens = .{ .gpa = self.gpa, .has_mtmd = self.has_mtmd };
         errdefer res.deinit();
         try res.tokens.appendSlice(self.gpa, self.tokens.items);
+        try res.hashes.appendSlice(self.gpa, self.hashes.items);
         for (self.map_idx_to_media.items) |m| {
             try res.mediaPut(m.idx, mtmd.mtmd.mtmd_input_chunk_copy(m.chunk));
         }
@@ -528,10 +630,10 @@ pub const ServerTokens = struct {
     // -------------------------------------------------------------------------
     // the state format
 
-    /// Ports `SERVER_TOKENS_STATE_VERSION` (server-common.cpp:427 @b1b770d90).
+    /// Ports `SERVER_TOKENS_STATE_VERSION` (server-common.cpp:428 @171527522).
     const state_version: u32 = 1;
 
-    /// Ports `server_tokens_state_u32` (server-common.cpp:429 @b1b770d90).
+    /// Ports `server_tokens_state_u32` (server-common.cpp:430 @171527522).
     fn stateU32(value: usize) common_chat.exception.Error!u32 {
         if (value > std.math.maxInt(u32)) {
             return common_chat.exception.throw(error.RuntimeError, "Server tokens state is too large", .{});
@@ -539,7 +641,7 @@ pub const ServerTokens = struct {
         return @intCast(value);
     }
 
-    /// Ports `server_tokens_state_writer` (server-common.cpp:436 @b1b770d90).
+    /// Ports `server_tokens_state_writer` (server-common.cpp:437 @171527522).
     const Writer = struct {
         a: std.mem.Allocator,
         data: std.ArrayList(u8) = .empty,
@@ -561,7 +663,7 @@ pub const ServerTokens = struct {
             try self.data.appendSlice(self.a, bytes);
         }
 
-        /// Ports `write_media_chunk` (server-common.cpp:456 @b1b770d90).
+        /// Ports `write_media_chunk` (server-common.cpp:457 @171527522).
         fn writeMediaChunk(self: *Writer, chunk: *const mtmd.mtmd.InputChunk) common_chat.exception.Error!void {
             var chunk_size: usize = 0;
             if (mtmd.mtmd.mtmd_input_chunk_save(chunk, null, 0, &chunk_size) != 0 or chunk_size == 0) {
@@ -576,7 +678,7 @@ pub const ServerTokens = struct {
             try self.writeVector(chunk_data, chunk_data.len);
         }
 
-        /// Ports `take` (server-common.cpp:468 @b1b770d90): padded with zeros
+        /// Ports `take` (server-common.cpp:469 @171527522): padded with zeros
         /// to a whole number of tokens.
         fn take(self: *Writer) common_chat.exception.Error![]u8 {
             const n = (self.data.items.len + @sizeOf(llama.impl.llama_c.llama_token) - 1) / @sizeOf(llama.impl.llama_c.llama_token) * @sizeOf(llama.impl.llama_c.llama_token);
@@ -585,12 +687,12 @@ pub const ServerTokens = struct {
         }
     };
 
-    /// Ports `server_tokens_state_reader` (server-common.cpp:477 @b1b770d90).
+    /// Ports `server_tokens_state_reader` (server-common.cpp:478 @171527522).
     const Reader = struct {
         data: []const u8,
         pos: usize = 0,
 
-        /// Ports `read` (server-common.cpp:482 @b1b770d90).
+        /// Ports `read` (server-common.cpp:483 @171527522).
         fn read(self: *Reader, comptime T: type) common_chat.exception.Error!T {
             if (self.data.len - self.pos < @sizeOf(T)) {
                 return common_chat.exception.throw(error.RuntimeError, "Unexpected end of server tokens state", .{});
@@ -600,7 +702,7 @@ pub const ServerTokens = struct {
             return v;
         }
 
-        /// Ports `read_vector` (server-common.cpp:494 @b1b770d90).
+        /// Ports `read_vector` (server-common.cpp:495 @171527522).
         ///
         /// Return: the elements' bytes, borrowed from the state.
         fn readVector(self: *Reader, comptime T: type) common_chat.exception.Error![]const u8 {
@@ -614,13 +716,13 @@ pub const ServerTokens = struct {
             return bytes;
         }
 
-        /// Ports `remaining` (server-common.cpp:509 @b1b770d90).
+        /// Ports `remaining` (server-common.cpp:510 @171527522).
         fn remaining(self: *const Reader) usize {
             return self.data.len - self.pos;
         }
     };
 
-    /// Ports `serialize` (server-common.cpp:711 @b1b770d90): a format marker,
+    /// Ports `serialize` (server-common.cpp:717 @171527522): a format marker,
     /// the version, the tokens, the media start indices and each chunk's
     /// saved bytes, padded to a whole number of tokens.
     ///
@@ -646,7 +748,7 @@ pub const ServerTokens = struct {
         return writer.take();
     }
 
-    /// Ports `deserialize` (server-common.cpp:733 @b1b770d90): a list that
+    /// Ports `deserialize` (server-common.cpp:739 @171527522): a list that
     /// does not start with the marker is a plain token list, as older
     /// versions wrote.
     pub fn deserialize(gpa: std.mem.Allocator, packed_tokens: []const llama.impl.llama_c.llama_token, has_mtmd: bool) common_chat.exception.Error!ServerTokens {
@@ -689,6 +791,10 @@ pub const ServerTokens = struct {
             try result.mediaPut(start_idx, chunk);
         }
 
+        // the hashes from the constructor do not include the media chunks
+        result.hashes.clearRetainingCapacity();
+        try result.updateHashes();
+
         if (reader.remaining() >= @sizeOf(llama.impl.llama_c.llama_token)) {
             return common_chat.exception.throw(error.RuntimeError, "Trailing data in server tokens state", .{});
         }
@@ -700,7 +806,7 @@ pub const ServerTokens = struct {
 // -----------------------------------------------------------------------------
 // tokenizer and input processing utils
 
-/// Ports `tokenize_mixed` (server-common.cpp:1008 @b1b770d90): a string, or an
+/// Ports `tokenize_mixed` (server-common.cpp:1084 @171527522): a string, or an
 /// array mixing strings and token ids. Only the first element, when it is a
 /// string, gets the special tokens.
 ///
@@ -747,10 +853,10 @@ pub fn tokenizeMixed(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.lla
 
 // base64 utils (TODO: use the base64::decode from base64.hpp)
 
-/// Ports `base64_chars` (server-common.cpp:360 @b1b770d90).
+/// Ports `base64_chars` (server-common.cpp:361 @171527522).
 const base64_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" ++ "abcdefghijklmnopqrstuvwxyz" ++ "0123456789+/";
 
-/// Ports `is_base64` (server-common.cpp:365 @b1b770d90): `isalnum` in the
+/// Ports `is_base64` (server-common.cpp:366 @171527522): `isalnum` in the
 /// "C" locale.
 fn isBase64(ch: u8) bool {
     return std.ascii.isAlphanumeric(ch) or (ch == '+') or (ch == '/');
@@ -762,7 +868,7 @@ fn findChar(ch: u8) u8 {
     return if (std.mem.indexOfScalar(u8, base64_chars, ch)) |i| @intCast(i) else 0xFF;
 }
 
-/// Ports `_base64_value` (base64.hpp:344 @b1b770d90). `alphabet`: the one
+/// Ports `_base64_value` (base64.hpp:344 @171527522). `alphabet`: the one
 /// detected so far.
 fn base64HppValue(alphabet: *u8, ch: u8) common_chat.exception.Error!u8 {
     if (ch >= 'A' and ch <= 'Z') return ch - 'A';
@@ -790,7 +896,7 @@ fn base64HppValue(alphabet: *u8, ch: u8) common_chat.exception.Error!u8 {
     return common_chat.exception.throw(error.RuntimeError, "invalid base64 character.", .{});
 }
 
-/// Ports `decode` (base64.hpp:200 @b1b770d90), `base64::decode(str)` with
+/// Ports `decode` (base64.hpp:200 @171527522), `base64::decode(str)` with
 /// its default alphabet and behavior: not `base64_decode` below, which
 /// stops at a bad character where this throws.
 ///
@@ -831,7 +937,7 @@ pub fn base64HppDecode(a: std.mem.Allocator, str: []const u8) common_chat.except
     return out.toOwnedSlice(a);
 }
 
-/// Ports `base64_decode` (server-common.cpp:369 @b1b770d90): decodes up to the
+/// Ports `base64_decode` (server-common.cpp:370 @171527522): decodes up to the
 /// first `=` or the first byte outside the alphabet.
 ///
 /// Return: owned by `a`.
@@ -881,7 +987,7 @@ pub fn base64Decode(a: std.mem.Allocator, encoded_string: []const u8) common_cha
     return ret.toOwnedSlice(a);
 }
 
-/// Ports `process_mtmd_prompt` (server-common.cpp:1071 @b1b770d90): the prompt
+/// Ports `process_mtmd_prompt` (server-common.cpp:1147 @171527522): the prompt
 /// and its files through `mtmd_tokenize`. With `is_placeholder` the media
 /// chunks only count tokens; they cannot be decoded.
 pub fn processMtmdPrompt(
@@ -937,7 +1043,7 @@ pub fn processMtmdPrompt(
     return ServerTokens.fromChunks(gpa, chunks, true);
 }
 
-/// Ports `tokenize_input_subprompt` (server-common.cpp:1122 @b1b770d90): one
+/// Ports `tokenize_input_subprompt` (server-common.cpp:1198 @171527522): one
 /// prompt -- a string, a list of tokens, strings and tokens mixed, or an
 /// object with `prompt_string` and optionally `multimodal_data`.
 pub fn tokenizeInputSubprompt(
@@ -996,7 +1102,7 @@ pub fn tokenizeInputSubprompt(
     }
 }
 
-/// Ports `tokenize_input_prompts` (server-common.cpp:1156 @b1b770d90): a
+/// Ports `tokenize_input_prompts` (server-common.cpp:1232 @171527522): a
 /// `prompt` that may hold several prompts (an array without bare tokens),
 /// each through `tokenize_input_subprompt`.
 ///
@@ -1053,7 +1159,7 @@ const InfillStatics = struct {
 };
 var infill_statics: InfillStatics = .{};
 
-/// Ports `format_prompt_infill` (server-common.cpp:1920 @b1b770d90): the
+/// Ports `format_prompt_infill` (server-common.cpp:2006 @171527522): the
 /// FIM repo-level pattern -- extra chunks, then prefix, suffix and the
 /// middle marker -- cut to fit a batch.
 ///
@@ -1176,7 +1282,7 @@ pub fn formatPromptInfill(
     return embd_inp.toOwnedSlice(a);
 }
 
-/// Ports `format_rerank_template` (server-common.cpp:2022 @b1b770d90): one
+/// Ports `format_rerank_template` (server-common.cpp:2108 @171527522): one
 /// pass over the template, so that a `{document}` written in the query
 /// stays text.
 ///
@@ -1201,7 +1307,7 @@ pub fn formatRerankTemplate(a: std.mem.Allocator, tmpl: []const u8, query: []con
     return prompt.toOwnedSlice(a);
 }
 
-/// Ports `format_prompt_rerank` (server-common.cpp:2042 @b1b770d90): the
+/// Ports `format_prompt_rerank` (server-common.cpp:2128 @171527522): the
 /// model's `rerank` template with `{query}` and `{document}` filled, or
 /// `[BOS]query[EOS][SEP]doc[EOS]`. `query_files` and `doc_files` carry
 /// decoded media for multimodal inputs: the prompt then has one media
@@ -1325,4 +1431,55 @@ test "a plain token list round-trips through the state format" {
     var back = try ServerTokens.deserialize(a, copy, false);
     defer back.deinit();
     try std.testing.expectEqualSlices(llama.impl.llama_c.llama_token, t.tokens.items, back.tokens.items);
+}
+
+/// `make_tokens` of upstream's `test_server_tokens_prefix_hashes`.
+fn testTokens(a: std.mem.Allocator, n: usize) ![]llama.impl.llama_c.llama_token {
+    const res = try a.alloc(llama.impl.llama_c.llama_token, n);
+    for (res, 0..) |*t, i| t.* = 100 + @as(llama.impl.llama_c.llama_token, @intCast(i));
+    return res;
+}
+
+test "prefix hashes bound the common prefix from below" {
+    const a = std.testing.allocator;
+    const n_blk = ServerTokens.hash_block_size;
+
+    {
+        const toks = try testTokens(a, 3 * n_blk + 10);
+        defer a.free(toks);
+        var t = try ServerTokens.fromTokens(a, toks, false);
+        defer t.deinit();
+        try std.testing.expectEqual(@as(usize, 3), t.getPrefixHashes().len);
+        var cl = try t.clone();
+        defer cl.deinit();
+        try std.testing.expectEqual(3 * n_blk, t.getCommonPrefixLower(cl.getPrefixHashes()));
+        try std.testing.expectEqual(@as(usize, 0), t.getCommonPrefixLower(&.{}));
+
+        // the exact value is 2 * n_blk + 5
+        toks[2 * n_blk + 5] = 7;
+        var b = try ServerTokens.fromTokens(a, toks, false);
+        defer b.deinit();
+        try std.testing.expectEqual(2 * n_blk, t.getCommonPrefixLower(b.getPrefixHashes()));
+        try std.testing.expectEqual(2 * n_blk + 5, try t.getCommonPrefix(&b));
+        try std.testing.expectEqual(3 * n_blk + 10, try t.getCommonPrefix(&cl));
+    }
+
+    {
+        const toks = try testTokens(a, 3 * n_blk);
+        defer a.free(toks);
+        var t = try ServerTokens.fromTokens(a, toks, false);
+        defer t.deinit();
+
+        var b = try t.clone();
+        defer b.deinit();
+        b.setToken(@intCast(n_blk + 1), 7);
+        try std.testing.expectEqual(n_blk, b.getCommonPrefixLower(t.getPrefixHashes()));
+
+        try b.keepFirst(n_blk + 1);
+        for (n_blk + 1..3 * n_blk) |_| try b.pushBackToken(7);
+        try std.testing.expectEqual(n_blk, b.getCommonPrefixLower(t.getPrefixHashes()));
+
+        b.clear();
+        try std.testing.expectEqual(@as(usize, 0), b.getPrefixHashes().len);
+    }
 }

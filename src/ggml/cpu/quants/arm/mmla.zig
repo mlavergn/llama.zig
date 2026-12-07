@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.0.0,
-//! `b1b770d90`), the `__ARM_FEATURE_MATMUL_INT8` arms of the dot products at
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.1.0,
+//! `171527522`), the `__ARM_FEATURE_MATMUL_INT8` arms of the dot products at
 //! lines 297, 590, 1150, 2334 and 2964. Each function names the C it replaces
 //! and the line its arm began at.
 //!
@@ -112,7 +112,7 @@ inline fn mullSum(a: ggml.cpu.quants.arch.neon.i16x8, b: ggml.cpu.quants.arch.ne
 const m4b: ggml.cpu.quants.arch.neon.u8x16 = @splat(0x0F);
 const s8b: ggml.cpu.quants.arch.neon.i8x16 = @splat(0x8);
 
-/// Ports `ggml_vec_dot_q4_0_q8_0` (arch/arm/quants.c:300 @b1b770d90), the
+/// Ports `ggml_vec_dot_q4_0_q8_0` (arch/arm/quants.c:302 @171527522), the
 /// `__ARM_FEATURE_MATMUL_INT8` arm at line 315: two rows.
 pub fn q4_0(n: c_int, s: [*c]f32, bs: usize, vx: ?*const anyopaque, bx: usize, vy: ?*const anyopaque, by: usize) void {
     const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK8_0));
@@ -153,7 +153,7 @@ pub fn q4_0(n: c_int, s: [*c]f32, bs: usize, vx: ?*const anyopaque, bx: usize, v
     storeTwoColumns(s, bs, sumv0);
 }
 
-/// Ports `ggml_vec_dot_q4_1_q8_1` (arch/arm/quants.c:593 @b1b770d90), the
+/// Ports `ggml_vec_dot_q4_1_q8_1` (arch/arm/quants.c:595 @171527522), the
 /// `__ARM_FEATURE_MATMUL_INT8` arm at line 608: two rows.
 ///
 /// `summs0` is built already in the reordered `ACBD` layout -- the C's
@@ -207,7 +207,7 @@ pub fn q4_1(n: c_int, s: [*c]f32, bs: usize, vx: ?*const anyopaque, bx: usize, v
     storeReordered(s, bs, reorder(sumv0) + summs0);
 }
 
-/// Ports `ggml_vec_dot_q8_0_q8_0` (arch/arm/quants.c:1153 @b1b770d90), the
+/// Ports `ggml_vec_dot_q8_0_q8_0` (arch/arm/quants.c:1383 @171527522), the
 /// `__ARM_FEATURE_MATMUL_INT8` arm at line 1168: two rows.
 pub fn q8_0(n: c_int, s: [*c]f32, bs: usize, vx: ?*const anyopaque, bx: usize, vy: ?*const anyopaque, by: usize) void {
     const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK8_0));
@@ -282,7 +282,7 @@ inline fn decodeQ4K(packed_scales: *const [ggml.impl.ggml_c.K_SCALE_SIZE]u8) Q4K
     };
 }
 
-/// Ports `ggml_vec_dot_q4_K_q8_K` (arch/arm/quants.c:2337 @b1b770d90), the
+/// Ports `ggml_vec_dot_q4_K_q8_K` (arch/arm/quants.c:2567 @171527522), the
 /// `__ARM_FEATURE_MATMUL_INT8` arm at line 2569: two rows.
 ///
 /// The block scales multiply in integers (`vmlaq_s32` into `visum`), so only
@@ -448,7 +448,7 @@ inline fn q6Scales(scales: *const [ggml.impl.ggml_c.QK_K / 16]i8) [2]ggml.cpu.qu
     return .{ ggml.cpu.quants.arch.neon.movl_s8(ggml.cpu.quants.arch.neon.low(v)), ggml.cpu.quants.arch.neon.movl_s8(ggml.cpu.quants.arch.neon.high(v)) };
 }
 
-/// Ports `ggml_vec_dot_q6_K_q8_K` (arch/arm/quants.c:2969 @b1b770d90), the
+/// Ports `ggml_vec_dot_q6_K_q8_K` (arch/arm/quants.c:3199 @171527522), the
 /// `__ARM_FEATURE_MATMUL_INT8` arm at line 3175: two rows.
 ///
 /// The bias of 32 is not subtracted from the weights. It comes off the

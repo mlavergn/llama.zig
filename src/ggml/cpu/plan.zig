@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.0.0, `b1b770d90`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
 //! `ggml_get_n_tasks` at line 2267 and `ggml_graph_plan` at line 2830. Each
 //! function names the C it replaces and the line it began at.
 //!
@@ -25,26 +25,26 @@ const stdlib = @import("stdlib");
 ///
 /// Fills `size` and returns true when an extra-buffer accelerator owns this
 /// op, in which case its answer replaces the whole switch below.
-/// Ports `GGML_IM2COL_WORK_SIZE` (ops.h:23 @b1b770d90).
+/// Ports `GGML_IM2COL_WORK_SIZE` (ops.h:23 @171527522).
 const im2col_work_size: usize = 16 * 1024 * 1024;
 
-/// Ports `GGML_FA_TILE_Q` and `GGML_FA_TILE_KV` (ggml-cpu/common.h:10 @b1b770d90).
+/// Ports `GGML_FA_TILE_Q` and `GGML_FA_TILE_KV` (ggml-cpu/common.h:10 @171527522).
 const fa_tile_q: i64 = 64;
 const fa_tile_kv: i64 = 64;
 
-/// Ports `GGML_SOFT_MAX_UNROLL` (vec.h:48 @b1b770d90).
+/// Ports `GGML_SOFT_MAX_UNROLL` (vec.h:48 @171527522).
 const soft_max_unroll: i64 = 4;
 
-/// Ports `GGML_N_TASKS_MAX` (ggml.h:2527 @b1b770d90).
+/// Ports `GGML_N_TASKS_MAX` (ggml.h:2569 @171527522).
 const n_tasks_max: c_int = -1;
 
-/// Ports `ggml_up` (ggml-impl.h:68 @b1b770d90).
+/// Ports `ggml_up` (ggml-impl.h:68 @171527522).
 inline fn up(n: i64, m: i64) i64 {
     ggml.impl.assert(m & (m - 1) == 0, "(m & (m - 1)) == 0");
     return (n + m - 1) & ~(m - 1);
 }
 
-/// Ports `ggml_get_n_tasks` (ggml-cpu.c:2261 @b1b770d90).
+/// Ports `ggml_get_n_tasks` (ggml-cpu.c:2295 @171527522).
 ///
 /// Parameters:
 /// - `node`: the graph node to plan for.
@@ -57,15 +57,17 @@ pub fn getNTasks(node: *ggml.impl.ggml_c.ggml_tensor, n_threads: c_int) c_int {
 
     const n_tasks: c_int = switch (node.op) {
         // Parallel over rows: every one of these splits its work by thread.
-        ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_DUP, ggml.impl.ggml_c.GGML_OP_CONT, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ADD_ID, ggml.impl.ggml_c.GGML_OP_ACC, ggml.impl.ggml_c.GGML_OP_CUMSUM, ggml.impl.ggml_c.GGML_OP_TRI, ggml.impl.ggml_c.GGML_OP_FILL, ggml.impl.ggml_c.GGML_OP_COUNT_EQUAL, ggml.impl.ggml_c.GGML_OP_SOLVE_TRI, ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET, ggml.impl.ggml_c.GGML_OP_DSV4_HC_COMB, ggml.impl.ggml_c.GGML_OP_DSV4_HC_PRE, ggml.impl.ggml_c.GGML_OP_DSV4_HC_POST, ggml.impl.ggml_c.GGML_OP_TOP_K_MASK, ggml.impl.ggml_c.GGML_OP_SILU_BACK, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_RMS_NORM_BACK, ggml.impl.ggml_c.GGML_OP_L2_NORM, ggml.impl.ggml_c.GGML_OP_GROUP_NORM, ggml.impl.ggml_c.GGML_OP_CONCAT, ggml.impl.ggml_c.GGML_OP_MUL_MAT, ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID, ggml.impl.ggml_c.GGML_OP_OUT_PROD, ggml.impl.ggml_c.GGML_OP_SET_ROWS, ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK, ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_ROPE_BACK, ggml.impl.ggml_c.GGML_OP_ADD_REL_POS, ggml.impl.ggml_c.GGML_OP_IM2COL, ggml.impl.ggml_c.GGML_OP_IM2COL_BACK, ggml.impl.ggml_c.GGML_OP_IM2COL_3D, ggml.impl.ggml_c.GGML_OP_CONV_2D, ggml.impl.ggml_c.GGML_OP_CONV_3D, ggml.impl.ggml_c.GGML_OP_CONV_2D_DW, ggml.impl.ggml_c.GGML_OP_COL2IM_1D, ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_1D, ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D, ggml.impl.ggml_c.GGML_OP_UPSCALE, ggml.impl.ggml_c.GGML_OP_PAD, ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D, ggml.impl.ggml_c.GGML_OP_ROLL, ggml.impl.ggml_c.GGML_OP_ARANGE, ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_TOP_K, ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_BACK, ggml.impl.ggml_c.GGML_OP_SSM_CONV, ggml.impl.ggml_c.GGML_OP_SSM_SCAN, ggml.impl.ggml_c.GGML_OP_LIGHTNING_INDEXER, ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS, ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS_BACK, ggml.impl.ggml_c.GGML_OP_OPT_STEP_ADAMW, ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD => n_threads,
+        ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_DUP, ggml.impl.ggml_c.GGML_OP_CONT, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ADD_ID, ggml.impl.ggml_c.GGML_OP_ACC, ggml.impl.ggml_c.GGML_OP_CUMSUM, ggml.impl.ggml_c.GGML_OP_TRI, ggml.impl.ggml_c.GGML_OP_FILL, ggml.impl.ggml_c.GGML_OP_COUNT_EQUAL, ggml.impl.ggml_c.GGML_OP_SOLVE_TRI, ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET, ggml.impl.ggml_c.GGML_OP_DSV4_HC_COMB, ggml.impl.ggml_c.GGML_OP_DSV4_HC_PRE, ggml.impl.ggml_c.GGML_OP_DSV4_HC_POST, ggml.impl.ggml_c.GGML_OP_TOP_K_MASK, ggml.impl.ggml_c.GGML_OP_SILU_BACK, ggml.impl.ggml_c.GGML_OP_SIGMOID_BACK, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_RMS_NORM_BACK, ggml.impl.ggml_c.GGML_OP_L2_NORM, ggml.impl.ggml_c.GGML_OP_GROUP_NORM, ggml.impl.ggml_c.GGML_OP_CONCAT, ggml.impl.ggml_c.GGML_OP_MUL_MAT, ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID, ggml.impl.ggml_c.GGML_OP_OUT_PROD, ggml.impl.ggml_c.GGML_OP_SET_ROWS, ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK, ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_ROPE_BACK, ggml.impl.ggml_c.GGML_OP_ADD_REL_POS, ggml.impl.ggml_c.GGML_OP_IM2COL, ggml.impl.ggml_c.GGML_OP_IM2COL_BACK, ggml.impl.ggml_c.GGML_OP_IM2COL_3D, ggml.impl.ggml_c.GGML_OP_CONV_2D, ggml.impl.ggml_c.GGML_OP_CONV_3D, ggml.impl.ggml_c.GGML_OP_CONV_2D_DW, ggml.impl.ggml_c.GGML_OP_COL2IM_1D, ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_1D, ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D, ggml.impl.ggml_c.GGML_OP_UPSCALE, ggml.impl.ggml_c.GGML_OP_PAD, ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D, ggml.impl.ggml_c.GGML_OP_ROLL, ggml.impl.ggml_c.GGML_OP_ARANGE, ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_TOP_K, ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_BACK, ggml.impl.ggml_c.GGML_OP_SSM_CONV, ggml.impl.ggml_c.GGML_OP_SSM_SCAN, ggml.impl.ggml_c.GGML_OP_LIGHTNING_INDEXER, ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS, ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS_BACK, ggml.impl.ggml_c.GGML_OP_OPT_STEP_ADAMW, ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD => n_threads,
+
+        // Waking the other threads costs more than a small lookup, e.g.
+        // when this is the only CPU node of an offloaded model.
+        ggml.impl.ggml_c.GGML_OP_GET_ROWS => if (ggml.types.ggml_nelements(node) >= 262144) n_threads else 1,
 
         // Single-threaded, either because the op is cheap or because no
-        // one has written the parallel form. `GET_ROWS` could use more
-        // threads; the C notes that launching them costs more than it saves
-        // once a GPU is carrying the model. `SET_ROWS` is not here
+        // one has written the parallel form. `SET_ROWS` is not here
         // (#30454): it plans its per-thread F16 conversion rows for every
         // thread that runs it.
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_SUB, ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_LOG, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_COS, ggml.impl.ggml_c.GGML_OP_SUM, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_MEAN, ggml.impl.ggml_c.GGML_OP_ARGMAX, ggml.impl.ggml_c.GGML_OP_REPEAT, ggml.impl.ggml_c.GGML_OP_REPEAT_BACK, ggml.impl.ggml_c.GGML_OP_LEAKY_RELU, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_SET, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_PERMUTE, ggml.impl.ggml_c.GGML_OP_TRANSPOSE, ggml.impl.ggml_c.GGML_OP_GET_ROWS_BACK, ggml.impl.ggml_c.GGML_OP_DIAG, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_POOL_1D, ggml.impl.ggml_c.GGML_OP_POOL_2D, ggml.impl.ggml_c.GGML_OP_POOL_2D_BACK, ggml.impl.ggml_c.GGML_OP_WIN_PART, ggml.impl.ggml_c.GGML_OP_WIN_UNPART, ggml.impl.ggml_c.GGML_OP_GET_REL_POS, ggml.impl.ggml_c.GGML_OP_NONE => 1,
+        ggml.impl.ggml_c.GGML_OP_SUB, ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_LOG, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_COS, ggml.impl.ggml_c.GGML_OP_SUM, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_MEAN, ggml.impl.ggml_c.GGML_OP_ARGMAX, ggml.impl.ggml_c.GGML_OP_REPEAT, ggml.impl.ggml_c.GGML_OP_REPEAT_BACK, ggml.impl.ggml_c.GGML_OP_LEAKY_RELU, ggml.impl.ggml_c.GGML_OP_SLEEP, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_SET, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_PERMUTE, ggml.impl.ggml_c.GGML_OP_TRANSPOSE, ggml.impl.ggml_c.GGML_OP_GET_ROWS_BACK, ggml.impl.ggml_c.GGML_OP_DIAG, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_POOL_1D, ggml.impl.ggml_c.GGML_OP_POOL_2D, ggml.impl.ggml_c.GGML_OP_POOL_2D_BACK, ggml.impl.ggml_c.GGML_OP_WIN_PART, ggml.impl.ggml_c.GGML_OP_WIN_UNPART, ggml.impl.ggml_c.GGML_OP_GET_REL_POS, ggml.impl.ggml_c.GGML_OP_NONE => 1,
 
         ggml.impl.ggml_c.GGML_OP_UNARY => switch (ggml.types.ggml_get_unary_op(node)) {
             ggml.impl.ggml_c.GGML_UNARY_OP_ABS,
@@ -150,7 +152,7 @@ pub fn getNTasks(node: *ggml.impl.ggml_c.ggml_tensor, n_threads: c_int) c_int {
     return n_tasks;
 }
 
-/// Ports `ggml_graph_plan` (ggml-cpu.c:2821 @b1b770d90).
+/// Ports `ggml_graph_plan` (ggml-cpu.c:2855 @171527522).
 ///
 /// Parameters:
 /// - `cgraph`: the graph to plan.
@@ -318,7 +320,9 @@ fn nodeWorkSize(node: *const ggml.impl.ggml_c.ggml_tensor, n_tasks: i64) usize {
 
         ggml.impl.ggml_c.GGML_OP_SET_ROWS => {
             const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, node.src[0]);
-            if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 and node.type != ggml.impl.ggml_c.GGML_TYPE_F16) {
+            if ((src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 and node.type != ggml.impl.ggml_c.GGML_TYPE_F16) or
+                (src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 and node.type != ggml.impl.ggml_c.GGML_TYPE_BF16))
+            {
                 return f32_size * @as(usize, @intCast(src0.ne[0] * n_tasks));
             }
             return 0;
@@ -430,7 +434,8 @@ fn nodeWorkSize(node: *const ggml.impl.ggml_c.ggml_tensor, n_tasks: i64) usize {
         ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET => {
             const s_v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, node.src[2]).ne[0];
             const k: i64 = ggml.impl.getOpParamsI32(node, 0);
-            const per_thread = s_v + (if (k > 1) s_v * s_v else 0);
+            const keep = node.src[6] != null and ggml.impl.getOpParamsI32(node, 2) != 0;
+            const per_thread = s_v + (if (k > 1 or keep) s_v * s_v else 0);
             return @as(usize, @intCast(per_thread * n_tasks)) * @sizeOf(f32);
         },
 

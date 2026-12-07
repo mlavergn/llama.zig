@@ -3,14 +3,10 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/simd-mappings.h` at v1.0.0
-//! (`b1b770d90`): the `GGML_SIMD` block, each arm chosen at comptime on
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/simd-mappings.h` at v1.1.0
+//! (`171527522`): the `GGML_SIMD` block, each arm chosen at comptime on
 //! `builtin.cpu` as the C's `#if` chooses it. Each declaration names the macro
 //! it replaces and the line it is defined on.
-//!
-//! `StrictLoop` and the three functions after it are **not a port**: they are
-//! a property of the clang that compiles the reference, which the C's plain
-//! loops inherit. They were measured, and say where.
 //!
 //! # Why this layer exists
 //!
@@ -33,9 +29,9 @@
 //!   `__ARM_FEATURE_FP16_VECTOR_ARITHMETIC` (every Apple core), and
 //!   `float32x4_t` over widened halves without it (`generic`, Zig's
 //!   `aarch64-linux` baseline). `F16.half_precision` says which.
-//! - `strict_loop`, `strictDot`, `strictLoopVectorized`, `strictSplit` --
-//!   how clang vectorizes a plain `acc += a[i] * b[i]` loop, which decides
-//!   which of its products are rounded and which fused.
+//! - How clang vectorizes a plain `acc += a[i] * b[i]` loop, which decides
+//!   which of its products are rounded and which fused, is `stdlib.strict`:
+//!   libmtmd needs it too.
 //! - `neon` -- the ACLE intrinsics, for the arms the C writes in intrinsics
 //!   directly rather than through these macros: `vec.h`'s `ggml_v_expf` and
 //!   its callers, and `sgemm.cpp`'s `tinyBLAS`. Those are per-architecture
@@ -77,7 +73,7 @@ pub const F16 = switch (builtin.cpu.arch) {
     else => @compileError("no SIMD arm for " ++ @tagName(builtin.cpu.arch)),
 };
 
-/// `GGML_F16_DOT_VEC` and its operations (simd-mappings.h:1369 @b1b770d90),
+/// `GGML_F16_DOT_VEC` and its operations (simd-mappings.h:1369 @171527522),
 /// the arm without `__AVX512FP16__`: `GGML_F16_*` for a dot product that must
 /// accumulate in `f32` on AVX512-FP16. Off that arm, which `x86Arm` refuses,
 /// it is `F16` itself, so on every target this port builds the two are the
@@ -118,51 +114,51 @@ inline fn halve(comptime V: type, comptime n: usize, x: *[n]V) void {
 /// `GGML_F32_VEC` on NEON: `GGML_F32x4`, `float32x4_t`.
 const NeonF32 = struct {
     /// Ports `GGML_F32_STEP`, `GGML_F32_EPR` (simd-mappings.h:358, 359
-    /// @b1b770d90): four registers of four lanes per step.
+    /// @171527522): four registers of four lanes per step.
     pub const step: usize = 16;
     pub const epr: usize = 4;
 
-    /// Ports `GGML_F32_ARR` (simd-mappings.h:1346 @b1b770d90).
+    /// Ports `GGML_F32_ARR` (simd-mappings.h:1346 @171527522).
     pub const arr: usize = step / epr;
 
     /// `GGML_F32x4`.
     pub const Vec = neon.f32x4;
 
-    /// Ports `GGML_F32x4_ZERO` (simd-mappings.h:362 @b1b770d90).
+    /// Ports `GGML_F32x4_ZERO` (simd-mappings.h:362 @171527522).
     pub const zero: Vec = @splat(0.0);
 
-    /// Ports `GGML_F32x4_SET1` (simd-mappings.h:363 @b1b770d90).
+    /// Ports `GGML_F32x4_SET1` (simd-mappings.h:363 @171527522).
     pub inline fn set1(x: f32) Vec {
         return @splat(x);
     }
 
-    /// Ports `GGML_F32x4_LOAD` (simd-mappings.h:364 @b1b770d90).
+    /// Ports `GGML_F32x4_LOAD` (simd-mappings.h:364 @171527522).
     pub inline fn load(p: [*]const f32) Vec {
         return p[0..epr].*;
     }
 
-    /// Ports `GGML_F32x4_STORE` (simd-mappings.h:365 @b1b770d90).
+    /// Ports `GGML_F32x4_STORE` (simd-mappings.h:365 @171527522).
     pub inline fn store(p: [*]f32, v: Vec) void {
         p[0..epr].* = v;
     }
 
-    /// Ports `GGML_F32x4_FMA` (simd-mappings.h:366 @b1b770d90): `a + b * cc`,
+    /// Ports `GGML_F32x4_FMA` (simd-mappings.h:366 @171527522): `a + b * cc`,
     /// fused -- `vfmaq_f32`.
     pub inline fn fma(a: Vec, b: Vec, cc: Vec) Vec {
         return neon.fma_f32(a, b, cc);
     }
 
-    /// Ports `GGML_F32x4_ADD` (simd-mappings.h:367 @b1b770d90).
+    /// Ports `GGML_F32x4_ADD` (simd-mappings.h:367 @171527522).
     pub inline fn add(a: Vec, b: Vec) Vec {
         return a + b;
     }
 
-    /// Ports `GGML_F32x4_MUL` (simd-mappings.h:368 @b1b770d90).
+    /// Ports `GGML_F32x4_MUL` (simd-mappings.h:368 @171527522).
     pub inline fn mul(a: Vec, b: Vec) Vec {
         return neon.mul_f32(a, b);
     }
 
-    /// Ports `GGML_F32x4_REDUCE` (simd-mappings.h:370 @b1b770d90): halve,
+    /// Ports `GGML_F32x4_REDUCE` (simd-mappings.h:370 @171527522): halve,
     /// halve, then one **pairwise** `vaddvq_f32`.
     ///
     /// The pairwise step is load-bearing. `neon.addvq_f32` reduces as
@@ -182,11 +178,11 @@ const NeonF32 = struct {
 /// `GGML_F16x8`, `float16x8_t`, and the arithmetic **is** half precision.
 const NeonF16x8 = struct {
     /// Ports `GGML_F16_STEP`, `GGML_F16_EPR` (simd-mappings.h:400, 401
-    /// @b1b770d90), the `__ARM_FEATURE_FP16_VECTOR_ARITHMETIC` arm.
+    /// @171527522), the `__ARM_FEATURE_FP16_VECTOR_ARITHMETIC` arm.
     pub const step: usize = 32;
     pub const epr: usize = 8;
 
-    /// Ports `GGML_F16_ARR` (simd-mappings.h:1347 @b1b770d90).
+    /// Ports `GGML_F16_ARR` (simd-mappings.h:1347 @171527522).
     pub const arr: usize = step / epr;
 
     /// Whether `Vec`'s arithmetic rounds to half precision. True here; see
@@ -196,10 +192,10 @@ const NeonF16x8 = struct {
     /// `GGML_F16x8`.
     pub const Vec = neon.f16x8;
 
-    /// Ports `GGML_F16x8_ZERO` (simd-mappings.h:404 @b1b770d90).
+    /// Ports `GGML_F16x8_ZERO` (simd-mappings.h:404 @171527522).
     pub const zero: Vec = @splat(0.0);
 
-    /// Ports `GGML_F16x8_LOAD` (simd-mappings.h:406 @b1b770d90).
+    /// Ports `GGML_F16x8_LOAD` (simd-mappings.h:406 @171527522).
     ///
     /// `ggml_fp16_t` is a `u16` after the import, so the eight lanes are
     /// reinterpreted rather than converted -- a load, as `vld1q_f16` is, not
@@ -208,18 +204,18 @@ const NeonF16x8 = struct {
         return @bitCast(@as(@Vector(epr, u16), p[0..epr].*));
     }
 
-    /// Ports `GGML_F16x8_FMA` (simd-mappings.h:408 @b1b770d90): `a + b * cc`
+    /// Ports `GGML_F16x8_FMA` (simd-mappings.h:408 @171527522): `a + b * cc`
     /// in half precision, fused -- `vfmaq_f16`.
     pub inline fn fma(a: Vec, b: Vec, cc: Vec) Vec {
         return neon.fma_f16(a, b, cc);
     }
 
-    /// Ports `GGML_F16x8_ADD` (simd-mappings.h:409 @b1b770d90).
+    /// Ports `GGML_F16x8_ADD` (simd-mappings.h:409 @171527522).
     pub inline fn add(a: Vec, b: Vec) Vec {
         return neon.add_f16(a, b);
     }
 
-    /// Ports `GGML_F16x8_REDUCE` (simd-mappings.h:411 @b1b770d90): halve,
+    /// Ports `GGML_F16x8_REDUCE` (simd-mappings.h:411 @171527522): halve,
     /// halve **in half precision**, then widen both halves of `x[0]` to
     /// `f32x4`, add, and one pairwise `vaddvq_f32`.
     pub inline fn reduce(x: *[arr]Vec) f32 {
@@ -235,11 +231,11 @@ const NeonF16x8 = struct {
 /// arithmetic is `f32`'s.
 const NeonF32Cx4 = struct {
     /// Ports `GGML_F16_STEP`, `GGML_F16_EPR` (simd-mappings.h:443, 444
-    /// @b1b770d90), the arm without `__ARM_FEATURE_FP16_VECTOR_ARITHMETIC`.
+    /// @171527522), the arm without `__ARM_FEATURE_FP16_VECTOR_ARITHMETIC`.
     pub const step: usize = 16;
     pub const epr: usize = 4;
 
-    /// Ports `GGML_F16_ARR` (simd-mappings.h:1347 @b1b770d90).
+    /// Ports `GGML_F16_ARR` (simd-mappings.h:1347 @171527522).
     pub const arr: usize = step / epr;
 
     /// Whether `Vec`'s arithmetic rounds to half precision. False: each load
@@ -251,27 +247,27 @@ const NeonF32Cx4 = struct {
     /// `GGML_F32Cx4`.
     pub const Vec = neon.f32x4;
 
-    /// Ports `GGML_F32Cx4_ZERO` (simd-mappings.h:447 @b1b770d90).
+    /// Ports `GGML_F32Cx4_ZERO` (simd-mappings.h:447 @171527522).
     pub const zero: Vec = @splat(0.0);
 
-    /// Ports `GGML_F32Cx4_LOAD` (simd-mappings.h:449 @b1b770d90): `vld1_f16`
+    /// Ports `GGML_F32Cx4_LOAD` (simd-mappings.h:449 @171527522): `vld1_f16`
     /// then `vcvt_f32_f16`, an exact widening.
     pub inline fn load(p: [*]const u16) Vec {
         return neon.cvt_f32_f16(neon.load_f16x4(p));
     }
 
-    /// Ports `GGML_F32Cx4_FMA` (simd-mappings.h:451 @b1b770d90): `a + b * cc`
+    /// Ports `GGML_F32Cx4_FMA` (simd-mappings.h:451 @171527522): `a + b * cc`
     /// in `f32`, fused -- `vfmaq_f32`.
     pub inline fn fma(a: Vec, b: Vec, cc: Vec) Vec {
         return neon.fma_f32(a, b, cc);
     }
 
-    /// Ports `GGML_F32Cx4_ADD` (simd-mappings.h:452 @b1b770d90).
+    /// Ports `GGML_F32Cx4_ADD` (simd-mappings.h:452 @171527522).
     pub inline fn add(a: Vec, b: Vec) Vec {
         return a + b;
     }
 
-    /// Ports `GGML_F32Cx4_REDUCE` (simd-mappings.h:454 @b1b770d90), which is
+    /// Ports `GGML_F32Cx4_REDUCE` (simd-mappings.h:454 @171527522), which is
     /// `GGML_F32x4_REDUCE`.
     pub inline fn reduce(x: *[arr]Vec) f32 {
         return NeonF32.reduce(x);
@@ -284,51 +280,51 @@ const NeonF32Cx4 = struct {
 /// `GGML_F32_VEC` on AVX: `GGML_F32x8`, `__m256`.
 const AvxF32 = struct {
     /// Ports `GGML_F32_STEP`, `GGML_F32_EPR` (simd-mappings.h:608, 609
-    /// @b1b770d90): four registers of eight lanes per step.
+    /// @171527522): four registers of eight lanes per step.
     pub const step: usize = 32;
     pub const epr: usize = 8;
 
-    /// Ports `GGML_F32_ARR` (simd-mappings.h:1346 @b1b770d90).
+    /// Ports `GGML_F32_ARR` (simd-mappings.h:1346 @171527522).
     pub const arr: usize = step / epr;
 
     /// `GGML_F32x8`.
     pub const Vec = @Vector(epr, f32);
 
-    /// Ports `GGML_F32x8_ZERO` (simd-mappings.h:612 @b1b770d90).
+    /// Ports `GGML_F32x8_ZERO` (simd-mappings.h:612 @171527522).
     pub const zero: Vec = @splat(0.0);
 
-    /// Ports `GGML_F32x8_SET1` (simd-mappings.h:613 @b1b770d90).
+    /// Ports `GGML_F32x8_SET1` (simd-mappings.h:613 @171527522).
     pub inline fn set1(x: f32) Vec {
         return @splat(x);
     }
 
-    /// Ports `GGML_F32x8_LOAD` (simd-mappings.h:614 @b1b770d90).
+    /// Ports `GGML_F32x8_LOAD` (simd-mappings.h:614 @171527522).
     pub inline fn load(p: [*]const f32) Vec {
         return p[0..epr].*;
     }
 
-    /// Ports `GGML_F32x8_STORE` (simd-mappings.h:615 @b1b770d90).
+    /// Ports `GGML_F32x8_STORE` (simd-mappings.h:615 @171527522).
     pub inline fn store(p: [*]f32, v: Vec) void {
         p[0..epr].* = v;
     }
 
-    /// Ports `GGML_F32x8_FMA` (simd-mappings.h:617 @b1b770d90), the
+    /// Ports `GGML_F32x8_FMA` (simd-mappings.h:617 @171527522), the
     /// `__FMA__` arm: `_mm256_fmadd_ps(b, c, a)`, so `a + b * c`, fused.
     pub inline fn fma(a: Vec, b: Vec, cc: Vec) Vec {
         return @mulAdd(Vec, b, cc, a);
     }
 
-    /// Ports `GGML_F32x8_ADD` (simd-mappings.h:621 @b1b770d90).
+    /// Ports `GGML_F32x8_ADD` (simd-mappings.h:621 @171527522).
     pub inline fn add(a: Vec, b: Vec) Vec {
         return a + b;
     }
 
-    /// Ports `GGML_F32x8_MUL` (simd-mappings.h:622 @b1b770d90).
+    /// Ports `GGML_F32x8_MUL` (simd-mappings.h:622 @171527522).
     pub inline fn mul(a: Vec, b: Vec) Vec {
         return a * b;
     }
 
-    /// Ports `GGML_F32x8_REDUCE` (simd-mappings.h:623 @b1b770d90): halve,
+    /// Ports `GGML_F32x8_REDUCE` (simd-mappings.h:623 @171527522): halve,
     /// halve, then fold the upper 128 bits onto the lower and two
     /// `_mm_hadd_ps`.
     ///
@@ -355,11 +351,11 @@ extern fn @"llvm.x86.vcvtps2ph.256"(@Vector(8, f32), i32) callconv(.{ .x86_64_sy
 /// arithmetic.
 const AvxF32Cx8 = struct {
     /// Ports `GGML_F16_STEP`, `GGML_F16_EPR` (simd-mappings.h:656, 657
-    /// @b1b770d90).
+    /// @171527522).
     pub const step: usize = 32;
     pub const epr: usize = 8;
 
-    /// Ports `GGML_F16_ARR` (simd-mappings.h:1347 @b1b770d90).
+    /// Ports `GGML_F16_ARR` (simd-mappings.h:1347 @171527522).
     pub const arr: usize = step / epr;
 
     /// Whether `Vec`'s arithmetic rounds to half precision. False, as for
@@ -370,22 +366,22 @@ const AvxF32Cx8 = struct {
     /// `GGML_F32Cx8`.
     pub const Vec = @Vector(epr, f32);
 
-    /// Ports `GGML_F32Cx8_ZERO` (simd-mappings.h:662 @b1b770d90).
+    /// Ports `GGML_F32Cx8_ZERO` (simd-mappings.h:662 @171527522).
     pub const zero: Vec = @splat(0.0);
 
-    /// Ports `GGML_F32Cx8_SET1` (simd-mappings.h:663 @b1b770d90).
+    /// Ports `GGML_F32Cx8_SET1` (simd-mappings.h:663 @171527522).
     pub inline fn set1(x: f32) Vec {
         return @splat(x);
     }
 
-    /// Ports `GGML_F32Cx8_LOAD` (simd-mappings.h:667 @b1b770d90), the
+    /// Ports `GGML_F32Cx8_LOAD` (simd-mappings.h:667 @171527522), the
     /// `__F16C__` arm: `_mm256_cvtph_ps`, an exact widening.
     pub inline fn load(p: [*]const u16) Vec {
         const h: @Vector(epr, f16) = @bitCast(@as(@Vector(epr, u16), p[0..epr].*));
         return @floatCast(h);
     }
 
-    /// Ports `GGML_F32Cx8_STORE` (simd-mappings.h:668 @b1b770d90), the
+    /// Ports `GGML_F32Cx8_STORE` (simd-mappings.h:668 @171527522), the
     /// `__F16C__` arm: `_mm256_cvtps_ph(y, 0)`, through LLVM's own intrinsic.
     ///
     /// **Not** `@floatCast`. The instruction rounds to nearest-even exactly
@@ -397,23 +393,23 @@ const AvxF32Cx8 = struct {
         p[0..epr].* = @bitCast(@"llvm.x86.vcvtps2ph.256"(v, 0));
     }
 
-    /// Ports `GGML_F32Cx8_FMA` (simd-mappings.h:691 @b1b770d90), which is
+    /// Ports `GGML_F32Cx8_FMA` (simd-mappings.h:691 @171527522), which is
     /// `GGML_F32x8_FMA`.
     pub inline fn fma(a: Vec, b: Vec, cc: Vec) Vec {
         return AvxF32.fma(a, b, cc);
     }
 
-    /// Ports `GGML_F32Cx8_ADD` (simd-mappings.h:692 @b1b770d90).
+    /// Ports `GGML_F32Cx8_ADD` (simd-mappings.h:692 @171527522).
     pub inline fn add(a: Vec, b: Vec) Vec {
         return a + b;
     }
 
-    /// Ports `GGML_F32Cx8_MUL` (simd-mappings.h:693 @b1b770d90).
+    /// Ports `GGML_F32Cx8_MUL` (simd-mappings.h:693 @171527522).
     pub inline fn mul(a: Vec, b: Vec) Vec {
         return a * b;
     }
 
-    /// Ports `GGML_F32Cx8_REDUCE` (simd-mappings.h:694 @b1b770d90), which is
+    /// Ports `GGML_F32Cx8_REDUCE` (simd-mappings.h:694 @171527522), which is
     /// `GGML_F32x8_REDUCE`.
     pub inline fn reduce(x: *[arr]Vec) f32 {
         return AvxF32.reduce(x);
@@ -444,51 +440,51 @@ extern fn @"llvm.x86.avx512.mask.vcvtps2ph.512"(@Vector(16, f32), i32, @Vector(1
 /// `GGML_F32_VEC` on AVX-512: `GGML_F32x16`, `__m512`.
 const Avx512F32 = struct {
     /// Ports `GGML_F32_STEP`, `GGML_F32_EPR` (simd-mappings.h:473, 474
-    /// @b1b770d90): four registers of sixteen lanes per step.
+    /// @171527522): four registers of sixteen lanes per step.
     pub const step: usize = 64;
     pub const epr: usize = 16;
 
-    /// Ports `GGML_F32_ARR` (simd-mappings.h:1346 @b1b770d90).
+    /// Ports `GGML_F32_ARR` (simd-mappings.h:1346 @171527522).
     pub const arr: usize = step / epr;
 
     /// `GGML_F32x16`.
     pub const Vec = @Vector(epr, f32);
 
-    /// Ports `GGML_F32x16_ZERO` (simd-mappings.h:477 @b1b770d90).
+    /// Ports `GGML_F32x16_ZERO` (simd-mappings.h:477 @171527522).
     pub const zero: Vec = @splat(0.0);
 
-    /// Ports `GGML_F32x16_SET1` (simd-mappings.h:478 @b1b770d90).
+    /// Ports `GGML_F32x16_SET1` (simd-mappings.h:478 @171527522).
     pub inline fn set1(x: f32) Vec {
         return @splat(x);
     }
 
-    /// Ports `GGML_F32x16_LOAD` (simd-mappings.h:479 @b1b770d90).
+    /// Ports `GGML_F32x16_LOAD` (simd-mappings.h:479 @171527522).
     pub inline fn load(p: [*]const f32) Vec {
         return p[0..epr].*;
     }
 
-    /// Ports `GGML_F32x16_STORE` (simd-mappings.h:480 @b1b770d90).
+    /// Ports `GGML_F32x16_STORE` (simd-mappings.h:480 @171527522).
     pub inline fn store(p: [*]f32, v: Vec) void {
         p[0..epr].* = v;
     }
 
-    /// Ports `GGML_F32x16_FMA` (simd-mappings.h:482 @b1b770d90):
+    /// Ports `GGML_F32x16_FMA` (simd-mappings.h:482 @171527522):
     /// `_mm512_fmadd_ps(b, c, a)`, so `a + b * c`, fused.
     pub inline fn fma(a: Vec, b: Vec, cc: Vec) Vec {
         return @mulAdd(Vec, b, cc, a);
     }
 
-    /// Ports `GGML_F32x16_ADD` (simd-mappings.h:483 @b1b770d90).
+    /// Ports `GGML_F32x16_ADD` (simd-mappings.h:483 @171527522).
     pub inline fn add(a: Vec, b: Vec) Vec {
         return a + b;
     }
 
-    /// Ports `GGML_F32x16_MUL` (simd-mappings.h:484 @b1b770d90).
+    /// Ports `GGML_F32x16_MUL` (simd-mappings.h:484 @171527522).
     pub inline fn mul(a: Vec, b: Vec) Vec {
         return a * b;
     }
 
-    /// Ports `GGML_F32x16_REDUCE` (simd-mappings.h:485 @b1b770d90): halve,
+    /// Ports `GGML_F32x16_REDUCE` (simd-mappings.h:485 @171527522): halve,
     /// halve, then `_mm512_reduce_add_ps`, in `reduceAdd512`'s tree.
     pub inline fn reduce(x: *[arr]Vec) f32 {
         halve(Vec, arr, x);
@@ -500,11 +496,11 @@ const Avx512F32 = struct {
 /// `__m512` over sixteen widened halves, so the arithmetic is `f32`'s.
 const Avx512F32Cx16 = struct {
     /// Ports `GGML_F16_STEP`, `GGML_F16_EPR` (simd-mappings.h:558, 559
-    /// @b1b770d90), the arm without `__AVX512FP16__`.
+    /// @171527522), the arm without `__AVX512FP16__`.
     pub const step: usize = 64;
     pub const epr: usize = 16;
 
-    /// Ports `GGML_F16_ARR` (simd-mappings.h:1347 @b1b770d90).
+    /// Ports `GGML_F16_ARR` (simd-mappings.h:1347 @171527522).
     pub const arr: usize = step / epr;
 
     /// Whether `Vec`'s arithmetic rounds to half precision. False, as for
@@ -514,15 +510,15 @@ const Avx512F32Cx16 = struct {
     /// `GGML_F32Cx16`.
     pub const Vec = @Vector(epr, f32);
 
-    /// Ports `GGML_F32Cx16_ZERO` (simd-mappings.h:562 @b1b770d90).
+    /// Ports `GGML_F32Cx16_ZERO` (simd-mappings.h:562 @171527522).
     pub const zero: Vec = @splat(0.0);
 
-    /// Ports `GGML_F32Cx16_SET1` (simd-mappings.h:563 @b1b770d90).
+    /// Ports `GGML_F32Cx16_SET1` (simd-mappings.h:563 @171527522).
     pub inline fn set1(x: f32) Vec {
         return @splat(x);
     }
 
-    /// Ports `GGML_F32Cx16_LOAD` (simd-mappings.h:567 @b1b770d90):
+    /// Ports `GGML_F32Cx16_LOAD` (simd-mappings.h:567 @171527522):
     /// `_mm512_cvtph_ps`, an exact widening -- an `fpext` in the
     /// reference's IR.
     pub inline fn load(p: [*]const u16) Vec {
@@ -530,195 +526,35 @@ const Avx512F32Cx16 = struct {
         return @floatCast(h);
     }
 
-    /// Ports `GGML_F32Cx16_STORE` (simd-mappings.h:568 @b1b770d90):
+    /// Ports `GGML_F32Cx16_STORE` (simd-mappings.h:568 @171527522):
     /// `_mm512_cvtps_ph(y, 0)`, through LLVM's own intrinsic, for the NaN
     /// payloads `AvxF32Cx8.store` explains.
     pub inline fn store(p: [*]u16, v: Vec) void {
         p[0..epr].* = @bitCast(@"llvm.x86.avx512.mask.vcvtps2ph.512"(v, 0, @splat(0), 0xffff));
     }
 
-    /// Ports `GGML_F32Cx16_FMA` (simd-mappings.h:570 @b1b770d90).
+    /// Ports `GGML_F32Cx16_FMA` (simd-mappings.h:570 @171527522).
     pub inline fn fma(a: Vec, b: Vec, cc: Vec) Vec {
         return Avx512F32.fma(a, b, cc);
     }
 
-    /// Ports `GGML_F32Cx16_ADD` (simd-mappings.h:571 @b1b770d90).
+    /// Ports `GGML_F32Cx16_ADD` (simd-mappings.h:571 @171527522).
     pub inline fn add(a: Vec, b: Vec) Vec {
         return a + b;
     }
 
-    /// Ports `GGML_F32Cx16_MUL` (simd-mappings.h:572 @b1b770d90).
+    /// Ports `GGML_F32Cx16_MUL` (simd-mappings.h:572 @171527522).
     pub inline fn mul(a: Vec, b: Vec) Vec {
         return a * b;
     }
 
-    /// Ports `GGML_F32Cx16_REDUCE` (simd-mappings.h:573 @b1b770d90), which
+    /// Ports `GGML_F32Cx16_REDUCE` (simd-mappings.h:573 @171527522), which
     /// halves over `GGML_F32_ARR` -- the same count here -- and ends in
     /// `_mm512_reduce_add_ps`.
     pub inline fn reduce(x: *[arr]Vec) f32 {
         return Avx512F32.reduce(x);
     }
 };
-
-// -----------------------------------------------------------------------------
-// The reference compiler's loop vectorizer
-
-/// How clang's loop vectorizer shapes a strict `acc += a[i] * b[i]` loop for
-/// the CPU this binary targets. Not a port of anything in the C: a property
-/// of the compiler that builds the reference, which the C's arithmetic
-/// inherits.
-///
-/// At `-ffp-contract=on` such a loop becomes a strict in-order reduction.
-/// Whole vector groups have their products **rounded** (`fmul.4s`) and added
-/// one lane at a time; only what is left over runs scalar and **fused**
-/// (`fmadd`). Which elements fall in which part depends on the vector body's
-/// width, and that is `VF × interleave`, where the interleave factor comes
-/// from the target CPU's cost model -- so **the CPU model, not its feature
-/// set, decides the reference's bits**.
-pub const StrictLoop = struct {
-    /// Products rounded per group: elements before the last `t % group` of a
-    /// `t`-element loop are rounded, the rest fused. Also the fewest
-    /// iterations that take the vector form at all. Null where the cost
-    /// model never vectorizes such a loop, so every product is fused.
-    group: ?usize,
-    /// The vector body's footprint in bytes: a loaded array starting less
-    /// than this far below the stored one sends the loop down the scalar,
-    /// all-fused path.
-    footprint: usize,
-};
-
-/// `StrictLoop` for this build's CPU model.
-///
-/// Measured from the reference `ops.o`'s LLVM IR and disassembly at `-O3`,
-/// `ggml_compute_forward_ssm_scan` and `ssm_conv`:
-///
-/// - **Apple A14 and later** (`apple_a14`-`a19`, `apple_m1`-`m5`; LLVM's
-///   interleave factor 4, its `max_interleave_factor_4` feature): a body of
-///   four `fmul.4s`, 16 elements, entered at 16 iterations, then a vectorized
-///   epilogue of one `fmul.4s` entered at 4. So groups of 4 are rounded,
-///   `t % 4` fused, and nothing vectorizes below 4. Footprint 64 bytes.
-/// - **`generic`** (Zig's `aarch64-linux` baseline; interleave 2): a body of
-///   two `fmul.4s`, 8 elements, entered at 8, and **no** vectorized
-///   epilogue. Groups of 8, `t % 8` fused. Footprint 32 bytes.
-/// - **Apple A7 to A13** (`apple_a7`-`a13`; interleave 2, the feature
-///   absent): `generic`'s shape exactly, measured on the `apple_a7` and
-///   `apple_a12` references -- two `fmul.4s`, an 8-iteration guard, a
-///   32-byte overlap guard. The CPU model is not what decides: LLVM gives
-///   every Apple core the same cost model and only the A14 and later the
-///   wider interleave. Keying this on an `apple_` prefix failed `ops-diff`
-///   at `apple_a7` on `ssm_conv`, `ssm_scan` and `conv_3d`, which the
-///   xcframework's device slices build for.
-/// - **`x86_64_v3`**: **never vectorized.** The reference's
-///   `ggml_vec_dot_f32` tail is a scalar `vfmadd231ss` loop, `ssm_conv` has
-///   no vector instruction at all, and `ssm_scan`'s only `vmulps` are its
-///   `GGML_SIMD` body's -- the x86 cost model does not find an in-order
-///   reduction worth it. Every product fused.
-/// - **`x86_64_v4`**: the same, measured the same way on the v4 reference:
-///   `ggml_vec_dot_f32`'s tail is scalar `vfmadd231ss`, `ssm_conv` has no
-///   vector instruction, and `ssm_scan`'s eight `vmulps` are its `GGML_SIMD`
-///   body's, on `zmm`. **`tigerlake`** likewise, measured on its reference.
-///
-/// Any other model is a compile error rather than a guess: these sites are
-/// bit-exact or wrong: measure a new one from its reference's disassembly
-/// and IR, then confirm with `make ops-diff`.
-pub const strict_loop: StrictLoop = blk: {
-    const model = builtin.cpu.model.name;
-    if (builtin.cpu.arch == .aarch64 and std.mem.startsWith(u8, model, "apple_"))
-        break :blk if (std.Target.aarch64.featureSetHas(builtin.cpu.features, .max_interleave_factor_4))
-            .{ .group = 4, .footprint = 64 }
-        else
-            .{ .group = 8, .footprint = 32 };
-    if (builtin.cpu.arch == .aarch64 and std.mem.eql(u8, model, "generic"))
-        break :blk .{ .group = 8, .footprint = 32 };
-    if (builtin.cpu.arch == .x86_64 and (std.mem.eql(u8, model, "x86_64_v3") or std.mem.eql(u8, model, "x86_64_v4") or std.mem.eql(u8, model, "tigerlake")))
-        break :blk .{ .group = null, .footprint = 0 };
-    @compileError("the loop vectorizer's shape is not measured for CPU model '" ++ model ++ "'");
-};
-
-/// The loop `for (; i < n; ++i) sumf += x[i]*y[i];` **as the reference
-/// compiler emits it**, which is not as it reads.
-///
-/// `sumf += x[i]*y[i]` is one expression, so at `-ffp-contract=on` clang
-/// marks it `llvm.fmuladd` -- "fused or not, the backend's choice". The loop
-/// vectorizer then turns the loop into a strict, in-order reduction: a group
-/// of products per step with `fmul.4s`, **unfused**, added into `sumf` one
-/// lane at a time with scalar `fadd` so the order is kept. Only what is left
-/// after whole groups runs scalar, and that part is `fmadd`, **fused**.
-///
-/// So over `t` elements the first `t - t % strict_loop.group` are rounded
-/// product then add, and the rest are fused. Measured, not read off the
-/// source: the disassembly of the reference `vec.o` shows the split, and
-/// this model matches the reference bit for bit at every `n` from 1 to 47,
-/// 3,000 random rows each. Purely fused was 1 ULP out on the conv kernels'
-/// two-element dot products; purely unfused was out at `n = 11`.
-///
-/// **Only for loops the compiler actually vectorizes**, which is a
-/// cost-model decision, not something the source states. Each call site is
-/// one that `make ops-diff` or the goldens showed needs it.
-///
-/// Parameters:
-/// - `x`, `y`: the operands.
-/// - `start`, `end`: the half-open range.
-/// - `acc`: the running sum.
-///
-/// Return: the sum with the range folded in.
-pub inline fn strictDot(x: [*]const f32, y: [*]const f32, start: usize, end: usize, acc: f32) f32 {
-    var sumf = acc;
-    const t = end - start;
-    const group = strict_loop.group orelse t + 1;
-    const split = start + (t - t % group);
-    var k = start;
-    while (k < split) : (k += 1) sumf += x[k] * y[k];
-    while (k < end) : (k += 1) sumf = @mulAdd(f32, x[k], y[k], sumf);
-    return sumf;
-}
-
-/// Whether the reference compiler runs the **vectorized** form of a plain C
-/// loop that reduces `acc += a[i] * b[i]` while storing to `store[i]`.
-///
-/// It only takes that form when two runtime guards pass, read off the LLVM
-/// IR of the same loop compiled by the same toolchain:
-///
-/// - at least `strict_loop.group` iterations -- four on an Apple A14 or
-///   later, eight at `generic` and on earlier Apple cores -- else the scalar
-///   loop runs throughout; and
-/// - for every array the loop loads, `(store_row - load_row)` as an
-///   **unsigned** byte difference is at least `strict_loop.footprint`. A
-///   load that starts closer below the store could be overwritten before it
-///   is read, so the loop falls back to scalar.
-///
-/// When it does vectorize, products are rounded in groups of
-/// `strict_loop.group` and the remainder fused; `strictSplit` gives where
-/// that changes.
-///
-/// The second guard is not academic. `ssm_scan` reads the previous state from
-/// the buffer it is writing for every token after the first (`s0 = s`), so
-/// the difference is zero and those tokens take the all-fused scalar loop
-/// while the first one does not.
-///
-/// Parameters:
-/// - `trip`: the loop's iteration count.
-/// - `store`: the first address the loop stores to.
-/// - `loads`: the first address of each array the loop loads.
-///
-/// Return: true when the vectorized form runs.
-pub inline fn strictLoopVectorized(trip: i64, store: *const anyopaque, loads: []const *const anyopaque) bool {
-    const group = strict_loop.group orelse return false;
-    if (trip < group) return false;
-    const st = @intFromPtr(store);
-    for (loads) |l| {
-        if (st -% @intFromPtr(l) < strict_loop.footprint) return false;
-    }
-    return true;
-}
-
-/// Where a vectorized strict loop of `trip` iterations starting at `start`
-/// stops rounding and starts fusing: past whole groups of
-/// `strict_loop.group`. See `strictLoopVectorized`.
-pub inline fn strictSplit(start: i64, trip: i64) i64 {
-    const group: i64 = strict_loop.group orelse return start;
-    return start + trip - @rem(trip, group);
-}
 
 // -----------------------------------------------------------------------------
 // Unit Tests
@@ -728,6 +564,8 @@ test {
 }
 
 test "the F32 reduce halves, then adds pairwise" {
+    // The NEON arm's four lanes; x86's reduce is another tree over 8 or 16.
+    if (comptime builtin.cpu.arch != .aarch64) return error.SkipZigTest;
     // Pairwise: (1e8 + 1) + (-1e8 + 1); each inner sum rounds back to +-1e8,
     // so the result is 0. An ordered sum would give ((1e8 + 1) - 1e8) + 1 = 1.
     var x: [F32.arr]F32.Vec = @splat(F32.zero);
@@ -742,15 +580,13 @@ test "the F32 reduce halves, then adds pairwise" {
 }
 
 test "F16 loads the halves it is given, whichever arm" {
-    const h = [_]u16{ 0x3c00, 0x4000, 0x4200, 0x4400, 0x3c00, 0x4000, 0x4200, 0x4400 };
+    // Sixteen, so AVX-512's 16-lane load stays in bounds; a narrower one reads the first `epr`.
+    const h = [_]u16{
+        0x3c00, 0x4000, 0x4200, 0x4400, 0x3c00, 0x4000, 0x4200, 0x4400,
+        0x3c00, 0x4000, 0x4200, 0x4400, 0x3c00, 0x4000, 0x4200, 0x4400,
+    };
     var x: [F16.arr]F16.Vec = @splat(F16.zero);
     x[0] = F16.load(&h);
     // 1 + 2 + 3 + 4, once per load: exact in either precision.
     try std.testing.expectEqual(@as(f32, @floatFromInt(10 * (F16.epr / 4))), F16.reduce(&x));
-}
-
-test "strictSplit leaves the remainder of whole groups" {
-    const g: i64 = strict_loop.group orelse return error.SkipZigTest;
-    try std.testing.expectEqual(@as(i64, 5 + 2 * g), strictSplit(5, 2 * g + 1));
-    try std.testing.expectEqual(@as(i64, 0), strictSplit(0, g - 1));
 }

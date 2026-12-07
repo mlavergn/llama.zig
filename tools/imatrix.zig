@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/imatrix/imatrix.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/tools/imatrix/imatrix.cpp` at v1.1.0 (`171527522`).
 //! Each declaration names the C++ it replaces and the line it began at.
 //!
 //! # Orders that come from libc++
@@ -62,7 +62,7 @@ fn stoiOr(s: []const u8) ?c_int {
     };
 }
 
-/// Ports `print_usage` (imatrix.cpp:25 @b1b770d90).
+/// Ports `print_usage` (imatrix.cpp:25 @171527522).
 fn printUsage(argv: []const [:0]const u8) void {
     tools_common.log.out("\nexample usage:\n", .{});
     tools_common.log.out("\n    %s \\\n" ++
@@ -73,14 +73,14 @@ fn printUsage(argv: []const [:0]const u8) void {
     tools_common.log.out("\n", .{});
 }
 
-/// Ports `Stats` (imatrix.cpp:35 @b1b770d90).
+/// Ports `Stats` (imatrix.cpp:35 @171527522).
 const Stats = struct {
     activations: std.ArrayList(f32) = .empty,
     values: std.ArrayList(f32) = .empty,
     counts: std.ArrayList(i64) = .empty,
 };
 
-/// Ports `tensor_statistics` (imatrix.cpp:41 @b1b770d90).
+/// Ports `tensor_statistics` (imatrix.cpp:41 @171527522).
 const TensorStatistics = struct {
     tensor: []const u8,
     legacy: bool = true,
@@ -136,7 +136,7 @@ const CollectorParams = struct {
     }
 };
 
-/// Ports `IMatrixCollector` (imatrix.cpp:68 @b1b770d90). The C++ locks a
+/// Ports `IMatrixCollector` (imatrix.cpp:68 @171527522). The C++ locks a
 /// mutex in `collect_imatrix`; the scheduler calls it from the thread
 /// computing the graph, one node at a time, so there is nothing to lock.
 const Collector = struct {
@@ -151,7 +151,7 @@ const Collector = struct {
     src1_data: std.ArrayList(u8) = .empty,
     ids: std.ArrayList(u8) = .empty, // the expert ids from ggml_mul_mat_id
 
-    /// Ports `e_chunk_size` (imatrix.cpp:89 @b1b770d90), a member of `IMatrixCollector`.
+    /// Ports `e_chunk_size` (imatrix.cpp:89 @171527522), a member of `IMatrixCollector`.
     fn eChunkSize(self: *const Collector) i32 {
         return if (self.chunk_size > 0) self.chunk_size else @divTrunc(self.params.n_ctx, self.params.n_parallel);
     }
@@ -166,7 +166,7 @@ const Collector = struct {
         }
     }
 
-    /// Ports `collect_imatrix` (imatrix.cpp:560 @b1b770d90), a member of `IMatrixCollector`.
+    /// Ports `collect_imatrix` (imatrix.cpp:560 @171527522), a member of `IMatrixCollector`.
     fn collect(self: *Collector, t: *llama.impl.llama_c.ggml_tensor, ask: bool) !bool {
         const func = "collect_imatrix";
         const src0: *llama.impl.llama_c.ggml_tensor = t.src[0];
@@ -351,7 +351,7 @@ const Collector = struct {
         return true;
     }
 
-    /// Ports `save_imatrix_legacy` (imatrix.cpp:761 @b1b770d90), a member of `IMatrixCollector`.
+    /// Ports `save_imatrix_legacy` (imatrix.cpp:761 @171527522), a member of `IMatrixCollector`.
     fn saveLegacy(self: *const Collector, ncall_in: i32) !void {
         const func = "save_imatrix_legacy";
         var fname: std.ArrayList(u8) = .empty;
@@ -463,7 +463,7 @@ const Collector = struct {
         tools_common.log.tmpl(.debug, 1, "%s: stored collected data after %d chunks in %s\n", .{ func, self.last_chunk, fname.items.ptr });
     }
 
-    /// Ports `save_imatrix` (imatrix.cpp:866 @b1b770d90), a member of `IMatrixCollector`.
+    /// Ports `save_imatrix` (imatrix.cpp:866 @171527522), a member of `IMatrixCollector`.
     fn save(self: *const Collector, n_chunk: i32) !void {
         const func = "save_imatrix";
         const use_legacy_format = self.params.imat_dat;
@@ -642,7 +642,7 @@ const Collector = struct {
         llama.impl.llama_c.ggml_free(ctx);
     }
 
-    /// Ports `load_imatrix` (imatrix.cpp:1057 @b1b770d90), a member of `IMatrixCollector`.
+    /// Ports `load_imatrix` (imatrix.cpp:1057 @171527522), a member of `IMatrixCollector`.
     fn load(self: *Collector, a: std.mem.Allocator, file_name: [:0]const u8) !bool {
         const func = "load_imatrix";
         var loaded = try tools_common.imatrix_loader.Imatrix.init(a);
@@ -750,7 +750,7 @@ fn resizeF32(v: *std.ArrayList(f32), n: usize) !void {
     try v.appendNTimes(std.heap.c_allocator, 0, n);
 }
 
-/// Ports `filter_tensor_name` (imatrix.cpp:96 @b1b770d90): remove any prefix
+/// Ports `filter_tensor_name` (imatrix.cpp:96 @171527522): remove any prefix
 /// and suffix, `CUDA0#blk.0.attn_k.weight#0` => `blk.0.attn_k.weight`.
 fn filterTensorName(name: []const u8) []const u8 {
     const p = std.mem.indexOfScalar(u8, name, '#') orelse return name;
@@ -759,7 +759,7 @@ fn filterTensorName(name: []const u8) []const u8 {
     return rest[0..q];
 }
 
-/// Ports `process_tensor_name` (imatrix.cpp:113 @b1b770d90). `tensor` is a
+/// Ports `process_tensor_name` (imatrix.cpp:113 @171527522). `tensor` is a
 /// join of the name's parts before `weight`, the block and its index left
 /// out -- by the C++'s own skip, which over a four-part name jumps straight
 /// to `weight` and leaves `tensor` empty, so it falls back to the input.
@@ -819,7 +819,7 @@ fn tensorBlk(tensor: []const u8) ?c_int {
     return stoiOr(layer);
 }
 
-/// Ports `compute_tensor_averages` (imatrix.cpp:149 @b1b770d90). An empty
+/// Ports `compute_tensor_averages` (imatrix.cpp:149 @171527522). An empty
 /// result is the C++'s empty vector.
 fn computeTensorAverages(tstats: *const Stats, use_activations: bool) ![]f32 {
     if (tstats.counts.items.len == 0) return &.{};
@@ -855,7 +855,7 @@ fn computeTensorAverages(tstats: *const Stats, use_activations: bool) ![]f32 {
     return vec;
 }
 
-/// Ports `compute_vector_statistics` (imatrix.cpp:179 @b1b770d90).
+/// Ports `compute_vector_statistics` (imatrix.cpp:179 @171527522).
 fn computeVectorStatistics(tstats: *std.ArrayList(TensorStatistics), name: []const u8, e: *const Stats) !bool {
     const func = "compute_vector_statistics";
     const legacy = e.activations.items.len == 0;
@@ -969,7 +969,7 @@ fn computeVectorStatistics(tstats: *std.ArrayList(TensorStatistics), name: []con
     return true;
 }
 
-/// Ports `nextn_layer_start` (imatrix.cpp:290 @b1b770d90).
+/// Ports `nextn_layer_start` (imatrix.cpp:290 @171527522).
 fn nextnLayerStart(tstats: []const TensorStatistics, n_layer_nextn: i32) c_int {
     var max_blk: c_int = -1;
     var first: c_int = int_max;
@@ -992,7 +992,7 @@ fn nextnLayerStart(tstats: []const TensorStatistics, n_layer_nextn: i32) c_int {
     return first;
 }
 
-/// Ports `layer_label` (imatrix.cpp:311 @b1b770d90). Written into `buf`.
+/// Ports `layer_label` (imatrix.cpp:311 @171527522). Written into `buf`.
 fn layerLabel(buf: *[32]u8, blk: c_int, nextn_start: c_int) [:0]const u8 {
     if (blk < 0 or blk == int_max) return "-";
     if (blk >= nextn_start) return std.fmt.bufPrintSentinel(buf, "mtp{d}", .{blk - nextn_start}, 0) catch |err| switch (err) {
@@ -1004,7 +1004,7 @@ fn layerLabel(buf: *[32]u8, blk: c_int, nextn_start: c_int) [:0]const u8 {
     };
 }
 
-/// Ports `compute_tensor_statistics` (imatrix.cpp:318 @b1b770d90).
+/// Ports `compute_tensor_statistics` (imatrix.cpp:318 @171527522).
 fn computeTensorStatistics(tstats: []TensorStatistics, mstats: *const stdlib.libcxx.StringMap(Stats), nextn_start: c_int) !void {
     const func = "compute_tensor_statistics";
     var tensor_map: std.StringHashMapUnmanaged(usize) = .empty;
@@ -1181,7 +1181,7 @@ const LayerMap = struct {
     }
 };
 
-/// Mirrors `compute_layer_statistics`'s `layer_aggregation` (imatrix.cpp:458 @b1b770d90).
+/// Mirrors `compute_layer_statistics`'s `layer_aggregation` (imatrix.cpp:458 @171527522).
 const LayerAggregation = struct {
     sum_dot_prod: f64 = 0.0,
     sum_norm1_sq: f64 = 0.0,
@@ -1215,7 +1215,7 @@ const LayerStatistics = struct {
     }
 };
 
-/// Ports `compute_layer_statistics` (imatrix.cpp:450 @b1b770d90).
+/// Ports `compute_layer_statistics` (imatrix.cpp:450 @171527522).
 fn computeLayerStatistics(tstats: []const TensorStatistics, out: *LayerStatistics) !void {
     // `std::map<int, layer_aggregation>`: sorted by layer
     var keys: std.ArrayList(c_int) = .empty;
@@ -1294,7 +1294,7 @@ fn computeLayerStatistics(tstats: []const TensorStatistics, out: *LayerStatistic
     }
 }
 
-/// Ports `all_finite` (imatrix.cpp:547 @b1b770d90).
+/// Ports `all_finite` (imatrix.cpp:547 @171527522).
 fn allFinite(v: []const f32) bool {
     for (v) |x| {
         if (!std.math.isFinite(x)) return false;
@@ -1302,7 +1302,7 @@ fn allFinite(v: []const f32) bool {
     return true;
 }
 
-/// Ports `rows_to_chunks` (imatrix.cpp:556 @b1b770d90): round to nearest
+/// Ports `rows_to_chunks` (imatrix.cpp:556 @171527522): round to nearest
 /// instead of truncating.
 fn rowsToChunks(n_rows: i64, chunk_size: i32) i32 {
     return @truncate(@divTrunc(n_rows + @divTrunc(chunk_size, 2), chunk_size));
@@ -1310,12 +1310,12 @@ fn rowsToChunks(n_rows: i64, chunk_size: i32) i32 {
 
 var g_collector: Collector = undefined;
 
-/// Ports `ik_collect_imatrix` (imatrix.cpp:1161 @b1b770d90).
+/// Ports `ik_collect_imatrix` (imatrix.cpp:1161 @171527522).
 fn ikCollectImatrix(t: [*c]llama.impl.llama_c.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
     return g_collector.collect(t, ask) catch false;
 }
 
-/// Ports `results_log_softmax` and `log_softmax` (imatrix.cpp:1165, 1191 @b1b770d90).
+/// Ports `results_log_softmax` and `log_softmax` (imatrix.cpp:1165, 1191 @171527522).
 const LogSoftmax = struct { log_softmax: f64, logit: f32, prob: f32 };
 
 fn logSoftmax(n_vocab: usize, logits: [*]const f32, tok: usize) LogSoftmax {
@@ -1357,7 +1357,7 @@ const LogitsWork = struct {
     }
 };
 
-/// Ports `process_logits` (imatrix.cpp:1203 @b1b770d90).
+/// Ports `process_logits` (imatrix.cpp:1203 @171527522).
 fn processLogits(n_vocab: usize, logits: [*]const f32, tokens: [*]const llama.impl.llama_c.llama_token, n_token: usize, n_workers: usize, nll: *f64, nll2: *f64, logit_history: [*]f32, prob_history: [*]f32) !void {
     var work: LogitsWork = .{ .n_vocab = n_vocab, .logits = logits, .tokens = tokens, .n_token = n_token, .logit_history = logit_history, .prob_history = prob_history };
     const sums = try std.heap.c_allocator.alloc([2]f64, n_workers + 1);
@@ -1373,7 +1373,7 @@ fn processLogits(n_vocab: usize, logits: [*]const f32, tokens: [*]const llama.im
     }
 }
 
-/// Ports `nextn_collector` (imatrix.cpp:1237 @b1b770d90): the MTP context
+/// Ports `nextn_collector` (imatrix.cpp:1237 @171527522): the MTP context
 /// the trunk's NextN hidden states are decoded through, so the NextN
 /// layers' matrix multiplications reach the collector.
 const NextnCollector = struct {
@@ -1383,13 +1383,13 @@ const NextnCollector = struct {
     own_lm_head: bool = false,
     pending_h: std.ArrayList(f32) = .empty,
 
-    /// Ports `clear_memory` (imatrix.cpp:1243 @b1b770d90), a member of `nextn_collector`.
+    /// Ports `clear_memory` (imatrix.cpp:1243 @171527522), a member of `nextn_collector`.
     fn clearMemory(self: *NextnCollector) void {
         llama.api.context.llama_memory_clear(llama.api.context.llama_get_memory(self.ctx), true);
         self.pending_h.clearRetainingCapacity(); // a chunk's last h-row has no next token, the trunk restarts at position 0
     }
 
-    /// Ports `decode` (imatrix.cpp:1386 @b1b770d90), a member of
+    /// Ports `decode` (imatrix.cpp:1386 @171527522), a member of
     /// `nextn_collector`: each trunk row's NextN hidden state goes in with
     /// the token after it, the last held back for the next batch.
     fn decode(self: *NextnCollector, ctx_trunk: ?*llama.impl.llama_c.llama_context, batch_trunk: *const tools_common.common.Batch) !bool {
@@ -1445,13 +1445,13 @@ const NextnCollector = struct {
     }
 };
 
-/// Ports `nextn_model_info` (imatrix.cpp:1250 @b1b770d90).
+/// Ports `nextn_model_info` (imatrix.cpp:1250 @171527522).
 const NextnModelInfo = struct {
     has_layers: bool = false,
     own_lm_head: []bool = &.{},
 };
 
-/// Ports `nextn_read_model_info` (imatrix.cpp:1255 @b1b770d90).
+/// Ports `nextn_read_model_info` (imatrix.cpp:1255 @171527522).
 fn nextnReadModelInfo(a: std.mem.Allocator, model_path: []const u8, n_layer: i32, n_heads: i32) !NextnModelInfo {
     const func = "nextn_read_model_info";
     var info: NextnModelInfo = .{};
@@ -1487,7 +1487,7 @@ fn nextnReadModelInfo(a: std.mem.Allocator, model_path: []const u8, n_layer: i32
     return info;
 }
 
-/// Ports `model_file_shape` (imatrix.cpp:1285 @b1b770d90).
+/// Ports `model_file_shape` (imatrix.cpp:1285 @171527522).
 const ModelFileShape = struct {
     valid: bool = false,
     is_split: bool = false,
@@ -1501,7 +1501,7 @@ const ModelFileShape = struct {
     n_nextn_layers: u32 = 0,
     first_nextn: []const u8 = "",
 
-    /// Ports `n_trunk` (imatrix.cpp:1297 @b1b770d90), a member of `model_file_shape`.
+    /// Ports `n_trunk` (imatrix.cpp:1297 @171527522), a member of `model_file_shape`.
     fn nTrunk(self: *const ModelFileShape) u32 {
         return if (self.n_layer_all >= self.n_nextn_layers) self.n_layer_all - self.n_nextn_layers else 0;
     }
@@ -1511,7 +1511,7 @@ const ModelFileShape = struct {
     }
 };
 
-/// Ports `model_read_file_shape` (imatrix.cpp:1300 @b1b770d90).
+/// Ports `model_read_file_shape` (imatrix.cpp:1300 @171527522).
 fn modelReadFileShape(a: std.mem.Allocator, model_path: []const u8) !ModelFileShape {
     var shape: ModelFileShape = .{};
 
@@ -1582,7 +1582,7 @@ fn modelReadFileShape(a: std.mem.Allocator, model_path: []const u8) !ModelFileSh
     return shape;
 }
 
-/// Ports `nextn_collector_init` (imatrix.cpp:1367 @b1b770d90).
+/// Ports `nextn_collector_init` (imatrix.cpp:1367 @171527522).
 fn nextnCollectorInit(model: ?*llama.impl.llama_c.llama_model, params: *const tools_common.params.Params, own_lm_head: bool) ?NextnCollector {
     const func = "nextn_collector_init";
     var cparams = tools_common.common.contextParamsToLlama(params);
@@ -1602,7 +1602,7 @@ fn nextnCollectorInit(model: ?*llama.impl.llama_c.llama_model, params: *const to
     };
 }
 
-/// Ports `compute_imatrix` (imatrix.cpp:1422 @b1b770d90).
+/// Ports `compute_imatrix` (imatrix.cpp:1422 @171527522).
 fn computeImatrix(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params, n_ctx: i32, nextn: ?*NextnCollector) !bool {
     const func = "compute_imatrix";
     const model = llama.api.context.llama_get_model(ctx);
@@ -1784,7 +1784,7 @@ fn computeImatrix(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context,
     return true;
 }
 
-/// Ports `show_statistics`'s `tensor_comparer` (imatrix.cpp:1632 @b1b770d90).
+/// Ports `show_statistics`'s `tensor_comparer` (imatrix.cpp:1632 @171527522).
 fn tensorLess(_: void, a: TensorStatistics, b: TensorStatistics) bool {
     var buf_a: std.ArrayList(u8) = .empty;
     defer buf_a.deinit(std.heap.c_allocator);
@@ -1805,7 +1805,7 @@ fn tensorLess(_: void, a: TensorStatistics, b: TensorStatistics) bool {
     return std.mem.order(u8, name_a, name_b) == .lt;
 }
 
-/// Mirrors `show_statistics`'s `layer_stats` (imatrix.cpp:1661 @b1b770d90).
+/// Mirrors `show_statistics`'s `layer_stats` (imatrix.cpp:1661 @171527522).
 const LayerStats = struct {
     layer_sum: f32 = 0.0,
     n: c_int = 0,
@@ -1817,7 +1817,7 @@ fn labelFmt(a: std.mem.Allocator, s: []const u8, w: usize) ![:0]const u8 {
     return std.fmt.allocPrintSentinel(a, "..{s}", .{s[s.len - (w - 2) ..]}, 0);
 }
 
-/// Ports `show_statistics` (imatrix.cpp:1603 @b1b770d90).
+/// Ports `show_statistics` (imatrix.cpp:1603 @171527522).
 fn showStatistics(a: std.mem.Allocator, params: *const tools_common.params.Params) !bool {
     const func = "show_statistics";
     g_collector.params = .of(params);
@@ -2002,7 +2002,7 @@ fn dashes(a: std.mem.Allocator, n: usize) ![:0]u8 {
     return s;
 }
 
-/// Ports `main` (imatrix.cpp:1819 @b1b770d90).
+/// Ports `main` (imatrix.cpp:1819 @171527522).
 fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8) !u8 {
     const func = "main";
     var params = try tools_common.params.Params.init(a);

@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.0.0
-//! (`b1b770d90`), where they are new. Each declaration below names the C++
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.0
+//! (`171527522`), where they are new. Each declaration below names the C++
 //! it replaces and the line it began at.
 //!
 //! # One sign bit per weight
@@ -79,7 +79,7 @@ inline fn colScales(b: *const ggml.cpu.repack.blocks.block_q1_0x4) [4]f32 {
     };
 }
 
-/// Ports `ggml_gemv_q1_0_4x4_q8_0_generic` (ggml-cpu/repack.cpp:1368 @b1b770d90).
+/// Ports `ggml_gemv_q1_0_4x4_q8_0_generic` (ggml-cpu/repack.cpp:1368 @171527522).
 pub fn ggml_gemv_q1_0_4x4_q8_0_generic(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     _ = bs;
     _ = nr;
@@ -125,7 +125,7 @@ pub fn ggml_gemv_q1_0_4x4_q8_0_generic(n: c_int, s: [*]f32, bs: usize, vx: *cons
     }
 }
 
-/// Ports `ggml_gemv_q1_0_4x8_q8_0_generic` (ggml-cpu/repack.cpp:1431 @b1b770d90).
+/// Ports `ggml_gemv_q1_0_4x8_q8_0_generic` (ggml-cpu/repack.cpp:1431 @171527522).
 pub fn ggml_gemv_q1_0_4x8_q8_0_generic(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     _ = bs;
     _ = nr;
@@ -172,7 +172,7 @@ pub fn ggml_gemv_q1_0_4x8_q8_0_generic(n: c_int, s: [*]f32, bs: usize, vx: *cons
     }
 }
 
-/// Ports `ggml_gemm_q1_0_4x4_q8_0_generic` (ggml-cpu/repack.cpp:2513 @b1b770d90).
+/// Ports `ggml_gemm_q1_0_4x4_q8_0_generic` (ggml-cpu/repack.cpp:2513 @171527522).
 pub fn ggml_gemm_q1_0_4x4_q8_0_generic(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     const qk: c_int = ggml.impl.ggml_c.QK1_0;
     const nb: usize = @intCast(@divTrunc(n, qk));
@@ -238,7 +238,7 @@ pub fn ggml_gemm_q1_0_4x4_q8_0_generic(n: c_int, s: [*]f32, bs: usize, vx: *cons
     }
 }
 
-/// Ports `ggml_gemm_q1_0_4x8_q8_0_generic` (ggml-cpu/repack.cpp:2598 @b1b770d90).
+/// Ports `ggml_gemm_q1_0_4x8_q8_0_generic` (ggml-cpu/repack.cpp:2598 @171527522).
 pub fn ggml_gemm_q1_0_4x8_q8_0_generic(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     const qk: c_int = ggml.impl.ggml_c.QK1_0;
     const nb: usize = @intCast(@divTrunc(n, qk));

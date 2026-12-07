@@ -4,12 +4,12 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/mmid.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/mmid.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/mmid.cuh` at v1.1.0 (`171527522`). The
 //! kernel, `mm_ids_helper`, stays CUDA. It writes one
 //! `ggml_cuda_mm_id_tile_spec` per column tile of `tile_width` instead of each expert's bounds.
 
 const ggml = @import("../module.zig");
-/// Ports `ggml_cuda_mm_id_tile_spec` (mmid.cuh:3 @b1b770d90): the expert and
+/// Ports `ggml_cuda_mm_id_tile_spec` (mmid.cuh:3 @171527522): the expert and
 /// the column range of one tile. The host only allocates them.
 pub const TileSpec = extern struct {
     expert: i32,
@@ -22,7 +22,12 @@ pub const TileSpec = extern struct {
     }
 };
 
-/// Ports `launch_mm_ids_helper` (mmid.cu:143 @b1b770d90).
+/// Ports `n_unroll` (mmid.cu:69 @171527522): loop iterations the kernel
+/// unrolls by hand, which the shared-memory store is padded for.
+const n_unroll = 4;
+
+/// Ports `launch_mm_ids_helper` (mmid.cu:240 @171527522). The store is at
+/// most what `smpbo` holds; the kernel dumps it whenever it fills.
 fn launchMmIdsHelper(
     comptime n_expert_used_template: comptime_int,
     ids: ?*const i32,
@@ -50,18 +55,20 @@ fn launchMmIdsHelper(
 
     const tile_width_fd = ggml.cuda.common.initFastdivValues(@bitCast(@as(i64, tile_width)));
 
-    // `n_tokens*sizeof(mm_ids_helper_store)`, a 4-byte struct.
-    const nbytes_shared: usize = @as(usize, @intCast(n_tokens)) * 4;
-    ggml.impl.assert(nbytes_shared <= smpbo, "nbytes_shared <= smpbo");
+    // `sizeof(mm_ids_helper_store)` is 4: a 4-byte struct.
+    const ne_shared_pad: usize = if (n_expert_used_template == 0) @intCast(@max(n_expert_used_var, warp_size)) else @intCast(n_unroll * warp_size);
+    const nbytes_store_core = @min(smpbo -% ne_shared_pad * 4, @as(usize, @intCast(n_tokens)) * 4);
+    const nbytes_shared = nbytes_store_core + ne_shared_pad * 4;
+    const ne_store = nbytes_shared / 4;
     ggml.cuda.kernels.launch(k, .{
         .grid = .{ .x = @intCast(n_experts) },
         .block = .{ .x = @intCast(warp_size) },
         .shmem = nbytes_shared,
         .stream = stream,
-    }, .{ ids, ids_src1, ids_dst, tile_spec, n_tokens, n_expert_used_var, nchannels_y, tile_width_fd, si1, sis1, write_inverse });
+    }, .{ ids, ids_src1, ids_dst, tile_spec, n_tokens, n_expert_used_var, nchannels_y, tile_width_fd, si1, sis1, write_inverse, @as(c_int, @intCast(ne_store)) });
 }
 
-/// Ports `ggml_cuda_launch_mm_ids_helper` (mmid.cu:166 @b1b770d90).
+/// Ports `ggml_cuda_launch_mm_ids_helper` (mmid.cu:265 @171527522).
 pub fn launchMmIdsHelperDispatch(
     ids: ?*const i32,
     ids_src1: ?*i32,

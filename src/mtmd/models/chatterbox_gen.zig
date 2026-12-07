@@ -7,8 +7,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/chatterbox-gen.cpp` at v1.0.0
-//! (`b1b770d90`) but its `mtmd_graph_chatterbox_base` members, which are
+//! Ports `llama.cpp/tools/mtmd/models/chatterbox-gen.cpp` at v1.1.0
+//! (`171527522`) but its `mtmd_graph_chatterbox_base` members, which are
 //! `chatterbox_base.zig`; the `PROJECTOR_TYPE_CHATTERBOX` arm of
 //! `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`); and
 //! the chatterbox arms of `mtmd_subcontext::encode`
@@ -23,7 +23,7 @@ const stdlib = @import("stdlib");
 /// `M_PI`.
 const m_pi: f64 = 3.14159265358979323846;
 
-/// Ports `cbx_rel_shift` (chatterbox-gen.cpp:50 @b1b770d90): the
+/// Ports `cbx_rel_shift` (chatterbox-gen.cpp:50 @171527522): the
 /// Transformer-XL relative shift, bd `[2T-1, T, H]` to `[T, T, H]` with
 /// `out[j, i, h] = bd[(T-1) - i + j, i, h]`; the same buffer walk as the
 /// espnet rel_shift: pad one column, drop the first row, keep the first T
@@ -41,13 +41,13 @@ fn cbxRelShift(ctx0: ?*llama.impl.llama_c.ggml_context, bd: mtmd.graph.T, t_len:
     return llama.impl.llama_c.ggml_cont(ctx0, p);
 }
 
-/// Ports `cbx_mish` (chatterbox-gen.cpp:119 @b1b770d90): mish = x *
+/// Ports `cbx_mish` (chatterbox-gen.cpp:119 @171527522): mish = x *
 /// tanh(softplus(x)).
 fn cbxMish(ctx0: ?*llama.impl.llama_c.ggml_context, x: mtmd.graph.T) mtmd.graph.T {
     return llama.impl.llama_c.ggml_mul(ctx0, x, llama.impl.llama_c.ggml_tanh(ctx0, llama.impl.llama_c.ggml_softplus(ctx0, x)));
 }
 
-/// Ports `cbx_snake` (chatterbox-gen.cpp:449 @b1b770d90): snake activation
+/// Ports `cbx_snake` (chatterbox-gen.cpp:449 @171527522): snake activation
 /// with per-channel alpha, x + sin^2(alpha x) / alpha.
 fn cbxSnake(ctx0: ?*llama.impl.llama_c.ggml_context, x: mtmd.graph.T, alpha: mtmd.graph.T) mtmd.graph.T {
     var sx = llama.impl.llama_c.ggml_sin(ctx0, llama.impl.llama_c.ggml_mul(ctx0, x, alpha));
@@ -56,7 +56,7 @@ fn cbxSnake(ctx0: ?*llama.impl.llama_c.ggml_context, x: mtmd.graph.T, alpha: mtm
     return llama.impl.llama_c.ggml_add(ctx0, x, sx);
 }
 
-/// Ports `mtmd_graph_chatterbox` (mtmd/models/models.h:237 @b1b770d90):
+/// Ports `mtmd_graph_chatterbox` (mtmd/models/models.h:237 @171527522):
 /// the builder's parameters beside the parent graph.
 const Gen = struct {
     g: *mtmd.graph.Graph,
@@ -82,7 +82,7 @@ const Gen = struct {
         return self.g.buildNorm(x, w, b, .normal, 1e-5, -1);
     }
 
-    /// Ports `enc_layer` (chatterbox-gen.cpp:64 @b1b770d90), a member of
+    /// Ports `enc_layer` (chatterbox-gen.cpp:64 @171527522), a member of
     /// `mtmd_graph_chatterbox`: espnet rel-pos self attention block,
     /// pre-norm, x `[512, T]`, pos `[512, 2T-1]`.
     fn encLayer(self: *const Gen, l: *const mtmd.model.Chatterbox.EncLayer, x_in: mtmd.graph.T, pos: mtmd.graph.T, t_len: c_int) mtmd.graph.T {
@@ -140,7 +140,7 @@ const Gen = struct {
         return x;
     }
 
-    /// Ports `causal_block` (chatterbox-gen.cpp:124 @b1b770d90), a member of
+    /// Ports `causal_block` (chatterbox-gen.cpp:124 @171527522), a member of
     /// `mtmd_graph_chatterbox`: conv k3 left-padded, layer norm over
     /// channels, mish; x `[C, T]`.
     fn causalBlock(self: *const Gen, b: *const mtmd.model.Chatterbox.CausalBlock, x_in: mtmd.graph.T) mtmd.graph.T {
@@ -149,7 +149,7 @@ const Gen = struct {
         return cbxMish(self.g.ctx0, x);
     }
 
-    /// Ports `resnet` (chatterbox-gen.cpp:131 @b1b770d90), a member of
+    /// Ports `resnet` (chatterbox-gen.cpp:131 @171527522), a member of
     /// `mtmd_graph_chatterbox`: resnet block with time conditioning; x
     /// `[C, T]`, temb `[1024]`.
     fn resnet(self: *const Gen, r: *const mtmd.model.Chatterbox.Resnet, x: mtmd.graph.T, temb: mtmd.graph.T) mtmd.graph.T {
@@ -162,7 +162,7 @@ const Gen = struct {
         return llama.impl.llama_c.ggml_add(ctx0, h, res);
     }
 
-    /// Ports `tfm_block` (chatterbox-gen.cpp:141 @b1b770d90), a member of
+    /// Ports `tfm_block` (chatterbox-gen.cpp:141 @171527522), a member of
     /// `mtmd_graph_chatterbox`: diffusers-style transformer block, full
     /// attention; x `[256, T]`.
     fn tfmBlock(self: *const Gen, b: *const mtmd.model.Chatterbox.TfmBlock, x_in: mtmd.graph.T) mtmd.graph.T {
@@ -184,7 +184,7 @@ const Gen = struct {
         return llama.impl.llama_c.ggml_add(ctx0, x, cur);
     }
 
-    /// Ports `estimator` (chatterbox-gen.cpp:160 @b1b770d90), a member of
+    /// Ports `estimator` (chatterbox-gen.cpp:160 @171527522), a member of
     /// `mtmd_graph_chatterbox`: one estimator evaluation; x_noise, mu, cond
     /// `[80, T]`, spks `[80]`, temb `[1024]`.
     fn estimator(self: *const Gen, x_noise: mtmd.graph.T, mu: mtmd.graph.T, spks: mtmd.graph.T, cond: mtmd.graph.T, temb: mtmd.graph.T, t_len: c_int) mtmd.graph.T {
@@ -221,7 +221,7 @@ const Gen = struct {
         return x;
     }
 
-    /// Ports `build_s3tok` (chatterbox-gen.cpp:202 @b1b770d90), a member of
+    /// Ports `build_s3tok` (chatterbox-gen.cpp:202 @171527522), a member of
     /// `mtmd_graph_chatterbox`: s3 tokenizer encoder, log-mel `[T, 128]` to
     /// fsq code `[8, T / 4]`, rounded to base 3 tokens on the host.
     fn buildS3tok(self: *const Gen, t_len: c_int) mtmd.graph.T {
@@ -288,7 +288,7 @@ const Gen = struct {
         return x;
     }
 
-    /// The `time_mlp` lambda (chatterbox-gen.cpp:373 @b1b770d90) of build.
+    /// The `time_mlp` lambda (chatterbox-gen.cpp:373 @171527522) of build.
     fn timeMlp(self: *const Gen, e_in: mtmd.graph.T) mtmd.graph.T {
         const cbx = &self.g.model.cbx;
         var e = self.linear(cbx.time_mlp_1_w, cbx.time_mlp_1_b, e_in);
@@ -297,7 +297,7 @@ const Gen = struct {
         return e;
     }
 
-    /// Ports `hift_resblock` (chatterbox-gen.cpp:457 @b1b770d90), a member
+    /// Ports `hift_resblock` (chatterbox-gen.cpp:457 @171527522), a member
     /// of `mtmd_graph_chatterbox`: hifigan-snake resblock; kernels with
     /// dilations 1/3/5 on convs1, 1 on convs2.
     fn hiftResblock(self: *const Gen, r: *const mtmd.model.Chatterbox.HiftRes, x_in: mtmd.graph.T) mtmd.graph.T {
@@ -317,7 +317,7 @@ const Gen = struct {
         return x;
     }
 
-    /// Ports `build_vocoder` (chatterbox-gen.cpp:474 @b1b770d90), a member
+    /// Ports `build_vocoder` (chatterbox-gen.cpp:474 @171527522), a member
     /// of `mtmd_graph_chatterbox`: mel `[80, T]` + source stft `[18,
     /// T_stft]` to the conv_post output `[18, T_stft2]`.
     fn buildVocoder(self: *const Gen, n_mel: c_int, n_stft: c_int) void {
@@ -389,7 +389,7 @@ const Gen = struct {
         llama.impl.llama_c.ggml_build_forward_expand(g.gf, x);
     }
 
-    /// Ports `build` (chatterbox-gen.cpp:264 @b1b770d90), a member of
+    /// Ports `build` (chatterbox-gen.cpp:264 @171527522), a member of
     /// `mtmd_graph_chatterbox`.
     fn build(self: *const Gen) void {
         const g = self.g;
@@ -569,7 +569,7 @@ const Gen = struct {
     }
 
     /// The `span_emb` and `step_temb` lambdas (chatterbox-gen.cpp:379, 382
-    /// @b1b770d90) of build: the time embedding of solver step `i`.
+    /// @171527522) of build: the time embedding of solver step `i`.
     fn stepTemb(self: *const Gen, temb_sin: mtmd.graph.T, meanflow: bool, i: c_int) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const span_emb = struct {
@@ -586,7 +586,7 @@ const Gen = struct {
     }
 };
 
-/// Ports the `PROJECTOR_TYPE_CHATTERBOX` arm (mtmd-graph.cpp:982 @b1b770d90)
+/// Ports the `PROJECTOR_TYPE_CHATTERBOX` arm (mtmd-graph.cpp:1025 @171527522)
 /// of mtmd_get_graph_builder, which derives the builder's parameters,
 /// and the builder's `build`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
@@ -594,7 +594,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     var n_tokens: c_int = if (params) |p| (if (p.codes) |cd| @intCast(cd.items.len) else 0) else 0;
     var n_prompt_mel: c_int = 0;
     if (n_tokens > 0) {
-        mtmd.impl.ggmlAssert(params.?.ref != null, "mtmd-graph.cpp", 988, "params->ref");
+        mtmd.impl.ggmlAssert(params.?.ref != null, "mtmd-graph.cpp", 1031, "params->ref");
         n_tokens += @intCast(params.?.ref.?.tokens.items.len);
         n_prompt_mel = @intCast(params.?.ref.?.feat.items.len / 80);
     }
@@ -623,8 +623,8 @@ fn usz(x: anytype) usize {
     return @intCast(x);
 }
 
-/// The `fill_pos` lambda of the CHATTERBOX input arm (mtmd-subcontext.cpp:1607
-/// @b1b770d90): espnet relative positional encoding, entry k holds the
+/// The `fill_pos` lambda of the CHATTERBOX input arm (mtmd-subcontext.cpp:1813
+/// @171527522): espnet relative positional encoding, entry k holds the
 /// sinusoid of relative position (T-1) - k.
 fn fillPos(st: *const mtmd.clip.EncodeState, name: [*:0]const u8, t_len: c_int) mtmd.clip.Error!void {
     const d = 512;
@@ -644,8 +644,8 @@ fn fillPos(st: *const mtmd.clip.EncodeState, name: [*:0]const u8, t_len: c_int) 
     st.setInputF32(name, pos);
 }
 
-/// Ports the `PROJECTOR_TYPE_CHATTERBOX` arm (mtmd-subcontext.cpp:1565
-/// @b1b770d90) of `mtmd_subcontext::encode`'s input switch.
+/// Ports the `PROJECTOR_TYPE_CHATTERBOX` arm (mtmd-subcontext.cpp:1771
+/// @171527522) of `mtmd_subcontext::encode`'s input switch.
 ///
 /// Return: false where the C++ `return false`s out of `encode` (a
 /// speech token out of range), having logged why.
@@ -670,7 +670,7 @@ pub fn setInputs(st: *mtmd.clip.EncodeState) mtmd.clip.Error!bool {
     if (params.gen_process != .tts) return true;
 
     const n_gen: c_int = @intCast(params.codes.?.items.len);
-    mtmd.impl.ggmlAssert(params.ref != null, "mtmd-subcontext.cpp", 1586, "params->ref");
+    mtmd.impl.ggmlAssert(params.ref != null, "mtmd-subcontext.cpp", 1792, "params->ref");
     const ref = params.ref.?;
     const n_prompt: c_int = @intCast(ref.tokens.items.len);
     const tokens = try std.heap.c_allocator.alloc(i32, usz(n_prompt + n_gen));
@@ -725,12 +725,12 @@ pub fn setInputs(st: *mtmd.clip.EncodeState) mtmd.clip.Error!bool {
 }
 
 /// Ports `mtmd_subcontext::encode`'s `MTMD_SUBCTX_GEN_PROCESS_TOKENIZE`
-/// branch after compute (mtmd-subcontext.cpp:2312 @b1b770d90): the FSQ codes, and the speech table rows
+/// branch after compute (mtmd-subcontext.cpp:2706 @171527522): the FSQ codes, and the speech table rows
 /// of the codes.
 pub fn encodeTokenizeOut(ctx: *mtmd.clip.Ctx, params: *mtmd.clip.EncodeParams, gf: ?*llama.impl.llama_c.ggml_cgraph) mtmd.clip.Error!bool {
     const func = "encode";
     const fsq = llama.impl.llama_c.ggml_graph_get_tensor(gf, "out_fsq");
-    mtmd.impl.ggmlAssert(fsq != null and params.out_codes != null, "mtmd-subcontext.cpp", 2314, "fsq != nullptr && params->out_codes");
+    mtmd.impl.ggmlAssert(fsq != null and params.out_codes != null, "mtmd-subcontext.cpp", 2708, "fsq != nullptr && params->out_codes");
     const n_tok: usize = @intCast(mtmd.graph.ne(fsq, 1));
     const h = try std.heap.c_allocator.alloc(f32, 8 * n_tok);
     defer std.heap.c_allocator.free(h);
@@ -754,7 +754,7 @@ pub fn encodeTokenizeOut(ctx: *mtmd.clip.Ctx, params: *mtmd.clip.EncodeParams, g
     if (params.out_code_embd) |out_code_embd| {
         const tensors = &ctx.model.cbx_tensors;
         const tab_it = tensors.get("a.gen.code.out_embd.weight");
-        mtmd.impl.ggmlAssert(tab_it != null, "mtmd-subcontext.cpp", 2334, "tab_it != tensors.end()");
+        mtmd.impl.ggmlAssert(tab_it != null, "mtmd-subcontext.cpp", 2728, "tab_it != tensors.end()");
         const tab: *llama.impl.llama_c.ggml_tensor = tab_it.?.?;
         const n_e: usize = @intCast(tab.ne[0]);
         const pos: ?*llama.impl.llama_c.ggml_tensor = if (tensors.get("a.gen.t3.speech_pos_emb")) |p| p else null;
@@ -793,10 +793,10 @@ pub fn encodeTokenizeOut(ctx: *mtmd.clip.Ctx, params: *mtmd.clip.EncodeParams, g
 }
 
 /// Ports `mtmd_subcontext::encode`'s `MTMD_SUBCTX_GEN_PROCESS_TTS_VOCODE`
-/// branch after compute (mtmd-subcontext.cpp:2374 @b1b770d90).
+/// branch after compute (mtmd-subcontext.cpp:2768 @171527522).
 pub fn encodeVocodeOut(params: *mtmd.clip.EncodeParams, gf: ?*llama.impl.llama_c.ggml_cgraph) mtmd.clip.Error!bool {
     const sp = llama.impl.llama_c.ggml_graph_get_tensor(gf, "out_spec");
-    mtmd.impl.ggmlAssert(sp != null and params.out_spec != null, "mtmd-subcontext.cpp", 2376, "sp != nullptr && params->out_spec");
+    mtmd.impl.ggmlAssert(sp != null and params.out_spec != null, "mtmd-subcontext.cpp", 2770, "sp != nullptr && params->out_spec");
     const out = params.out_spec.?;
     try out.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(sp)));
     llama.impl.llama_c.ggml_backend_tensor_get(sp, out.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(sp));
@@ -804,14 +804,14 @@ pub fn encodeVocodeOut(params: *mtmd.clip.EncodeParams, gf: ?*llama.impl.llama_c
 }
 
 /// Ports `mtmd_subcontext::encode`'s chatterbox `MTMD_SUBCTX_GEN_PROCESS_TTS`
-/// branch after compute (mtmd-subcontext.cpp:2382 @b1b770d90): f0 to the
+/// branch after compute (mtmd-subcontext.cpp:2776 @171527522): f0 to the
 /// harmonic source and its STFT on the host, the vocoder graph through a
 /// nested `encode`, then the
 /// iSTFT overlap-add and the reference's trim_fade.
 pub fn encodeTtsOut(ctx: *mtmd.clip.Ctx, params: *mtmd.clip.EncodeParams, gf: ?*llama.impl.llama_c.ggml_cgraph) mtmd.clip.Error!bool {
     const func = "encode";
     const mel = llama.impl.llama_c.ggml_graph_get_tensor(gf, "out_mel");
-    mtmd.impl.ggmlAssert(mel != null, "mtmd-subcontext.cpp", 2384, "mel != nullptr");
+    mtmd.impl.ggmlAssert(mel != null, "mtmd-subcontext.cpp", 2778, "mel != nullptr");
     var mel_data: std.ArrayList(f32) = .empty;
     defer mel_data.deinit(std.heap.c_allocator);
     try mel_data.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(mel)));
@@ -819,7 +819,7 @@ pub fn encodeTtsOut(ctx: *mtmd.clip.Ctx, params: *mtmd.clip.EncodeParams, gf: ?*
 
     // hift: f0 -> harmonic source -> source stft on the host, then the vocoder graph and the istft
     const f0_t = llama.impl.llama_c.ggml_graph_get_tensor(gf, "out_f0");
-    mtmd.impl.ggmlAssert(f0_t != null, "mtmd-subcontext.cpp", 2390, "f0_t != nullptr");
+    mtmd.impl.ggmlAssert(f0_t != null, "mtmd-subcontext.cpp", 2784, "f0_t != nullptr");
     const n_mel_out: c_int = @intCast(llama.impl.llama_c.ggml_nelements(f0_t));
     const f0 = try std.heap.c_allocator.alloc(f32, usz(n_mel_out));
     defer std.heap.c_allocator.free(f0);
@@ -943,7 +943,7 @@ pub fn encodeTtsOut(ctx: *mtmd.clip.Ctx, params: *mtmd.clip.EncodeParams, gf: ?*
             wsum[o + i] = @mulAdd(f64, win[i], win[i], wsum[o + i]);
         }
     }
-    mtmd.impl.ggmlAssert(params.out_audio != null, "mtmd-subcontext.cpp", 2497, "params->out_audio");
+    mtmd.impl.ggmlAssert(params.out_audio != null, "mtmd-subcontext.cpp", 2891, "params->out_audio");
     const out_audio = params.out_audio.?;
     try out_audio.resize(std.heap.c_allocator, @intCast(@min(n_out - n_fft / 2, n_wav)));
     for (out_audio.items, 0..) |*o, i| {

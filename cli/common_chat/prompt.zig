@@ -6,7 +6,7 @@
 //!
 //! Ports `common_chat_prompt_part` and `common_chat_prompt` from
 //! `llama.cpp/common/chat.h` and the members of the latter from
-//! `llama.cpp/common/chat.cpp` (llama.cpp v1.0.0, `b1b770d90`). Each
+//! `llama.cpp/common/chat.cpp` (llama.cpp v1.1.0, `171527522`). Each
 //! declaration names what it ports and the line it began at.
 //!
 //! # Ownership
@@ -17,19 +17,19 @@
 
 const std = @import("std");
 
-/// Ports `common_chat_prompt_part` (chat.h:282 @b1b770d90).
+/// Ports `common_chat_prompt_part` (chat.h:305 @171527522).
 pub const PromptPart = struct {
     text: []const u8,
     /// from user input, special tokens inside must not be parsed
     is_input: bool = false,
 };
 
-/// Ports `common_chat_prompt` (chat.h:288 @b1b770d90): the rendered chat
+/// Ports `common_chat_prompt` (chat.h:311 @171527522): the rendered chat
 /// template, split into template parts and user input parts.
 pub const Prompt = struct {
     parts: std.ArrayList(PromptPart) = .empty,
 
-    /// Ports `common_chat_prompt` (chat.h:294 @b1b770d90), the constructor
+    /// Ports `common_chat_prompt` (chat.h:317 @171527522), the constructor
     /// from text: a single part of template text, borrowed.
     pub fn fromText(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error!Prompt {
         var self: Prompt = .{};
@@ -37,7 +37,7 @@ pub const Prompt = struct {
         return self;
     }
 
-    /// Ports `str` (chat.cpp:1705 @b1b770d90): the parts joined.
+    /// Ports `str` (chat.cpp:1797 @171527522): the parts joined.
     ///
     /// Return: the one part's text when there is one, else owned by `a`.
     pub fn str(self: *const Prompt, a: std.mem.Allocator) std.mem.Allocator.Error![]const u8 {
@@ -53,7 +53,7 @@ pub const Prompt = struct {
         return out;
     }
 
-    /// Ports `append` (chat.cpp:1721 @b1b770d90): `text` joined onto the
+    /// Ports `append` (chat.cpp:1813 @171527522): `text` joined onto the
     /// last part when it is of the same kind, else a new part. Empty text
     /// adds nothing.
     pub fn append(self: *Prompt, a: std.mem.Allocator, text: []const u8, is_input: bool) std.mem.Allocator.Error!void {
@@ -66,7 +66,7 @@ pub const Prompt = struct {
         }
     }
 
-    /// Ports `replace_last` (chat.cpp:1732 @b1b770d90): the last occurrence
+    /// Ports `replace_last` (chat.cpp:1824 @171527522): the last occurrence
     /// of `from` within one template part, searching the parts from the
     /// end, replaced by `to`. User input parts are skipped, and an
     /// occurrence spanning two parts is not one.

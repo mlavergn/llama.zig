@@ -30,7 +30,11 @@
 # decision model, and Voxtral Realtime's adaptive norm, the
 # Qwen4exp merged weights and the DSpark draft of DeepSeek-V4.1,
 # and Mistral Large 4's DSpark draft, with and without its RNN Markov head,
-# and Qwen3.5 with the merged linear-attention weights.
+# and Qwen3.5 with the merged linear-attention weights, and DFlash2,
+# LiliCorr (with DFlash2's convolution too) and the plain-backbone DSpark
+# heads: Inkling2's RNN head over a context state, a swigluoai NoPE draft
+# with mask embeddings, and a draft without an LM head that reads a padded
+# one from its target (qwen3-dense, so `-o` runs first).
 #
 # The architectures with an MTP (NextN) head also get a fixture
 # with one NextN block, `--variant mtp`, in `<out-dir>/mtp/`: the C++ loads a

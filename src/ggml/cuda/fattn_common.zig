@@ -6,7 +6,7 @@
 //! # Provenance
 //!
 //! Ported from the host half of
-//! `llama.cpp/ggml/src/ggml-cuda/fattn-common.cuh` at v1.0.0 (`b1b770d90`),
+//! `llama.cpp/ggml/src/ggml-cuda/fattn-common.cuh` at v1.1.0 (`171527522`),
 //! plus `amd_mfma_available` and `amd_wmma_available` from
 //! `llama.cpp/ggml/src/ggml-cuda/common.cuh`. The kernels --
 //! `flash_attn_mask_to_KV_max`, `flash_attn_stream_k_fixup_uniform`,
@@ -28,7 +28,7 @@
 const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `FATTN_KQ_STRIDE` (fattn-common.cuh:9 @b1b770d90).
+/// Ports `FATTN_KQ_STRIDE` (fattn-common.cuh:11 @171527522).
 pub const kq_stride = 256;
 
 /// `sizeof(half)`.
@@ -44,38 +44,38 @@ const Float2 = extern struct { x: f32, y: f32 };
 // -----------------------------------------------------------------------------
 // AMD predicates
 
-/// `GGML_CUDA_CC_GFX909` (common.cuh:72 @b1b770d90), a GCN APU.
+/// `GGML_CUDA_CC_GFX909` (common.cuh:73 @171527522), a GCN APU.
 const cc_gfx909 = ggml.cuda.common.cc.offset_amd + 0x909;
-/// `GGML_CUDA_CC_GFX90C` (common.cuh:73 @b1b770d90), a GCN APU.
+/// `GGML_CUDA_CC_GFX90C` (common.cuh:74 @171527522), a GCN APU.
 const cc_gfx90c = ggml.cuda.common.cc.offset_amd + 0x90c;
-/// `GGML_CUDA_CC_CDNA1` (common.cuh:74 @b1b770d90).
+/// `GGML_CUDA_CC_CDNA1` (common.cuh:75 @171527522).
 const cc_cdna1 = ggml.cuda.common.cc.offset_amd + 0x908;
-/// `GGML_CUDA_CC_RDNA1` (common.cuh:80 @b1b770d90).
+/// `GGML_CUDA_CC_RDNA1` (common.cuh:81 @171527522).
 const cc_rdna1 = ggml.cuda.common.cc.offset_amd + 0x1010;
-/// `GGML_CUDA_CC_RDNA3` (common.cuh:82 @b1b770d90).
+/// `GGML_CUDA_CC_RDNA3` (common.cuh:83 @171527522).
 const cc_rdna3 = ggml.cuda.common.cc.offset_amd + 0x1100;
-/// `GGML_CUDA_CC_RDNA3_5` (common.cuh:83 @b1b770d90).
+/// `GGML_CUDA_CC_RDNA3_5` (common.cuh:84 @171527522).
 const cc_rdna3_5 = ggml.cuda.common.cc.offset_amd + 0x1150;
-/// `GGML_CUDA_CC_RDNA4_M` (common.cuh:84 @b1b770d90), gfx117X.
+/// `GGML_CUDA_CC_RDNA4_M` (common.cuh:85 @171527522), gfx117X.
 const cc_rdna4_m = ggml.cuda.common.cc.offset_amd + 0x1170;
-/// `GGML_CUDA_CC_RDNA4` (common.cuh:85 @b1b770d90).
+/// `GGML_CUDA_CC_RDNA4` (common.cuh:86 @171527522).
 const cc_rdna4 = ggml.cuda.common.cc.offset_amd + 0x1200;
 
-/// Ports `GGML_CUDA_CC_IS_GCN_APU` (common.cuh:96 @b1b770d90): the two GCN
+/// Ports `GGML_CUDA_CC_IS_GCN_APU` (common.cuh:97 @171527522): the two GCN
 /// APUs whose compute capabilities fall inside the CDNA range.
 fn isGcnApu(x: c_int) bool {
     return x == cc_gfx909 or x == cc_gfx90c;
 }
 
-/// Ports `amd_mfma_available` (common.cuh:366 @b1b770d90), the
+/// Ports `amd_mfma_available` (common.cuh:369 @171527522), the
 /// `!GGML_HIP_NO_MMQ_MFMA` arm, which is the CDNA test: ports
-/// `GGML_CUDA_CC_IS_CDNA` (common.cuh:98 @b1b770d90). False for every CUDA
+/// `GGML_CUDA_CC_IS_CDNA` (common.cuh:99 @171527522). False for every CUDA
 /// compute capability.
 pub fn amdMfmaAvailable(x: c_int) bool {
     return !isGcnApu(x) and x >= cc_cdna1 and x < cc_rdna1;
 }
 
-/// Ports `amd_wmma_available` (common.cuh:374 @b1b770d90):
+/// Ports `amd_wmma_available` (common.cuh:377 @171527522):
 /// `GGML_CUDA_CC_IS_RDNA3(cc) || GGML_CUDA_CC_IS_RDNA4_M(cc) ||
 /// GGML_CUDA_CC_IS_RDNA4(cc)`. False for every CUDA compute capability.
 pub fn amdWmmaAvailable(x: c_int) bool {
@@ -116,14 +116,14 @@ fn u32Of(x: anytype) u32 {
 // -----------------------------------------------------------------------------
 // F16 scratch
 
-/// Ports `ggml_cuda_flash_attn_ext_f16_extra_data` (fattn-common.cuh:48 @b1b770d90).
+/// Ports `ggml_cuda_flash_attn_ext_f16_extra_data` (fattn-common.cuh:55 @171527522).
 pub const F16ExtraData = struct {
     K: usize = 0,
     V: usize = 0,
     end: usize = 0,
 };
 
-/// Ports `ggml_cuda_flash_attn_ext_get_f16_extra_data` (fattn-common.cuh:54 @b1b770d90):
+/// Ports `ggml_cuda_flash_attn_ext_get_f16_extra_data` (fattn-common.cuh:61 @171527522):
 /// where in `dst`'s allocation, past `dst`'s own bytes, the F16 copies of K
 /// and V go. Computed from `dst->data`, so the buffer type's size (asked
 /// with whatever `data` the tensor has then) and the launch agree only
@@ -180,6 +180,26 @@ fn vIsKView(K: *const ggml.impl.ggml_c.ggml_tensor, V: *const ggml.impl.ggml_c.g
 }
 
 // -----------------------------------------------------------------------------
+// K/V element types
+
+/// Ports `ggml_cuda_fattn_kv_dtype` (fattn-common.cuh:918 @171527522): the
+/// C++ type a kernel offsets K or V pointers by for a K/V `ggml_type`,
+/// `half2` for F16 and a compile error for every other type, as the C's
+/// `static_assert`. `launchFattn` divides the K/V strides by its size.
+///
+/// Parameters:
+/// - `t`: the K or V type a kernel was instantiated for.
+///
+/// Return: the element type.
+pub fn kvDtype(comptime t: ggml.impl.ggml_c.enum_ggml_type) type {
+    if (t == ggml.impl.ggml_c.GGML_TYPE_F16) {
+        return ggml.cuda.kernels.half2;
+    } else {
+        @compileError("bad type");
+    }
+}
+
+// -----------------------------------------------------------------------------
 // The launcher
 
 /// `CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, kernel,
@@ -211,12 +231,12 @@ pub const LaunchArgs = struct {
     use_sparse: bool,
     warp_size: c_int = ggml.cuda.common.warp_size,
     /// The kernel preloads K/V asynchronously (two pipeline
-    /// stages, no sparse gather), which on a DGX Spark makes whole tiles
+    /// stages, no sparse gather), which on a GB10 makes whole tiles
     /// preferable to stream-k after a mask scan.
     async_kv_preload: bool = false,
 };
 
-/// Ports `should_use_stream_k` (fattn-common.cuh:1211 @b1b770d90), the
+/// Ports `should_use_stream_k` (fattn-common.cuh:1474 @171527522), the
 /// lambda in `launch_fattn`: whether a stream-k kernel takes the stream-k
 /// decomposition or whole tiles, which for short contexts can be faster
 /// because it skips the fixup. `prefer_whole_tiles` is the lambda's capture.
@@ -236,12 +256,16 @@ fn shouldUseStreamK(prefer_whole_tiles: bool, cc: c_int, ntiles_dst: c_int, max_
     return tiles_efficiency_percent < 75;
 }
 
-/// Ports `launch_fattn` (fattn-common.cuh:1032 @b1b770d90).
+/// Ports `launch_fattn` (fattn-common.cuh:1286 @171527522). The kernels
+/// take Q, K, V and the mask strides in elements, not bytes: Q's in
+/// `float2`, K's and V's in `T_K_stride` and `T_V_stride`, the mask's in
+/// `half`.
 ///
 /// Parameters:
 /// - `library`: the translation unit the calling case is instantiated in;
 ///   the helper kernels come from it.
-/// - `DV`, `ncols1`, `ncols2`: the C's template parameters.
+/// - `DV`, `ncols1`, `ncols2`, `T_K_stride`, `T_V_stride`: the C's
+///   template parameters (`u8` for the C's `char`).
 /// - `ctx`, `dst`: the backend context and the `FLASH_ATTN_EXT` node.
 /// - `a`: the C's remaining arguments.
 pub fn launchFattn(
@@ -249,6 +273,8 @@ pub fn launchFattn(
     comptime DV: comptime_int,
     comptime ncols1: comptime_int,
     comptime ncols2: comptime_int,
+    comptime T_K_stride: type,
+    comptime T_V_stride: type,
     ctx: *ggml.cuda.common.Context,
     dst: *ggml.impl.ggml_c.ggml_tensor,
     a: LaunchArgs,
@@ -369,6 +395,14 @@ pub fn launchFattn(
         }
     }
 
+    ggml.impl.assert(nb11 % @sizeOf(T_K_stride) == 0, "nb11 % sizeof(T_K_stride) == 0");
+    ggml.impl.assert(nb12 % @sizeOf(T_K_stride) == 0, "nb12 % sizeof(T_K_stride) == 0");
+    ggml.impl.assert(nb13 % @sizeOf(T_K_stride) == 0, "nb13 % sizeof(T_K_stride) == 0");
+
+    ggml.impl.assert(nb21 % @sizeOf(T_V_stride) == 0, "nb21 % sizeof(T_V_stride) == 0");
+    ggml.impl.assert(nb22 % @sizeOf(T_V_stride) == 0, "nb22 % sizeof(T_V_stride) == 0");
+    ggml.impl.assert(nb23 % @sizeOf(T_V_stride) == 0, "nb23 % sizeof(T_V_stride) == 0");
+
     const ntiles_x: c_int = i32Of(@divTrunc(Q.ne[1] + ncols1 - 1, ncols1));
     const gqa_ratio: c_int = i32Of(@divTrunc(Q.ne[2], K.ne[2]));
     const ntiles_z_gqa: c_int = @divTrunc(gqa_ratio + ncols2 - 1, ncols2);
@@ -392,7 +426,7 @@ pub fn launchFattn(
     // Optional optimization where the mask is scanned to determine whether part of the calculation can be skipped.
     // Only worth the overhead if there is at lease one FATTN_KQ_STRIDE x FATTN_KQ_STRIDE square to be skipped or
     //     multiple sequences of possibly different lengths, or kv_rows lists that end with padding.
-    const scan_mask = !a.use_sparse and mask != null and @rem(n_kv_cols, kq_stride) == 0 and (Q.ne[1] >= 1024 or Q.ne[3] > 1 or kv_rows != null);
+    const scan_mask = !a.use_sparse and mask != null and mask.?.ne[2] == 1 and @rem(n_kv_cols, kq_stride) == 0 and (Q.ne[1] >= 1024 or Q.ne[3] > 1 or kv_rows != null);
     if (scan_mask) {
         const m = mask.?;
         const s31 = i64Of(m.nb[1] / sizeof_half2);
@@ -431,7 +465,7 @@ pub fn launchFattn(
     var blocks_num: ggml.cuda.kernels.Dim3 = .{};
     if (a.stream_k) {
         // Stream-K splits the work before the mask scan is applied, so skipped KV tiles make the blocks uneven.
-        const prefer_whole_tiles = ggml.cuda.common.cc.isNvidia(cc) and cc == ggml.cuda.common.cc.dgx_spark and a.async_kv_preload and scan_mask;
+        const prefer_whole_tiles = ggml.cuda.common.cc.isNvidia(cc) and cc == ggml.cuda.common.cc.gb10 and a.async_kv_preload and scan_mask;
 
         const max_blocks = max_blocks_per_sm * nsm;
         const use_stream_k = shouldUseStreamK(prefer_whole_tiles, cc, ntiles_dst, max_blocks, i32Of(Q.ne[0]));
@@ -524,11 +558,11 @@ pub fn launchFattn(
         .shmem = a.nbytes_shared,
         .stream = main_stream,
     }, .{
-        @as([*c]const u8, @ptrCast(Q.data)),
+        @as(?[*]const Float2, @ptrCast(@alignCast(Q.data))),
         K_data,
         V_data,
-        if (mask) |m| @as([*c]const u8, @ptrCast(m.data)) else @as([*c]const u8, null),
-        if (sinks) |s| @as([*c]const u8, @ptrCast(s.data)) else @as([*c]const u8, null),
+        if (mask) |m| @as(?[*]const ggml.cuda.kernels.half, @ptrCast(@alignCast(m.data))) else @as(?[*]const ggml.cuda.kernels.half, null),
+        if (sinks) |s| @as(?[*]const f32, @ptrCast(@alignCast(s.data))) else @as(?[*]const f32, null),
         @as(?[*]c_int, KV_max.ptr),
         if (kv_rows) |r| @as(?[*]const c_int, @ptrCast(@alignCast(r.data))) else @as(?[*]const c_int, null),
         dst_main,
@@ -543,25 +577,25 @@ pub fn launchFattn(
         ne01,
         i32Of(Q.ne[2]),
         i32Of(Q.ne[3]),
-        i32Of(Q.nb[1]),
-        i32Of(Q.nb[2]),
-        i32Of(Q.nb[3]),
+        i32Of(Q.nb[1] / sizeof_float2),
+        i32Of(Q.nb[2] / sizeof_float2),
+        i32Of(Q.nb[3] / sizeof_float2),
         i32Of(K.ne[0]),
         i32Of(n_kv),
         i32Of(K.ne[2]),
         i32Of(K.ne[3]),
-        i32Of(nb11),
-        i32Of(nb12),
-        i64Of(nb13),
-        i32Of(nb21),
-        i32Of(nb22),
-        i64Of(nb23),
+        i32Of(nb11 / @sizeOf(T_K_stride)),
+        i32Of(nb12 / @sizeOf(T_K_stride)),
+        i64Of(nb13 / @sizeOf(T_K_stride)),
+        i32Of(nb21 / @sizeOf(T_V_stride)),
+        i32Of(nb22 / @sizeOf(T_V_stride)),
+        i64Of(nb23 / @sizeOf(T_V_stride)),
         if (mask) |m| i32Of(m.ne[1]) else @as(i32, 0),
         if (mask) |m| i32Of(m.ne[2]) else @as(i32, 0),
         if (mask) |m| i32Of(m.ne[3]) else @as(i32, 0),
-        if (mask) |m| i32Of(m.nb[1]) else @as(i32, 0),
-        if (mask) |m| i32Of(m.nb[2]) else @as(i32, 0),
-        if (mask) |m| i64Of(m.nb[3]) else @as(i64, 0),
+        if (mask) |m| i32Of(m.nb[1] / sizeof_half) else @as(i32, 0),
+        if (mask) |m| i64Of(m.nb[2] / sizeof_half) else @as(i64, 0),
+        if (mask) |m| i64Of(m.nb[3] / sizeof_half) else @as(i64, 0),
     });
 
     const KQV_data: ?[*]f32 = @ptrCast(@alignCast(KQV.data));

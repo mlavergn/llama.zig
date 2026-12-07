@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/arwkv7.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/arwkv7.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_arwkv7`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`. The time mix is in
 //! `rwkv7_base.zig`.
@@ -13,12 +13,12 @@ const std = @import("std");
 const llama = @import("../module.zig");
 
 /// Ports `llama_model_arwkv7`'s `load_arch_hparams` (models/arwkv7.cpp:3
-/// @b1b770d90): the same keys and size table as RWKV-7.
+/// @171527522): the same keys and size table as RWKV-7.
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     try llama.models.rwkv7.loadHparams(self, ml, exc);
 }
 
-/// Ports `llama_model_arwkv7`'s `load_arch_tensors` (models/arwkv7.cpp:46 @b1b770d90).
+/// Ports `llama_model_arwkv7`'s `load_arch_tensors` (models/arwkv7.cpp:46 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -68,13 +68,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_arwkv7`'s `build_arch_graph` (models/arwkv7.cpp:116 @b1b770d90).
+/// Ports `llama_model_arwkv7`'s `build_arch_graph` (models/arwkv7.cpp:116 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_arwkv7`'s `graph`
-/// (models/arwkv7.cpp:120 @b1b770d90): one token shift, before the time
+/// (models/arwkv7.cpp:120 @171527522): one token shift, before the time
 /// mix only.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;

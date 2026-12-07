@@ -7,7 +7,7 @@
 // transcript through the port. The two must be identical.
 //
 // Input: one record per line, `<op> <payload>`, where the payload is JSON on
-// one line. Ops: M messages, T tools, C tool_choice, K continuation,
+// one line. Ops: M messages, T tools, C tool_choice (and the tools it names), K continuation,
 // S split, F diff, R reasoning format, P tool parameters.
 
 #include "chat.h"
@@ -108,7 +108,12 @@ static void run(char op, const std::string & payload) {
             guarded([&] { str("back", common_chat_tools_to_json_oaicompat(tools).dump()); });
         }); break;
         case 'C': guarded([&] {
-            line("choice " + std::to_string((int) common_chat_tool_choice_parse_oaicompat(j.get<std::string>())));
+            auto tools = common_chat_tools_parse_oaicompat(j.at("tools"));
+            auto choice = common_chat_tool_choice_parse_oaicompat(j.at("choice"), tools);
+            line("choice " + std::to_string((int) choice.mode) + " " + std::to_string(choice.allowed.size()));
+            for (const auto & name : choice.allowed) {
+                str("allowed", name);
+            }
         }); break;
         case 'K': guarded([&] {
             line("continuation " + std::to_string((int) common_chat_continuation_parse(j)));

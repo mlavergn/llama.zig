@@ -3,11 +3,11 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/add-id.cu` at v1.0.0
-//! (`b1b770d90`). The kernel, `add_id_kernel`, stays CUDA.
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/add-id.cu` at v1.1.0
+//! (`171527522`). The kernel, `add_id_kernel`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `ggml_cuda_op_add_id` (add-id.cu:28 @b1b770d90), which launches with
+/// Ports `ggml_cuda_op_add_id` (add-id.cu:28 @171527522), which launches with
 /// `<<<>>>`.
 pub fn opAddId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);

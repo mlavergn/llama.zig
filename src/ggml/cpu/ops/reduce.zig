@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Two sums that are not the same sum
@@ -19,7 +19,7 @@
 
 const ggml = @import("../../module.zig");
 
-/// Ports `ggml_compute_forward_sum_f32` (ops.cpp:1301 @b1b770d90).
+/// Ports `ggml_compute_forward_sum_f32` (ops.cpp:1301 @171527522).
 fn sumF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -76,7 +76,7 @@ fn sumF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggm
 }
 
 /// Ports `ggml_compute_forward_sum_f16` and `ggml_compute_forward_sum_bf16`
-/// (ops.cpp:1346, 1379 @b1b770d90).
+/// (ops.cpp:1346, 1379 @171527522).
 ///
 /// The two differ only in the element type and in which `_ggf` helper they
 /// call, so they are one function over a comptime type. Both accumulate in
@@ -118,7 +118,7 @@ fn sumNarrow(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: 
     @as([*]T, @ptrCast(@alignCast(dst.data.?)))[0] = ggml.cpu.ops.common.fromF32(T, sum);
 }
 
-/// Ports `ggml_compute_forward_sum` (ops.cpp:1412 @b1b770d90).
+/// Ports `ggml_compute_forward_sum` (ops.cpp:1412 @171527522).
 pub fn ggml_compute_forward_sum(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -130,7 +130,7 @@ pub fn ggml_compute_forward_sum(params: *const ggml.cpu.defs.ComputeParams, dst:
     }
 }
 
-/// Ports `ggml_compute_forward_cumsum_f32` (ops.cpp:1440 @b1b770d90).
+/// Ports `ggml_compute_forward_cumsum_f32` (ops.cpp:1440 @171527522).
 fn cumsumF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -164,7 +164,7 @@ fn cumsumF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
     }
 }
 
-/// Ports `ggml_compute_forward_cumsum` (ops.cpp:1470 @b1b770d90).
+/// Ports `ggml_compute_forward_cumsum` (ops.cpp:1470 @171527522).
 pub fn ggml_compute_forward_cumsum(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -174,7 +174,7 @@ pub fn ggml_compute_forward_cumsum(params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_sum_rows_f32` (ops.cpp:1490 @b1b770d90).
+/// Ports `ggml_compute_forward_sum_rows_f32` (ops.cpp:1490 @171527522).
 fn sumRowsF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -211,7 +211,7 @@ fn sumRowsF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_compute_forward_sum_rows` (ops.cpp:1523 @b1b770d90).
+/// Ports `ggml_compute_forward_sum_rows` (ops.cpp:1523 @171527522).
 pub fn ggml_compute_forward_sum_rows(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -221,7 +221,7 @@ pub fn ggml_compute_forward_sum_rows(params: *const ggml.cpu.defs.ComputeParams,
     }
 }
 
-/// Ports `ggml_compute_forward_mean_f32` (ops.cpp:1543 @b1b770d90).
+/// Ports `ggml_compute_forward_mean_f32` (ops.cpp:1543 @171527522).
 fn meanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -255,7 +255,7 @@ fn meanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
     }
 }
 
-/// Ports `ggml_compute_forward_mean` (ops.cpp:1580 @b1b770d90).
+/// Ports `ggml_compute_forward_mean` (ops.cpp:1580 @171527522).
 pub fn ggml_compute_forward_mean(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -265,7 +265,7 @@ pub fn ggml_compute_forward_mean(params: *const ggml.cpu.defs.ComputeParams, dst
     }
 }
 
-/// Ports `ggml_compute_forward_argmax_f32` (ops.cpp:1600 @b1b770d90).
+/// Ports `ggml_compute_forward_argmax_f32` (ops.cpp:1600 @171527522).
 fn argmaxF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -292,7 +292,7 @@ fn argmaxF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
     }
 }
 
-/// Ports `ggml_compute_forward_argmax` (ops.cpp:1628 @b1b770d90).
+/// Ports `ggml_compute_forward_argmax` (ops.cpp:1628 @171527522).
 pub fn ggml_compute_forward_argmax(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -302,7 +302,7 @@ pub fn ggml_compute_forward_argmax(params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_count_equal_i32` (ops.cpp:1648 @b1b770d90).
+/// Ports `ggml_compute_forward_count_equal_i32` (ops.cpp:1648 @171527522).
 fn countEqualI32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -334,7 +334,7 @@ fn countEqualI32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggm
     while (ir < ir1) : (ir += 1) {
         // The C divides by `ne03` and `ne02` here where the pattern every
         // other kernel follows would use `ne02*ne01` and `ne01` -- see `i02`
-        // and `i01` (ops.cpp:1680, 1681 @b1b770d90). Reproduced verbatim -- it only
+        // and `i01` (ops.cpp:1680, 1681 @171527522). Reproduced verbatim -- it only
         // coincides with the usual form when the trailing dimensions are 1,
         // which is the shape this op is used at, and the reference's
         // behaviour is what the port is measured against.
@@ -366,7 +366,7 @@ fn countEqualI32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggm
     @as(*i64, @ptrCast(@alignCast(dst.data.?))).* = sum_thread;
 }
 
-/// Ports `ggml_compute_forward_count_equal` (ops.cpp:1708 @b1b770d90).
+/// Ports `ggml_compute_forward_count_equal` (ops.cpp:1708 @171527522).
 pub fn ggml_compute_forward_count_equal(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

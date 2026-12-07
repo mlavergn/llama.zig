@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/fit-params/fit-params.cpp` at v1.0.0
-//! (`b1b770d90`). The fitting itself is `cli/fit.zig`, the port of
+//! Ported from `llama.cpp/tools/fit-params/fit-params.cpp` at v1.1.0
+//! (`171527522`). The fitting itself is `cli/fit.zig`, the port of
 //! `common/fit.cpp` gated by `make fit-diff`; this is the command line
 //! around it.
 
@@ -14,7 +14,7 @@ const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
 const cli_fit = @import("cli_fit");
 
-/// Ports `llama_fit_params` (fit-params.cpp:17 @b1b770d90).
+/// Ports `llama_fit_params` (fit-params.cpp:17 @171527522).
 fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8) !u8 {
     const func = "llama_fit_params";
     var params = try tools_common.params.Params.init(a);
@@ -100,7 +100,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     return 0;
 }
 
-/// Ports `main` (tools/fit-params/main.cpp:3 @b1b770d90).
+/// Ports `main` (tools/fit-params/main.cpp:3 @171527522).
 pub fn main(init: std.process.Init) !u8 {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

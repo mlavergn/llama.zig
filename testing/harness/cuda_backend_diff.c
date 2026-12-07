@@ -404,7 +404,8 @@ static void optimize_one(ggml_backend_t backend, const char * label, struct ggml
     opt_label = label;
     const long before = opt_deps;
     opt_deps_before_last = before;
-    struct ggml_backend_graph_optimize_params params = { record_alloc_dep, NULL };
+    /* add_scratch (v1.1.0) left NULL: no backend calls it at this pin. */
+    struct ggml_backend_graph_optimize_params params = { .add_alloc_dep = record_alloc_dep, .add_scratch = NULL, .user_data = NULL };
     backend->iface.graph_optimize(backend, gf, &params);
     SAY("graph_optimize %s nodes = %d deps = %ld", label, ggml_graph_n_nodes(gf), opt_deps - before);
 }

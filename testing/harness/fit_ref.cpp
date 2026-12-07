@@ -51,7 +51,7 @@ void common_fit_apply(common_params &, llama_model_params &, llama_context_param
     std::abort();
 }
 
-// `common_model_load` (common/common.cpp:1725 @b1b770d90), which fit.cpp
+// `common_model_load` (common/common.cpp:1730 @171527522), which fit.cpp
 // calls: common.cpp is not compiled here, so its body is repeated verbatim.
 struct llama_model * common_model_load(const std::vector<std::string> & paths, const struct llama_model_params & mparams) {
     if (paths.size() == 1) {

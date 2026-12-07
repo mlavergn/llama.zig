@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/step35.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/step35.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_step35`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph` and its `graph_mtp`.
 
@@ -14,7 +14,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_step35`'s `load_arch_hparams` (models/step35.cpp:3 @b1b770d90).
+/// Ports `llama_model_step35`'s `load_arch_hparams` (models/step35.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -52,7 +52,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_step35`'s `load_arch_tensors` (models/step35.cpp:37 @b1b770d90).
+/// Ports `llama_model_step35`'s `load_arch_tensors` (models/step35.cpp:37 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -93,7 +93,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `load_arch_tensors`'s `load_block_trunk` lambda
-/// (models/step35.cpp:60 @b1b770d90).
+/// (models/step35.cpp:60 @171527522).
 fn loadBlockTrunk(self: *llama.model.Model, l: *const llama.model.Model.Locals, n_rot_max: u32, i: i32, flags: u32, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const nr = llama.loader.tensor_not_required;
@@ -145,7 +145,7 @@ fn loadBlockTrunk(self: *llama.model.Model, l: *const llama.model.Model.Locals, 
 }
 
 /// Ports `load_arch_tensors`'s `load_block_mtp` lambda
-/// (models/step35.cpp:106 @b1b770d90).
+/// (models/step35.cpp:106 @171527522).
 fn loadBlockMtp(self: *llama.model.Model, l: *const llama.model.Model.Locals, n_rot_max: u32, mtp_flags: u32, i: i32, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const nr = llama.loader.tensor_not_required;
@@ -207,7 +207,7 @@ fn loadBlockMtp(self: *llama.model.Model, l: *const llama.model.Model.Locals, n_
 }
 
 /// Ports `llama_model_step35`'s `get_rope_params` (models/step35.cpp:175
-/// @b1b770d90): the sliding-window layers take no frequency factors.
+/// @171527522): the sliding-window layers take no frequency factors.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -226,7 +226,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
 }
 
 /// Ports `llama_model_step35`'s `build_arch_graph` (models/step35.cpp:185
-/// @b1b770d90): the MTP draft head for that graph type, the main model
+/// @171527522): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -256,7 +256,7 @@ fn headGate(b: *const llama.graph.Builder, wqkv_gate: *llama.impl.llama_c.ggml_t
 }
 
 /// Ports the constructor of `llama_model_step35`'s `graph`
-/// (models/step35.cpp:192 @b1b770d90).
+/// (models/step35.cpp:192 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -395,7 +395,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports the constructor of `llama_model_step35`'s `graph_mtp`
-/// (models/step35.cpp:353 @b1b770d90): the `LLM_GRAPH_TYPE_DECODER_MTP`
+/// (models/step35.cpp:353 @171527522): the `LLM_GRAPH_TYPE_DECODER_MTP`
 /// draft head for Step3p5.
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;

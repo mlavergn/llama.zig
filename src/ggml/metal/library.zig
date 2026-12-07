@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-metal/ggml-metal-device.cpp` at
-//! v1.0.0 (`b1b770d90`). Each declaration below names the C++ it replaces
+//! v1.1.0 (`171527522`). Each declaration below names the C++ it replaces
 //! and the line it began at.
 //!
 //! # What this file is
@@ -108,7 +108,7 @@ inline fn srcOpt(op: *const ggml.impl.ggml_c.ggml_tensor, i: usize) ?*const ggml
 // -----------------------------------------------------------------------------
 // The device singleton
 
-/// Ports `ggml_metal_device_get` (ggml-metal-device.cpp:22 @b1b770d90).
+/// Ports `ggml_metal_device_get` (ggml-metal-device.cpp:22 @171527522).
 ///
 /// **The C leaks deliberately and so does this.** Its `static
 /// std::vector<ggml_metal_device_ptr> devs` is appended to on *every*
@@ -137,7 +137,7 @@ pub fn ggml_metal_device_get(device: c_int, n_devices: c_int) callconv(.c) ?*ggm
 // The pipeline cache
 
 /// Ports `struct ggml_metal_pipelines` (ggml-metal-device.cpp:30
-/// @b1b770d90).
+/// @171527522).
 ///
 /// The C's `std::unordered_map<std::string, ggml_metal_pipeline_t>`. The
 /// keys are kernel names the caller owns only transiently, so each is
@@ -147,7 +147,7 @@ const Pipelines = struct {
 };
 
 /// Ports `ggml_metal_pipelines_init` (ggml-metal-device.cpp:34
-/// @b1b770d90).
+/// @171527522).
 pub fn ggml_metal_pipelines_init() callconv(.c) ?*ggml.metal.device_c.Pipelines {
     const res = std.heap.c_allocator.create(Pipelines) catch ggml.impl.abort("metal: out of memory allocating the pipeline cache");
     res.* = .{};
@@ -155,7 +155,7 @@ pub fn ggml_metal_pipelines_init() callconv(.c) ?*ggml.metal.device_c.Pipelines 
 }
 
 /// Ports `ggml_metal_pipelines_free` (ggml-metal-device.cpp:40
-/// @b1b770d90).
+/// @171527522).
 pub fn ggml_metal_pipelines_free(ppls: ?*ggml.metal.device_c.Pipelines) callconv(.c) void {
     const p = ppls orelse return;
     const self: *Pipelines = @ptrCast(@alignCast(p));
@@ -169,7 +169,7 @@ pub fn ggml_metal_pipelines_free(ppls: ?*ggml.metal.device_c.Pipelines) callconv
 }
 
 /// Ports `ggml_metal_pipelines_add` (ggml-metal-device.cpp:52
-/// @b1b770d90).
+/// @171527522).
 ///
 /// The C's `data[name] = pipeline` replaces silently; so does this, and
 /// the replaced pipeline is **not** freed — matching the C, where
@@ -187,7 +187,7 @@ pub fn ggml_metal_pipelines_add(ppls: *ggml.metal.device_c.Pipelines, name: [*:0
 }
 
 /// Ports `ggml_metal_pipelines_get` (ggml-metal-device.cpp:56
-/// @b1b770d90).
+/// @171527522).
 ///
 /// Return: the cached pipeline, or null when the name is absent.
 /// Borrowed; the cache owns it.
@@ -205,7 +205,7 @@ pub fn ggml_metal_pipelines_get(ppls: *ggml.metal.device_c.Pipelines, name: [*:0
 // carries them.
 
 /// Ports `ggml_metal_library_get_pipeline_base` (ggml-metal-device.cpp:64
-/// @b1b770d90).
+/// @171527522).
 pub fn ggml_metal_library_get_pipeline_base(lib: *ggml.metal.device_c.Library, op: ggml.impl.ggml_c.enum_ggml_op) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const op_str = switch (op) {
         ggml.impl.ggml_c.GGML_OP_ADD_ID => "add_id",
@@ -221,7 +221,7 @@ pub fn ggml_metal_library_get_pipeline_base(lib: *ggml.metal.device_c.Library, o
 }
 
 /// Ports `ggml_metal_library_get_pipeline_cpy` (ggml-metal-device.cpp:85
-/// @b1b770d90).
+/// @171527522).
 pub fn ggml_metal_library_get_pipeline_cpy(lib: *ggml.metal.device_c.Library, tsrc: ggml.impl.ggml_c.enum_ggml_type, tdst: ggml.impl.ggml_c.enum_ggml_type) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var base: Name = .{};
     var name: Name = .{};
@@ -233,7 +233,7 @@ pub fn ggml_metal_library_get_pipeline_cpy(lib: *ggml.metal.device_c.Library, ts
 
 /// The body `ggml_metal_library_get_pipeline_pool_1d` and
 /// `ggml_metal_library_get_pipeline_pool_2d` share
-/// (ggml-metal-device.cpp:100, 125 @b1b770d90) -- the C writes it out
+/// (ggml-metal-device.cpp:100, 125 @171527522) -- the C writes it out
 /// twice, differing only in the `1d` or `2d` in the kernel name.
 fn poolPipeline(comptime dim: []const u8, lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor, op_pool: ggml.impl.ggml_c.enum_ggml_op_pool) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
@@ -255,19 +255,19 @@ fn poolPipeline(comptime dim: []const u8, lib: *ggml.metal.device_c.Library, op:
 }
 
 /// Ports `ggml_metal_library_get_pipeline_pool_1d` (ggml-metal-device.cpp:100
-/// @b1b770d90).
+/// @171527522).
 pub fn ggml_metal_library_get_pipeline_pool_1d(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor, op_pool: ggml.impl.ggml_c.enum_ggml_op_pool) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     return poolPipeline("1d", lib, op, op_pool);
 }
 
 /// Ports `ggml_metal_library_get_pipeline_pool_2d` (ggml-metal-device.cpp:125
-/// @b1b770d90).
+/// @171527522).
 pub fn ggml_metal_library_get_pipeline_pool_2d(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor, op_pool: ggml.impl.ggml_c.enum_ggml_op_pool) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     return poolPipeline("2d", lib, op, op_pool);
 }
 
 /// Ports `ggml_metal_library_get_pipeline_get_rows`
-/// (ggml-metal-device.cpp:150 @b1b770d90).
+/// (ggml-metal-device.cpp:150 @171527522).
 pub fn ggml_metal_library_get_pipeline_get_rows(lib: *ggml.metal.device_c.Library, tsrc: ggml.impl.ggml_c.enum_ggml_type) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var base: Name = .{};
     var name: Name = .{};
@@ -278,7 +278,7 @@ pub fn ggml_metal_library_get_pipeline_get_rows(lib: *ggml.metal.device_c.Librar
 }
 
 /// Ports `ggml_metal_library_get_pipeline_set_rows`
-/// (ggml-metal-device.cpp:165 @b1b770d90).
+/// (ggml-metal-device.cpp:165 @171527522).
 pub fn ggml_metal_library_get_pipeline_set_rows(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const tsrc = src(op, 0).type;
     const tidx = src(op, 1).type;
@@ -293,7 +293,7 @@ pub fn ggml_metal_library_get_pipeline_set_rows(lib: *ggml.metal.device_c.Librar
 }
 
 /// Ports `ggml_metal_library_get_pipeline_diag` (ggml-metal-device.cpp:184
-/// @b1b770d90).
+/// @171527522).
 pub fn ggml_metal_library_get_pipeline_diag(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     const n: c_int = @intCast(src0.ne[0]);
@@ -312,7 +312,7 @@ pub fn ggml_metal_library_get_pipeline_diag(lib: *ggml.metal.device_c.Library, o
 }
 
 /// Ports `ggml_metal_library_get_pipeline_repeat`
-/// (ggml-metal-device.cpp:204 @b1b770d90).
+/// (ggml-metal-device.cpp:204 @171527522).
 pub fn ggml_metal_library_get_pipeline_repeat(lib: *ggml.metal.device_c.Library, tsrc: ggml.impl.ggml_c.enum_ggml_type) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var base: Name = .{};
     var name: Name = .{};
@@ -323,7 +323,7 @@ pub fn ggml_metal_library_get_pipeline_repeat(lib: *ggml.metal.device_c.Library,
 }
 
 /// Ports `ggml_metal_library_get_pipeline_concat`
-/// (ggml-metal-device.cpp:219 @b1b770d90).
+/// (ggml-metal-device.cpp:219 @171527522).
 pub fn ggml_metal_library_get_pipeline_concat(lib: *ggml.metal.device_c.Library, tsrc: ggml.impl.ggml_c.enum_ggml_type) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var base: Name = .{};
     var name: Name = .{};
@@ -334,7 +334,7 @@ pub fn ggml_metal_library_get_pipeline_concat(lib: *ggml.metal.device_c.Library,
 }
 
 /// Ports `ggml_metal_library_get_pipeline_unary`
-/// (ggml-metal-device.cpp:234 @b1b770d90).
+/// (ggml-metal-device.cpp:234 @171527522).
 ///
 /// The widest op switch in the file: nine ops plus twenty-two
 /// `GGML_UNARY_OP_*`, all onto one kernel specialised by an `op` constant.
@@ -407,7 +407,7 @@ pub fn ggml_metal_library_get_pipeline_unary(lib: *ggml.metal.device_c.Library, 
 }
 
 /// Ports `ggml_metal_library_get_pipeline_glu`
-/// (ggml-metal-device.cpp:306 @b1b770d90).
+/// (ggml-metal-device.cpp:306 @171527522).
 pub fn ggml_metal_library_get_pipeline_glu(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     ggml.impl.assert(ggml.types.ggml_is_contiguous_1(src0), "ggml_is_contiguous_1(op->src[0])");
@@ -435,7 +435,7 @@ pub fn ggml_metal_library_get_pipeline_glu(lib: *ggml.metal.device_c.Library, op
 }
 
 /// Ports `ggml_metal_library_get_pipeline_sum`
-/// (ggml-metal-device.cpp:339 @b1b770d90).
+/// (ggml-metal-device.cpp:339 @171527522).
 pub fn ggml_metal_library_get_pipeline_sum(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_SUM, "op->op == GGML_OP_SUM");
 
@@ -448,7 +448,7 @@ pub fn ggml_metal_library_get_pipeline_sum(lib: *ggml.metal.device_c.Library, op
 }
 
 /// Ports `ggml_metal_library_get_pipeline_sum_rows`
-/// (ggml-metal-device.cpp:356 @b1b770d90).
+/// (ggml-metal-device.cpp:356 @171527522).
 pub fn ggml_metal_library_get_pipeline_sum_rows(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     ggml.impl.assert(ggml.types.ggml_is_contiguous_rows(src0), "ggml_is_contiguous_rows(op->src[0])");
@@ -491,7 +491,7 @@ pub fn ggml_metal_library_get_pipeline_sum_rows(lib: *ggml.metal.device_c.Librar
 }
 
 /// Ports `ggml_metal_library_get_pipeline_cumsum_blk`
-/// (ggml-metal-device.cpp:400 @b1b770d90).
+/// (ggml-metal-device.cpp:400 @171527522).
 pub fn ggml_metal_library_get_pipeline_cumsum_blk(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_CUMSUM, "op->op == GGML_OP_CUMSUM");
 
@@ -504,7 +504,7 @@ pub fn ggml_metal_library_get_pipeline_cumsum_blk(lib: *ggml.metal.device_c.Libr
 }
 
 /// Ports `ggml_metal_library_get_pipeline_cumsum_add`
-/// (ggml-metal-device.cpp:417 @b1b770d90).
+/// (ggml-metal-device.cpp:417 @171527522).
 pub fn ggml_metal_library_get_pipeline_cumsum_add(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_CUMSUM, "op->op == GGML_OP_CUMSUM");
 
@@ -517,7 +517,7 @@ pub fn ggml_metal_library_get_pipeline_cumsum_add(lib: *ggml.metal.device_c.Libr
 }
 
 /// Ports `ggml_metal_library_get_pipeline_tri`
-/// (ggml-metal-device.cpp:434 @b1b770d90).
+/// (ggml-metal-device.cpp:434 @171527522).
 pub fn ggml_metal_library_get_pipeline_tri(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_TRI, "op->op == GGML_OP_TRI");
@@ -535,7 +535,7 @@ pub fn ggml_metal_library_get_pipeline_tri(lib: *ggml.metal.device_c.Library, op
 }
 
 /// Ports `ggml_metal_library_get_pipeline_soft_max`
-/// (ggml-metal-device.cpp:456 @b1b770d90).
+/// (ggml-metal-device.cpp:456 @171527522).
 pub fn ggml_metal_library_get_pipeline_soft_max(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src1 = srcOpt(op, 1);
     ggml.impl.assert(
@@ -559,7 +559,7 @@ pub fn ggml_metal_library_get_pipeline_soft_max(lib: *ggml.metal.device_c.Librar
 }
 
 /// Ports `ggml_metal_library_get_pipeline_lightning_indexer`
-/// (ggml-metal-device.cpp:483 @b1b770d90).
+/// (ggml-metal-device.cpp:483 @171527522).
 ///
 /// The head count is a function constant, not a fixed
 /// `OP_LIGHTNING_INDEXER_NH`, and the cache key carries it. The C's `int16_t nh = ne[1]` narrows implicitly;
@@ -588,7 +588,7 @@ pub fn ggml_metal_library_get_pipeline_lightning_indexer(lib: *ggml.metal.device
 }
 
 /// Ports `ggml_metal_library_get_pipeline_top_k_mask`
-/// (ggml-metal-device.cpp:510 @b1b770d90).
+/// (ggml-metal-device.cpp:510 @171527522).
 ///
 /// One name for the two kernels of `GGML_OP_TOP_K_MASK`: the fill, which
 /// specialises on the vector store alone, and the scatter, on which
@@ -633,7 +633,7 @@ pub fn ggml_metal_library_get_pipeline_top_k_mask(
 }
 
 /// Ports `ggml_metal_library_get_pipeline_dsv4_hc`
-/// (ggml-metal-device.cpp:551 @b1b770d90).
+/// (ggml-metal-device.cpp:551 @171527522).
 ///
 /// It takes the tensor, not the op: `HC_PRE` picks the gated
 /// kernel from op_params slot 1 and specialises on the number of
@@ -680,7 +680,7 @@ pub fn ggml_metal_library_get_pipeline_dsv4_hc(lib: *ggml.metal.device_c.Library
 }
 
 /// Ports `ggml_metal_library_get_pipeline_ssm_conv`
-/// (ggml-metal-device.cpp:591 @b1b770d90).
+/// (ggml-metal-device.cpp:591 @171527522).
 ///
 /// The kernel width `nc` and whether a fused SILU follows are function
 /// constants, and both are in the cache key.
@@ -714,7 +714,7 @@ pub fn ggml_metal_library_get_pipeline_ssm_conv(lib: *ggml.metal.device_c.Librar
 }
 
 /// Ports `ggml_metal_library_get_pipeline_ssm_conv_batched`
-/// (ggml-metal-device.cpp:625 @b1b770d90).
+/// (ggml-metal-device.cpp:625 @171527522).
 pub fn ggml_metal_library_get_pipeline_ssm_conv_batched(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor, ssm_conv_bs: c_int, nc: i32, use_silu: bool) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     const src1 = src(op, 1);
@@ -746,7 +746,7 @@ pub fn ggml_metal_library_get_pipeline_ssm_conv_batched(lib: *ggml.metal.device_
 }
 
 /// Ports `ggml_metal_library_get_pipeline_ssm_scan`
-/// (ggml-metal-device.cpp:660 @b1b770d90).
+/// (ggml-metal-device.cpp:660 @171527522).
 ///
 /// `tail` picks the `_tail` variant, which scans the tokens left after the
 /// SSD kernel's whole chunks.
@@ -776,7 +776,7 @@ pub fn ggml_metal_library_get_pipeline_ssm_scan(lib: *ggml.metal.device_c.Librar
 }
 
 /// Ports `ggml_metal_library_get_pipeline_ssm_scan_ssd_mma`
-/// (ggml-metal-device.cpp:686 @b1b770d90).
+/// (ggml-metal-device.cpp:686 @171527522).
 ///
 /// The chunked SSD scan for Mamba-2 heads of `OP_SSM_SCAN_SSD_HD`, on
 /// simdgroup matrix tiles.
@@ -798,7 +798,7 @@ pub fn ggml_metal_library_get_pipeline_ssm_scan_ssd_mma(lib: *ggml.metal.device_
 }
 
 /// Ports `ggml_metal_library_get_pipeline_rwkv`
-/// (ggml-metal-device.cpp:707 @b1b770d90).
+/// (ggml-metal-device.cpp:707 @171527522).
 pub fn ggml_metal_library_get_pipeline_rwkv(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
 
@@ -831,7 +831,7 @@ pub fn ggml_metal_library_get_pipeline_rwkv(lib: *ggml.metal.device_c.Library, o
 }
 
 /// Ports `ggml_metal_library_get_pipeline_gated_delta_net`
-/// (ggml-metal-device.cpp:745 @b1b770d90).
+/// (ggml-metal-device.cpp:745 @171527522).
 pub fn ggml_metal_library_get_pipeline_gated_delta_net(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     const src2 = src(op, 2);
@@ -843,6 +843,8 @@ pub fn ggml_metal_library_get_pipeline_gated_delta_net(lib: *ggml.metal.device_c
     const ne30: c_int = @intCast(src3.ne[0]); // G
     // state is src[5], 4D [S_v, S_v, H_v, n_seqs] (s0 only); K is op param 0.
     const K = ggml.impl.getOpParamsI32(op, 0);
+    // replay of pending tokens, see ggml_gated_delta_net_ext
+    const replay = op.src[6] != null;
 
     const nsg: c_int = @intCast(@divTrunc(src2.ne[0], 32));
 
@@ -853,7 +855,7 @@ pub fn ggml_metal_library_get_pipeline_gated_delta_net(lib: *ggml.metal.device_c
     var base: Name = .{};
     var name: Name = .{};
     base.set("kernel_gated_delta_net_{s}_{d}", .{ typeName(src0.type), nsg });
-    name.set("{s}_ne20={d}_ne30={d}_K={d}", .{ base.str(), ne20, ne30, K });
+    name.set("{s}_ne20={d}_ne30={d}_K={d}_rep={d}", .{ base.str(), ne20, ne30, K, @as(c_int, if (replay) 1 else 0) });
 
     var res = ggml.metal.device_c.ggml_metal_library_get_pipeline(lib, name.z());
     if (res.pipeline == null) {
@@ -863,6 +865,7 @@ pub fn ggml_metal_library_get_pipeline_gated_delta_net(lib: *ggml.metal.device_c
         ggml.metal.device_c.ggml_metal_cv_set_int16(cv, @intCast(ne20), ggml.metal.impl_c.FC_GATED_DELTA_NET + 0);
         ggml.metal.device_c.ggml_metal_cv_set_int16(cv, @intCast(ne30), ggml.metal.impl_c.FC_GATED_DELTA_NET + 1);
         ggml.metal.device_c.ggml_metal_cv_set_int16(cv, @intCast(K), ggml.metal.impl_c.FC_GATED_DELTA_NET + 2);
+        ggml.metal.device_c.ggml_metal_cv_set_bool(cv, replay, ggml.metal.impl_c.FC_GATED_DELTA_NET + 3);
 
         res = ggml.metal.device_c.ggml_metal_library_compile_pipeline(lib, base.z(), name.z(), cv);
     }
@@ -873,7 +876,7 @@ pub fn ggml_metal_library_get_pipeline_gated_delta_net(lib: *ggml.metal.device_c
 }
 
 /// Ports `ggml_metal_library_get_pipeline_solve_tri`
-/// (ggml-metal-device.cpp:783 @b1b770d90).
+/// (ggml-metal-device.cpp:786 @171527522).
 pub fn ggml_metal_library_get_pipeline_solve_tri(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     const src1 = src(op, 1);
@@ -906,7 +909,7 @@ pub fn ggml_metal_library_get_pipeline_solve_tri(lib: *ggml.metal.device_c.Libra
 }
 
 /// Ports `ggml_metal_library_get_pipeline_mul_mv_ext`
-/// (ggml-metal-device.cpp:813 @b1b770d90).
+/// (ggml-metal-device.cpp:816 @171527522).
 pub fn ggml_metal_library_get_pipeline_mul_mv_ext(
     lib: *ggml.metal.device_c.Library,
     op: *const ggml.impl.ggml_c.ggml_tensor,
@@ -950,24 +953,24 @@ pub fn ggml_metal_library_get_pipeline_mul_mv_ext(
     return res;
 }
 
-/// Ports `GGML_METAL_MIN_THREADGROUPS` (ggml-metal-device.cpp:848
-/// @b1b770d90): threadgroups needed to fill the GPU. The C defines it
+/// Ports `GGML_METAL_MIN_THREADGROUPS` (ggml-metal-device.cpp:851
+/// @171527522): threadgroups needed to fill the GPU. The C defines it
 /// twice, here and in `ggml-metal-ops.cpp` (both marked `TODO: dedup`);
 /// `ops.zig`'s `min_threadgroups` is the other.
 const min_threadgroups: i64 = 128;
 
-/// Ports `GGML_METAL_MMA_TILE` (ggml-metal-device.cpp:851 @b1b770d90):
+/// Ports `GGML_METAL_MMA_TILE` (ggml-metal-device.cpp:854 @171527522):
 /// the few-row MMA kernels' 8x8 simdgroup matrices.
 const mma_tile: c_int = 8;
-/// Ports `GGML_METAL_MMA_NT_MAX` (ggml-metal-device.cpp:852 @b1b770d90).
+/// Ports `GGML_METAL_MMA_NT_MAX` (ggml-metal-device.cpp:855 @171527522).
 const mma_nt_max: c_int = 4;
-/// Ports `GGML_METAL_MMA_SMEM_MAX` (ggml-metal-device.cpp:853 @b1b770d90).
+/// Ports `GGML_METAL_MMA_SMEM_MAX` (ggml-metal-device.cpp:856 @171527522).
 const mma_smem_max: c_int = 16384;
 
 /// Ports `GGML_METAL_MMA_FEW_ROWS`, `GGML_METAL_MMA_MANY_ROWS`,
 /// `GGML_METAL_MMA_NSG_FEW_ROWS`, `GGML_METAL_MMA_NSG_MID_ROWS` and
-/// `GGML_METAL_MMA_NSG_MANY_ROWS` (ggml-metal-device.cpp:856, 857, 858,
-/// 859, 860 @b1b770d90): simdgroups per threadgroup for at most 64, at
+/// `GGML_METAL_MMA_NSG_MANY_ROWS` (ggml-metal-device.cpp:859, 860, 861,
+/// 862, 863 @171527522): simdgroups per threadgroup for at most 64, at
 /// most 6144, and more `src0` rows.
 const mma_few_rows: i64 = 64;
 const mma_many_rows: i64 = 6144;
@@ -975,8 +978,8 @@ const mma_nsg_few_rows: c_int = 32;
 const mma_nsg_mid_rows: c_int = 16;
 const mma_nsg_many_rows: c_int = 8;
 
-/// Ports `struct ggml_metal_mma_tiling` (ggml-metal-device.cpp:862
-/// @b1b770d90).
+/// Ports `struct ggml_metal_mma_tiling` (ggml-metal-device.cpp:865
+/// @171527522).
 const MmaTiling = struct {
     /// Simdgroups per threadgroup, each over a slice of K.
     nsg: c_int,
@@ -986,8 +989,8 @@ const MmaTiling = struct {
     rt: c_int,
 };
 
-/// Ports `ggml_metal_halve_to_limit` (ggml-metal-device.cpp:869
-/// @b1b770d90): halves `n` while it is above `limit`.
+/// Ports `ggml_metal_halve_to_limit` (ggml-metal-device.cpp:872
+/// @171527522): halves `n` while it is above `limit`.
 fn halveToLimit(n_in: c_int, limit: i64) c_int {
     var n = n_in;
     while (n > 1 and n > limit) {
@@ -996,15 +999,15 @@ fn halveToLimit(n_in: c_int, limit: i64) c_int {
     return n;
 }
 
-/// Ports `ggml_metal_mul_mv_mma_smem` (ggml-metal-device.cpp:876
-/// @b1b770d90): one 8x8 float simdgroup matrix per output tile.
+/// Ports `ggml_metal_mul_mv_mma_smem` (ggml-metal-device.cpp:879
+/// @171527522): one 8x8 float simdgroup matrix per output tile.
 fn mulMvMmaSmem(nsg: c_int, nt: c_int, rt: c_int) usize {
     const tile_bytes: usize = 8 * 8 * @sizeOf(f32);
     return @as(usize, @intCast(nsg * nt * rt)) * tile_bytes;
 }
 
-/// Ports `ggml_metal_op_mul_mat_mma_tiling` (ggml-metal-device.cpp:884
-/// @b1b770d90).
+/// Ports `ggml_metal_op_mul_mat_mma_tiling` (ggml-metal-device.cpp:887
+/// @171527522).
 ///
 /// Fewer `src0` rows take more simdgroups per threadgroup (a finer K
 /// split) to fill the GPU; the tiles narrow when the K-slice reduction
@@ -1035,7 +1038,7 @@ fn mulMatMmaTiling(op: *const ggml.impl.ggml_c.ggml_tensor) MmaTiling {
 }
 
 /// Ports `ggml_metal_library_get_pipeline_mul_mv_mma_auto`
-/// (ggml-metal-device.cpp:910 @b1b770d90): the pipeline for the tiling,
+/// (ggml-metal-device.cpp:913 @171527522): the pipeline for the tiling,
 /// with fewer simdgroups when the device cannot run that many threads.
 pub fn ggml_metal_library_get_pipeline_mul_mv_mma_auto(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor, add: bool) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var tiling = mulMatMmaTiling(op);
@@ -1050,7 +1053,7 @@ pub fn ggml_metal_library_get_pipeline_mul_mv_mma_auto(lib: *ggml.metal.device_c
 }
 
 /// Ports `ggml_metal_library_get_pipeline_mul_mv_mma`
-/// (ggml-metal-device.cpp:922 @b1b770d90).
+/// (ggml-metal-device.cpp:925 @171527522).
 ///
 /// The few-row MMA mat-mul of `mul_mv_mma.metal`: `nt` 8-row `src0` tiles
 /// by `rt` 8-row `src1` tiles per threadgroup, and, when `add`, the
@@ -1112,11 +1115,13 @@ pub fn ggml_metal_library_get_pipeline_mul_mv_mma(
 }
 
 /// Ports `ggml_metal_library_get_pipeline_mul_mm`
-/// (ggml-metal-device.cpp:965 @b1b770d90).
+/// (ggml-metal-device.cpp:968 @171527522).
 ///
-/// The tile shape and shared-memory budget depend on whether the device
-/// has the tensor instructions, which is why this one asks the device for
-/// its props rather than deciding from the tensor alone.
+/// The kernel, tile shape and shared-memory budget depend on whether the
+/// device has the tensor instructions and bfloat, which is why this one
+/// asks the device for its props rather than deciding from the tensor
+/// alone. An F32-precision `src1` takes the simdgroup kernels even where
+/// the tensor ones exist.
 pub fn ggml_metal_library_get_pipeline_mul_mm(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     const src1 = src(op, 1);
@@ -1129,7 +1134,15 @@ pub fn ggml_metal_library_get_pipeline_mul_mm(lib: *ggml.metal.device_c.Library,
     const NRA: c_int = ggml.metal.impl_c.SZ_SIMDGROUP * ggml.metal.impl_c.N_MM_BLOCK_Y * ggml.metal.impl_c.N_MM_SIMD_GROUP_Y;
     const NRB: c_int = ggml.metal.impl_c.SZ_SIMDGROUP * ggml.metal.impl_c.N_MM_BLOCK_X * ggml.metal.impl_c.N_MM_SIMD_GROUP_X;
 
-    const has_tensor = ggml.metal.device_c.ggml_metal_device_get_props(ggml.metal.device_c.ggml_metal_library_get_device(lib)).has_tensor;
+    const props_dev = ggml.metal.device_c.ggml_metal_device_get_props(ggml.metal.device_c.ggml_metal_library_get_device(lib));
+
+    const has_tensor = props_dev.has_tensor;
+
+    const prec_bf16 = props_dev.has_bfloat and
+        ggml.ops.ggml_prec_get_src(op, 1) == ggml.impl.ggml_c.GGML_PREC_BF16 and tsrc1 == ggml.impl.ggml_c.GGML_TYPE_F32 and
+        (if (has_tensor) tsrc0 == ggml.impl.ggml_c.GGML_TYPE_F32 else tsrc0 != ggml.impl.ggml_c.GGML_TYPE_BF16);
+
+    const prec_f32 = ggml.ops.ggml_prec_get_src(op, 1) == ggml.impl.ggml_c.GGML_PREC_F32 and tsrc1 == ggml.impl.ggml_c.GGML_TYPE_F32;
 
     const bc_out = if (has_tensor)
         (@rem(op.ne[0], NRA) != 0 or @rem(op.ne[1], NRB) != 0)
@@ -1145,9 +1158,13 @@ pub fn ggml_metal_library_get_pipeline_mul_mm(lib: *ggml.metal.device_c.Library,
     const r2: i16 = @intCast(@divTrunc(src1.ne[2], src0.ne[2]));
     const r3: i16 = @intCast(@divTrunc(src1.ne[3], src0.ne[3]));
 
+    const use_tensor = has_tensor and !prec_f32;
+
+    const infix: []const u8 = if (use_tensor) "_tensor" else "";
+    const suffix: []const u8 = if (prec_f32) "_prec_f32" else (if (prec_bf16) "_prec_bf16" else "");
     var base: Name = .{};
     var name: Name = .{};
-    base.set("kernel_mul_mm_{s}_{s}", .{ typeName(tsrc0), typeName(tsrc1) });
+    base.set("kernel_mul_mm{s}_{s}_{s}{s}", .{ infix, typeName(tsrc0), typeName(tsrc1), suffix });
     name.set("{s}_bci={d}_bco={d}_ne12={d}_ne13={d}_r2={d}_r3={d}", .{
         base.str(),
         @as(c_int, if (bc_inp) 1 else 0),
@@ -1173,7 +1190,7 @@ pub fn ggml_metal_library_get_pipeline_mul_mm(lib: *ggml.metal.device_c.Library,
         res = ggml.metal.device_c.ggml_metal_library_compile_pipeline(lib, base.z(), name.z(), cv);
     }
 
-    if (has_tensor) {
+    if (use_tensor) {
         res.nr0 = NRA;
         res.nr1 = NRB;
 
@@ -1183,7 +1200,7 @@ pub fn ggml_metal_library_get_pipeline_mul_mm(lib: *ggml.metal.device_c.Library,
         res.nr0 = 64;
         res.nr1 = 32;
 
-        res.smem = if (bc_out) 8192 else (4096 + 2048);
+        res.smem = if (prec_f32) 12288 else (if (bc_out) 8192 else (4096 + 2048));
     }
 
     res.nsg = ggml.metal.impl_c.N_MM_SIMD_GROUP_X * ggml.metal.impl_c.N_MM_SIMD_GROUP_Y;
@@ -1193,11 +1210,11 @@ pub fn ggml_metal_library_get_pipeline_mul_mm(lib: *ggml.metal.device_c.Library,
 
 /// The `(nsg, nr0, smem, split)` a quantized `mul_mv` kernel wants, by
 /// weight type -- the quantized arms of
-/// `ggml_metal_library_get_pipeline_mul_mv` (ggml-metal-device.cpp:1027
-/// @b1b770d90), whose switch is at its line 1048, and of
+/// `ggml_metal_library_get_pipeline_mul_mv` (ggml-metal-device.cpp:1042
+/// @171527522), whose switch is at its line 1063, and of
 /// `ggml_metal_library_get_pipeline_mul_mv_id`, which repeats them.
 ///
-/// The C writes 23 `case` blocks assigning two or three locals each; this
+/// The C writes 24 `case` blocks assigning two or three locals each; this
 /// is the same table. The float types are not here because their arm also
 /// chooses a kernel-name suffix from `ne00`, which the caller does.
 const MvShape = struct { nsg: c_int, nr0: c_int, smem: usize = 0, split: bool = false };
@@ -1248,6 +1265,7 @@ fn mvShapeQuantBase(t: ggml.impl.ggml_c.enum_ggml_type, log_type: ggml.impl.ggml
         // MXFP4 takes no shared memory: its table is in the kernel's
         // constant space.
         ggml.impl.ggml_c.GGML_TYPE_MXFP4 => .{ .nsg = ggml.metal.impl_c.N_SG_MXFP4, .nr0 = ggml.metal.impl_c.N_R0_MXFP4 },
+        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => .{ .nsg = ggml.metal.impl_c.N_SG_NVFP4, .nr0 = ggml.metal.impl_c.N_R0_NVFP4 },
         ggml.impl.ggml_c.GGML_TYPE_Q2_K => .{ .nsg = ggml.metal.impl_c.N_SG_Q2_K, .nr0 = ggml.metal.impl_c.N_R0_Q2_K },
         ggml.impl.ggml_c.GGML_TYPE_Q3_K => .{ .nsg = ggml.metal.impl_c.N_SG_Q3_K, .nr0 = ggml.metal.impl_c.N_R0_Q3_K },
         ggml.impl.ggml_c.GGML_TYPE_Q4_K => .{ .nsg = ggml.metal.impl_c.N_SG_Q4_K, .nr0 = ggml.metal.impl_c.N_R0_Q4_K },
@@ -1271,13 +1289,14 @@ fn mvShapeQuantBase(t: ggml.impl.ggml_c.enum_ggml_type, log_type: ggml.impl.ggml
 }
 
 /// Ports `ggml_metal_library_get_pipeline_mul_mv`
-/// (ggml-metal-device.cpp:1027 @b1b770d90).
+/// (ggml-metal-device.cpp:1042 @171527522).
 pub fn ggml_metal_library_get_pipeline_mul_mv(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     const src1 = src(op, 1);
 
     // The C's two `GGML_TENSOR_LOCALS` blocks, of which these are used.
     const ne00: i32 = @intCast(src0.ne[0]);
+    const ne01: i32 = @intCast(src0.ne[1]);
     const ne02: i32 = @intCast(src0.ne[2]);
     const ne03: i32 = @intCast(src0.ne[3]);
     const ne12: i32 = @intCast(src1.ne[2]);
@@ -1299,8 +1318,8 @@ pub fn ggml_metal_library_get_pipeline_mul_mv(lib: *ggml.metal.device_c.Library,
         ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16 => {
             if (ne00 < 32) {
                 nsg = 1;
-                nr0 = 32;
-                nr1 = 1;
+                nr0 = @min(ne01, 32);
+                nr1 = @divTrunc(32, nr0);
                 suffix = "_short";
             } else {
                 nsg = @min(4, @divTrunc(ne00 + 127, 128));
@@ -1353,7 +1372,7 @@ pub fn ggml_metal_library_get_pipeline_mul_mv(lib: *ggml.metal.device_c.Library,
 }
 
 /// Ports `ggml_metal_library_get_pipeline_mul_mm_id_map0`
-/// (ggml-metal-device.cpp:1268 @b1b770d90).
+/// (ggml-metal-device.cpp:1288 @171527522).
 ///
 /// The expert count reaches the kernel as a function constant
 /// (`FC_MUL_MM + 7`) rather than through the arguments, and the
@@ -1385,7 +1404,7 @@ pub fn ggml_metal_library_get_pipeline_mul_mm_id_map0(lib: *ggml.metal.device_c.
 }
 
 /// Ports `ggml_metal_library_get_pipeline_mul_mm_id_zero`
-/// (ggml-metal-device.cpp:1292 @b1b770d90): the kernel that
+/// (ggml-metal-device.cpp:1312 @171527522): the kernel that
 /// zeroes the `dst` rows of `-1` ids, which no expert owns.
 pub fn ggml_metal_library_get_pipeline_mul_mm_id_zero(lib: *ggml.metal.device_c.Library) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var base: Name = .{};
@@ -1397,7 +1416,7 @@ pub fn ggml_metal_library_get_pipeline_mul_mm_id_zero(lib: *ggml.metal.device_c.
 }
 
 /// Ports `ggml_metal_library_get_pipeline_mul_mm_id`
-/// (ggml-metal-device.cpp:1301 @b1b770d90).
+/// (ggml-metal-device.cpp:1321 @171527522).
 pub fn ggml_metal_library_get_pipeline_mul_mm_id(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     const src1 = src(op, 1);
@@ -1405,11 +1424,23 @@ pub fn ggml_metal_library_get_pipeline_mul_mm_id(lib: *ggml.metal.device_c.Libra
     const tsrc0 = src0.type;
     const tsrc1 = src1.type;
 
+    const props_dev = ggml.metal.device_c.ggml_metal_device_get_props(ggml.metal.device_c.ggml_metal_library_get_device(lib));
+
+    const prec_bf16 = props_dev.has_bfloat and
+        ggml.ops.ggml_prec_get_src(op, 1) == ggml.impl.ggml_c.GGML_PREC_BF16 and tsrc1 == ggml.impl.ggml_c.GGML_TYPE_F32 and
+        tsrc0 != ggml.impl.ggml_c.GGML_TYPE_BF16 and tsrc0 != ggml.impl.ggml_c.GGML_TYPE_MXFP4 and tsrc0 != ggml.impl.ggml_c.GGML_TYPE_NVFP4;
+
+    const prec_f32 = ggml.ops.ggml_prec_get_src(op, 1) == ggml.impl.ggml_c.GGML_PREC_F32 and tsrc1 == ggml.impl.ggml_c.GGML_TYPE_F32;
+
     const bc_inp = @rem(src0.ne[0], 32) != 0;
 
+    const use_tensor = props_dev.has_tensor and !prec_f32;
+
+    const infix: []const u8 = if (use_tensor) "_tensor" else "";
+    const suffix: []const u8 = if (prec_f32) "_prec_f32" else (if (prec_bf16) "_prec_bf16" else "");
     var base: Name = .{};
     var name: Name = .{};
-    base.set("kernel_mul_mm_id_{s}_{s}", .{ typeName(tsrc0), typeName(tsrc1) });
+    base.set("kernel_mul_mm_id{s}_{s}_{s}{s}", .{ infix, typeName(tsrc0), typeName(tsrc1), suffix });
     name.set("{s}_bci={d}", .{ base.str(), @as(c_int, if (bc_inp) 1 else 0) });
 
     var res = ggml.metal.device_c.ggml_metal_library_get_pipeline(lib, name.z());
@@ -1422,13 +1453,13 @@ pub fn ggml_metal_library_get_pipeline_mul_mm_id(lib: *ggml.metal.device_c.Libra
         res = ggml.metal.device_c.ggml_metal_library_compile_pipeline(lib, base.z(), name.z(), cv);
     }
 
-    res.smem = 8192;
+    res.smem = if (prec_f32) 12288 else 8192;
 
     return res;
 }
 
 /// Ports `ggml_metal_library_get_pipeline_mul_mv_id`
-/// (ggml-metal-device.cpp:1329 @b1b770d90).
+/// (ggml-metal-device.cpp:1361 @171527522).
 ///
 /// The quantized arms are `mul_mv`'s, to the value; the float arm differs
 /// in having no `_short` path, so `ne00 < 32` is not special-cased.
@@ -1496,7 +1527,7 @@ pub fn ggml_metal_library_get_pipeline_mul_mv_id(lib: *ggml.metal.device_c.Libra
 }
 
 /// Ports `ggml_metal_library_get_pipeline_argmax`
-/// (ggml-metal-device.cpp:1559 @b1b770d90).
+/// (ggml-metal-device.cpp:1596 @171527522).
 pub fn ggml_metal_library_get_pipeline_argmax(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[0]->type == GGML_TYPE_F32");
@@ -1516,7 +1547,7 @@ pub fn ggml_metal_library_get_pipeline_argmax(lib: *ggml.metal.device_c.Library,
 }
 
 /// Ports `ggml_metal_library_get_pipeline_argmax_part`
-/// (ggml-metal-device.cpp:1580 @b1b770d90): stage one of a long row's
+/// (ggml-metal-device.cpp:1617 @171527522): stage one of a long row's
 /// argmax, a max and its index per part.
 pub fn ggml_metal_library_get_pipeline_argmax_part(lib: *ggml.metal.device_c.Library) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var base: Name = .{};
@@ -1532,7 +1563,7 @@ pub fn ggml_metal_library_get_pipeline_argmax_part(lib: *ggml.metal.device_c.Lib
 }
 
 /// Ports `ggml_metal_library_get_pipeline_argmax_final`
-/// (ggml-metal-device.cpp:1591 @b1b770d90): stage two, the reduction of a
+/// (ggml-metal-device.cpp:1628 @171527522): stage two, the reduction of a
 /// row's parts.
 pub fn ggml_metal_library_get_pipeline_argmax_final(lib: *ggml.metal.device_c.Library) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var base: Name = .{};
@@ -1549,7 +1580,7 @@ pub fn ggml_metal_library_get_pipeline_argmax_final(lib: *ggml.metal.device_c.Li
 
 /// The `ggml_sort_order` spelling the four argsort kernel names carry --
 /// the switch inside `ggml_metal_library_get_pipeline_argsort`
-/// (ggml-metal-device.cpp:1602 @b1b770d90) and its three twins.
+/// (ggml-metal-device.cpp:1639 @171527522) and its three twins.
 ///
 /// The C repeats this switch four times, `"undefined"` initialiser and
 /// all. The initialiser is dead in every copy -- the `default` aborts --
@@ -1563,7 +1594,7 @@ fn sortOrderName(order: ggml.impl.ggml_c.enum_ggml_sort_order) []const u8 {
 }
 
 /// Ports `ggml_metal_library_get_pipeline_argsort`
-/// (ggml-metal-device.cpp:1602 @b1b770d90).
+/// (ggml-metal-device.cpp:1639 @171527522).
 pub fn ggml_metal_library_get_pipeline_argsort(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_ARGSORT, "op->op == GGML_OP_ARGSORT");
 
@@ -1579,7 +1610,7 @@ pub fn ggml_metal_library_get_pipeline_argsort(lib: *ggml.metal.device_c.Library
 }
 
 /// Ports `ggml_metal_library_get_pipeline_argsort_merge`
-/// (ggml-metal-device.cpp:1628 @b1b770d90).
+/// (ggml-metal-device.cpp:1665 @171527522).
 pub fn ggml_metal_library_get_pipeline_argsort_merge(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_ARGSORT, "op->op == GGML_OP_ARGSORT");
 
@@ -1595,7 +1626,7 @@ pub fn ggml_metal_library_get_pipeline_argsort_merge(lib: *ggml.metal.device_c.L
 }
 
 /// Ports `ggml_metal_library_get_pipeline_fwht`
-/// (ggml-metal-device.cpp:1654 @b1b770d90). The kernel is named for the
+/// (ggml-metal-device.cpp:1691 @171527522). The kernel is named for the
 /// `src[1]` type, which reads an F16 source directly.
 pub fn ggml_metal_library_get_pipeline_fwht(lib: *ggml.metal.device_c.Library, n: c_int, tsrc: ggml.impl.ggml_c.enum_ggml_type) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var base: Name = .{};
@@ -1607,7 +1638,7 @@ pub fn ggml_metal_library_get_pipeline_fwht(lib: *ggml.metal.device_c.Library, n
 }
 
 /// Ports `ggml_metal_library_get_pipeline_top_k`
-/// (ggml-metal-device.cpp:1670 @b1b770d90).
+/// (ggml-metal-device.cpp:1707 @171527522).
 ///
 /// note: reuse the argsort kernel for the bitonic top_k fallback
 pub fn ggml_metal_library_get_pipeline_top_k(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
@@ -1625,7 +1656,7 @@ pub fn ggml_metal_library_get_pipeline_top_k(lib: *ggml.metal.device_c.Library, 
 }
 
 /// Ports `ggml_metal_library_get_pipeline_top_k_radix`
-/// (ggml-metal-device.cpp:1697 @b1b770d90).
+/// (ggml-metal-device.cpp:1734 @171527522).
 ///
 /// The radix-select top_k, `kernel_top_k_<src>_<dst>`, with no function
 /// constants.
@@ -1641,7 +1672,7 @@ pub fn ggml_metal_library_get_pipeline_top_k_radix(lib: *ggml.metal.device_c.Lib
 }
 
 /// Ports `ggml_metal_library_get_pipeline_top_k_merge`
-/// (ggml-metal-device.cpp:1714 @b1b770d90).
+/// (ggml-metal-device.cpp:1751 @171527522).
 pub fn ggml_metal_library_get_pipeline_top_k_merge(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_TOP_K, "op->op == GGML_OP_TOP_K");
 
@@ -1656,7 +1687,7 @@ pub fn ggml_metal_library_get_pipeline_top_k_merge(lib: *ggml.metal.device_c.Lib
 }
 
 /// Ports `ggml_metal_library_get_pipeline_topk_moe`
-/// (ggml-metal-device.cpp:1740 @b1b770d90): the fused MoE routing kernel,
+/// (ggml-metal-device.cpp:1777 @171527522): the fused MoE routing kernel,
 /// specialised on the expert count, `k`, the renormalisation and (#31615) the gating function and whether a selection bias is
 /// added (DeepSeek-V4 and GLM routing).
 pub fn ggml_metal_library_get_pipeline_topk_moe(lib: *ggml.metal.device_c.Library, n_expert: i32, top_k: i32, with_norm: bool, gating: i32, pbias: bool) callconv(.c) ggml.metal.device_c.PipelineWithParams {
@@ -1683,7 +1714,7 @@ pub fn ggml_metal_library_get_pipeline_topk_moe(lib: *ggml.metal.device_c.Librar
 }
 
 /// Ports `ggml_metal_library_get_pipeline_moe_reduce`
-/// (ggml-metal-device.cpp:1766 @b1b770d90): the fused MoE output
+/// (ggml-metal-device.cpp:1803 @171527522): the fused MoE output
 /// reduction, specialised on the number of experts used.
 pub fn ggml_metal_library_get_pipeline_moe_reduce(lib: *ggml.metal.device_c.Library, n_expert_used: i32) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     var base: Name = .{};
@@ -1705,7 +1736,7 @@ pub fn ggml_metal_library_get_pipeline_moe_reduce(lib: *ggml.metal.device_c.Libr
 }
 
 /// Ports `ggml_metal_library_get_pipeline_flash_attn_ext_pad`
-/// (ggml-metal-device.cpp:1786 @b1b770d90).
+/// (ggml-metal-device.cpp:1823 @171527522).
 ///
 /// The C leaves eight `ggml_metal_cv_set_*` calls commented out here and
 /// in `_blk` below, keeping the constant indices they would use. Only the
@@ -1740,7 +1771,7 @@ pub fn ggml_metal_library_get_pipeline_flash_attn_ext_pad(
 }
 
 /// Ports `ggml_metal_library_get_pipeline_flash_attn_ext_kv_f16`
-/// (ggml-metal-device.cpp:1829 @b1b770d90).
+/// (ggml-metal-device.cpp:1866 @171527522).
 pub fn ggml_metal_library_get_pipeline_flash_attn_ext_kv_f16(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
@@ -1751,7 +1782,7 @@ pub fn ggml_metal_library_get_pipeline_flash_attn_ext_kv_f16(lib: *ggml.metal.de
 }
 
 /// Ports `ggml_metal_library_get_pipeline_flash_attn_ext_blk`
-/// (ggml-metal-device.cpp:1846 @b1b770d90).
+/// (ggml-metal-device.cpp:1883 @171527522).
 pub fn ggml_metal_library_get_pipeline_flash_attn_ext_blk(
     lib: *ggml.metal.device_c.Library,
     op: *const ggml.impl.ggml_c.ggml_tensor,
@@ -1780,7 +1811,7 @@ pub fn ggml_metal_library_get_pipeline_flash_attn_ext_blk(
 }
 
 /// Ports `ggml_metal_library_get_pipeline_flash_attn_ext_tensor`
-/// (ggml-metal-device.cpp:1889 @b1b770d90).
+/// (ggml-metal-device.cpp:1926 @171527522).
 ///
 /// The tensor-API flash-attention kernel -- of `fa_tensor.metal`,
 /// compiled only where
@@ -1831,7 +1862,7 @@ pub fn ggml_metal_library_get_pipeline_flash_attn_ext_tensor(
 }
 
 /// Ports `ggml_metal_library_get_pipeline_flash_attn_ext`
-/// (ggml-metal-device.cpp:1926 @b1b770d90).
+/// (ggml-metal-device.cpp:1963 @171527522).
 pub fn ggml_metal_library_get_pipeline_flash_attn_ext(
     lib: *ggml.metal.device_c.Library,
     op: *const ggml.impl.ggml_c.ggml_tensor,
@@ -1896,7 +1927,7 @@ pub fn ggml_metal_library_get_pipeline_flash_attn_ext(
 }
 
 /// Ports `ggml_metal_library_get_pipeline_flash_attn_ext_rows`
-/// (ggml-metal-device.cpp:1993 @b1b770d90): the kernel that
+/// (ggml-metal-device.cpp:2030 @171527522): the kernel that
 /// gathers the K/V cache rows a `ggml_flash_attn_ext_rows` op's lists
 /// reference into contiguous F16 buffers.
 pub fn ggml_metal_library_get_pipeline_flash_attn_ext_rows(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
@@ -1909,7 +1940,7 @@ pub fn ggml_metal_library_get_pipeline_flash_attn_ext_rows(lib: *ggml.metal.devi
 }
 
 /// Ports `ggml_metal_library_get_pipeline_flash_attn_ext_vec_idx`
-/// (ggml-metal-device.cpp:2010 @b1b770d90).
+/// (ggml-metal-device.cpp:2047 @171527522).
 ///
 /// Gathers each mask row's finite entries into an index list, for the
 /// sparse vec kernel (`ggml_flash_attn_ext_set_n_kv_max`).
@@ -1924,7 +1955,7 @@ pub fn ggml_metal_library_get_pipeline_flash_attn_ext_vec_idx(lib: *ggml.metal.d
 }
 
 /// Ports `ggml_metal_library_get_pipeline_flash_attn_ext_vec`
-/// (ggml-metal-device.cpp:2030 @b1b770d90).
+/// (ggml-metal-device.cpp:2067 @171527522).
 ///
 /// The only selection function that consults the tuning table: a
 /// `(nqpsg, ne)` pair equal to the baseline for this `(dk, dv)` is left
@@ -2009,7 +2040,7 @@ pub fn ggml_metal_library_get_pipeline_flash_attn_ext_vec(
 }
 
 /// Ports `ggml_metal_library_get_pipeline_flash_attn_ext_vec_reduce`
-/// (ggml-metal-device.cpp:2107 @b1b770d90).
+/// (ggml-metal-device.cpp:2144 @171527522).
 pub fn ggml_metal_library_get_pipeline_flash_attn_ext_vec_reduce(
     lib: *ggml.metal.device_c.Library,
     op: *const ggml.impl.ggml_c.ggml_tensor,
@@ -2038,8 +2069,8 @@ pub fn ggml_metal_library_get_pipeline_flash_attn_ext_vec_reduce(
 }
 
 /// The `op` constant the four `bin` ops share -- the switch inside
-/// `ggml_metal_library_get_pipeline_bin` (ggml-metal-device.cpp:2137
-/// @b1b770d90) and its twin in `_bin_one`.
+/// `ggml_metal_library_get_pipeline_bin` (ggml-metal-device.cpp:2174
+/// @171527522) and its twin in `_bin_one`.
 ///
 /// These four are literals in the C, not named constants, and they are the
 /// same switch in `_bin` and `_bin_one`.
@@ -2054,7 +2085,7 @@ fn binOpNum(op: ggml.impl.ggml_c.enum_ggml_op) c_int {
 }
 
 /// Ports `ggml_metal_library_get_pipeline_bin`
-/// (ggml-metal-device.cpp:2137 @b1b770d90).
+/// (ggml-metal-device.cpp:2174 @171527522).
 pub fn ggml_metal_library_get_pipeline_bin(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor, n_fuse: i32) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     const src0 = src(op, 0);
     const src1 = src(op, 1);
@@ -2102,7 +2133,7 @@ pub fn ggml_metal_library_get_pipeline_bin(lib: *ggml.metal.device_c.Library, op
 }
 
 /// Ports `ggml_metal_library_get_pipeline_bin_one`
-/// (ggml-metal-device.cpp:2183 @b1b770d90).
+/// (ggml-metal-device.cpp:2220 @171527522).
 ///
 /// Note the C sets only three of the four `FC_BIN` constants here, leaving
 /// `+ 3` (`is_cb`) at the kernel's own default.
@@ -2130,7 +2161,7 @@ pub fn ggml_metal_library_get_pipeline_bin_one(lib: *ggml.metal.device_c.Library
 }
 
 /// Ports `ggml_metal_library_get_pipeline_l2_norm`
-/// (ggml-metal-device.cpp:2216 @b1b770d90).
+/// (ggml-metal-device.cpp:2253 @171527522).
 pub fn ggml_metal_library_get_pipeline_l2_norm(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_L2_NORM, "op->op == GGML_OP_L2_NORM");
 
@@ -2154,7 +2185,7 @@ pub fn ggml_metal_library_get_pipeline_l2_norm(lib: *ggml.metal.device_c.Library
 }
 
 /// Ports `ggml_metal_library_get_pipeline_group_norm`
-/// (ggml-metal-device.cpp:2241 @b1b770d90).
+/// (ggml-metal-device.cpp:2278 @171527522).
 ///
 /// The source need only have contiguous rows; a
 /// layout that is not flat in both the source and `dst` compiles the
@@ -2196,7 +2227,7 @@ pub fn ggml_metal_library_get_pipeline_group_norm(lib: *ggml.metal.device_c.Libr
 }
 
 /// Ports `ggml_metal_library_get_pipeline_norm`
-/// (ggml-metal-device.cpp:2279 @b1b770d90). Every norm
+/// (ggml-metal-device.cpp:2316 @171527522). Every norm
 /// kernel is compiled with `FC_NORM + 0` (use the fused scale) false.
 pub fn ggml_metal_library_get_pipeline_norm(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor, n_fuse: c_int) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_NORM or op.op == ggml.impl.ggml_c.GGML_OP_RMS_NORM, "op->op is NORM or RMS_NORM");
@@ -2240,7 +2271,7 @@ pub fn ggml_metal_library_get_pipeline_norm(lib: *ggml.metal.device_c.Library, o
 }
 
 /// Ports `ggml_metal_library_get_pipeline_norm_scale`
-/// (ggml-metal-device.cpp:2327 @b1b770d90).
+/// (ggml-metal-device.cpp:2364 @171527522).
 ///
 /// NORM/RMS_NORM + SCALE: the norm-and-multiply kernel specialised to
 /// multiply by `args.scale` instead of reading a weight. Its cache key
@@ -2278,7 +2309,7 @@ pub fn ggml_metal_library_get_pipeline_norm_scale(lib: *ggml.metal.device_c.Libr
 }
 
 /// Ports `ggml_metal_library_get_pipeline_rope`
-/// (ggml-metal-device.cpp:2363 @b1b770d90).
+/// (ggml-metal-device.cpp:2400 @171527522).
 pub fn ggml_metal_library_get_pipeline_rope(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_ROPE or op.op == ggml.impl.ggml_c.GGML_OP_ROPE_BACK, "op->op is ROPE or ROPE_BACK");
 
@@ -2330,7 +2361,7 @@ pub fn ggml_metal_library_get_pipeline_rope(lib: *ggml.metal.device_c.Library, o
 }
 
 /// Ports `ggml_metal_library_get_pipeline_im2col`
-/// (ggml-metal-device.cpp:2407 @b1b770d90).
+/// (ggml-metal-device.cpp:2444 @171527522).
 pub fn ggml_metal_library_get_pipeline_im2col(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_IM2COL, "op->op == GGML_OP_IM2COL");
 
@@ -2360,7 +2391,7 @@ pub fn ggml_metal_library_get_pipeline_im2col(lib: *ggml.metal.device_c.Library,
 }
 
 /// Ports `ggml_metal_library_get_pipeline_conv_transpose_1d`
-/// (ggml-metal-device.cpp:2438 @b1b770d90).
+/// (ggml-metal-device.cpp:2475 @171527522).
 pub fn ggml_metal_library_get_pipeline_conv_transpose_1d(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_1D, "op->op == GGML_OP_CONV_TRANSPOSE_1D");
 
@@ -2382,7 +2413,7 @@ pub fn ggml_metal_library_get_pipeline_conv_transpose_1d(lib: *ggml.metal.device
 }
 
 /// Ports `ggml_metal_library_get_pipeline_col2im_1d`
-/// (ggml-metal-device.cpp:2461 @b1b770d90).
+/// (ggml-metal-device.cpp:2498 @171527522).
 pub fn ggml_metal_library_get_pipeline_col2im_1d(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_COL2IM_1D, "op->op == GGML_OP_COL2IM_1D");
 
@@ -2402,7 +2433,7 @@ pub fn ggml_metal_library_get_pipeline_col2im_1d(lib: *ggml.metal.device_c.Libra
 }
 
 /// Ports `ggml_metal_library_get_pipeline_snake`
-/// (ggml-metal-device.cpp:2481 @b1b770d90).
+/// (ggml-metal-device.cpp:2518 @171527522).
 pub fn ggml_metal_library_get_pipeline_snake(lib: *ggml.metal.device_c.Library, @"type": ggml.impl.ggml_c.enum_ggml_type) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(
         @"type" == ggml.impl.ggml_c.GGML_TYPE_F32 or @"type" == ggml.impl.ggml_c.GGML_TYPE_F16 or @"type" == ggml.impl.ggml_c.GGML_TYPE_BF16,
@@ -2418,7 +2449,7 @@ pub fn ggml_metal_library_get_pipeline_snake(lib: *ggml.metal.device_c.Library, 
 }
 
 /// Ports `ggml_metal_library_get_pipeline_conv_transpose_2d`
-/// (ggml-metal-device.cpp:2498 @b1b770d90).
+/// (ggml-metal-device.cpp:2535 @171527522).
 pub fn ggml_metal_library_get_pipeline_conv_transpose_2d(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D, "op->op == GGML_OP_CONV_TRANSPOSE_2D");
 
@@ -2440,7 +2471,7 @@ pub fn ggml_metal_library_get_pipeline_conv_transpose_2d(lib: *ggml.metal.device
 }
 
 /// Ports `ggml_metal_library_get_pipeline_conv_2d`
-/// (ggml-metal-device.cpp:2521 @b1b770d90).
+/// (ggml-metal-device.cpp:2558 @171527522).
 pub fn ggml_metal_library_get_pipeline_conv_2d(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_CONV_2D, "op->op == GGML_OP_CONV_2D");
 
@@ -2460,8 +2491,73 @@ pub fn ggml_metal_library_get_pipeline_conv_2d(lib: *ggml.metal.device_c.Library
     return getOrCompile(lib, &base, &name, null);
 }
 
+/// Ports `ggml_metal_library_get_pipeline_conv_2d_mm`
+/// (ggml-metal-device.cpp:2580 @171527522): the implicit-GEMM `CONV_2D`
+/// kernels. With the tensor instructions, `kernel_mul_mm`'s tiles; without,
+/// a simdgroup kernel whose tile is 32 or 64 output channels by 2048/that
+/// output positions.
+pub fn ggml_metal_library_get_pipeline_conv_2d_mm(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
+    const src0 = src(op, 0);
+    const src1 = src(op, 1);
+
+    ggml.impl.assert(ggml.types.ggml_is_contiguous(src0), "ggml_is_contiguous(op->src[0])");
+    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[0]->type == GGML_TYPE_F16 || op->src[0]->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[1]->type == GGML_TYPE_F32");
+    ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
+
+    var base: Name = .{};
+    var name: Name = .{};
+
+    const has_tensor = ggml.metal.device_c.ggml_metal_device_get_props(ggml.metal.device_c.ggml_metal_library_get_device(lib)).has_tensor;
+
+    if (has_tensor) {
+        // nr0 output positions per threadgroup, nr1 output channels, same tiles as kernel_mul_mm
+        base.set("kernel_conv_2d_mm_tensor_{s}_{s}", .{ typeName(src0.type), typeName(src1.type) });
+        name.set("{s}", .{base.str()});
+
+        var res = getOrCompile(lib, &base, &name, null);
+
+        res.nr0 = ggml.metal.impl_c.SZ_SIMDGROUP * ggml.metal.impl_c.N_MM_BLOCK_Y * ggml.metal.impl_c.N_MM_SIMD_GROUP_Y;
+        res.nr1 = ggml.metal.impl_c.SZ_SIMDGROUP * ggml.metal.impl_c.N_MM_BLOCK_X * ggml.metal.impl_c.N_MM_SIMD_GROUP_X;
+        res.nsg = ggml.metal.impl_c.N_MM_SIMD_GROUP_X * ggml.metal.impl_c.N_MM_SIMD_GROUP_Y;
+        res.smem = @as(usize, @intCast(res.nr0 * ggml.metal.impl_c.N_MM_NK_TOTAL)) * @sizeOf(ggml.impl.ggml_c.ggml_fp16_t);
+
+        return res;
+    }
+
+    const nr0: c_int = if (src0.ne[3] <= 32) 32 else 64;
+    const nr1: c_int = @divTrunc(2048, nr0);
+
+    base.set("kernel_conv_2d_mm_{s}_{s}_{d}x{d}", .{ typeName(src0.type), typeName(src1.type), nr0, nr1 });
+    name.set("{s}", .{base.str()});
+
+    var res = getOrCompile(lib, &base, &name, null);
+
+    res.nr0 = nr0;
+    res.nr1 = nr1;
+    res.nsg = ggml.metal.impl_c.N_SG_CONV_2D;
+
+    res.smem = @as(usize, @intCast(nr0 * nr1)) * @sizeOf(f32);
+
+    return res;
+}
+
+/// Ports `ggml_metal_library_get_pipeline_conv_2d_mm_reduce`
+/// (ggml-metal-device.cpp:2631 @171527522): the kernel that sums the
+/// partial results of a `CONV_2D` whose reduction was split.
+pub fn ggml_metal_library_get_pipeline_conv_2d_mm_reduce(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
+    _ = op;
+
+    var base: Name = .{};
+    var name: Name = .{};
+    base.set("kernel_conv_2d_mm_reduce", .{});
+    name.set("{s}", .{base.str()});
+
+    return getOrCompile(lib, &base, &name, null);
+}
+
 /// Ports `ggml_metal_library_get_pipeline_conv_2d_dw`
-/// (ggml-metal-device.cpp:2543 @b1b770d90).
+/// (ggml-metal-device.cpp:2645 @171527522).
 pub fn ggml_metal_library_get_pipeline_conv_2d_dw(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor, tiled: bool) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_CONV_2D_DW, "op->op == GGML_OP_CONV_2D_DW");
 
@@ -2485,7 +2581,7 @@ pub fn ggml_metal_library_get_pipeline_conv_2d_dw(lib: *ggml.metal.device_c.Libr
 }
 
 /// Ports `ggml_metal_library_get_pipeline_conv_3d`
-/// (ggml-metal-device.cpp:2566 @b1b770d90).
+/// (ggml-metal-device.cpp:2668 @171527522).
 pub fn ggml_metal_library_get_pipeline_conv_3d(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_CONV_3D, "op->op == GGML_OP_CONV_3D");
 
@@ -2506,7 +2602,7 @@ pub fn ggml_metal_library_get_pipeline_conv_3d(lib: *ggml.metal.device_c.Library
 }
 
 /// Ports `ggml_metal_library_get_pipeline_upscale`
-/// (ggml-metal-device.cpp:2588 @b1b770d90).
+/// (ggml-metal-device.cpp:2690 @171527522).
 pub fn ggml_metal_library_get_pipeline_upscale(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_UPSCALE, "op->op == GGML_OP_UPSCALE");
 
@@ -2543,7 +2639,7 @@ pub fn ggml_metal_library_get_pipeline_upscale(lib: *ggml.metal.device_c.Library
 }
 
 /// Ports `ggml_metal_library_get_pipeline_roll`
-/// (ggml-metal-device.cpp:2622 @b1b770d90).
+/// (ggml-metal-device.cpp:2724 @171527522).
 pub fn ggml_metal_library_get_pipeline_roll(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_ROLL, "op->op == GGML_OP_ROLL");
 
@@ -2556,7 +2652,7 @@ pub fn ggml_metal_library_get_pipeline_roll(lib: *ggml.metal.device_c.Library, o
 }
 
 /// Ports `ggml_metal_library_get_pipeline_pad`
-/// (ggml-metal-device.cpp:2639 @b1b770d90).
+/// (ggml-metal-device.cpp:2741 @171527522).
 ///
 /// There is no `_4` variant (`res.c4` is never set); circular padding,
 /// op_params slot 8, is a function constant in the cache key. This is the
@@ -2585,7 +2681,7 @@ pub fn ggml_metal_library_get_pipeline_pad(lib: *ggml.metal.device_c.Library, op
 }
 
 /// Ports `ggml_metal_library_get_pipeline_pad_reflect_1d`
-/// (ggml-metal-device.cpp:2664 @b1b770d90).
+/// (ggml-metal-device.cpp:2766 @171527522).
 pub fn ggml_metal_library_get_pipeline_pad_reflect_1d(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D, "op->op == GGML_OP_PAD_REFLECT_1D");
 
@@ -2598,7 +2694,7 @@ pub fn ggml_metal_library_get_pipeline_pad_reflect_1d(lib: *ggml.metal.device_c.
 }
 
 /// Ports `ggml_metal_library_get_pipeline_arange`
-/// (ggml-metal-device.cpp:2681 @b1b770d90).
+/// (ggml-metal-device.cpp:2783 @171527522).
 pub fn ggml_metal_library_get_pipeline_arange(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_ARANGE, "op->op == GGML_OP_ARANGE");
 
@@ -2611,7 +2707,7 @@ pub fn ggml_metal_library_get_pipeline_arange(lib: *ggml.metal.device_c.Library,
 }
 
 /// Ports `ggml_metal_library_get_pipeline_timestep_embedding`
-/// (ggml-metal-device.cpp:2698 @b1b770d90).
+/// (ggml-metal-device.cpp:2800 @171527522).
 pub fn ggml_metal_library_get_pipeline_timestep_embedding(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING, "op->op == GGML_OP_TIMESTEP_EMBEDDING");
 
@@ -2624,7 +2720,7 @@ pub fn ggml_metal_library_get_pipeline_timestep_embedding(lib: *ggml.metal.devic
 }
 
 /// Ports `ggml_metal_library_get_pipeline_opt_step_adamw`
-/// (ggml-metal-device.cpp:2715 @b1b770d90).
+/// (ggml-metal-device.cpp:2817 @171527522).
 pub fn ggml_metal_library_get_pipeline_opt_step_adamw(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_OPT_STEP_ADAMW, "op->op == GGML_OP_OPT_STEP_ADAMW");
 
@@ -2637,7 +2733,7 @@ pub fn ggml_metal_library_get_pipeline_opt_step_adamw(lib: *ggml.metal.device_c.
 }
 
 /// Ports `ggml_metal_library_get_pipeline_opt_step_sgd`
-/// (ggml-metal-device.cpp:2732 @b1b770d90).
+/// (ggml-metal-device.cpp:2834 @171527522).
 pub fn ggml_metal_library_get_pipeline_opt_step_sgd(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD, "op->op == GGML_OP_OPT_STEP_SGD");
 
@@ -2650,7 +2746,7 @@ pub fn ggml_metal_library_get_pipeline_opt_step_sgd(lib: *ggml.metal.device_c.Li
 }
 
 /// Ports `ggml_metal_library_get_pipeline_silu_back`
-/// (ggml-metal-device.cpp:2749 @b1b770d90).
+/// (ggml-metal-device.cpp:2851 @171527522).
 pub fn ggml_metal_library_get_pipeline_silu_back(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_SILU_BACK, "op->op == GGML_OP_SILU_BACK");
 
@@ -2663,7 +2759,7 @@ pub fn ggml_metal_library_get_pipeline_silu_back(lib: *ggml.metal.device_c.Libra
 }
 
 /// Ports `ggml_metal_library_get_pipeline_memset`
-/// (ggml-metal-device.cpp:2766 @b1b770d90).
+/// (ggml-metal-device.cpp:2868 @171527522).
 pub fn ggml_metal_library_get_pipeline_memset(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_I64, "op->type == GGML_TYPE_I64");
 
@@ -2676,7 +2772,7 @@ pub fn ggml_metal_library_get_pipeline_memset(lib: *ggml.metal.device_c.Library,
 }
 
 /// Ports `ggml_metal_library_get_pipeline_count_equal`
-/// (ggml-metal-device.cpp:2783 @b1b770d90).
+/// (ggml-metal-device.cpp:2885 @171527522).
 pub fn ggml_metal_library_get_pipeline_count_equal(lib: *ggml.metal.device_c.Library, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.metal.device_c.PipelineWithParams {
     ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_COUNT_EQUAL, "op->op == GGML_OP_COUNT_EQUAL");
 

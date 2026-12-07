@@ -7,8 +7,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/gemma-embedding2.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_gemma_embedding2`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/gemma-embedding2.cpp` at v1.1.0
+//! (`171527522`): `llama_model_gemma_embedding2`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` with
 //! `build_inp_per_layer`.
 
@@ -17,7 +17,7 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `llama_model_gemma_embedding2`'s `load_arch_hparams`
-/// (models/gemma-embedding2.cpp:3 @b1b770d90).
+/// (models/gemma-embedding2.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -40,7 +40,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_gemma_embedding2`'s `load_arch_tensors`
-/// (models/gemma-embedding2.cpp:21 @b1b770d90).
+/// (models/gemma-embedding2.cpp:21 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -99,13 +99,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_gemma_embedding2`'s `build_arch_graph`
-/// (models/gemma-embedding2.cpp:75 @b1b770d90).
+/// (models/gemma-embedding2.cpp:75 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_gemma_embedding2`'s `graph`
-/// (models/gemma-embedding2.cpp:79 @b1b770d90). `t_embd` is not expanded
+/// (models/gemma-embedding2.cpp:79 @171527522). `t_embd` is not expanded
 /// here: `build_pooling` expands what it reads.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
@@ -233,7 +233,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports `llama_model_gemma_embedding2::graph`'s `build_inp_per_layer`
-/// (models/gemma-embedding2.cpp:212 @b1b770d90): the Python code's
+/// (models/gemma-embedding2.cpp:212 @171527522): the Python code's
 /// `EmbeddingGemma2TextPLE`. The model has no per-layer token embeddings;
 /// the per-layer inputs come from the projection alone.
 ///

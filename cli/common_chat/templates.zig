@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports the template half of `llama.cpp/common/chat.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`): `common_chat_templates` and its init, free, source and
+//! Ports the template half of `llama.cpp/common/chat.cpp` (llama.cpp v1.1.0,
+//! `171527522`): `common_chat_templates` and its init, free, source and
 //! explicit flag; `common_chat_templates_inputs`; `common_chat_verify_template`;
 //! `common_chat_format_single` and `common_chat_format_example`;
 //! `common_chat_templates_get_caps`;
@@ -35,7 +35,7 @@ const peg = @import("peg");
 /// One `chat_template_kwargs` entry: a name and the JSON text of its value.
 pub const KwArg = struct { key: []const u8, value: []const u8 };
 
-/// Ports `common_chat_templates_inputs` (chat.h:262 @b1b770d90). Everything
+/// Ports `common_chat_templates_inputs` (chat.h:285 @171527522). Everything
 /// is borrowed for the duration of the call it is passed to.
 pub const TemplatesInputs = struct {
     messages: []const mod.msg.Msg = &.{},
@@ -46,7 +46,7 @@ pub const TemplatesInputs = struct {
     use_jinja: bool = true,
     // Parameters below only supported when use_jinja is true
     tools: []const mod.msg.Tool = &.{},
-    tool_choice: mod.msg.ToolChoice = .auto,
+    tool_choice: mod.msg.ToolChoice = .{},
     parallel_tool_calls: bool = false,
     reasoning_format: mod.msg.ReasoningFormat = .none, // TODO: refactor this to "bool enable_thinking"
     enable_thinking: bool = true,
@@ -73,9 +73,12 @@ pub const ModelInfo = struct {
     eos: ?[]const u8 = null,
     add_bos: bool = false,
     add_eos: bool = false,
+    /// the `llama_model *`, read for its special tokens and its tts
+    /// dictionaries; null in a hand-built info, which has neither
+    model: ?*const anyopaque = null,
 };
 
-/// Ports `common_token_to_piece` (common/common.cpp:1894 @b1b770d90), the
+/// Ports `common_token_to_piece` (common/common.cpp:1899 @171527522), the
 /// `special` arm: a token's text through libllama's port.
 ///
 /// Return: owned by `a`.
@@ -86,7 +89,7 @@ fn tokenToPiece(a: std.mem.Allocator, vocab: anytype, token: i32) mod.exception.
     if (n < 0) {
         buf = try a.alloc(u8, @intCast(-n));
         const check = api.vocab.llama_token_to_piece(vocab, token, buf.ptr, @intCast(buf.len), 0, true);
-        @import("llama").impl.assert(check == -n, "common/common.cpp", 1901, "check == -n_chars");
+        @import("llama").impl.assert(check == -n, "common/common.cpp", 1906, "check == -n_chars");
         n = check;
     }
     return buf[0..@intCast(n)];
@@ -113,10 +116,57 @@ pub fn modelInfo(a: std.mem.Allocator, model: *const anyopaque) mod.exception.Er
     if (eos != -1) info.eos = try tokenToPiece(a, vocab, eos);
     info.add_bos = api.vocab.llama_vocab_get_add_bos(vocab);
     info.add_eos = api.vocab.llama_vocab_get_add_eos(vocab);
+    info.model = model;
     return info;
 }
 
-/// Ports `CHATML_TEMPLATE_SRC` (chat.cpp:792 @b1b770d90).
+/// `llama_model *` of `ModelInfo.model`, typed as libllama's port takes it.
+fn modelPtr(model: *const anyopaque) @typeInfo(@TypeOf(@import("llama").api.model.llama_model_chat_template)).@"fn".param_types[0].? {
+    return @ptrCast(@alignCast(model));
+}
+
+/// The tts dictionaries of `common_chat_templates_init`: listed by name in
+/// `tokenizer.tts_dicts`, each its `tokenizer.tts_dict.<name>.keys` and
+/// `.values`; one whose arrays differ in length is skipped with an error.
+///
+/// Return: the dictionaries, owned by `a`.
+fn readTtsDicts(a: std.mem.Allocator, model: *const anyopaque) mod.exception.Error!mod.tts_norm.TtsDicts {
+    const api = @import("llama").api;
+    const m = modelPtr(model);
+    const Entry = struct { name: []const u8, keys: std.ArrayList([]const u8) = .empty, values: std.ArrayList([]const u8) = .empty };
+    // a `std::map`: sorted by name, `operator[]` reusing an entry
+    var entries: std.ArrayList(Entry) = .empty;
+    const span = struct {
+        fn f(p: [*c]const u8) []const u8 {
+            return if (p == null) "" else std.mem.span(@as([*:0]const u8, @ptrCast(p)));
+        }
+    }.f;
+    var i: i32 = 0;
+    while (i < api.model.llama_model_meta_arr_n(m, "tokenizer.tts_dicts")) : (i += 1) {
+        const name = try a.dupe(u8, span(api.model.llama_model_meta_arr_str(m, "tokenizer.tts_dicts", i)));
+        const key = try std.fmt.allocPrintSentinel(a, "tokenizer.tts_dict.{s}.keys", .{name}, 0);
+        const val_key = try std.fmt.allocPrintSentinel(a, "tokenizer.tts_dict.{s}.values", .{name}, 0);
+        const n = api.model.llama_model_meta_arr_n(m, key.ptr);
+        if (n < 0 or api.model.llama_model_meta_arr_n(m, val_key.ptr) != n) {
+            mod.log.err("{s}: the tts dictionary '{s}' has no value for each of its keys (ignoring it)\n", .{ "common_chat_templates_init", name });
+            continue;
+        }
+        var at: usize = 0;
+        while (at < entries.items.len and std.mem.order(u8, entries.items[at].name, name) == .lt) at += 1;
+        if (at == entries.items.len or !std.mem.eql(u8, entries.items[at].name, name)) try entries.insert(a, at, .{ .name = name });
+        const dict = &entries.items[at];
+        var j: i32 = 0;
+        while (j < n) : (j += 1) {
+            try dict.keys.append(a, try a.dupe(u8, span(api.model.llama_model_meta_arr_str(m, key.ptr, j))));
+            try dict.values.append(a, try a.dupe(u8, span(api.model.llama_model_meta_arr_str(m, val_key.ptr, j))));
+        }
+    }
+    const out = try a.alloc(mod.tts_norm.TtsDicts.Entry, entries.items.len);
+    for (entries.items, out) |e, *o| o.* = .{ .name = e.name, .dict = .{ .keys = e.keys.items, .values = e.values.items } };
+    return .{ .entries = out };
+}
+
+/// Ports `CHATML_TEMPLATE_SRC` (chat.cpp:845 @171527522).
 pub const chatml_template_src =
     "{%- for message in messages -%}\n" ++
     "  {{- '<|im_start|>' + message.role + '\n' + message.content + '<|im_end|>\n' -}}\n" ++
@@ -125,31 +175,51 @@ pub const chatml_template_src =
     "  {{- '<|im_start|>assistant\n' -}}\n" ++
     "{%- endif -%}";
 
-/// Ports `common_chat_templates` (chat.cpp:314 @b1b770d90).
+/// Ports `common_chat_templates` (chat.cpp:314 @171527522).
 pub const Templates = struct {
     gpa: std.mem.Allocator,
     add_bos: bool,
     add_eos: bool,
     /// Model had builtin template or template overridden was specified.
     has_explicit_template: bool,
+    /// the vocabulary's special tokens, which the parsers built from these
+    /// templates borrow; null without a model
+    specials: ?*peg.arena.Tokens = null,
     /// always set (defaults to chatml)
     template_default: mod.template.Template,
     template_tool_use: ?mod.template.Template,
     /// the prompt of a text to speak
     template_tts: ?mod.template.Template = null,
+    /// dictionaries of the model for tts_dict(), by name; null without a
+    /// model
+    tts_dicts: ?mod.tts_norm.TtsDicts = null,
+    /// what `tts_dicts` holds
+    dicts_mem: ?std.heap.ArenaAllocator = null,
 
-    /// Ports `common_chat_templates_free` (chat.cpp:800 @b1b770d90).
+    /// Ports `common_chat_templates_free` (chat.cpp:853 @171527522).
     pub fn deinit(self: *Templates) void {
         self.template_default.deinit();
         if (self.template_tool_use) |*t| t.deinit();
         if (self.template_tts) |*t| t.deinit();
+        if (self.specials) |t| t.destroy();
+        if (self.dicts_mem) |*m| m.deinit();
         self.* = undefined;
     }
 };
 
-/// Ports `common_chat_templates_init` (chat.cpp:916 @b1b770d90): the model's
-/// templates, or the override, with the vocabulary's BOS and EOS, and two
-/// known template bugs patched.
+/// Ports `common_chat_templates_set_specials` (chat.cpp:857 @171527522):
+/// overrides the special tokens, for testing.
+///
+/// Parameters:
+/// - `specials`: taken over, freed with the templates; null is none.
+pub fn setSpecials(tmpls: *Templates, specials: ?*peg.arena.Tokens) void {
+    if (tmpls.specials) |t| t.destroy();
+    tmpls.specials = specials;
+}
+
+/// Ports `common_chat_templates_init` (chat.cpp:991 @171527522): the model's
+/// templates, or the override, with the vocabulary's BOS, EOS and special
+/// tokens, a known template bug patched, and the model's tts dictionaries.
 ///
 /// Parameters:
 /// - `gpa`: owns the result; release with `Templates.deinit`.
@@ -170,7 +240,7 @@ pub fn init(gpa: std.mem.Allocator, model: ?*const ModelInfo, chat_template_over
 
     var has_explicit_template = chat_template_override.len != 0;
     if (chat_template_override.len == 0) {
-        @import("llama").impl.assert(model != null, "common/chat.cpp", 925, "model != nullptr");
+        @import("llama").impl.assert(model != null, "common/chat.cpp", 1000, "model != nullptr");
         const info = model.?;
         if (info.chat_template) |s| {
             default_template_src = s;
@@ -201,26 +271,21 @@ pub fn init(gpa: std.mem.Allocator, model: ?*const ModelInfo, chat_template_over
             "\"<|channel|>final<|message|>\" in message.content %}", "{%- if false %}");
     }
 
-    // TODO @aldehir : this is a temporary fix, pending Minja changes
-    // Ref: https://github.com/ggml-org/llama.cpp/pull/17713#issuecomment-3631342664
-    if (mod.util.contains(default_template_src, "[TOOL_CALLS]") and
-        // search for the error message and patch it
-        mod.util.contains(default_template_src, "if (message['content'] is none or"))
-    {
-        default_template_src = try stdlib.strings.replaceAll(a, default_template_src, "{%- if (message['content'] is none or message['content'] == '' or " ++
-            "message['content']|length == 0) and (message['tool_calls'] is not defined or " ++
-            "message['tool_calls'] is none or message['tool_calls']|length == 0) %}", "{%- if false %}");
-    }
-
     var token_bos = bos_token_override;
     var token_eos = eos_token_override;
     var add_bos = false;
     var add_eos = false;
+    var specials: ?*peg.arena.Tokens = null;
+    errdefer if (specials) |t| t.destroy();
     if (model) |info| {
         token_bos = try vocabToken(info.bos, "BOS", "bos_token", default_template_src, template_tool_use_src);
         token_eos = try vocabToken(info.eos, "EOS", "eos_token", default_template_src, template_tool_use_src);
         add_bos = info.add_bos;
         add_eos = info.add_eos;
+        if (info.model) |m| {
+            const api = @import("llama").api;
+            specials = peg.arena.Tokens.fromVocab(gpa, api.model.llama_model_get_vocab(modelPtr(m))) catch |e| return mod.util.fromPeg(e);
+        }
     }
 
     const template_default = mod.template.Template.init(gpa, default_template_src, token_bos, token_eos) catch |e| {
@@ -235,9 +300,11 @@ pub fn init(gpa: std.mem.Allocator, model: ?*const ModelInfo, chat_template_over
         .add_bos = add_bos,
         .add_eos = add_eos,
         .has_explicit_template = has_explicit_template,
+        .specials = specials,
         .template_default = template_default,
         .template_tool_use = null,
     };
+    specials = null;
     errdefer tmpls.deinit();
     if (template_tool_use_src.len != 0) {
         tmpls.template_tool_use = mod.template.Template.init(gpa, template_tool_use_src, token_bos, token_eos) catch |e| blk: {
@@ -255,6 +322,11 @@ pub fn init(gpa: std.mem.Allocator, model: ?*const ModelInfo, chat_template_over
                 break :blk null;
             };
         }
+        // dictionaries for tts_dict(), listed by name in tokenizer.tts_dicts
+        if (info.model) |m| {
+            tmpls.dicts_mem = .init(gpa);
+            tmpls.tts_dicts = try readTtsDicts(tmpls.dicts_mem.?.allocator(), m);
+        }
     }
     return tmpls;
 }
@@ -269,12 +341,12 @@ fn vocabToken(piece: ?[]const u8, name: []const u8, jinja_variable_name: []const
     return "";
 }
 
-/// Ports `common_chat_templates_was_explicit` (chat.cpp:804 @b1b770d90).
+/// Ports `common_chat_templates_was_explicit` (chat.cpp:861 @171527522).
 pub fn wasExplicit(tmpls: *const Templates) bool {
     return tmpls.has_explicit_template;
 }
 
-/// Ports `common_chat_templates_source` (chat.cpp:903 @b1b770d90): the
+/// Ports `common_chat_templates_source` (chat.cpp:978 @171527522): the
 /// default template's source, or the `tool_use` one's ("" without one).
 pub fn source(tmpls: *const Templates, variant: []const u8) []const u8 {
     if (variant.len != 0) {
@@ -287,8 +359,8 @@ pub fn source(tmpls: *const Templates, variant: []const u8) []const u8 {
     return tmpls.template_default.source();
 }
 
-/// The boolean half of `common_chat_templates_get_caps` (chat.cpp:1966
-/// @b1b770d90): the tool-use template's capabilities when there is one, the
+/// The boolean half of `common_chat_templates_get_caps` (chat.cpp:2065
+/// @171527522): the tool-use template's capabilities when there is one, the
 /// default's otherwise, sorted by name as the `std`'s `map` is.
 pub fn getCaps(tmpls: *const Templates) [9]mod.caps.Caps.Entry {
     return capsOf(tmpls).toMap();
@@ -300,8 +372,9 @@ fn capsOf(tmpls: *const Templates) *const mod.caps.Caps {
     return &tmpls.template_default.caps;
 }
 
-/// Ports `common_chat_templates_get_caps` (chat.cpp:1966 @b1b770d90) whole:
-/// `getCaps`'s members, then `reasoning_effort_levels`.
+/// Ports `common_chat_templates_get_caps` (chat.cpp:2065 @171527522) whole:
+/// `getCaps`'s members, then `reasoning_effort_levels` and
+/// `reasoning_effort_rejected`.
 ///
 /// Return: an object owned by `a`.
 pub fn getCapsJson(a: std.mem.Allocator, tmpls: *const Templates) mod.exception.Error!json.Value {
@@ -311,6 +384,9 @@ pub fn getCapsJson(a: std.mem.Allocator, tmpls: *const Templates) mod.exception.
     var levels = json.Value.emptyArray();
     for (caps.reasoning_effort_levels) |l| try levels.pushBack(a, try json.Value.from(a, l));
     try result.set(a, "reasoning_effort_levels", levels);
+    var rejected = json.Value.emptyArray();
+    for (caps.reasoning_effort_rejected) |l| try rejected.pushBack(a, try json.Value.from(a, l));
+    try result.set(a, "reasoning_effort_rejected", rejected);
     return result;
 }
 
@@ -321,8 +397,8 @@ pub fn capsValue(entries: [9]mod.caps.Caps.Entry, name: []const u8) bool {
     return false;
 }
 
-/// Ports `common_chat_templates_support_enable_thinking` (chat.cpp:336
-/// @b1b770d90): whether one user turn applied with thinking on reports
+/// Ports `common_chat_templates_support_enable_thinking` (chat.cpp:389
+/// @171527522): whether one user turn applied with thinking on reports
 /// that the template thinks.
 pub fn supportEnableThinking(gpa: std.mem.Allocator, tmpls: *const Templates) mod.exception.Error!bool {
     var arena_state = std.heap.ArenaAllocator.init(gpa);
@@ -339,38 +415,51 @@ pub fn supportEnableThinking(gpa: std.mem.Allocator, tmpls: *const Templates) mo
     return params.supports_thinking;
 }
 
-/// Ports `common_chat_prompt_preset` (chat.h:491 @b1b770d90).
+/// Ports `common_chat_prompt_preset` (chat.h:520 @171527522).
 pub const PromptPreset = struct {
     system: []const u8,
     user: []const u8,
     has_language: bool = false, // the preset already names the requested language
+    has_context: bool = false, // the user text already holds the context
+    media_first: bool = false, // the media goes before the user text
+    needs_audio_length: bool = false, // the user text depends on the audio length, call again with it
 };
 
-/// Ports `common_chat_template_render` (chat.cpp:809 @b1b770d90): a task
+/// Ports `common_chat_template_render` (chat.cpp:866 @171527522): a task
 /// template (e.g. "tts") rendered with the given variables, and the text
-/// normalization helpers `tts_norm_scan()` and `tts_norm_sub()`.
+/// normalization helpers `tts_norm_scan()`, `tts_norm_sub()`, `tts_dict()`
+/// and `tts_g2p()`.
 ///
 /// Return: the text, owned by `a`.
-fn templateRender(a: std.mem.Allocator, tmpl: *const mod.template.Template, vars: *const json.Value) mod.exception.Error![]u8 {
+fn templateRender(a: std.mem.Allocator, tmpl: *const mod.template.Template, vars: *const json.Value, tts_dicts: ?*const mod.tts_norm.TtsDicts, g2p: ?mod.tts_norm.G2p) mod.exception.Error![]u8 {
     var r: mod.template.Render = undefined;
     r.init(a, false);
     defer r.deinit();
-    // text normalization helpers: tts_norm_scan() and tts_norm_sub(), see docs/tts-norm-patterns.md
+    // text normalization helpers: tts_norm_scan(), tts_norm_sub(), tts_dict() and tts_g2p(), see docs/tts-norm-patterns.md
     try mod.tts_norm.addBuiltins(r.alloc(), &r, mod.template.Render.set);
     try r.bindJson(vars, false);
     try r.set("bos_token", try r.string(tmpl.bosToken()));
     try r.set("eos_token", try r.string(tmpl.eosToken()));
+    const scope = mod.tts_norm.Scope.enter(tts_dicts, g2p);
+    defer scope.leave();
     return r.run(tmpl, a);
 }
 
-/// Ports `is_lfm3_template` (chat.cpp:821 @b1b770d90): LFM3 format
+/// Ports `is_vibevoice_asr_template` (chat.cpp:889 @171527522):
+/// VibeVoice-ASR, the default system prompt of the template the converter
+/// writes.
+fn isVibevoiceAsrTemplate(src: []const u8) bool {
+    return mod.util.contains(src, "transcribes audio input into text output in JSON format");
+}
+
+/// Ports `is_lfm3_template` (chat.cpp:879 @171527522): LFM3 format
 /// detection, the template renders deferred tools inside
 /// `<additional_tools>...</additional_tools>`.
 fn isLfm3Template(src: []const u8) bool {
     return mod.util.contains(src, "<additional_tools>");
 }
 
-/// Ports `lfm3_language_name` (chat.cpp:831 @b1b770d90): LFM3-Audio, a
+/// Ports `lfm3_language_name` (chat.cpp:894 @171527522): LFM3-Audio, a
 /// language code to its name; an unknown code is kept as given.
 fn lfm3LanguageName(a: std.mem.Allocator, language: []const u8) mod.exception.Error![]const u8 {
     const names = [_]struct { []const u8, []const u8 }{
@@ -379,7 +468,7 @@ fn lfm3LanguageName(a: std.mem.Allocator, language: []const u8) mod.exception.Er
         .{ "ja", "Japanese" }, .{ "ko", "Korean" },  .{ "nl", "Dutch" },   .{ "pl", "Polish" }, .{ "pt", "Portuguese" },
         .{ "sv", "Swedish" },  .{ "tr", "Turkish" }, .{ "zh", "Chinese" },
     };
-    // `string_lower` (chat.cpp:825 @b1b770d90): std::tolower, ASCII in the "C" locale
+    // `string_lower` (chat.cpp:883 @171527522): std::tolower, ASCII in the "C" locale
     const code = try std.ascii.allocLowerString(a, language);
     for (names) |n| {
         if (std.mem.eql(u8, n[0], code)) return n[1];
@@ -387,7 +476,7 @@ fn lfm3LanguageName(a: std.mem.Allocator, language: []const u8) mod.exception.Er
     return language;
 }
 
-/// Ports `lfm3_asr_system_prompt` (chat.cpp:843 @b1b770d90): LFM3-Audio, no
+/// Ports `lfm3_asr_system_prompt` (chat.cpp:906 @171527522): LFM3-Audio, no
 /// language lets the model detect it.
 ///
 /// Return: owned by `a`.
@@ -396,25 +485,44 @@ fn lfm3AsrSystemPrompt(a: std.mem.Allocator, language: []const u8) mod.exception
     return std.mem.concat(a, u8, &.{ "Perform ASR in ", try lfm3LanguageName(a, language), "." });
 }
 
-/// Ports `common_chat_get_asr_prompt` (chat.cpp:850 @b1b770d90).
+/// Ports `common_chat_get_asr_prompt` (chat.cpp:913 @171527522).
 ///
 /// Parameters:
 /// - `a`: owns what the preset holds.
 /// - `tmpls`: the templates, or null.
 /// - `language`: the requested language, or "".
-pub fn getAsrPrompt(a: std.mem.Allocator, tmpls: ?*const Templates, language: []const u8) mod.exception.Error!PromptPreset {
+/// - `audio_length`: in seconds, 0 if unknown.
+/// - `context`: extra info from the user (names, hotwords), used only by
+///   some presets, see `has_context`.
+pub fn getAsrPrompt(a: std.mem.Allocator, tmpls: ?*const Templates, language: []const u8, audio_length: f64, context: []const u8) mod.exception.Error!PromptPreset {
     if (tmpls) |t| {
         const src = t.template_default.source();
         if (mod.parsers.lfm2.isLfm2Template(src)) {
             return .{ .system = "Perform ASR.", .user = "" };
         } else if (isLfm3Template(src)) {
             return .{ .system = try lfm3AsrSystemPrompt(a, language), .user = "", .has_language = true };
+        } else if (isVibevoiceAsrTemplate(src)) {
+            // without the audio length the model does not know where the audio ends and loops
+            const keys = "transcribe it with these keys: Start time, End time, Speaker ID, Content";
+            var num: [64]u8 = undefined;
+            const n = stdlib.libc.snprintf(&num, num.len, "%.2f", audio_length);
+            const len_text = num[0..@intCast(@min(@max(n, 0), num.len - 1))];
+            var preset: PromptPreset = .{ .system = "", .user = "", .media_first = true, .needs_audio_length = true };
+            if (context.len == 0) {
+                preset.user = try std.mem.concat(a, u8, &.{ "\nThis is a ", len_text, " seconds audio, please ", keys });
+            } else {
+                // string_format's %s stops at a NUL
+                const ctx_text = context[0 .. std.mem.indexOfScalar(u8, context, 0) orelse context.len];
+                preset.user = try std.mem.concat(a, u8, &.{ "\nThis is a ", len_text, " seconds audio, with extra info: ", ctx_text, "\n\nPlease ", keys });
+                preset.has_context = true;
+            }
+            return preset;
         }
     }
     return .{ .system = "", .user = "Transcribe audio to text" };
 }
 
-/// Ports `common_chat_get_tts_prompt` (chat.cpp:870 @b1b770d90): the prompt
+/// Ports `common_chat_get_tts_prompt` (chat.cpp:945 @171527522): the prompt
 /// of the model's "tts" chat template for the text to speak; language and
 /// voice are optional, the template defines their defaults.
 ///
@@ -422,9 +530,11 @@ pub fn getAsrPrompt(a: std.mem.Allocator, tmpls: ?*const Templates, language: []
 /// - `a`: owns the result.
 /// - `tmpls`: the templates, or null.
 /// - `text`, `language`, `voice`: what the template is given.
+/// - `g2p`: the letter-to-sound model of the template's `tts_g2p()`
+///   (e.g. `mtmd_gen_audio_g2p`), or null.
 ///
 /// Return: the prompt, empty if the model has no such template.
-pub fn getTtsPrompt(a: std.mem.Allocator, tmpls: ?*const Templates, text: []const u8, language: []const u8, voice: []const u8) mod.exception.Error![]const u8 {
+pub fn getTtsPrompt(a: std.mem.Allocator, tmpls: ?*const Templates, text: []const u8, language: []const u8, voice: []const u8, g2p: ?mod.tts_norm.G2p) mod.exception.Error![]const u8 {
     const t = tmpls orelse return "";
     const tts = if (t.template_tts) |*x| x else return "";
     var message = json.Value.emptyObject();
@@ -436,10 +546,10 @@ pub fn getTtsPrompt(a: std.mem.Allocator, tmpls: ?*const Templates, text: []cons
     try vars.set(a, "messages", messages);
     try vars.set(a, "language", try json.Value.from(a, language));
     try vars.set(a, "voice", try json.Value.from(a, voice));
-    return templateRender(a, tts, &vars);
+    return templateRender(a, tts, &vars, if (t.tts_dicts) |*d| d else null, g2p);
 }
 
-/// Ports `common_chat_get_speech_system_prompt` (chat.cpp:882 @b1b770d90):
+/// Ports `common_chat_get_speech_system_prompt` (chat.cpp:957 @171527522):
 /// the system prompt line for the speech language and voice (LFM3-Audio),
 /// with the voices of its "tts" template.
 ///
@@ -471,7 +581,7 @@ pub fn getSpeechSystemPrompt(a: std.mem.Allocator, tmpls: ?*const Templates, lan
     return out.items;
 }
 
-/// Ports `common_chat_verify_template` (chat.cpp:715 @b1b770d90): whether
+/// Ports `common_chat_verify_template` (chat.cpp:768 @171527522): whether
 /// one user turn applies, through Jinja or through libllama's built-in
 /// template families.
 pub fn verifyTemplate(gpa: std.mem.Allocator, tmpl: []const u8, use_jinja: bool) mod.exception.Error!bool {
@@ -503,7 +613,7 @@ fn verifyJinja(gpa: std.mem.Allocator, tmpl: []const u8) mod.exception.Error!voi
     _ = try apply(arena_state.allocator(), &tmpls, &inputs);
 }
 
-/// Ports `common_chat_format_single` (chat.cpp:741 @b1b770d90): what adding
+/// Ports `common_chat_format_single` (chat.cpp:794 @171527522): what adding
 /// `new_msg` to `past_msg` adds to the rendered conversation.
 ///
 /// Return: owned by the arena `a`.
@@ -536,7 +646,7 @@ pub fn formatSingle(a: std.mem.Allocator, tmpls: *const Templates, past_msg: []c
     return ss.items;
 }
 
-/// Ports `common_chat_format_example` (chat.cpp:771 @b1b770d90): a short
+/// Ports `common_chat_format_example` (chat.cpp:824 @171527522): a short
 /// fixed conversation rendered, for the log.
 ///
 /// Return: owned by the arena `a`.
@@ -565,7 +675,7 @@ fn isStr(v: *const json.Value, s: []const u8) bool {
     return v.isString() and std.mem.eql(u8, v.string, s);
 }
 
-/// Ports `workaround`'s `map_developer_role_to_system` (chat.cpp:1186 @b1b770d90).
+/// Ports `workaround`'s `map_developer_role_to_system` (chat.cpp:1271 @171527522).
 fn mapDeveloperRoleToSystem(a: std.mem.Allocator, messages: *json.Value) mod.exception.Error!void {
     var it = messages.items();
     while (it.next()) |item| {
@@ -577,8 +687,8 @@ fn mapDeveloperRoleToSystem(a: std.mem.Allocator, messages: *json.Value) mod.exc
     }
 }
 
-/// Ports `workaround`'s `system_message_not_supported` (chat.cpp:1198
-/// @b1b770d90): a leading system message merged into the next one, or
+/// Ports `workaround`'s `system_message_not_supported` (chat.cpp:1283
+/// @171527522): a leading system message merged into the next one, or
 /// dropped when it is alone.
 fn systemMessageNotSupported(a: std.mem.Allocator, messages: *json.Value) mod.exception.Error!void {
     if (messages.empty()) return;
@@ -600,9 +710,9 @@ fn systemMessageNotSupported(a: std.mem.Allocator, messages: *json.Value) mod.ex
     }
 }
 
-/// Ports `workaround`'s `requires_non_null_content` (chat.cpp:1214 @b1b770d90).
+/// Ports `workaround`'s `requires_non_null_content` (chat.cpp:1299 @171527522).
 fn requiresNonNullContent(a: std.mem.Allocator, messages: *json.Value) mod.exception.Error!void {
-    @import("llama").impl.assert(messages.isArray(), "common/chat.cpp", 1215, "messages.is_array()");
+    @import("llama").impl.assert(messages.isArray(), "common/chat.cpp", 1300, "messages.is_array()");
     var it = messages.items();
     while (it.next()) |item| {
         const message = item.value;
@@ -613,11 +723,11 @@ fn requiresNonNullContent(a: std.mem.Allocator, messages: *json.Value) mod.excep
     }
 }
 
-/// Ports `workaround`'s `func_args_not_string` (chat.cpp:1223 @b1b770d90): a
+/// Ports `workaround`'s `func_args_not_string` (chat.cpp:1308 @171527522): a
 /// tool call's string arguments parsed, for a template that reads them as
 /// an object.
 fn funcArgsNotString(a: std.mem.Allocator, messages: *json.Value) mod.exception.Error!void {
-    @import("llama").impl.assert(messages.isArray(), "common/chat.cpp", 1224, "messages.is_array()");
+    @import("llama").impl.assert(messages.isArray(), "common/chat.cpp", 1309, "messages.is_array()");
     var it = messages.items();
     while (it.next()) |item| {
         const message = item.value;
@@ -640,7 +750,7 @@ fn funcArgsNotString(a: std.mem.Allocator, messages: *json.Value) mod.exception.
     }
 }
 
-/// Ports `workaround`'s `trim_all_content` (chat.cpp:1248 @b1b770d90): each
+/// Ports `workaround`'s `trim_all_content` (chat.cpp:1333 @171527522): each
 /// message's content, reasoning and text parts trimmed.
 ///
 /// Return: copies owned by `a`.
@@ -664,18 +774,18 @@ fn trimAllContent(a: std.mem.Allocator, messages: []const mod.msg.Msg) mod.excep
 // -----------------------------------------------------------------------------
 // apply
 
-/// Ports `common_chat_params_init_lfm2_tokens` (chat.cpp:1272 @b1b770d90).
+/// Ports `common_chat_params_init_lfm2_tokens` (chat.cpp:1357 @171527522).
 fn initLfm2Tokens(a: std.mem.Allocator, tmpl: *const mod.template.Template, inputs: *const mod.template.GenerationParams) mod.exception.Error!mod.params.ChatParams {
     return mod.parsers.lfm2.init(a, tmpl, inputs, true);
 }
 
-/// Ports `common_chat_params_init_lfm2_5` (chat.cpp:1276 @b1b770d90).
+/// Ports `common_chat_params_init_lfm2_5` (chat.cpp:1361 @171527522).
 fn initLfm25(a: std.mem.Allocator, tmpl: *const mod.template.Template, inputs: *const mod.template.GenerationParams) mod.exception.Error!mod.params.ChatParams {
     return mod.parsers.lfm2.init(a, tmpl, inputs, false);
 }
 
-/// Ports `common_chat_template_detect_params_init` (chat.cpp:1282
-/// @b1b770d90): the dedicated handler for a template, picked from its
+/// Ports `common_chat_template_detect_params_init` (chat.cpp:1367
+/// @171527522): the dedicated handler for a template, picked from its
 /// source, or null for the autoparser. Order matters: the first match
 /// wins, and later checks assume the earlier ones did not match.
 pub fn detectParamsInit(src: []const u8) ?mod.template.ParamsInitFn {
@@ -777,7 +887,7 @@ pub fn detectParamsInit(src: []const u8) ?mod.template.ParamsInitFn {
     }
 
     // LFM2.5 format detection: template uses plain "List of tools: [...]" with no special tokens
-    if (has(src, "List of tools: [") and
+    if (has(src, "List of tools: ") and
         !has(src, "<|tool_list_start|>"))
     {
         mod.log.dbg("Using specialized template: LFM2.5\n", .{});
@@ -851,11 +961,17 @@ pub fn detectParamsInit(src: []const u8) ?mod.template.ParamsInitFn {
         return mod.parsers.qwen3_coder.init;
     }
 
+    // Inkling 1 and 2
+    if (mod.parsers.inkling.isInklingTemplate(src)) {
+        mod.log.dbg("Using specialized template: Inkling\n", .{});
+        return mod.parsers.inkling.init;
+    }
+
     return null;
 }
 
-/// Ports `common_chat_try_specialized_template` (chat.cpp:1477
-/// @b1b770d90): the template's dedicated handler, run, when it has one.
+/// Ports `common_chat_try_specialized_template` (chat.cpp:1568
+/// @171527522): the template's dedicated handler, run, when it has one.
 ///
 /// Return: null when it has none.
 pub fn trySpecializedTemplate(a: std.mem.Allocator, tmpl: *const mod.template.Template, params: *const mod.template.GenerationParams) mod.exception.Error!?mod.params.ChatParams {
@@ -885,7 +1001,7 @@ fn sortedKwargs(a: std.mem.Allocator, kwargs: []const KwArg) mod.exception.Error
     return sorted;
 }
 
-/// Ports `common_chat_templates_apply_jinja` (chat.cpp:1486 @b1b770d90).
+/// Ports `common_chat_templates_apply_jinja` (chat.cpp:1577 @171527522).
 fn applyJinja(a: std.mem.Allocator, tmpls: *const Templates, inputs: *const TemplatesInputs) mod.exception.Error!mod.params.ChatParams {
     var params: mod.template.GenerationParams = .{};
     params.tools = try mod.msg.toolsToJsonOaicompat(a, inputs.tools);
@@ -909,6 +1025,7 @@ fn applyJinja(a: std.mem.Allocator, tmpls: *const Templates, inputs: *const Temp
     params.add_generation_prompt = inputs.add_generation_prompt;
     params.add_bos = tmpls.add_bos;
     params.add_eos = tmpls.add_eos;
+    params.specials = tmpls.specials;
 
     params.continue_final_message = inputs.continue_final_message;
     if (params.continue_final_message != .none) {
@@ -965,7 +1082,7 @@ fn applyJinja(a: std.mem.Allocator, tmpls: *const Templates, inputs: *const Temp
     params.parallel_tool_calls = inputs.parallel_tool_calls;
 
     if (params.tools.isArray()) {
-        if (params.tool_choice != .none and params.grammar.len != 0) {
+        if (params.tool_choice.mode != .none and params.grammar.len != 0) {
             return mod.exception.throw(error.RuntimeError, "Cannot specify grammar with tools", .{});
         }
         if (caps.supports_tool_calls and !caps.supports_tools) {
@@ -1040,7 +1157,7 @@ fn autoParse(a: std.mem.Allocator, tmpl: *const mod.template.Template, params: *
     return auto_params;
 }
 
-/// Ports `common_chat_templates_apply_legacy` (chat.cpp:1633 @b1b770d90):
+/// Ports `common_chat_templates_apply_legacy` (chat.cpp:1725 @171527522):
 /// the conversation through libllama's built-in template families, and the
 /// grammar from the JSON schema.
 fn applyLegacy(a: std.mem.Allocator, tmpls: *const Templates, inputs: *const TemplatesInputs) mod.exception.Error!mod.params.ChatParams {
@@ -1107,7 +1224,7 @@ fn applyLegacy(a: std.mem.Allocator, tmpls: *const Templates, inputs: *const Tem
     return params;
 }
 
-/// Ports `common_chat_templates_apply` (chat.cpp:1698 @b1b770d90): the
+/// Ports `common_chat_templates_apply` (chat.cpp:1790 @171527522): the
 /// conversation rendered, and how to read the reply.
 ///
 /// Parameters:

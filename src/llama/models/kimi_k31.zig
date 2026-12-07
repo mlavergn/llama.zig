@@ -8,7 +8,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/kimi-k31.cpp` at v1.0.0 (`b1b770d90`),
+//! Ported from `llama.cpp/src/models/kimi-k31.cpp` at v1.1.0 (`171527522`),
 //! with its declaration in `llama.cpp/src/models/models.h`:
 //! `llama_model_kimi_k31`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, `kimi_k31_situ`, and its `graph` with `res_push`,
@@ -21,7 +21,7 @@ const stdlib = @import("stdlib");
 
 const src = "models/kimi-k31.cpp";
 
-/// Ports `llama_model_kimi_k31`'s `load_arch_hparams` (models/kimi-k31.cpp:15 @b1b770d90).
+/// Ports `llama_model_kimi_k31`'s `load_arch_hparams` (models/kimi-k31.cpp:15 @171527522).
 ///
 /// Parameters:
 /// - `self`: the model whose hyperparameters are read.
@@ -85,7 +85,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_kimi_k31`'s `load_arch_tensors` (models/kimi-k31.cpp:67 @b1b770d90).
+/// Ports `llama_model_kimi_k31`'s `load_arch_tensors` (models/kimi-k31.cpp:67 @171527522).
 ///
 /// Parameters:
 /// - `self`: the model whose tensors are created.
@@ -223,13 +223,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// `conv`, a lambda of `load_arch_tensors` (models/kimi-k31.cpp:67
-/// @b1b770d90): a conv1d weight, 4D or else 3D.
+/// @171527522): a conv1d weight, 4D or else 3D.
 fn loadConv(self: *llama.model.Model, tid: llama.arch_table.Tensor, il: i32, d_conv: i64, d_inner: i64, exc: *llama.impl.Exception) llama.impl.Thrown!?*llama.impl.llama_c.ggml_tensor {
     const t = try self.createTensor(.{ .tensor = tid, .suffix = "weight", .bid = il }, &.{ d_conv, 1, d_inner, 1 }, llama.loader.tensor_not_required, exc);
     return t orelse try self.createTensor(.{ .tensor = tid, .suffix = "weight", .bid = il }, &.{ d_conv, 1, d_inner }, 0, exc);
 }
 
-/// Ports `llama_model_kimi_k31`'s `build_arch_graph` (models/kimi-k31.cpp:195 @b1b770d90).
+/// Ports `llama_model_kimi_k31`'s `build_arch_graph` (models/kimi-k31.cpp:195 @171527522).
 ///
 /// Parameters:
 /// - `model`: the model the graph reads its tensors from.
@@ -241,7 +241,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     g.build();
 }
 
-/// Ports `kimi_k31_situ` (models/kimi-k31.cpp:201 @b1b770d90):
+/// Ports `kimi_k31_situ` (models/kimi-k31.cpp:201 @171527522):
 /// situ(gate, up) = beta*tanh(gate/beta)*sigmoid(gate) *
 /// linear_beta*tanh(up/linear_beta); a linear_beta <= 0 leaves the up
 /// branch as it is.
@@ -265,7 +265,7 @@ const Graph = struct {
     resi_stack: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llama_model_kimi_k31::graph`'s `res_push`
-    /// (models/kimi-k31.cpp:218 @b1b770d90): append the new checkpoint
+    /// (models/kimi-k31.cpp:218 @171527522): append the new checkpoint
     /// without refolding the chain. The layout is `[n_embd, n_ckpt,
     /// n_tokens]`: rms_norm reduces over ne0, dsv4_hc_pre over ne1.
     fn resPush(self: *Graph, cur: *llama.impl.llama_c.ggml_tensor, n_embd: i64, n_tokens: i64) void {
@@ -276,7 +276,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_kimi_k31::graph`'s `res_mix`
-    /// (models/kimi-k31.cpp:224 @b1b770d90): a softmax over the banked
+    /// (models/kimi-k31.cpp:224 @171527522): a softmax over the banked
     /// checkpoints and the current stream, scored by `score_w`, and their
     /// weighted sum.
     fn resMix(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, score_w: ?*llama.impl.llama_c.ggml_tensor, n_tokens: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -324,7 +324,7 @@ const Graph = struct {
     };
 
     /// Ports the constructor of `llama_model_kimi_k31`'s `graph`
-    /// (models/kimi-k31.cpp:262 @b1b770d90).
+    /// (models/kimi-k31.cpp:262 @171527522).
     fn build(self: *Graph) void {
         const model = self.model;
         const b = self.b;
@@ -448,25 +448,32 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_kimi_k31::graph`'s `build_kda_conv1d`
-    /// (models/kimi-k31.cpp:391 @b1b770d90): the causal conv1d over one of
+    /// (models/kimi-k31.cpp:391 @171527522): the causal conv1d over one of
     /// Q, K or V; `qkv` picks which third of the conv state. The conv
     /// history of the ubatch's cells is stored through
     /// `build_conv_state_store`.
-    fn buildKdaConv1d(self: *const Graph, inp_rs: *llama.graph.InpRs, conv_states_all: *llama.impl.llama_c.ggml_tensor, conv_state_all: *llama.impl.llama_c.ggml_tensor, qkv: i64, x: *llama.impl.llama_c.ggml_tensor, proj_w: ?*llama.impl.llama_c.ggml_tensor, conv_w: ?*llama.impl.llama_c.ggml_tensor, d_conv: i64, head_dim: i64, n_head_kda: i64, n_seq_tokens: i64, n_seqs: i64) *llama.impl.llama_c.ggml_tensor {
+    fn buildKdaConv1d(self: *const Graph, inp_rs: *llama.graph.InpRs, conv_states_all: *llama.impl.llama_c.ggml_tensor, conv_state_all: *llama.impl.llama_c.ggml_tensor, qkv: i64, x: *llama.impl.llama_c.ggml_tensor, proj_w: ?*llama.impl.llama_c.ggml_tensor, conv_w: ?*llama.impl.llama_c.ggml_tensor, d_conv: i64, head_dim: i64, n_head_kda: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const d_inner = head_dim * n_head_kda;
         const conv_state_size = (d_conv - 1) * d_inner;
         const n_embd_r_total = 3 * conv_state_size;
 
-        const es_state: usize = llama.impl.llama_c.ggml_element_size(conv_state_all);
-        const conv_state_x = llama.impl.llama_c.ggml_view_3d(ctx, conv_state_all, d_conv - 1, d_inner, n_seqs, @as(usize, @intCast(d_conv - 1)) * es_state, @as(usize, @intCast(n_embd_r_total)) * es_state, @as(usize, @intCast(qkv * conv_state_size)) * es_state);
-
         const x_proj = llama.impl.llama_c.ggml_mul_mat(ctx, proj_w, x);
         const x_3d = llama.impl.llama_c.ggml_reshape_3d(ctx, x_proj, d_inner, n_seq_tokens, n_seqs);
-        const conv_x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, conv_state_x, llama.impl.llama_c.ggml_transpose(ctx, x_3d), 0);
 
-        b.buildConvStateStore(inp_rs, conv_states_all, conv_x, d_conv - 1, llama.impl.llama_c.ggml_row_size(conv_states_all.type, qkv * conv_state_size));
+        var conv_x: *llama.impl.llama_c.ggml_tensor = undefined;
+        if (b.cparams.rs_replay) {
+            // The row holds the q, k and v conv histories one after the other.
+            conv_x = llama.models.delta_net.buildConvStateReplay(b, inp_rs, conv_states_all, x_3d, d_conv - 1, d_inner, il, conv_state_all, qkv);
+        } else {
+            const es_state: usize = llama.impl.llama_c.ggml_element_size(conv_state_all);
+            const conv_state_x = llama.impl.llama_c.ggml_view_3d(ctx, conv_state_all, d_conv - 1, d_inner, n_seqs, @as(usize, @intCast(d_conv - 1)) * es_state, @as(usize, @intCast(n_embd_r_total)) * es_state, @as(usize, @intCast(qkv * conv_state_size)) * es_state);
+
+            conv_x = llama.impl.llama_c.ggml_concat(ctx, conv_state_x, llama.impl.llama_c.ggml_transpose(ctx, x_3d), 0);
+
+            b.buildConvStateStore(inp_rs, conv_states_all, conv_x, d_conv - 1, llama.impl.llama_c.ggml_row_size(conv_states_all.type, qkv * conv_state_size));
+        }
 
         const conv_weight = llama.impl.llama_c.ggml_reshape_2d(ctx, conv_w, d_conv, d_inner);
         var Xcur = llama.impl.llama_c.ggml_ssm_conv(ctx, conv_x, conv_weight);
@@ -477,7 +484,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_kimi_k31::graph`'s `build_kda_layer`
-    /// (models/kimi-k31.cpp:419 @b1b770d90).
+    /// (models/kimi-k31.cpp:426 @171527522).
     fn buildKdaLayer(self: *const Graph, cur_: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, inp_rs: *llama.graph.InpRs, d_conv: i64, head_dim: i64, n_head_kda: i64, d_inner: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
@@ -488,11 +495,11 @@ const Graph = struct {
         const mctx_cur = inp_rs.mctx;
 
         const conv_states_all = mctx_cur.getRL(il);
-        const conv_state_all = b.buildRs(inp_rs, conv_states_all, @intCast(hp.nEmbdR()), @intCast(n_seqs), null);
+        const conv_state_all = b.buildRs(inp_rs, conv_states_all, @intCast(conv_states_all.ne[0]), @intCast(n_seqs), null);
 
-        var Qcur = self.buildKdaConv1d(inp_rs, conv_states_all, conv_state_all, 0, cur, layer.wq, layer.ssm_q_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs);
-        var Kcur = self.buildKdaConv1d(inp_rs, conv_states_all, conv_state_all, 1, cur, layer.wk, layer.ssm_k_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs);
-        const Vcur = self.buildKdaConv1d(inp_rs, conv_states_all, conv_state_all, 2, cur, layer.wv, layer.ssm_v_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs);
+        var Qcur = self.buildKdaConv1d(inp_rs, conv_states_all, conv_state_all, 0, cur, layer.wq, layer.ssm_q_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs, il);
+        var Kcur = self.buildKdaConv1d(inp_rs, conv_states_all, conv_state_all, 1, cur, layer.wk, layer.ssm_k_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs, il);
+        const Vcur = self.buildKdaConv1d(inp_rs, conv_states_all, conv_state_all, 2, cur, layer.wv, layer.ssm_v_conv, d_conv, head_dim, n_head_kda, n_seq_tokens, n_seqs, il);
         b.cb(Qcur, "kda_q_conv", il);
         b.cb(Kcur, "kda_k_conv", il);
         b.cb(Vcur, "kda_v_conv", il);
@@ -559,7 +566,7 @@ const Graph = struct {
         return cur;
     }
 
-    /// Mirrors the graph's `dsa_out` (src/models/models.h:2960 @b1b770d90):
+    /// Mirrors the graph's `dsa_out` (src/models/models.h:3355 @171527522):
     /// the layer's output, and the selection the next shared indexer layer
     /// reuses.
     const DsaOut = struct {
@@ -568,7 +575,7 @@ const Graph = struct {
     };
 
     /// Ports `llama_model_kimi_k31::graph`'s `build_dsa_layer`
-    /// (models/kimi-k31.cpp:502 @b1b770d90): nope-only MLA over the top-k
+    /// (models/kimi-k31.cpp:509 @171527522): nope-only MLA over the top-k
     /// cells the lightning indexer picks, with K3's sigmoid output gate.
     fn buildDsaLayer(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, mctx_idx: ?*const llama.kv_cache.KvCacheContext, inp_attn: *llama.graph.InpAttnK, prev_sel: ?*llama.impl.llama_c.ggml_tensor, d: *const Mla, il: c_int) DsaOut {
         const b = self.b;
@@ -585,7 +592,7 @@ const Graph = struct {
         const inp_gate = cur; // the output gate reads the *normed* layer input
 
         // The MLA query; the indexer reads the same q latent.
-        llama.impl.assert(layer.wq_a != null and layer.wq_b != null, src, 517, "layer.wq_a && layer.wq_b && \"K3.1 MLA is served from the q latent\"");
+        llama.impl.assert(layer.wq_a != null and layer.wq_b != null, src, 524, "layer.wq_a && layer.wq_b && \"K3.1 MLA is served from the q latent\"");
 
         var qr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
         qr = b.buildNorm(qr, layer.attn_q_a_norm, null, .rms, il);
@@ -601,7 +608,7 @@ const Graph = struct {
 
         // The cache holds the compressed latent, so the MLA is served
         // absorbed.
-        llama.impl.assert(layer.wk_b != null and layer.wv_b != null, src, 536, "layer.wk_b && layer.wv_b");
+        llama.impl.assert(layer.wk_b != null and layer.wv_b != null, src, 543, "layer.wk_b && layer.wv_b");
 
         var q_nope: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, Qcur, d.n_embd_head_qk_nope, n_head, n_tokens, llama.impl.llama_c.ggml_row_size(Qcur.type, d.n_embd_head_k_mla), llama.impl.llama_c.ggml_row_size(Qcur.type, d.n_embd_head_k_mla) * @as(usize, @intCast(n_head)), 0);
         const q_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, Qcur, d.n_embd_head_qk_rope, n_head, n_tokens, llama.impl.llama_c.ggml_row_size(Qcur.type, d.n_embd_head_k_mla), llama.impl.llama_c.ggml_row_size(Qcur.type, d.n_embd_head_k_mla) * @as(usize, @intCast(n_head)), llama.impl.llama_c.ggml_row_size(Qcur.type, d.n_embd_head_qk_nope));
@@ -617,7 +624,7 @@ const Graph = struct {
         // DSA: keep only the top-k cells of this layer.
         var sel_opt = prev_sel;
         if (hp.isIndexerFull(@intCast(il)) and layer.indexer_attn_q_b != null) {
-            llama.impl.assert(mctx_idx != null, src, 557, "mctx_idx != nullptr");
+            llama.impl.assert(mctx_idx != null, src, 564, "mctx_idx != nullptr");
             const idx = mctx_idx.?;
 
             var iq: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_attn_q_b, qr);
@@ -646,28 +653,11 @@ const Graph = struct {
             iw = llama.impl.llama_c.ggml_view_4d(ctx, iw, n_idx_head, @divTrunc(n_tokens, n_stream), 1, n_stream, iw.nb[1], iw.nb[2] / n_stream_u, iw.nb[2] / n_stream_u, 0);
 
             var kq_mask_lid: *llama.impl.llama_c.ggml_tensor = inp_attn.self_attn_mask.raw.?;
-            if (b.cparams.fused_lid and kq_mask_lid.type != llama.impl.llama_c.GGML_TYPE_F16) {
+            if (kq_mask_lid.type != llama.impl.llama_c.GGML_TYPE_F16) {
                 kq_mask_lid = llama.impl.llama_c.ggml_cast(ctx, kq_mask_lid, llama.impl.llama_c.GGML_TYPE_F16);
             }
 
-            var score: *llama.impl.llama_c.ggml_tensor = undefined;
-            if (b.cparams.fused_lid) {
-                score = llama.impl.llama_c.ggml_lightning_indexer(ctx, iq, ik, iw, kq_mask_lid);
-                b.res.addFusedNode(.{ .op = .lightning_indexer, .tensor = score, .il = il });
-            } else {
-                const q_p = llama.impl.llama_c.ggml_permute(ctx, iq, 0, 2, 1, 3); // [n_idx_dim, n_tokens, n_idx_head]
-                const k_p = llama.impl.llama_c.ggml_permute(ctx, ik, 0, 2, 1, 3); // [n_idx_dim, n_kv, 1]
-
-                var kq: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, k_p, q_p); // [n_kv, n_tokens, n_idx_head]
-                kq = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, kq, 2, 1, 0, 3)); // [n_idx_head, n_tokens, n_kv]
-
-                score = llama.impl.llama_c.ggml_relu(ctx, kq);
-                score = llama.impl.llama_c.ggml_mul(ctx, score, iw);
-                score = llama.impl.llama_c.ggml_sum_rows(ctx, score); // [1, n_tokens, n_kv]
-                score = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, score, 2, 1, 0, 3)); // [n_kv, n_tokens, 1]
-
-                score = llama.impl.llama_c.ggml_add(ctx, score, kq_mask_lid);
-            }
+            const score: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_lightning_indexer(ctx, iq, ik, iw, kq_mask_lid);
             b.cb(score, "indexer_score", il);
 
             const n_top_k: i64 = @min(score.ne[0], @as(i64, hp.indexer_top_k));
@@ -678,7 +668,7 @@ const Graph = struct {
             b.cb(sel_new, "kq_mask_dsa", il);
             sel_opt = sel_new;
         } else {
-            llama.impl.assert(sel_opt != null, src, 615, "sel != nullptr && \"shared indexer layer must follow a full indexer layer\"");
+            llama.impl.assert(sel_opt != null, src, 605, "sel != nullptr && \"shared indexer layer must follow a full indexer layer\"");
         }
         const sel = sel_opt.?;
 
@@ -713,7 +703,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_kimi_k31::graph`'s `build_latent_moe`
-    /// (models/kimi-k31.cpp:653 @b1b770d90): down-project, run the routed
+    /// (models/kimi-k31.cpp:643 @171527522): down-project, run the routed
     /// experts in the latent space, norm, up-project; the shared experts
     /// stay at n_embd and read the input as it came.
     fn buildLatentMoe(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, n_embd_latent: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -768,6 +758,14 @@ const Graph = struct {
         return moe_out;
     }
 };
+
+/// Ports `llama_model_kimi_k31`'s `graph_nodes_per_tensor` (src/models/models.h:3332
+/// @171527522): the graph size budget, in nodes per model tensor.
+///
+/// Return: 64.
+pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
+    return 64;
+}
 
 // -----------------------------------------------------------------------------
 // Unit Tests

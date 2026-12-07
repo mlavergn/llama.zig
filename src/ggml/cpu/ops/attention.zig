@@ -11,7 +11,7 @@
 //! - `llama.cpp/ggml/src/ggml-cpu/common.h`    — the tile sizes
 //! - `llama.cpp/ggml/src/ggml-impl.h`          — `ggml_up`
 //!
-//! all at v1.0.0 (`b1b770d90`). Each declaration below names the C++ it
+//! all at v1.1.0 (`171527522`). Each declaration below names the C++ it
 //! replaces and the line it began at.
 //!
 //! # Three paths through `flash_attn_ext`
@@ -52,21 +52,21 @@ const inf = std.math.inf(f32);
 
 /// Byte offset `i*nb`; see `common.byteOff`.
 /// Typed pointer at a byte offset; see `common.ptr`.
-/// Ports `GGML_FA_TILE_Q` (ggml-cpu/common.h:9 @b1b770d90), the query rows
+/// Ports `GGML_FA_TILE_Q` (ggml-cpu/common.h:9 @171527522), the query rows
 /// per tile of the tiled path.
 const q_tile_sz: usize = 64;
 
-/// Ports `GGML_FA_TILE_KV` (ggml-cpu/common.h:10 @b1b770d90), the keys per
+/// Ports `GGML_FA_TILE_KV` (ggml-cpu/common.h:10 @171527522), the keys per
 /// tile.
 const kv_tile_sz: usize = 64;
 
 /// `GGML_F32_EPR`; see `simd.F32`.
 const f32_epr: i64 = ggml.cpu.simd.F32.epr;
 
-/// `GGML_SOFT_MAX_UNROLL` (vec.h:48 @b1b770d90).
+/// `GGML_SOFT_MAX_UNROLL` (vec.h:48 @171527522).
 const soft_max_unroll: i64 = 4;
 
-/// Ports `ggml_up` (ggml-impl.h:68 @b1b770d90): round `n` up to a multiple of
+/// Ports `ggml_up` (ggml-impl.h:68 @171527522): round `n` up to a multiple of
 /// the power of two `m`.
 inline fn up(n: i64, m: i64) i64 {
     ggml.impl.assert((m & (m - 1)) == 0, "(m & (m - 1)) == 0");
@@ -151,11 +151,11 @@ fn checkShapes(dst: *const ggml.impl.ggml_c.ggml_tensor) void {
 // -----------------------------------------------------------------------------
 // simd_gemm
 
-/// Ports `simd_gemm` (simd-gemm.h:110 @b1b770d90), the `GGML_SIMD` arm without
+/// Ports `simd_gemm` (simd-gemm.h:110 @171527522), the `GGML_SIMD` arm without
 /// SVE: `C[M x N] += A[M x K] * B[K x N]`.
 ///
 /// The column remainder is `simd_gemm_ukernel_tail`
-/// (simd-gemm.h:60 @b1b770d90): a masked AVX-512 or AVX2 fused multiply-add
+/// (simd-gemm.h:60 @171527522): a masked AVX-512 or AVX2 fused multiply-add
 /// on x86, a scalar loop elsewhere. Every arm still folds
 /// `A[i][kk] * B[kk][j]` into `C[i][j]` one fused step per `kk` ascending.
 ///
@@ -183,11 +183,14 @@ fn simdGemm(C: [*]f32, A: [*]const f32, B: [*]const f32, M: usize, K: usize, N: 
 // flash_attn_ext
 
 /// Ports `ggml_compute_forward_flash_attn_ext_f16_one_chunk`
-/// (ops.cpp:8727 @b1b770d90).
+/// (ops.cpp:8970 @171527522).
 ///
 /// With `kv_rows` (`src[5]`, from `ggml_flash_attn_ext_rows`) the loop runs
 /// over the mask columns, and column `ic` of slice `iq3` reads K/V row
 /// `kv_rows[ic, iq3]`; a negative row is padding and is skipped outright.
+/// With an indexed bias (`src[6]` table, `src[7]` indices, from
+/// `ggml_flash_attn_ext_add_indexed_bias`) the mask value gains
+/// `table[indices[ic, q], head, q]` before the ALiBi slope scales it.
 ///
 /// Parameters:
 /// - `ir0`, `ir1`: the query rows to compute.
@@ -210,6 +213,8 @@ fn oneChunk(
     const mask: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[3];
     const sinks: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[4];
     const kv_rows: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[5];
+    const bias_table: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[6];
+    const bias_indices: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[7];
 
     const neq1 = q.ne[1];
     const neq2 = q.ne[2];
@@ -238,6 +243,8 @@ fn oneChunk(
 
     const rv2 = @divTrunc(neq2, v.ne[2]);
     const rv3 = @divTrunc(neq3, v.ne[3]);
+
+    const n_bins: i64 = if (bias_table) |t| t.ne[0] else 0;
 
     const ap = AttnParams.of(dst, @intCast(neq2));
 
@@ -291,13 +298,23 @@ fn oneChunk(
 
         const rows: ?[*]const i32 = if (kv_rows) |kr| ggml.cpu.ops.common.ptr(i32, kr.data, ggml.cpu.ops.common.byteOff(iq3, kr.nb[1])) else null;
 
+        // bias rows of this query and head, queries of all streams are flattened
+        const bias: ?[*]const f32 = if (bias_table) |t| ggml.cpu.ops.common.ptr(f32, t.data, ggml.cpu.ops.common.byteOff(iq3 * neq1 + iq1, t.nb[2]) + ggml.cpu.ops.common.byteOff(iq2, t.nb[1])) else null;
+        const bins: ?[*]const i32 = if (bias_indices) |bi| ggml.cpu.ops.common.ptr(i32, bi.data, ggml.cpu.ops.common.byteOff(iq3 * neq1 + iq1, bi.nb[1])) else null;
+
         // online softmax / attention
         // loop over n_kv and n_head_kv
         // ref: https://arxiv.org/pdf/2112.05682.pdf
 
         var ic: i64 = ic_start;
         while (ic < ic_end) : (ic += 1) {
-            const mv: f32 = if (mp) |p| slope * ggml.impl.fp16ToFp32(p[@intCast(ic)]) else 0.0;
+            var mv: f32 = if (mp) |p| ggml.impl.fp16ToFp32(p[@intCast(ic)]) else 0.0;
+            if (bias) |b| {
+                const bin = bins.?[@intCast(ic)];
+                ggml.impl.assert(bin >= 0 and bin < n_bins, "bins[ic] >= 0 && bins[ic] < n_bins");
+                mv += b[@intCast(bin)];
+            }
+            mv *= slope;
             if (mv == -inf) {
                 continue;
             }
@@ -396,7 +413,7 @@ fn oneChunk(
     }
 }
 
-/// Ports the `kv_row` lambda (ops.cpp:9037 @b1b770d90) of the tiled flash
+/// Ports the `kv_row` lambda (ops.cpp:9297 @171527522) of the tiled flash
 /// attention kernel: the K/V row for mask column `i`, padding
 /// (negative) rows clamped to row 0, or `i` itself without `kv_rows`.
 const KvRow = struct {
@@ -408,11 +425,12 @@ const KvRow = struct {
     }
 };
 
-/// Ports `ggml_compute_forward_flash_attn_ext_tiled` (ops.cpp:8947 @b1b770d90).
+/// Ports `ggml_compute_forward_flash_attn_ext_tiled` (ops.cpp:9203 @171527522).
 ///
 /// With `kv_rows` the tile loop runs over the mask columns and reads each K/V
 /// row through `kv_rows`; a padding row (negative) is masked to `-inf`, so the
-/// C reads row 0 for it.
+/// C reads row 0 for it. An indexed bias is added to the mask before the
+/// slope scales it, as in `oneChunk`.
 fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor, ir0: i64, ir1: i64) void {
     const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -464,6 +482,10 @@ fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml
     // with kv_rows the loop runs over the mask columns and reads K/V rows through kv_rows
     const kv_rows: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[5];
     const n_kv_cols: i64 = if (kv_rows) |kr| kr.ne[0] else nek1;
+
+    const bias_table: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[6];
+    const bias_indices: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[7];
+    const n_bins: i64 = if (bias_table) |t| t.ne[0] else 0;
 
     var ir: i64 = ir0;
     while (ir < ir1) {
@@ -546,8 +568,17 @@ fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml
                 var can_skip = true;
                 for (0..tile_rows) |tq| {
                     const mp_row = ggml.cpu.ops.common.ptr(ggml.impl.ggml_c.ggml_fp16_t, m.data, ggml.cpu.ops.common.byteOff(iq1 + @as(i64, @intCast(tq)), m.nb[1]) + ggml.cpu.ops.common.byteOff(@rem(iq2, m.ne[2]), m.nb[2]) + ggml.cpu.ops.common.byteOff(@rem(iq3, m.ne[3]), m.nb[3]));
+                    const qrow = iq3 * neq1 + iq1 + @as(i64, @intCast(tq));
+                    const bias: ?[*]const f32 = if (bias_table) |t| ggml.cpu.ops.common.ptr(f32, t.data, ggml.cpu.ops.common.byteOff(qrow, t.nb[2]) + ggml.cpu.ops.common.byteOff(iq2, t.nb[1])) else null;
+                    const bins: ?[*]const i32 = if (bias_indices) |bi| ggml.cpu.ops.common.ptr(i32, bi.data, ggml.cpu.ops.common.byteOff(qrow, bi.nb[1])) else null;
                     for (0..kv_tile) |tk| {
-                        mask32[tq * KV_TILE_SZ + tk] = slope * ggml.impl.fp16ToFp32(mp_row[@as(usize, @intCast(ic)) + tk]);
+                        var mv = ggml.impl.fp16ToFp32(mp_row[@as(usize, @intCast(ic)) + tk]);
+                        if (bias) |b| {
+                            const bin = bins.?[@as(usize, @intCast(ic)) + tk];
+                            ggml.impl.assert(bin >= 0 and bin < n_bins, "bins[ic + tk] >= 0 && bins[ic + tk] < n_bins");
+                            mv += b[@intCast(bin)];
+                        }
+                        mask32[tq * KV_TILE_SZ + tk] = slope * mv;
                         if (mask32[tq * KV_TILE_SZ + tk] != -inf) {
                             can_skip = false;
                         }
@@ -689,7 +720,7 @@ fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml
     }
 }
 
-/// Ports `ggml_flash_attn_ext_reduce_partials` (ops.cpp:9245 @b1b770d90).
+/// Ports `ggml_flash_attn_ext_reduce_partials` (ops.cpp:9512 @171527522).
 ///
 /// Combines the per-chunk `[M, S, VKQ]` the split-KV path wrote. Partials
 /// layout in `wdata`: `[n_q_heads][n_chunks][2 + DV]`.
@@ -766,7 +797,7 @@ fn reducePartials(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.gg
     }
 }
 
-/// Ports `ggml_compute_forward_flash_attn_ext_f16` (ops.cpp:9315 @b1b770d90),
+/// Ports `ggml_compute_forward_flash_attn_ext_f16` (ops.cpp:9582 @171527522),
 /// the `GGML_SIMD` arm without SVE for the tiled-path guard, which x86
 /// skips.
 fn flashAttnExtF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -882,7 +913,7 @@ fn flashAttnExtF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.g
     }
 }
 
-/// Ports `ggml_compute_forward_flash_attn_ext` (ops.cpp:9455 @b1b770d90).
+/// Ports `ggml_compute_forward_flash_attn_ext` (ops.cpp:9722 @171527522).
 pub fn ggml_compute_forward_flash_attn_ext(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     switch (ggml.ops.ggml_prec_get_acc(dst)) {
         ggml.impl.ggml_c.GGML_PREC_UNDEFINED, ggml.impl.ggml_c.GGML_PREC_F32, ggml.impl.ggml_c.GGML_PREC_BF16 => {
@@ -896,7 +927,7 @@ pub fn ggml_compute_forward_flash_attn_ext(params: *const ggml.cpu.defs.ComputeP
 // -----------------------------------------------------------------------------
 // flash_attn_back
 
-/// Ports `ggml_compute_forward_flash_attn_back_f32` (ops.cpp:9475 @b1b770d90),
+/// Ports `ggml_compute_forward_flash_attn_back_f32` (ops.cpp:9742 @171527522),
 /// the arm without `GGML_SOFT_MAX_ACCELERATE`, which nothing defines (it is
 /// commented out at ggml.c:327).
 fn flashAttnBackF32(params: *const ggml.cpu.defs.ComputeParams, masked: bool, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -1163,7 +1194,7 @@ fn flashAttnBackF32(params: *const ggml.cpu.defs.ComputeParams, masked: bool, ds
     }
 }
 
-/// Ports `ggml_compute_forward_flash_attn_back` (ops.cpp:9790 @b1b770d90).
+/// Ports `ggml_compute_forward_flash_attn_back` (ops.cpp:10057 @171527522).
 pub fn ggml_compute_forward_flash_attn_back(params: *const ggml.cpu.defs.ComputeParams, masked: bool, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -1176,7 +1207,7 @@ pub fn ggml_compute_forward_flash_attn_back(params: *const ggml.cpu.defs.Compute
 // -----------------------------------------------------------------------------
 // lightning_indexer
 
-/// Ports `ggml_compute_forward_lightning_indexer` (ops.cpp:12320 @b1b770d90).
+/// Ports `ggml_compute_forward_lightning_indexer` (ops.cpp:12637 @171527522).
 ///
 /// `score += MAX(qk, 0.0f) * w_row[h]` is one expression — the ternary the
 /// macro expands to is the product's left operand, not a barrier — so each

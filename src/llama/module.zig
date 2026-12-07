@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! **Not a port.** Everything under `src/llama/` is a port of C++ in the
-//! pinned reference checkout, v1.0.0 (`b1b770d90`), or of the libc++ it was
+//! pinned reference checkout, v1.1.0 (`171527522`), or of the libc++ it was
 //! compiled against; each file states its sources.
 //!
 //! # The swap
@@ -70,6 +70,7 @@ pub const kv_cache_msa = @import("kv_cache_msa.zig");
 pub const log = @import("log.zig");
 pub const model_saver = @import("model_saver.zig");
 pub const quant = @import("quant.zig");
+pub const quant_bpw = @import("quant_bpw.zig");
 
 pub const arch_table = @import("arch_table.zig");
 pub const kv_cache_dsa = @import("kv_cache_dsa.zig");

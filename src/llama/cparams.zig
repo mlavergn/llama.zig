@@ -7,20 +7,20 @@
 //! - `llama.cpp/src/llama-cparams.h` -- `LLAMA_MAX_SEQ` and `llama_cparams`
 //! - `llama.cpp/src/llama-cparams.cpp` -- `llama_max_parallel_sequences`
 //!
-//! All at v1.0.0 (`b1b770d90`).
+//! All at v1.1.0 (`171527522`).
 
 const std = @import("std");
 const mod = @import("module.zig");
 
-/// `LLAMA_MAX_SEQ` (llama-cparams.h:8 @b1b770d90).
+/// `LLAMA_MAX_SEQ` (llama-cparams.h:8 @171527522).
 pub const max_seq: u32 = 256;
 
-/// Ports `llama_max_parallel_sequences` (llama-cparams.cpp:3 @b1b770d90).
+/// Ports `llama_max_parallel_sequences` (llama-cparams.cpp:3 @171527522).
 pub fn maxParallelSequences() usize {
     return max_seq;
 }
 
-/// Mirrors `llama_cparams` (llama-cparams.h:10 @b1b770d90).
+/// Mirrors `llama_cparams` (llama-cparams.h:10 @171527522).
 pub const Cparams = struct {
     /// Context size used during inference.
     n_ctx: u32 = 0,
@@ -31,6 +31,9 @@ pub const Cparams = struct {
     n_seq_max: u32 = 0,
     /// Recurrent-state snapshots per sequence, for rollback.
     n_rs_seq: u32 = 0,
+    /// Roll back by replaying kept tokens instead of keeping `n_rs_seq`
+    /// snapshots.
+    rs_replay: bool = false,
     /// The most outputs the context supports.
     n_outputs_max: u32 = 0,
     n_outputs_max_per_seq: u32 = 0,
@@ -57,9 +60,6 @@ pub const Cparams = struct {
     offload_kqv: bool = false,
     flash_attn: bool = false,
     auto_fa: bool = false,
-    /// Fused lightning indexer.
-    fused_lid: bool = false,
-    auto_flid: bool = false,
     fused_dsv4_hc_pre: bool = false,
     fused_dsv4_hc_comb: bool = false,
     fused_dsv4_hc_post: bool = false,
@@ -77,6 +77,8 @@ pub const Cparams = struct {
     pipeline_parallel: bool = false,
     /// Set by `llama_opt_init`.
     training: bool = false,
+    /// Benchmark only: random expert ids in the MoE GEMMs.
+    moe_random_routing: bool = false,
 
     /// The device cache in bytes for the experts kept in host memory, 0
     /// for none.

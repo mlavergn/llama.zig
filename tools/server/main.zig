@@ -3,14 +3,14 @@
 //!
 //! # Provenance
 //!
-//! Ports `main` (tools/server/main.cpp:3 @b1b770d90) from
-//! `llama.cpp/tools/server/main.cpp` (v1.0.0, `b1b770d90`).
+//! Ports `main` (tools/server/main.cpp:3 @171527522) from
+//! `llama.cpp/tools/server/main.cpp` (v1.1.0, `171527522`).
 
 const std = @import("std");
 const stdlib = @import("stdlib");
 const server = @import("server.zig");
 
-/// Ports `main` (tools/server/main.cpp:3 @b1b770d90).
+/// Ports `main` (tools/server/main.cpp:3 @171527522).
 pub fn main(init: std.process.Init) !u8 {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

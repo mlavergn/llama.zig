@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/qwen3-coder.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/qwen3-coder.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -22,7 +22,6 @@ const Build = struct {
     has_response_format: bool,
     has_tools: bool,
     is_qwen3_coder: bool,
-    tool_call_starts: []const []const u8,
 
     // per tool, while its parameters are visited
     cb: *common_chat.chat_peg.ChatBuilder = undefined,
@@ -33,6 +32,9 @@ const Build = struct {
     required_args: std.ArrayList(peg.ParserId) = .empty,
     optional_args: std.ArrayList(peg.ParserId) = .empty,
     tool_choice: peg.ParserId = undefined,
+    more: peg.ParserId = undefined,
+    starts: peg.ParserId = undefined,
+    tool_calls: peg.ParserId = undefined,
 
     fn parser(self: *Build, p: *common_chat.chat_peg.ChatBuilder) peg.Error!peg.ParserId {
         self.cb = p;
@@ -40,11 +42,12 @@ const Build = struct {
         const generation_prompt = try b.literal(gen_prefix);
 
         // The template strips the newline before </think>, so leave it out of the reasoning
-        const think_body = try b.untilOneOf(&.{ "\n</think>", "</think>", "<tool_call>" });
-        const think_close = try b.orr(try b.orr(try b.literal("\n</think>"), try b.literal("</think>")), try b.peek(try b.literal("<tool_call>")));
+        const think_end = try b.orr(try b.plus(try b.literal("\n"), try b.token("</think>")), try b.token("</think>"));
+        const think_body = try b.untilParser(try b.orr(think_end, try b.token("<tool_call>")));
+        const think_close = try b.orr(think_end, try b.peek(try b.token("<tool_call>")));
 
-        const reasoning_extracted = try b.optional(try b.plus(try b.plus(try b.litPlus("<think>", try b.space()), try p.reasoning(think_body)), think_close));
-        const reasoning_skipped = try b.optional(try b.plus(try b.plus(try b.litPlus("<think>", try b.space()), think_body), think_close));
+        const reasoning_extracted = try b.optional(try b.plus(try b.plus(try b.plus(try b.token("<think>"), try b.space()), try p.reasoning(think_body)), think_close));
+        const reasoning_skipped = try b.optional(try b.plus(try b.plus(try b.plus(try b.token("<think>"), try b.space()), think_body), think_close));
 
         var reasoning = try b.eps();
         if (self.supports_reasoning and self.extract_reasoning) {
@@ -62,38 +65,29 @@ const Build = struct {
         }
 
         // Tool call parser
-        if (self.has_tools and self.inputs.tool_choice != .none) {
+        if (self.has_tools and self.inputs.tool_choice.mode != .none) {
             self.arg_close = try p.toolArgClose(try b.literal("\n</parameter>\n"));
-            self.arg_string = try b.rule("xml-arg-string", try b.acOne(try b.plus(try p.toolArgStringValue(try b.until("\n</parameter>\n")), self.arg_close), "\n</parameter>\n"), false);
+            self.arg_string = try b.rule("xml-arg-string", try b.throughOne(try p.toolArgStringValue(try b.until("\n</parameter>\n")), self.arg_close), false);
+
+            const min_calls: c_int = if (self.inputs.tool_choice.mode == .required) 1 else 0;
+
+            self.more = if (self.inputs.parallel_tool_calls) try b.zeroOrMore(try b.ref("tool-call")) else try b.eps();
+            self.starts = try b.token("<tool_call>");
+            self.tool_calls = try b.choiceEmpty();
 
             self.tool_choice = try b.choiceEmpty();
             common_chat.parsers.foreachFunction(&self.inputs.tools, self, tool) catch |e| return common_chat.util.toPeg(e);
 
-            const min_calls: c_int = if (self.inputs.tool_choice == .required) 1 else 0;
+            const tool_call_body = try b.plus(try b.plus(self.tool_choice, try b.token("</tool_call>")), try b.space());
+            _ = try b.rule("tool-call", try b.plus(try b.plus(try b.token("<tool_call>"), try b.literal("\n")), tool_call_body), false);
 
-            const tool_call_body = try b.plus(try b.plusLit(self.tool_choice, "</tool_call>"), try b.space());
-            const tool_call = try b.rule("tool-call", try b.litPlus("<tool_call>\n", tool_call_body), false);
-
-            // Qwen3-Coder models may occasionally omit the <tool_call> token.
-            const tool_call_first = if (self.is_qwen3_coder)
-                try b.rule("tool-call-first", try b.plus(try b.optional(try b.literal("<tool_call>\n")), tool_call_body), false)
-            else
-                tool_call;
-
-            const calls = if (self.inputs.parallel_tool_calls) try b.plus(tool_call_first, try b.zeroOrMore(tool_call)) else tool_call_first;
-            const tool_calls = try b.triggerRule("tool-call-root", try b.repeat(calls, min_calls, 1));
+            try b.orAssign(&self.tool_calls, try b.triggerRuleStartRest("tool-calls", try b.token("<tool_call>"), try b.plus(try b.plus(try b.literal("\n"), tool_call_body), self.more)));
 
             // The templates separate content from the tool calls with one or two newlines,
             // stop the content before them
-            var content_ends: std.ArrayList([]const u8) = .empty;
-            for (self.tool_call_starts) |start| {
-                try content_ends.append(self.a, try std.mem.concat(self.a, u8, &.{ "\n\n", start }));
-                try content_ends.append(self.a, try std.mem.concat(self.a, u8, &.{ "\n", start }));
-                try content_ends.append(self.a, start);
-            }
+            const content_end = try b.orr(try b.orr(try b.plus(try b.literal("\n\n"), self.starts), try b.plus(try b.literal("\n"), self.starts)), self.starts);
 
-            const content = try p.content(try b.untilOneOf(content_ends.items));
-            return b.plus(generation_prompt, try b.shl(try b.shl(reasoning, content), tool_calls));
+            return b.plus(generation_prompt, try b.shl(try b.shl(reasoning, try p.content(try b.untilParser(content_end))), try b.repeat(self.tool_calls, min_calls, 1)));
         }
 
         // Content only parser
@@ -118,16 +112,26 @@ const Build = struct {
             args = b.plus(args, b.zeroOrMore(b.choice(self.optional_args.items) catch |e| return common_chat.util.fromPeg(e)) catch |e| return common_chat.util.fromPeg(e)) catch |e| return common_chat.util.fromPeg(e);
         }
 
-        const func = buildFunc(p, self.name, args) catch |e| return common_chat.util.fromPeg(e);
-        const rule = b.rule(try common_chat.parsers.indexName(self.a, "tool-", self.tool_index, ""), func, false) catch |e| return common_chat.util.fromPeg(e);
-        b.orAssign(&self.tool_choice, rule) catch |e| return common_chat.util.fromPeg(e);
+        self.buildFunc(args) catch |e| return common_chat.util.fromPeg(e);
     }
 
-    fn buildFunc(p: *common_chat.chat_peg.ChatBuilder, name: []const u8, args: peg.ParserId) peg.Error!peg.ParserId {
+    /// The opener and body of one tool: its rule in `tool_choice`, and for
+    /// Qwen3-Coder, which sometimes omits `<tool_call>`, a trigger on the
+    /// full `<function=name>` opener -- never on `<function` alone, which
+    /// occurs in normal content (`#include <functional>`).
+    fn buildFunc(self: *Build, args: peg.ParserId) peg.Error!void {
+        const p = self.cb;
         const b = &p.b;
-        const open = try p.toolOpen(try b.plusLit(try b.litPlus("<function=", try p.toolName(try b.literal(name))), ">\n"));
-        const with_args = try b.plus(open, try p.toolArgs(args));
-        return p.tool(try b.plus(with_args, try p.toolClose(try b.literal("</function>\n"))));
+        const opener = try p.toolOpen(try b.plusLit(try b.litPlus("<function=", try p.toolName(try b.literal(self.name))), ">"));
+        const body = try b.plus(try b.plus(try b.literal("\n"), try p.toolArgs(args)), try p.toolClose(try b.literal("</function>\n")));
+
+        try b.orAssign(&self.tool_choice, try b.rule(try common_chat.parsers.indexName(self.a, "tool-", self.tool_index, ""), try p.tool(try b.plus(opener, body)), false));
+
+        if (self.is_qwen3_coder) {
+            const rest = try b.plus(try b.plus(try b.plus(body, try b.token("</tool_call>")), try b.space()), self.more);
+            try b.orAssign(&self.tool_calls, try b.triggerRuleStartRest(try common_chat.parsers.indexName(self.a, "tool-calls-", self.tool_index, ""), opener, rest));
+            try b.orAssign(&self.starts, opener);
+        }
     }
 
     fn param(self: *Build, param_index: usize, prm: *const json.schema.Property, doc: *peg.SharedDoc) common_chat.exception.Error!void {
@@ -167,17 +171,7 @@ const Build = struct {
     }
 };
 
-const Starts = struct {
-    a: std.mem.Allocator,
-    list: std.ArrayList([]const u8),
-
-    fn add(self: *Starts, _: usize, t: *json.Value) common_chat.exception.Error!void {
-        const name = try common_chat.parsers.functionName(t);
-        try self.list.append(self.a, try std.mem.concat(self.a, u8, &.{ "<function=", name, ">" }));
-    }
-};
-
-/// Ports `common_chat_params_init_qwen3_coder` (qwen3-coder.cpp:3 @b1b770d90).
+/// Ports `common_chat_params_init_qwen3_coder` (qwen3-coder.cpp:3 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -212,7 +206,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = common_chat.parsers.hasResponseFormat(&inputs.json_schema);
     const extract_reasoning = inputs.reasoning_format != .none;
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
     if (inputs.hasContinuation()) {
         const m = &inputs.continue_msg;
@@ -233,16 +227,6 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
         try data.prompt.append(a, data.generation_prompt, false);
     }
 
-    var starts: Starts = .{ .a = a, .list = .empty };
-    try starts.list.append(a, "<tool_call>");
-
-    if (is_qwen3_coder) {
-        // Match complete <function=name> opener for Qwen3-Coder models that occasionally omit the
-        // starting <tool_call>. The model may hallucinate a tool name, but it is preferable over
-        // constraining on <function which may occur in valid content generation, e.g. #include <functional>
-        try common_chat.parsers.foreachFunction(&inputs.tools, &starts, Starts.add);
-    }
-
     var build: Build = .{
         .a = a,
         .inputs = inputs,
@@ -251,17 +235,14 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
         .has_response_format = has_response_format,
         .has_tools = has_tools,
         .is_qwen3_coder = is_qwen3_coder,
-        .tool_call_starts = starts.list.items,
     };
-    data.parser = common_chat.chat_peg.buildChatPegParser(a, &build, Build.parser) catch |e| return common_chat.util.fromPeg(e);
+    data.parser = common_chat.chat_peg.buildChatPegParserTokens(a, inputs.specials, &build, Build.parser) catch |e| return common_chat.util.fromPeg(e);
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !has_response_format and has_tools and inputs.tool_choice == .auto;
-        data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
-        if (data.grammar_lazy) {
-            for (starts.list.items) |start| try data.addWordTrigger(a, start);
-        }
+        // The grammar scans for the triggers itself, so the sampler runs it from the first token
+        data.grammar_lazy = false;
+        data.grammar = try common_chat.parsers.grammar(a, arena, !has_response_format and inputs.tool_choice.mode == .auto);
     }
 
     return data;

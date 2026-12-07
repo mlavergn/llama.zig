@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/dream.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/dream.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_dream`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -11,7 +11,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_dream`'s `load_arch_hparams` (models/dream.cpp:3 @b1b770d90).
+/// Ports `llama_model_dream`'s `load_arch_hparams` (models/dream.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     hp.f_norm_rms_eps = (try ml.meta.getKey(f32, .attention_layernorm_rms_eps, true, exc)).?;
@@ -25,7 +25,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     hp.causal_attn = false;
 }
 
-/// Ports `llama_model_dream`'s `load_arch_tensors` (models/dream.cpp:18 @b1b770d90).
+/// Ports `llama_model_dream`'s `load_arch_tensors` (models/dream.cpp:18 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nr = llama.loader.tensor_not_required;
@@ -58,13 +58,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_dream`'s `build_arch_graph` (models/dream.cpp:48 @b1b770d90).
+/// Ports `llama_model_dream`'s `build_arch_graph` (models/dream.cpp:48 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_dream`'s `graph`
-/// (models/dream.cpp:52 @b1b770d90), which the C++ copied from Qwen 2's.
+/// (models/dream.cpp:52 @171527522), which the C++ copied from Qwen 2's.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

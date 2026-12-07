@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/common/fit.cpp` and `llama.cpp/common/fit.h`
-//! (v1.0.0, `b1b770d90`), the whole file, and from the two structs of
+//! (v1.1.0, `171527522`), the whole file, and from the two structs of
 //! `llama.cpp/src/llama-ext.h` it measures with.
 //!
 //! # Why the CLI needs it
@@ -54,15 +54,15 @@ const lambda: [*:0]const u8 = "operator()";
 /// `common_log_get_verbosity_thold()` and where `common_log` writes: the
 /// part of upstream's logger this file's output depends on.
 pub const Log = struct {
-    /// `LOG_LEVEL_TRACE` (common/log.h:25 @b1b770d90).
+    /// `LOG_LEVEL_TRACE` (common/log.h:25 @171527522).
     pub const level_trace: i32 = 4;
-    /// `LOG_LEVEL_WARN` (common/log.h:27 @b1b770d90).
+    /// `LOG_LEVEL_WARN` (common/log.h:27 @171527522).
     pub const level_warn: i32 = 2;
-    /// `LOG_LEVEL_ERROR` (common/log.h:28 @b1b770d90).
+    /// `LOG_LEVEL_ERROR` (common/log.h:28 @171527522).
     pub const level_error: i32 = 1;
 
     /// Messages whose verbosity is above this are dropped. `llama-cli`
-    /// sets `LOG_LEVEL_ERROR` (tools/cli/cli.cpp:36 @b1b770d90).
+    /// sets `LOG_LEVEL_ERROR` (tools/cli/cli.cpp:36 @171527522).
     verbosity: i32 = level_error,
     /// Where messages go; null drops them all.
     out: ?*std.Io.Writer = null,
@@ -73,23 +73,23 @@ pub const Log = struct {
     /// logged at: the tools hand them to their own `common_log`, which keeps
     /// its threshold, prefix and timestamps.
     sink: ?*const fn (verbosity: i32, text: [*:0]const u8) void = null,
-    /// `LOG_JSON` (common/log.h:143 @b1b770d90): where a structured record goes,
+    /// `LOG_JSON` (common/log.h:143 @171527522): where a structured record goes,
     /// as its type and its data's JSON text. Null drops them, as upstream's
     /// logger does without `--log-jsonl`; the tools hand them to their
     /// `common_log`, which checks the flag.
     json: ?*const fn (kind: [*:0]const u8, data: []const u8) void = null,
 
-    /// `LOG_TRC` (common/log.h:123 @b1b770d90).
+    /// `LOG_TRC` (common/log.h:123 @171527522).
     fn trc(self: Log, format: [*:0]const u8, args: anytype) void {
         self.emit(level_trace, "I ", format, args);
     }
 
-    /// `LOG_WRN` (common/log.h:125 @b1b770d90).
+    /// `LOG_WRN` (common/log.h:125 @171527522).
     fn wrn(self: Log, format: [*:0]const u8, args: anytype) void {
         self.emit(level_warn, "W ", format, args);
     }
 
-    /// `LOG_ERR` (common/log.h:126 @b1b770d90).
+    /// `LOG_ERR` (common/log.h:126 @171527522).
     fn err(self: Log, format: [*:0]const u8, args: anytype) void {
         self.emit(level_error, "E ", format, args);
     }
@@ -123,7 +123,7 @@ pub const Log = struct {
     }
 };
 
-/// Ports `common_params_fit_status` (fit.h:9 @b1b770d90).
+/// Ports `common_params_fit_status` (fit.h:9 @171527522).
 pub const Status = enum(c_int) {
     /// Found allocations that are projected to fit.
     success = 0,
@@ -137,7 +137,7 @@ pub const Status = enum(c_int) {
 /// its extra shards.
 pub const Paths = []const [*:0]const u8;
 
-/// Ports `common_model_load` (common/common.cpp:1725 @b1b770d90): one file
+/// Ports `common_model_load` (common/common.cpp:1730 @171527522): one file
 /// through `llama_model_load_from_file`, several through
 /// `llama_model_load_from_splits`.
 fn modelLoad(paths: Paths, mparams: llama.impl.llama_c.llama_model_params) ?*llama.impl.llama_c.llama_model {
@@ -145,7 +145,7 @@ fn modelLoad(paths: Paths, mparams: llama.impl.llama_c.llama_model_params) ?*lla
     return llama.api.llama.llama_model_load_from_splits(@ptrCast(@constCast(paths.ptr)), paths.len, mparams);
 }
 
-/// Ports `common_fit_extra_model` (fit.h:18 @b1b770d90): a second model
+/// Ports `common_fit_extra_model` (fit.h:18 @171527522): a second model
 /// sharing the main model's devices, as a draft model does. Its context
 /// follows the main one's, so it is measured again whenever that changes.
 pub const ExtraModel = struct {
@@ -157,7 +157,7 @@ pub const ExtraModel = struct {
     shares_model: bool,
 };
 
-/// Ports `llama_memory_breakdown_data` (llama-ext.h:93 @b1b770d90).
+/// Ports `llama_memory_breakdown_data` (llama-ext.h:93 @171527522).
 pub const MemoryBreakdownData = struct {
     model: usize = 0,
     context: usize = 0,
@@ -168,14 +168,14 @@ pub const MemoryBreakdownData = struct {
     }
 };
 
-/// Ports `llama_device_memory_data` (llama-ext.h:103 @b1b770d90).
+/// Ports `llama_device_memory_data` (llama-ext.h:103 @171527522).
 pub const LlamaDeviceMemoryData = struct {
     total: i64 = 0,
     free: i64 = 0,
     mb: MemoryBreakdownData = .{},
 };
 
-/// Ports `common_device_memory_data` (fit.h:90 @b1b770d90).
+/// Ports `common_device_memory_data` (fit.h:90 @171527522).
 pub const DeviceMemoryData = struct {
     total: i64,
     free: i64,
@@ -184,7 +184,7 @@ pub const DeviceMemoryData = struct {
     compute: usize,
 };
 
-/// Ports `common_layer_fraction_t` (fit.cpp:20 @b1b770d90): which part of a
+/// Ports `common_layer_fraction_t` (fit.cpp:20 @171527522): which part of a
 /// layer's tensors overflows to the next device or system memory.
 const LayerFraction = enum(c_int) {
     none = 0,
@@ -220,7 +220,7 @@ pub const Patterns = struct {
     }
 };
 
-/// Ports `common_params_fit_exception` (fit.cpp:28 @b1b770d90) as
+/// Ports `common_params_fit_exception` (fit.cpp:28 @171527522) as
 /// `error.Fit`, and the `std::runtime_error`s it derives from as
 /// `error.Runtime`; the message is `Fitter.what`.
 const Failure = error{ Fit, Runtime, OutOfMemory };
@@ -239,7 +239,7 @@ const Fitter = struct {
     }
 };
 
-/// Ports `common_fit_log_scope` (fit.cpp:33 @b1b770d90): installs a logger
+/// Ports `common_fit_log_scope` (fit.cpp:33 @171527522): installs a logger
 /// that demotes libllama's messages below `min_level` to debug, and puts the
 /// original back. `install` is the constructor and `deinit` the destructor;
 /// the scope must not move between the two.
@@ -259,7 +259,7 @@ const LogFilter = struct {
     }
 
     /// Ports the lambda the constructor passes to `llama_log_set`
-    /// (fit.cpp:36 @b1b770d90).
+    /// (fit.cpp:36 @171527522).
     fn callback(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, user_data: ?*anyopaque) callconv(.c) void {
         const ud: *const LogFilter = @ptrCast(@alignCast(user_data));
         const level_eff = if (level >= ud.min_level) level else llama.impl.llama_c.GGML_LOG_LEVEL_DEBUG;
@@ -267,7 +267,7 @@ const LogFilter = struct {
     }
 };
 
-/// Ports `common_get_device_memory_data_impl` (fit.cpp:58 @b1b770d90):
+/// Ports `common_get_device_memory_data_impl` (fit.cpp:58 @171527522):
 /// loads the model and a context with `no_alloc` and reads what each device,
 /// and the host, would hold.
 ///
@@ -376,7 +376,7 @@ fn deviceMemoryDataImpl(
     return ret;
 }
 
-/// Ports `common_get_device_memory_data` (fit.cpp:240 @b1b770d90): the
+/// Ports `common_get_device_memory_data` (fit.cpp:240 @171527522): the
 /// memory each device and the host would hold under `mparams` and
 /// `cparams`, without loading anything.
 ///
@@ -435,7 +435,7 @@ pub fn getDeviceMemoryData(
     return ret;
 }
 
-/// Ports `ngl_t` (fit.cpp:619 @b1b770d90): how many layers a device gets,
+/// Ports `ngl_t` (fit.cpp:619 @171527522): how many layers a device gets,
 /// and how many of them only partly.
 const Ngl = struct {
     /// Total layers.
@@ -481,7 +481,7 @@ const FitImpl = struct {
         return deviceMemoryDataImpl(self.f, self.paths_model, mparams, self.cparams, &self.devs, &self.hp_ngl, &self.hp_nsk, &self.hp_nct, &self.hp_nex, self.log_level);
     }
 
-    /// Ports the lambda `add_extra_memory` (fit.cpp:291 @b1b770d90): the
+    /// Ports the lambda `add_extra_memory` (fit.cpp:291 @171527522): the
     /// extra model competes for the same memory, so it is added to every
     /// measurement, and measured again whenever its context changes. Its
     /// messages name `operator()`, which is what `__func__` is inside a C++
@@ -540,7 +540,7 @@ const FitImpl = struct {
         }
     }
 
-    /// Ports the lambda `get_overflow_pattern` (fit.cpp:580 @b1b770d90):
+    /// Ports the lambda `get_overflow_pattern` (fit.cpp:580 @171527522):
     /// the regex matching one layer's tensors that overflow for a fraction.
     fn overflowPattern(self: *FitImpl, il: usize, lf: LayerFraction) Failure![*:0]const u8 {
         const n_strings = 1000;
@@ -560,7 +560,7 @@ const FitImpl = struct {
         return p.ptr;
     }
 
-    /// Ports the lambda `set_ngl_tensor_split_tbo` (fit.cpp:635 @b1b770d90):
+    /// Ports the lambda `set_ngl_tensor_split_tbo` (fit.cpp:635 @171527522):
     /// writes a layer assignment into `mparams` through the caller's
     /// `tensor_split` and override buffers.
     fn setNglTensorSplitTbo(self: *FitImpl, ngl_per_device: []const Ngl, overflow_bufts: []const llama.impl.llama_c.ggml_backend_buffer_type_t, mparams: *llama.impl.llama_c.llama_model_params) Failure!void {
@@ -613,7 +613,7 @@ const FitImpl = struct {
         mparams.tensor_buft_overrides = tbo;
     }
 
-    /// Ports the lambda `get_memory_for_layers` (fit.cpp:690 @b1b770d90): the
+    /// Ports the lambda `get_memory_for_layers` (fit.cpp:690 @171527522): the
     /// memory each device would use for a layer assignment.
     fn memoryForLayers(self: *FitImpl, func_name: [*:0]const u8, ngl_per_device: []const Ngl, overflow_bufts: []const llama.impl.llama_c.ggml_backend_buffer_type_t) Failure![]i64 {
         var mparams_copy = self.mparams.*;
@@ -653,7 +653,7 @@ fn divMiB(size: usize) i64 {
     return @divTrunc(@as(i64, @bitCast(size)), MiB);
 }
 
-/// Ports `common_params_fit_impl` (fit.cpp:264 @b1b770d90).
+/// Ports `common_params_fit_impl` (fit.cpp:264 @171527522).
 fn fitImpl(
     f: *Fitter,
     paths_model: Paths,
@@ -1157,7 +1157,7 @@ fn fitImpl(
     try s.setNglTensorSplitTbo(ngl_per_device, overflow_bufts, mparams);
 }
 
-/// Ports `common_fit_params` (fit.cpp:980 @b1b770d90): fits `mparams` and
+/// Ports `common_fit_params` (fit.cpp:980 @171527522): fits `mparams` and
 /// `cparams` to free device memory, system memory taken as unlimited where
 /// there is a device. Only parameters still equal to
 /// `llama_model_default_params`'s are changed, and the context size only
@@ -1222,7 +1222,7 @@ pub fn fitParams(
     return status;
 }
 
-/// Ports `common_memory_breakdown_row` (fit.h:50 @b1b770d90): one row of the
+/// Ports `common_memory_breakdown_row` (fit.h:50 @171527522): one row of the
 /// memory breakdown, a device, the host or another buffer type.
 pub const MemoryBreakdownRow = struct {
     pub const Kind = enum { device, host, buffer_type };
@@ -1237,7 +1237,7 @@ pub const MemoryBreakdownRow = struct {
     compute: usize = 0,
 };
 
-/// Ports `common_memory_breakdown_rows` (fit.cpp:1007 @b1b770d90): the rows of
+/// Ports `common_memory_breakdown_rows` (fit.cpp:1007 @171527522): the rows of
 /// `memoryBreakdownPrint`, the model's devices first, then the host, then
 /// every remaining buffer type.
 ///
@@ -1333,7 +1333,7 @@ pub fn memoryBreakdownRows(arena: std.mem.Allocator, ctx: ?*const llama.impl.lla
     return rows.items;
 }
 
-/// Ports `common_fit_measure` (fit.cpp:169 @b1b770d90): loads the model and a
+/// Ports `common_fit_measure` (fit.cpp:169 @171527522): loads the model and a
 /// context with `no_alloc`, the parameters used as they are, and returns the
 /// memory breakdown.
 ///
@@ -1381,7 +1381,7 @@ pub fn fitMeasure(
     return memoryBreakdownRows(arena, ctx);
 }
 
-/// Ports `common_memory_breakdown_print` (fit.cpp:1112 @b1b770d90): a table
+/// Ports `common_memory_breakdown_print` (fit.cpp:1112 @171527522): a table
 /// of what each device, the host and any other buffer type holds, written at
 /// the trace level, and the same rows as one `LOG_JSON` record.
 ///
@@ -1507,7 +1507,7 @@ pub fn memoryBreakdownPrint(gpa: std.mem.Allocator, log: Log, ctx: ?*const llama
     }
 }
 
-/// Ports `common_fit_print` (fit.cpp:1202 @b1b770d90): one line per device
+/// Ports `common_fit_print` (fit.cpp:1202 @171527522): one line per device
 /// and one for the host -- name, then model, context and compute in MiB --
 /// for `llama-fit-params`.
 ///

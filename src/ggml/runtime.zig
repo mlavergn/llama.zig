@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.0.0, `b1b770d90`), which is
+//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.1.0, `171527522`), which is
 //! 8,067 lines and split across several files here. This one covers the
 //! preamble, roughly lines 36-630 and 8036-8067: the pieces that talk to the
 //! operating system rather than to tensors. Each function names the C function
@@ -57,7 +57,7 @@ const efault: c_int = 14;
 /// Counter behind `ggml_graph_next_uid`.
 var graph_uid = std.atomic.Value(u64).init(0);
 
-/// Ports `ggml_graph_next_uid` (ggml.c:57 @b1b770d90).
+/// Ports `ggml_graph_next_uid` (ggml.c:59 @171527522).
 ///
 /// Return: a value unique across the process. Graphs use it to recognise that
 /// two of them are the same, so a repeat must never occur.
@@ -68,11 +68,11 @@ pub fn ggml_graph_next_uid() callconv(.c) u64 {
 // -----------------------------------------------------------------------------
 // Aborting
 
-/// Ports `g_abort_callback` (ggml.c:244 @b1b770d90), the storage behind
+/// Ports `g_abort_callback` (ggml.c:246 @171527522), the storage behind
 /// `ggml_set_abort_callback`.
 var abort_callback: mod.impl.ggml_c.ggml_abort_callback_t = null;
 
-/// Ports `ggml_print_backtrace_symbols` (ggml.c:147 @b1b770d90) -- the `__APPLE__`
+/// Ports `ggml_print_backtrace_symbols` (ggml.c:149 @171527522) -- the `__APPLE__`
 /// variant, the `__linux__ && __GLIBC__` one at ggml.c:139, which is the
 /// same body, and the `#else` at ggml.c:152, which prints nothing: Linux
 /// on another C library (musl) has no `backtrace`.
@@ -87,8 +87,8 @@ fn printBacktraceSymbols() void {
     stdlib.libc.backtrace_symbols_fd(&trace, nptrs, std.posix.STDERR_FILENO);
 }
 
-/// Ports `ggml_print_backtrace`, `ggml_print_backtrace` (ggml.c:158, 239
-/// @b1b770d90): the Unix arm and the `#else` that prints nothing.
+/// Ports `ggml_print_backtrace`, `ggml_print_backtrace` (ggml.c:160, 241
+/// @171527522): the Unix arm and the `#else` that prints nothing.
 ///
 /// Honours `GGML_NO_BACKTRACE`. The C also honours `GGML_BACKTRACE_LLDB` on
 /// macOS, forking to attach a debugger; that path is not ported, because it is
@@ -104,7 +104,7 @@ pub fn ggml_print_backtrace() callconv(.c) void {
 /// `PR_SET_PTRACER` from `<linux/prctl.h>`.
 const pr_set_ptracer: c_int = 0x59616d61;
 
-/// The `__linux__` arm of `ggml_print_backtrace` (ggml.c:158 @b1b770d90):
+/// The `__linux__` arm of `ggml_print_backtrace` (ggml.c:160 @171527522):
 /// unless a debugger is already attached, fork and have the child attach
 /// `gdb`, then `lldb`, to the parent, falling back to `backtrace` if neither
 /// runs. The pipe holds the child back until the parent has allowed it to
@@ -160,7 +160,7 @@ fn printBacktraceLinux() void {
     }
 }
 
-/// Ports `ggml_set_abort_callback` (ggml.c:247 @b1b770d90).
+/// Ports `ggml_set_abort_callback` (ggml.c:249 @171527522).
 ///
 /// Return: the previous callback, so a caller can chain or restore it. Passing
 /// null restores the default of printing a message and a backtrace.
@@ -170,7 +170,7 @@ pub fn ggml_set_abort_callback(callback: mod.impl.ggml_c.ggml_abort_callback_t) 
     return previous;
 }
 
-/// Ports `ggml_abort` (ggml.c:253 @b1b770d90).
+/// Ports `ggml_abort` (ggml.c:255 @171527522).
 ///
 /// Formats `file:line: ` followed by the message, hands it to the callback if
 /// one is set, and otherwise prints it with a backtrace. Never returns.
@@ -191,7 +191,7 @@ pub fn ggmlAbort(file: [*:0]const u8, line: c_int, fmt: [*:0]const u8, ...) call
     abortWith(@ptrCast(&message));
 }
 
-/// The second half of `ggml_abort` (ggml.c:253 @b1b770d90), once the message
+/// The second half of `ggml_abort` (ggml.c:255 @171527522), once the message
 /// is formatted: exported as `ggml_zig_abort_message` for `varargs.c` where
 /// that file defines `ggml_abort`.
 pub fn abortWith(message: [*:0]const u8) callconv(.c) noreturn {
@@ -211,7 +211,7 @@ pub fn abortWith(message: [*:0]const u8) callconv(.c) noreturn {
 // -----------------------------------------------------------------------------
 // Logging
 
-/// Ports `struct ggml_logger_state` (ggml.c:281 @b1b770d90).
+/// Ports `struct ggml_logger_state` (ggml.c:283 @171527522).
 const LoggerState = struct {
     log_callback: mod.impl.ggml_c.ggml_log_callback,
     log_callback_user_data: ?*anyopaque,
@@ -222,7 +222,7 @@ var logger_state: LoggerState = .{
     .log_callback_user_data = null,
 };
 
-/// Ports `ggml_log_internal_v` (ggml.c:287 @b1b770d90).
+/// Ports `ggml_log_internal_v` (ggml.c:289 @171527522).
 ///
 /// Formats into a small stack buffer first and only allocates when the message
 /// does not fit, which is why the argument list has to be copied before the
@@ -249,7 +249,7 @@ fn logInternalV(level: mod.impl.ggml_c.enum_ggml_log_level, format: ?[*:0]const 
     logger_state.log_callback.?(level, @ptrCast(buffer2), logger_state.log_callback_user_data);
 }
 
-/// Ports `ggml_log_internal` (ggml.c:307 @b1b770d90).
+/// Ports `ggml_log_internal` (ggml.c:309 @171527522).
 pub fn ggmlLogInternal(level: mod.impl.ggml_c.enum_ggml_log_level, format: ?[*:0]const u8, ...) callconv(.c) void {
     var ap = @cVaStart();
     defer @cVaEnd(&ap);
@@ -257,13 +257,13 @@ pub fn ggmlLogInternal(level: mod.impl.ggml_c.enum_ggml_log_level, format: ?[*:0
 }
 
 /// Hands a message `varargs.c` has formatted to the current callback: the last
-/// line of `ggml_log_internal_v` (ggml.c:287 @b1b770d90). Exported as
+/// line of `ggml_log_internal_v` (ggml.c:289 @171527522). Exported as
 /// `ggml_zig_log_emit` where that file defines `ggml_log_internal`.
 pub fn logEmit(level: mod.impl.ggml_c.enum_ggml_log_level, text: [*:0]const u8) callconv(.c) void {
     logger_state.log_callback.?(level, text, logger_state.log_callback_user_data);
 }
 
-/// Ports `ggml_log_callback_default` (ggml.c:314 @b1b770d90).
+/// Ports `ggml_log_callback_default` (ggml.c:316 @171527522).
 pub fn ggml_log_callback_default(
     level: mod.impl.ggml_c.enum_ggml_log_level,
     text: [*c]const u8,
@@ -275,13 +275,13 @@ pub fn ggml_log_callback_default(
     _ = stdlib.libc.fflush(stdlib.stdio.cStream(.stderr));
 }
 
-/// Ports `ggml_log_get` (ggml.c:8084 @b1b770d90).
+/// Ports `ggml_log_get` (ggml.c:8226 @171527522).
 pub fn ggml_log_get(log_callback: *mod.impl.ggml_c.ggml_log_callback, user_data: *?*anyopaque) callconv(.c) void {
     log_callback.* = logger_state.log_callback;
     user_data.* = logger_state.log_callback_user_data;
 }
 
-/// Ports `ggml_log_set` (ggml.c:8089 @b1b770d90).
+/// Ports `ggml_log_set` (ggml.c:8231 @171527522).
 ///
 /// A null callback restores the default rather than disabling logging, so
 /// there is always something to call.
@@ -293,7 +293,7 @@ pub fn ggml_log_set(log_callback: mod.impl.ggml_c.ggml_log_callback, user_data: 
 // -----------------------------------------------------------------------------
 // Aligned allocation
 
-/// Ports `GGML_TSAN_ENABLED` (ggml.c:335 @b1b770d90): the thread sanitizer
+/// Ports `GGML_TSAN_ENABLED` (ggml.c:337 @171527522): the thread sanitizer
 /// does not intercept `vm_allocate` and `vm_deallocate`, so under it macOS
 /// takes the `posix_memalign` arm. The C asks the compiler's
 /// `__has_feature(thread_sanitizer)`; this module's own sanitizer setting is
@@ -305,7 +305,7 @@ const tsan_enabled = builtin.sanitize_thread;
 /// Every Apple OS.
 const use_vm_allocate = builtin.os.tag.isDarwin() and !tsan_enabled;
 
-/// Ports `ggml_aligned_malloc` (ggml.c:343 @b1b770d90).
+/// Ports `ggml_aligned_malloc` (ggml.c:345 @171527522).
 ///
 /// On every Apple OS this goes to the Mach VM rather than `posix_memalign`,
 /// which is what the C does under `__APPLE__` without the thread sanitizer:
@@ -352,7 +352,7 @@ pub fn ggml_aligned_malloc(size: usize) callconv(.c) ?*anyopaque {
     return @ptrFromInt(address);
 }
 
-/// The failure branch of `ggml_aligned_malloc` (ggml.c:343 @b1b770d90), shared
+/// The failure branch of `ggml_aligned_malloc` (ggml.c:345 @171527522), shared
 /// by both allocation arms. `EINVAL` and `ENOMEM` are 22 and 12 on Darwin and
 /// Linux alike.
 fn logAllocFailure(result: c_int, size: usize) void {
@@ -368,7 +368,7 @@ fn logAllocFailure(result: c_int, size: usize) void {
     });
 }
 
-/// Ports `ggml_aligned_free` (ggml.c:400 @b1b770d90).
+/// Ports `ggml_aligned_free` (ggml.c:402 @171527522).
 ///
 /// On an Apple OS `size` is required, not decorative: `vm_deallocate` needs the
 /// length that was allocated, so this cannot be a plain `free`. Elsewhere it
@@ -383,7 +383,7 @@ pub fn ggml_aligned_free(ptr: ?*anyopaque, size: usize) callconv(.c) void {
 // -----------------------------------------------------------------------------
 // Status and version
 
-/// Ports `ggml_status_to_string` (ggml.c:450 @b1b770d90).
+/// Ports `ggml_status_to_string` (ggml.c:452 @171527522).
 pub fn ggml_status_to_string(status: mod.impl.ggml_c.enum_ggml_status) callconv(.c) [*:0]const u8 {
     return switch (status) {
         mod.impl.ggml_c.GGML_STATUS_ALLOC_FAILED => "GGML status: error (failed to allocate memory)",
@@ -394,12 +394,12 @@ pub fn ggml_status_to_string(status: mod.impl.ggml_c.enum_ggml_status) callconv(
     };
 }
 
-/// Ports `ggml_version` (ggml.c:525 @b1b770d90).
+/// Ports `ggml_version` (ggml.c:527 @171527522).
 pub fn ggml_version() callconv(.c) [*:0]const u8 {
     return build_version;
 }
 
-/// Ports `ggml_commit` (ggml.c:529 @b1b770d90).
+/// Ports `ggml_commit` (ggml.c:531 @171527522).
 pub fn ggml_commit() callconv(.c) [*:0]const u8 {
     return build_commit;
 }
@@ -409,10 +409,10 @@ pub fn ggml_commit() callconv(.c) [*:0]const u8 {
 /// version, not llama.cpp's, and the pin's short commit. They must equal
 /// `build/upstream.zig`'s `ggml_version` and `commit`, which
 /// `testing/scripts/check-reference-pin` asserts.
-const build_version: [*:0]const u8 = "1.0.0";
-const build_commit: [*:0]const u8 = "b1b770d90";
+const build_version: [*:0]const u8 = "1.1.1";
+const build_commit: [*:0]const u8 = "171527522";
 
-/// Ports `ggml_guid_matches` (ggml.c:521 @b1b770d90).
+/// Ports `ggml_guid_matches` (ggml.c:523 @171527522).
 pub fn ggml_guid_matches(guid_a: mod.impl.ggml_c.ggml_guid_t, guid_b: mod.impl.ggml_c.ggml_guid_t) callconv(.c) bool {
     const a: [*]const u8 = @ptrCast(guid_a);
     const b: [*]const u8 = @ptrCast(guid_b);
@@ -426,17 +426,17 @@ pub fn ggml_guid_matches(guid_a: mod.impl.ggml_c.ggml_guid_t, guid_b: mod.impl.g
 // without the header's macros. The row variants are what the type traits table
 // points at, so they are on the hot path for every dequantized tensor.
 
-/// Ports `ggml_fp16_to_fp32` (ggml.c:462 @b1b770d90).
+/// Ports `ggml_fp16_to_fp32` (ggml.c:464 @171527522).
 pub fn ggml_fp16_to_fp32(x: mod.impl.ggml_c.ggml_fp16_t) callconv(.c) f32 {
     return mod.impl.fp16ToFp32(x);
 }
 
-/// Ports `ggml_fp32_to_fp16` (ggml.c:467 @b1b770d90).
+/// Ports `ggml_fp32_to_fp16` (ggml.c:469 @171527522).
 pub fn ggml_fp32_to_fp16(x: f32) callconv(.c) mod.impl.ggml_c.ggml_fp16_t {
     return mod.impl.fp32ToFp16(x);
 }
 
-/// Ports `ggml_bf16_to_fp32` (ggml.c:472 @b1b770d90).
+/// Ports `ggml_bf16_to_fp32` (ggml.c:474 @171527522).
 ///
 /// **The parameter is spelled `u16`, not `c.ggml_bf16_t`, because Zig
 /// 0.16 miscompiles the struct.** `ggml_bf16_t` is `struct { uint16_t
@@ -451,32 +451,32 @@ pub fn ggml_bf16_to_fp32(x: u16) callconv(.c) f32 {
     return mod.impl.bf16ToFp32(x);
 }
 
-/// Ports `ggml_fp32_to_bf16` (ggml.c:477 @b1b770d90).
+/// Ports `ggml_fp32_to_bf16` (ggml.c:479 @171527522).
 pub fn ggml_fp32_to_bf16(x: f32) callconv(.c) mod.impl.ggml_c.ggml_bf16_t {
     return .{ .bits = mod.impl.fp32ToBf16(x) };
 }
 
-/// Ports `ggml_fp16_to_fp32_row` (ggml.c:481 @b1b770d90).
+/// Ports `ggml_fp16_to_fp32_row` (ggml.c:483 @171527522).
 pub fn ggml_fp16_to_fp32_row(x: [*]const mod.impl.ggml_c.ggml_fp16_t, y: [*]f32, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = mod.impl.fp16ToFp32(x[i]);
 }
 
-/// Ports `ggml_fp32_to_fp16_row` (ggml.c:487 @b1b770d90).
+/// Ports `ggml_fp32_to_fp16_row` (ggml.c:489 @171527522).
 pub fn ggml_fp32_to_fp16_row(x: [*]const f32, y: [*]mod.impl.ggml_c.ggml_fp16_t, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = mod.impl.fp32ToFp16(x[i]);
 }
 
-/// Ports `ggml_bf16_to_fp32_row` (ggml.c:493 @b1b770d90).
+/// Ports `ggml_bf16_to_fp32_row` (ggml.c:495 @171527522).
 pub fn ggml_bf16_to_fp32_row(x: [*]const mod.impl.ggml_c.ggml_bf16_t, y: [*]f32, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = mod.impl.bf16ToFp32(x[i].bits);
 }
 
-/// Ports `ggml_fp32_to_bf16_row_ref` (ggml.c:499 @b1b770d90).
+/// Ports `ggml_fp32_to_bf16_row_ref` (ggml.c:501 @171527522).
 pub fn ggml_fp32_to_bf16_row_ref(x: [*]const f32, y: [*]mod.impl.ggml_c.ggml_bf16_t, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = .{ .bits = mod.impl.fp32ToBf16(x[i]) };
 }
 
-/// Ports `ggml_fp32_to_bf16_row` (ggml.c:505 @b1b770d90).
+/// Ports `ggml_fp32_to_bf16_row` (ggml.c:507 @171527522).
 ///
 /// The C has an AVX512-BF16 fast path here; on ARM it falls through to the
 /// same scalar loop as the reference version.
@@ -487,13 +487,13 @@ pub fn ggml_fp32_to_bf16_row(x: [*]const f32, y: [*]mod.impl.ggml_c.ggml_bf16_t,
 // -----------------------------------------------------------------------------
 // Timing
 
-/// Ports `timer_freq`, `timer_start` (ggml.c:538, 538 @b1b770d90): the
+/// Ports `timer_freq`, `timer_start` (ggml.c:540, 540 @171527522): the
 /// performance counter's frequency and its reading at `ggml_time_init`.
 /// Windows only.
 var timer_freq: i64 = 0;
 var timer_start: i64 = 0;
 
-/// Ports `ggml_time_init_once` (ggml.c:539 @b1b770d90).
+/// Ports `ggml_time_init_once` (ggml.c:541 @171527522).
 fn timeInitOnce(once: *std.os.windows.INIT_ONCE, param: ?*anyopaque, ctx: ?*?*anyopaque) callconv(.winapi) mod.win32.BOOL {
     _ = once;
     _ = param;
@@ -506,7 +506,7 @@ fn timeInitOnce(once: *std.os.windows.INIT_ONCE, param: ?*anyopaque, ctx: ?*?*an
     return 1;
 }
 
-/// Ports `ggml_time_init`, `ggml_time_init` (ggml.c:553, 568 @b1b770d90).
+/// Ports `ggml_time_init`, `ggml_time_init` (ggml.c:555, 570 @171527522).
 ///
 /// A no-op outside Windows, where the C initialises a performance counter
 /// once per process.
@@ -518,7 +518,7 @@ pub fn ggml_time_init() callconv(.c) void {
     _ = mod.win32.InitOnceExecuteOnce(&S.once, timeInitOnce, null, null);
 }
 
-/// Ports `ggml_time_ms`, `ggml_time_ms` (ggml.c:557, 569 @b1b770d90).
+/// Ports `ggml_time_ms`, `ggml_time_ms` (ggml.c:559, 571 @171527522).
 pub fn ggml_time_ms() callconv(.c) i64 {
     if (comptime is_windows) {
         var t: i64 = undefined;
@@ -530,7 +530,7 @@ pub fn ggml_time_ms() callconv(.c) i64 {
     return @as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000);
 }
 
-/// Ports `ggml_time_us`, `ggml_time_us` (ggml.c:562, 575 @b1b770d90).
+/// Ports `ggml_time_us`, `ggml_time_us` (ggml.c:564, 577 @171527522).
 pub fn ggml_time_us() callconv(.c) i64 {
     if (comptime is_windows) {
         var t: i64 = undefined;
@@ -542,12 +542,12 @@ pub fn ggml_time_us() callconv(.c) i64 {
     return @as(i64, ts.sec) * 1_000_000 + @divTrunc(@as(i64, ts.nsec), 1_000);
 }
 
-/// Ports `ggml_cycles` (ggml.c:582 @b1b770d90).
+/// Ports `ggml_cycles` (ggml.c:584 @171527522).
 pub fn ggml_cycles() callconv(.c) i64 {
     return @intCast(stdlib.libc.clock());
 }
 
-/// Ports `ggml_cycles_per_ms` (ggml.c:586 @b1b770d90).
+/// Ports `ggml_cycles_per_ms` (ggml.c:588 @171527522).
 pub fn ggml_cycles_per_ms() callconv(.c) i64 {
     return @divTrunc(clocks_per_sec, 1000);
 }
@@ -555,7 +555,7 @@ pub fn ggml_cycles_per_ms() callconv(.c) i64 {
 // -----------------------------------------------------------------------------
 // Threadpool parameters
 
-/// Ports `ggml_threadpool_params_init` (ggml.c:8094 @b1b770d90).
+/// Ports `ggml_threadpool_params_init` (ggml.c:8236 @171527522).
 pub fn ggml_threadpool_params_init(p: *mod.impl.ggml_c.struct_ggml_threadpool_params, n_threads: c_int) callconv(.c) void {
     p.n_threads = n_threads;
     p.prio = 0; // normal, or inherited
@@ -566,14 +566,14 @@ pub fn ggml_threadpool_params_init(p: *mod.impl.ggml_c.struct_ggml_threadpool_pa
     @memset(&p.cpumask, false);
 }
 
-/// Ports `ggml_threadpool_params_default` (ggml.c:8103 @b1b770d90).
+/// Ports `ggml_threadpool_params_default` (ggml.c:8245 @171527522).
 pub fn ggml_threadpool_params_default(n_threads: c_int) callconv(.c) mod.impl.ggml_c.struct_ggml_threadpool_params {
     var p: mod.impl.ggml_c.struct_ggml_threadpool_params = undefined;
     ggml_threadpool_params_init(&p, n_threads);
     return p;
 }
 
-/// Ports `ggml_threadpool_params_match` (ggml.c:8109 @b1b770d90).
+/// Ports `ggml_threadpool_params_match` (ggml.c:8251 @171527522).
 pub fn ggml_threadpool_params_match(
     p0: *const mod.impl.ggml_c.struct_ggml_threadpool_params,
     p1: *const mod.impl.ggml_c.struct_ggml_threadpool_params,
@@ -623,7 +623,7 @@ test "aligned malloc returns aligned memory and frees it" {
 // -----------------------------------------------------------------------------
 // File access
 
-/// Ports `ggml_fopen` (ggml.c:614 @b1b770d90), both arms.
+/// Ports `ggml_fopen` (ggml.c:616 @171527522), both arms.
 ///
 /// A plain `fopen`, except on Windows, where both arguments are converted from
 /// UTF-8 to wide characters and the file is opened with `_wfopen`, so a path
@@ -642,7 +642,7 @@ pub fn ggml_fopen(fname: [*:0]const u8, mode: [*:0]const u8) callconv(.c) ?*std.
     return file;
 }
 
-/// Ports `ggml_mbstowcs` (ggml.c:595 @b1b770d90): UTF-8 to a `malloc`ed,
+/// Ports `ggml_mbstowcs` (ggml.c:597 @171527522): UTF-8 to a `malloc`ed,
 /// NUL-terminated wide string, or null with `errno` set to `EINVAL`.
 fn mbstowcs(mbs: [*:0]const u8) ?[*:0]u16 {
     var wlen = mod.win32.MultiByteToWideChar(mod.win32.CP_UTF8, 0, mbs, -1, null, 0);

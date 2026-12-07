@@ -26,7 +26,12 @@
  *   2 bytes declared align(4)   zeros
  *
  * One-directional: Zig as the *caller* passes these correctly; only Zig
- * as the *callee* is affected.
+ * as the *callee* is affected. Returns are unaffected: a 9-byte struct of
+ * bools (`mtmd_helper_cap`) comes back intact, measured with Zig 0.17.
+ *
+ * Built with -DABI_MTMD (testing/scripts/abi-check does when it can build
+ * libmtmd's port), it also calls the by-value entry points of
+ * `mtmd-helper.h`.
  */
 #include "ggml.h"
 #include "gguf.h"
@@ -34,6 +39,31 @@
 
 #include <stdio.h>
 #include <string.h>
+
+#ifdef ABI_MTMD
+#include "mtmd.h"
+#include "mtmd-helper.h"
+
+/* A video decoder that records the call: proof that the
+ * mtmd_helper_init_opt / mtmd_helper_video_init_params passed by value
+ * arrived with its last field (the decoder pointer, at offset 32) intact. */
+static int   dec_open_calls = 0;
+static void *dec_open_user  = NULL;
+static int   dec_marker     = 0;
+
+static void *abi_dec_open(void *user_data, const char *path, const unsigned char *buf, size_t len,
+                          struct mtmd_helper_video_stream_info *info) {
+    (void) path; (void) buf; (void) len; (void) info;
+    dec_open_calls++;
+    dec_open_user = user_data;
+    return NULL; /* fail: nothing past the open is under test */
+}
+static bool abi_dec_read(void *state, unsigned char *rgb, uint32_t w, uint32_t h) {
+    (void) state; (void) rgb; (void) w; (void) h;
+    return false;
+}
+static void abi_dec_close(void *state) { (void) state; }
+#endif
 
 static int fails = 0;
 static int checks = 0;
@@ -205,6 +235,46 @@ int main(void) {
         struct llama_perf_context_data pc = llama_perf_context(NULL);
         check("perf_context(NULL).n_eval", pc.n_eval, 0);
     }
+
+#ifdef ABI_MTMD
+    /* libmtmd's helpers. mtmd_helper_cap is nine bools, returned by value;
+     * with no context chat and text_gen are true and the rest false, so
+     * a callee whose result read zeros fails the first two. */
+    {
+        struct mtmd_helper_cap cap = mtmd_helper_get_capabilities(NULL, NULL);
+        check("helper_get_capabilities(NULL).chat", cap.chat, 1);
+        check("helper_get_capabilities(NULL).text_gen", cap.text_gen, 1);
+        check("helper_get_capabilities(NULL).vision", cap.vision, 0);
+        check("helper_get_capabilities(NULL).audio_duplex", cap.audio_duplex, 0);
+        check("helper_get_capabilities(NULL).spk_ref", cap.audio_gen_spk_ref, 0);
+
+        /* 40-byte structs: returned, then passed back by value */
+        struct mtmd_helper_init_opt opt = mtmd_helper_init_opt_default();
+        check("helper_init_opt_default().fps_target", opt.video_params.fps_target, 4.0);
+        check("helper_init_opt_default().timestamp_ms", (double) opt.video_params.timestamp_interval_ms, 5000);
+        check("helper_init_opt_default().decoder", opt.video_params.decoder == NULL, 1);
+
+        static const struct mtmd_helper_video_decoder dec = {
+            abi_dec_open, NULL, abi_dec_read, NULL, abi_dec_close, &dec_marker,
+        };
+        opt.video_params.decoder = &dec;
+        /* a webp header: not audio, not stb_image's, so the helper hands it to the decoder */
+        static const unsigned char webp[16] = { 'R', 'I', 'F', 'F', 8, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ' };
+
+        struct mtmd_helper_bitmap_wrapper w = mtmd_helper_bitmap_init_from_buf(NULL, webp, sizeof webp, true, opt);
+        check("helper_bitmap_init_from_buf(webp).bitmap", w.bitmap == NULL, 1);
+        check("  ... reached the decoder in opt", dec_open_calls, 1);
+        check("  ... with its user_data", dec_open_user == &dec_marker, 1);
+
+        struct mtmd_helper_media_meta meta;
+        check("helper_get_media_meta(webp)", mtmd_helper_get_media_meta(webp, sizeof webp, opt, &meta), 1);
+        check("  ... reached the decoder in opt", dec_open_calls, 2);
+
+        mtmd_helper_video * v = mtmd_helper_video_init(NULL, "/nonexistent/abi-check.webm", opt.video_params);
+        check("helper_video_init(params by value)", v == NULL, 1);
+        check("  ... reached the decoder in params", dec_open_calls, 3);
+    }
+#endif
 
     printf("\n");
     if (fails == 0) {

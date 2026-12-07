@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports, from `llama.cpp/vendor/miniaudio/miniaudio.h` (miniaudio v0.11.26)
-//! at v1.0.0 (`b1b770d90`), the decoder path `mtmd-helper.cpp` compiles
+//! at v1.1.0 (`171527522`), the decoder path `mtmd-helper.cpp` compiles
 //! with `MA_NO_ENCODING`, `MA_NO_DEVICE_IO`, `MA_NO_RESOURCE_MANAGER`,
 //! `MA_NO_NODE_GRAPH`, `MA_NO_ENGINE` and `MA_NO_GENERATION`: backend
 //! selection, the data-source read loop, the data converter (mono mix-down
@@ -48,7 +48,7 @@ pub fn resetIndeterminate() void {
     dr_flac.read_indeterminate = false;
 }
 
-/// Ports `audio_helpers`' `is_audio_file` (mtmd-helper.cpp:303 @b1b770d90).
+/// Ports `audio_helpers`' `is_audio_file` (mtmd-helper.cpp:294 @171527522).
 ///
 /// Parameters:
 /// - `buf`: the file's bytes.
@@ -62,7 +62,7 @@ pub fn isAudioFile(buf: []const u8) bool {
     return is_wav or is_mp3 or is_flac;
 }
 
-/// Ports `audio_helpers`' `decode_audio_from_buf` (mtmd-helper.cpp:322 @b1b770d90).
+/// Ports `audio_helpers`' `decode_audio_from_buf` (mtmd-helper.cpp:313 @171527522).
 ///
 /// Parameters:
 /// - `gpa`: allocates the decoder's state and `out`'s storage.
@@ -87,13 +87,13 @@ pub fn decodeAudioFromBuf(gpa: std.mem.Allocator, buf: []const u8, target_sample
     return read.ok;
 }
 
-/// `MA_MAX_CHANNELS` (miniaudio.h:4280 @b1b770d90).
+/// `MA_MAX_CHANNELS` (miniaudio.h:4280 @171527522).
 const max_channels = 254;
-/// `MA_DATA_CONVERTER_STACK_BUFFER_SIZE` (miniaudio.h:17565 @b1b770d90).
+/// `MA_DATA_CONVERTER_STACK_BUFFER_SIZE` (miniaudio.h:17565 @171527522).
 const stack_buffer_size = 4096;
-/// `MA_DEFAULT_RESAMPLER_LPF_ORDER` (miniaudio.h:12261 @b1b770d90).
+/// `MA_DEFAULT_RESAMPLER_LPF_ORDER` (miniaudio.h:12261 @171527522).
 const lpf_order = 4;
-/// `MA_PI_D` (miniaudio.h:12218 @b1b770d90).
+/// `MA_PI_D` (miniaudio.h:12218 @171527522).
 const pi_d: f64 = 3.14159265358979323846264;
 
 /// The decoding backend `ma_decoder` settled on.
@@ -120,7 +120,7 @@ pub const Backend = union(enum) {
 
     /// Ports `ma_wav_get_length_in_pcm_frames`,
     /// `ma_flac_get_length_in_pcm_frames` and
-    /// `ma_mp3_get_length_in_pcm_frames` (miniaudio.h:64038, 64684, 65381 @b1b770d90).
+    /// `ma_mp3_get_length_in_pcm_frames` (miniaudio.h:64038, 64684, 65381 @171527522).
     fn length(b: *Backend) u64 {
         return switch (b.*) {
             .wav => |*w| w.total_pcm_frame_count,
@@ -130,7 +130,7 @@ pub const Backend = union(enum) {
     }
 
     /// Ports `ma_wav_read_pcm_frames`, `ma_flac_read_pcm_frames` and
-    /// `ma_mp3_read_pcm_frames` (miniaudio.h:63853, 64501, 65206 @b1b770d90)
+    /// `ma_mp3_read_pcm_frames` (miniaudio.h:63853, 64501, 65206 @171527522)
     /// at `f32`: the frames read, `MA_AT_END` when there are none.
     fn read(b: *Backend, out: []f32, frames: u64) u64 {
         return switch (b.*) {
@@ -159,7 +159,7 @@ pub const Decoder = struct {
     output_sample_rate: u32,
     converter: Converter,
 
-    /// Ports `ma_decoder_init_memory` (miniaudio.h:66700 @b1b770d90) with
+    /// Ports `ma_decoder_init_memory` (miniaudio.h:66700 @171527522) with
     /// `ma_decoder_config_init(ma_format_f32, 1, sample_rate)`.
     ///
     /// Parameters:
@@ -189,7 +189,7 @@ pub const Decoder = struct {
     }
 
     /// Ports `ma_decoder__postinit` and `ma_decoder__init_data_converter`
-    /// (miniaudio.h:66462, 63131 @b1b770d90).
+    /// (miniaudio.h:66462, 63131 @171527522).
     fn postinit(backend_in: Backend, sample_rate: u32) ?Decoder {
         var backend = backend_in;
         const channels_in = backend.channels();
@@ -211,7 +211,7 @@ pub const Decoder = struct {
         d.backend.deinit();
     }
 
-    /// Ports `ma_decoder_get_length_in_pcm_frames` (miniaudio.h:67842 @b1b770d90).
+    /// Ports `ma_decoder_get_length_in_pcm_frames` (miniaudio.h:67842 @171527522).
     ///
     /// Return: the length in output frames.
     pub fn lengthInPcmFrames(d: *Decoder) u64 {
@@ -221,7 +221,7 @@ pub const Decoder = struct {
         return frameCountAfterResampling(d.output_sample_rate, rate_in, internal);
     }
 
-    /// Ports `ma_decoder_read_pcm_frames` (miniaudio.h:67590 @b1b770d90).
+    /// Ports `ma_decoder_read_pcm_frames` (miniaudio.h:67590 @171527522).
     ///
     /// Parameters:
     /// - `out`: receives up to `out.len` mono frames.
@@ -271,7 +271,7 @@ pub const Decoder = struct {
 
 const DsRead = struct { frames: u64, ok: bool, at_end: bool };
 
-/// Ports `ma_data_source_read_pcm_frames` (miniaudio.h:59536 @b1b770d90)
+/// Ports `ma_data_source_read_pcm_frames` (miniaudio.h:59536 @171527522)
 /// for an unchained, unlooped source with no range: the backend is called
 /// until it has delivered `frame_count` frames or delivers none.
 fn dataSourceRead(backend: *Backend, out: []f32, frame_count: u64) DsRead {
@@ -287,7 +287,7 @@ fn dataSourceRead(backend: *Backend, out: []f32, frame_count: u64) DsRead {
     return .{ .frames = total, .ok = true, .at_end = false };
 }
 
-/// Ports `ma_calculate_frame_count_after_resampling` (miniaudio.h:17537 @b1b770d90),
+/// Ports `ma_calculate_frame_count_after_resampling` (miniaudio.h:17537 @171527522),
 /// including its use of `sampleRateIn / sampleRateOut` where the
 /// resampler's own estimate divides the other way.
 pub fn frameCountAfterResampling(rate_out: u32, rate_in: u32, frames_in: u64) u64 {
@@ -309,7 +309,7 @@ const Converter = struct {
     channels_in: u32,
     resampler: LinearResampler,
 
-    /// Ports `ma_data_converter_init_preallocated` (miniaudio.h:56281 @b1b770d90).
+    /// Ports `ma_data_converter_init_preallocated` (miniaudio.h:56281 @171527522).
     fn init(channels_in: u32, rate_in: u32, rate_out: u32) ?Converter {
         // one channel to one is a passthrough; more go through `mono_out`
         const has_channel_converter = channels_in != 1;
@@ -322,18 +322,18 @@ const Converter = struct {
         return c;
     }
 
-    /// Ports `ma_data_converter_get_required_input_frame_count` (miniaudio.h:57186 @b1b770d90).
+    /// Ports `ma_data_converter_get_required_input_frame_count` (miniaudio.h:57186 @171527522).
     fn requiredInputFrameCount(c: *const Converter, out_frames: u64) u64 {
         if (c.path == .resample_only or c.path == .channels_first) return c.resampler.requiredInputFrameCount(out_frames);
         return out_frames;
     }
 
-    /// Ports `ma_data_converter_process_pcm_frames` (miniaudio.h:57116 @b1b770d90).
+    /// Ports `ma_data_converter_process_pcm_frames` (miniaudio.h:57116 @171527522).
     fn process(c: *Converter, in: []const f32, count_in: *u64, out: []f32, count_out: *u64) void {
         switch (c.path) {
             .passthrough => unreachable, // the decoder reads straight through
             .channels_only => {
-                // `ma_data_converter_process_pcm_frames__channels_only` (miniaudio.h:56677 @b1b770d90)
+                // `ma_data_converter_process_pcm_frames__channels_only` (miniaudio.h:56677 @171527522)
                 const n = @min(count_in.*, count_out.*);
                 monoOut(out, in, n, c.channels_in);
                 count_in.* = n;
@@ -344,7 +344,7 @@ const Converter = struct {
         }
     }
 
-    /// Ports `ma_data_converter_process_pcm_frames__channels_first` (miniaudio.h:56952 @b1b770d90).
+    /// Ports `ma_data_converter_process_pcm_frames__channels_first` (miniaudio.h:56952 @171527522).
     fn processChannelsFirst(c: *Converter, in: []const f32, count_in: *u64, out: []f32, count_out: *u64) void {
         const frame_count_in = count_in.*;
         const frame_count_out = count_out.*;
@@ -370,7 +370,7 @@ const Converter = struct {
     }
 };
 
-/// Ports `ma_channel_converter_process_pcm_frames__mono_out` (miniaudio.h:55848 @b1b770d90)
+/// Ports `ma_channel_converter_process_pcm_frames__mono_out` (miniaudio.h:55848 @171527522)
 /// at `f32`: a sum in channel order, then one division.
 fn monoOut(out: []f32, in: []const f32, frames: u64, channels_in: u32) void {
     const n: usize = @intCast(frames);
@@ -382,7 +382,7 @@ fn monoOut(out: []f32, in: []const f32, frames: u64, channels_in: u32) void {
     }
 }
 
-/// `ma_biquad` (miniaudio.h:4631 @b1b770d90), at f32 with one channel.
+/// `ma_biquad` (miniaudio.h:4631 @171527522), at f32 with one channel.
 const Biquad = struct {
     b0: f32,
     b1: f32,
@@ -393,7 +393,7 @@ const Biquad = struct {
     r2: f32 = 0,
 
     /// Ports `ma_lpf2__get_biquad_config` and `ma_biquad_reinit`
-    /// (miniaudio.h:47959, 47494 @b1b770d90).
+    /// (miniaudio.h:47959, 47494 @171527522).
     fn lpf2(sample_rate: u32, cutoff: f64, q: f64) Biquad {
         const w = 2 * pi_d * cutoff / @as(f64, @floatFromInt(sample_rate));
         const s = stdlib.libm.sin(w);
@@ -415,7 +415,7 @@ const Biquad = struct {
     }
 
     /// Ports `ma_biquad_process_pcm_frame_f32__direct_form_2_transposed`
-    /// (miniaudio.h:47558 @b1b770d90). Clang contracts each statement: the
+    /// (miniaudio.h:47558 @171527522). Clang contracts each statement: the
     /// first product fuses with the add, and of `b1*x - a1*y + r2` the left
     /// product fuses with the subtraction before `r2` is added.
     fn process(bq: *Biquad, x: f32) f32 {
@@ -428,7 +428,7 @@ const Biquad = struct {
     }
 };
 
-/// Ports `ma_cosd` (miniaudio.h:12472 @b1b770d90): `libm.sin(pi/2 - x)`.
+/// Ports `ma_cosd` (miniaudio.h:12472 @171527522): `libm.sin(pi/2 - x)`.
 fn cosd(x: f64) f64 {
     return stdlib.libm.sin((pi_d * 0.5) - x);
 }
@@ -436,7 +436,7 @@ fn cosd(x: f64) f64 {
 /// The decoder's resampler: `MA_DEFAULT_RESAMPLER_LPF_ORDER`.
 const LinearResampler = LinearResamplerOf(lpf_order);
 
-/// `MA_MAX_FILTER_ORDER` (miniaudio.h:4284 @b1b770d90), the low-pass order
+/// `MA_MAX_FILTER_ORDER` (miniaudio.h:4284 @171527522), the low-pass order
 /// `mtmd_helper_resampler_init` asks for.
 pub const max_filter_order = 8;
 
@@ -458,7 +458,7 @@ pub fn LinearResamplerOf(comptime order: u32) type {
         lpf: [order / 2]Biquad,
 
         /// Ports `ma_linear_resampler_init_preallocated` and
-        /// `ma_linear_resampler_set_rate_internal` (miniaudio.h:53412, 53273 @b1b770d90).
+        /// `ma_linear_resampler_set_rate_internal` (miniaudio.h:53412, 53273 @171527522).
         pub fn init(rate_in_full: u32, rate_out_full: u32) ?LinearResamplerT {
             if (rate_in_full == 0 or rate_out_full == 0) return null;
             const g = gcf(rate_in_full, rate_out_full);
@@ -467,7 +467,7 @@ pub fn LinearResamplerOf(comptime order: u32) type {
             const lpf_rate = @max(rate_in, rate_out);
             const cutoff: f64 = @as(f64, @floatFromInt(@min(rate_in, rate_out))) * 0.5 * 1.0;
             var lpf: [order / 2]Biquad = undefined;
-            // `ma_lpf_reinit__internal` (miniaudio.h:48211 @b1b770d90): an even
+            // `ma_lpf_reinit__internal` (miniaudio.h:48211 @171527522): an even
             // order is all second-order sections
             for (&lpf, 0..) |*bq, i| {
                 const a = @as(f64, @floatFromInt(1 + i * 2)) * (pi_d / @as(f64, @floatFromInt(order * 2)));
@@ -495,7 +495,7 @@ pub fn LinearResamplerOf(comptime order: u32) type {
             return a;
         }
 
-        /// Ports `ma_lpf_process_pcm_frame_f32` (miniaudio.h:48452 @b1b770d90).
+        /// Ports `ma_lpf_process_pcm_frame_f32` (miniaudio.h:48452 @171527522).
         fn filter(r: *LinearResamplerT, x: f32) f32 {
             var y = x;
             for (&r.lpf) |*bq| y = bq.process(y);
@@ -503,7 +503,7 @@ pub fn LinearResamplerOf(comptime order: u32) type {
         }
 
         /// Ports `ma_linear_resampler_interpolate_frame_f32` and
-        /// `ma_mix_f32_fast` (miniaudio.h:53531, 14006 @b1b770d90): three
+        /// `ma_mix_f32_fast` (miniaudio.h:53531, 14006 @171527522): three
         /// statements, so three roundings.
         fn interpolate(r: *const LinearResamplerT) f32 {
             const a = @as(f32, @floatFromInt(r.in_time_frac)) / @as(f32, @floatFromInt(r.rate_out));
@@ -522,7 +522,7 @@ pub fn LinearResamplerOf(comptime order: u32) type {
         }
 
         /// Ports `ma_linear_resampler_process_pcm_frames_f32_downsample` and
-        /// `ma_linear_resampler_process_pcm_frames_f32_upsample` (miniaudio.h:53713, 53789 @b1b770d90).
+        /// `ma_linear_resampler_process_pcm_frames_f32_upsample` (miniaudio.h:53713, 53789 @171527522).
         pub fn process(r: *LinearResamplerT, in: []const f32, count_in: *u64, out: []f32, count_out: *u64) void {
             const downsample = r.rate_in > r.rate_out;
             const frame_count_in = count_in.*;
@@ -550,7 +550,7 @@ pub fn LinearResamplerOf(comptime order: u32) type {
             count_out.* = processed_out;
         }
 
-        /// Ports `ma_linear_resampler_get_required_input_frame_count` (miniaudio.h:53943 @b1b770d90).
+        /// Ports `ma_linear_resampler_get_required_input_frame_count` (miniaudio.h:53943 @171527522).
         fn requiredInputFrameCount(r: *const LinearResamplerT, out_frames_in: u64) u64 {
             if (out_frames_in == 0) return 0;
             var input: u64 = r.in_time_int;
@@ -561,7 +561,7 @@ pub fn LinearResamplerOf(comptime order: u32) type {
         }
 
         /// Ports `ma_linear_resampler_get_expected_output_frame_count`
-        /// (miniaudio.h:53974 @b1b770d90), which `ma_resampler`'s linear
+        /// (miniaudio.h:53974 @171527522), which `ma_resampler`'s linear
         /// backend forwards to: the preliminary count, plus one when the
         /// input reaches the frame after it.
         pub fn expectedOutputFrameCount(r: *const LinearResamplerT, input_frames: u64) u64 {
@@ -574,8 +574,8 @@ pub fn LinearResamplerOf(comptime order: u32) type {
     };
 }
 
-/// The state and loop of `mtmd_helper_resampler` (mtmd-helper.cpp:363
-/// @b1b770d90), a member of `audio_helpers`' neighbourhood: miniaudio's
+/// The state and loop of `mtmd_helper_resampler` (mtmd-helper.cpp:354
+/// @171527522), a member of `audio_helpers`' neighbourhood: miniaudio's
 /// `ma_resampler` over `ma_resample_algorithm_linear` at `f32`, one channel,
 /// `lpfOrder = MA_MAX_FILTER_ORDER`. `helper.zig` exports the C entry points
 /// over it.
@@ -587,7 +587,7 @@ pub const HelperResampler = struct {
     out: std.ArrayList(f32) = .empty,
 
     /// The allocation half of `mtmd_helper_resampler_init`
-    /// (mtmd-helper.cpp:369 @b1b770d90); both rates are positive.
+    /// (mtmd-helper.cpp:360 @171527522); both rates are positive.
     /// Return: null where `ma_resampler_init` fails; `error.OutOfMemory`
     /// where the C++'s `new` throws.
     pub fn create(gpa: std.mem.Allocator, rate_in: u32, rate_out: u32) error{OutOfMemory}!?*HelperResampler {
@@ -604,7 +604,7 @@ pub const HelperResampler = struct {
         return ctx;
     }
 
-    /// `mtmd_helper_resampler_free` (mtmd-helper.cpp:390 @b1b770d90).
+    /// `mtmd_helper_resampler_free` (mtmd-helper.cpp:381 @171527522).
     pub fn destroy(ctx: *HelperResampler, gpa: std.mem.Allocator) void {
         ctx.out.deinit(gpa);
         gpa.destroy(ctx);
@@ -616,8 +616,8 @@ pub const HelperResampler = struct {
         if (n > old) @memset(ctx.out.items[old..], 0);
     }
 
-    /// Ports the body of `mtmd_helper_resampler_process` (mtmd-helper.cpp:400
-    /// @b1b770d90): `*out` stays valid until the next call; `error.OutOfMemory`
+    /// Ports the body of `mtmd_helper_resampler_process` (mtmd-helper.cpp:391
+    /// @171527522): `*out` stays valid until the next call; `error.OutOfMemory`
     /// where the C++'s `resize` throws.
     pub fn process(ctx: *HelperResampler, gpa: std.mem.Allocator, in: ?[*]const f32, n_in: usize, out: *?[*]const f32) error{OutOfMemory}!i64 {
         if (ctx.passthrough) {

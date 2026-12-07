@@ -4,14 +4,14 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/mamba2.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/mamba2.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_mamba2`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`. Its graph is `llama_model_mamba`'s, in `mamba.zig`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_mamba2`'s `load_arch_hparams` (models/mamba2.cpp:3 @b1b770d90).
+/// Ports `llama_model_mamba2`'s `load_arch_hparams` (models/mamba2.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -43,7 +43,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_mamba2`'s `load_arch_tensors` (models/mamba2.cpp:35 @b1b770d90).
+/// Ports `llama_model_mamba2`'s `load_arch_tensors` (models/mamba2.cpp:35 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -97,7 +97,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_mamba2`'s `build_arch_graph` (models/mamba2.cpp:85
-/// @b1b770d90): `llama_model_mamba`'s graph, which picks the Mamba-2 block
+/// @171527522): `llama_model_mamba`'s graph, which picks the Mamba-2 block
 /// by the architecture.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     llama.models.mamba.buildGraph(model, b);

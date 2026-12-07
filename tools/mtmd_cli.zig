@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/mtmd/mtmd-cli.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/tools/mtmd/mtmd-cli.cpp` at v1.1.0 (`171527522`).
 //! Each declaration names the C++ it replaces and the line it began at.
 //!
 //! # What differs
@@ -30,7 +30,7 @@ const common_chat = @import("common_chat");
 /// upstream and so no C symbol to call.
 
 // Ports `g_is_generating`, `g_is_interrupted` (mtmd-cli.cpp:31, 32
-// @b1b770d90): volatile, because of signal being an interrupt
+// @171527522): volatile, because of signal being an interrupt
 var g_is_generating_: bool = false;
 var g_is_interrupted_: bool = false;
 
@@ -44,7 +44,7 @@ fn isInterrupted() bool {
     return @as(*volatile bool, &g_is_interrupted_).*;
 }
 
-/// Ports `show_additional_info` (mtmd-cli.cpp:40 @b1b770d90).
+/// Ports `show_additional_info` (mtmd-cli.cpp:40 @171527522).
 fn showAdditionalInfo(argv: []const [:0]const u8) void {
     tools_common.log.out("Experimental CLI for multimodal\n\n" ++
         "Usage: %s [options] -m <model> --mmproj <mmproj> --image <image> --audio <audio> -p <prompt>\n\n" ++
@@ -54,7 +54,7 @@ fn showAdditionalInfo(argv: []const [:0]const u8) void {
         "  to disable using GPU for mmproj model, add --no-mmproj-offload\n", .{argv[0].ptr});
 }
 
-/// Ports `sigint_handler` (mtmd-cli.cpp:53 @b1b770d90).
+/// Ports `sigint_handler` (mtmd-cli.cpp:53 @171527522).
 fn sigintHandler(signo: std.posix.SIG) callconv(.c) void {
     if (signo == std.posix.SIG.INT) {
         if (isGenerating()) {
@@ -67,13 +67,13 @@ fn sigintHandler(signo: std.posix.SIG) callconv(.c) void {
     }
 }
 
-/// Ports `inject_test_response_marker` (mtmd-cli.cpp:69 @b1b770d90): only
+/// Ports `inject_test_response_marker` (mtmd-cli.cpp:69 @171527522): only
 /// used by upstream's tests.sh to capture the response.
 fn injectTestResponseMarker() void {
     if (stdlib.env.get("MTMD_TEST_RESPONSE_MARKER")) |env| tools_common.log.out("%s\n", .{env.ptr});
 }
 
-/// Ports `mtmd_cli_context` (mtmd-cli.cpp:76 @b1b770d90).
+/// Ports `mtmd_cli_context` (mtmd-cli.cpp:76 @171527522).
 const CliContext = struct {
     a: std.mem.Allocator,
     ctx_vision: ?*mtmd.mtmd.Context = null,
@@ -103,7 +103,7 @@ const CliContext = struct {
     n_threads: c_int = 1,
     n_past: llama.impl.llama_c.llama_pos = 0,
 
-    /// Ports the constructor `mtmd_cli_context` (mtmd-cli.cpp:108 @b1b770d90). Every failure is the
+    /// Ports the constructor `mtmd_cli_context` (mtmd-cli.cpp:108 @171527522). Every failure is the
     /// C++'s `exit(1)`, which runs no destructor.
     fn init(self: *CliContext, gpa: std.mem.Allocator, a: std.mem.Allocator, params: *tools_common.params.Params) !void {
         const llama_init = try tools_common.init.initFromParams(gpa, params, false);
@@ -126,6 +126,10 @@ const CliContext = struct {
         self.initVisionContext(params);
 
         self.mtmd_cap = mtmd.helper.mtmd_helper_get_capabilities(self.model, self.ctx_vision);
+        if (self.mtmd_cap.audio_duplex) {
+            tools_common.log.err("Full duplex models only run in llama-server, see the /v1/realtime endpoint\n", .{});
+            stdlib.stdio.exit(1);
+        }
         // a realtime transcription model has no chat, it streams the audio below
         if (!self.mtmd_cap.chat and !self.mtmd_cap.audio_stream) {
             tools_common.log.err("Model does not support chat mode\n", .{});
@@ -167,7 +171,7 @@ const CliContext = struct {
         };
     }
 
-    /// Ports the destructor of `mtmd_cli_context` (mtmd-cli.cpp:151 @b1b770d90), then the members in
+    /// Ports the destructor of `mtmd_cli_context` (mtmd-cli.cpp:155 @171527522), then the members in
     /// reverse order of declaration.
     fn deinit(self: *CliContext) void {
         self.smpl.destroy();
@@ -177,7 +181,7 @@ const CliContext = struct {
         if (self.ctx_vision) |v| mtmd.mtmd.mtmd_free(v);
     }
 
-    /// Ports `init_vision_context` (mtmd-cli.cpp:155 @b1b770d90).
+    /// Ports `init_vision_context` (mtmd-cli.cpp:159 @171527522).
     fn initVisionContext(self: *CliContext, params: *tools_common.params.Params) void {
         const mmproj_path = self.a.dupeSentinel(u8, params.mmproj.path, 0) catch stdlib.stdio.exit(1);
         var mparams = mtmd.mtmd.mtmd_context_params_default();
@@ -218,13 +222,13 @@ const CliContext = struct {
         self.init_opt.video_params.ffmpeg_bin_dir = if (self.video_ffmpeg_bin_dir.len == 0) null else self.video_ffmpeg_bin_dir.ptr;
     }
 
-    /// Ports `check_antiprompt` (mtmd-cli.cpp:194 @b1b770d90).
+    /// Ports `check_antiprompt` (mtmd-cli.cpp:198 @171527522).
     fn checkAntiprompt(self: *const CliContext, generated_tokens: []const llama.impl.llama_c.llama_token) bool {
         if (self.antiprompt_tokens.len == 0 or generated_tokens.len < self.antiprompt_tokens.len) return false;
         return std.mem.eql(llama.impl.llama_c.llama_token, generated_tokens[generated_tokens.len - self.antiprompt_tokens.len ..], self.antiprompt_tokens);
     }
 
-    /// Ports `load_media` (mtmd-cli.cpp:205 @b1b770d90).
+    /// Ports `load_media` (mtmd-cli.cpp:209 @171527522).
     fn loadMedia(self: *CliContext, fname: []const u8) !bool {
         const f = try self.a.dupeSentinel(u8, fname, 0);
         const res = mtmd.helper.mtmd_helper_bitmap_init_from_file(self.ctx_vision.?, f.ptr, false, self.init_opt);
@@ -234,7 +238,7 @@ const CliContext = struct {
     }
 };
 
-/// Ports `generate_response` (mtmd-cli.cpp:218 @b1b770d90).
+/// Ports `generate_response` (mtmd-cli.cpp:222 @171527522).
 fn generateResponse(ctx: *CliContext, n_predict: c_int) !c_int {
     const a = ctx.a;
     var generated_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
@@ -278,7 +282,7 @@ fn generateResponse(ctx: *CliContext, n_predict: c_int) !c_int {
     return 0;
 }
 
-/// Ports `run_audio_stream` (mtmd-cli.cpp:262 @b1b770d90): feeds an audio file
+/// Ports `run_audio_stream` (mtmd-cli.cpp:266 @171527522): feeds an audio file
 /// to a realtime model chunk by chunk, printing the transcript as it is
 /// produced.
 fn runAudioStream(ctx: *CliContext, fname_in: []const u8, n_predict: c_int) !c_int {
@@ -369,7 +373,7 @@ fn runAudioStream(ctx: *CliContext, fname_in: []const u8, n_predict: c_int) !c_i
     return 0;
 }
 
-/// Ports `chat_add_and_format` (mtmd-cli.cpp:354 @b1b770d90).
+/// Ports `chat_add_and_format` (mtmd-cli.cpp:358 @171527522).
 fn chatAddAndFormat(ctx: *CliContext, new_msg: common_chat.Msg) ![]const u8 {
     const a = ctx.a;
     tools_common.log.dbg("chat_add_and_format: new_msg.role='%s', new_msg.content='%s'\n", .{ (try a.dupeSentinel(u8, new_msg.role, 0)).ptr, (try a.dupeSentinel(u8, new_msg.content, 0)).ptr });
@@ -378,7 +382,7 @@ fn chatAddAndFormat(ctx: *CliContext, new_msg: common_chat.Msg) ![]const u8 {
     return formatted;
 }
 
-/// Ports `eval_message` (mtmd-cli.cpp:364 @b1b770d90).
+/// Ports `eval_message` (mtmd-cli.cpp:368 @171527522).
 fn evalMessage(ctx: *CliContext, msg: common_chat.Msg) !c_int {
     const a = ctx.a;
     injectTestResponseMarker();
@@ -469,7 +473,7 @@ fn evalMessage(ctx: *CliContext, msg: common_chat.Msg) !c_int {
                 if (mbatch) |mb| mtmd.mtmd.mtmd_batch_free(mb);
                 mbatch = mtmd.mtmd.mtmd_batch_init(ctx.ctx_vision.?);
                 res = mtmd.mtmd.mtmd_batch_add_chunk(mbatch.?, chunk.?);
-                if (res != 0) _ = llama.impl.llama_c.ggml_abort("mtmd-cli.cpp", 464, "GGML_ASSERT(%s) failed", "res == 0"); // first chunk must always succeed
+                if (res != 0) _ = llama.impl.llama_c.ggml_abort("mtmd-cli.cpp", 468, "GGML_ASSERT(%s) failed", "res == 0"); // first chunk must always succeed
 
                 var n_added: c_int = 1;
                 // add as many subsequent media chunks as possible
@@ -495,7 +499,7 @@ fn evalMessage(ctx: *CliContext, msg: common_chat.Msg) !c_int {
                 embd = mtmd.mtmd.mtmd_batch_get_output_embd(mbatch.?, chunk);
             }
 
-            if (embd == null) _ = llama.impl.llama_c.ggml_abort("mtmd-cli.cpp", 493, "GGML_ASSERT(%s) failed", "embd != nullptr");
+            if (embd == null) _ = llama.impl.llama_c.ggml_abort("mtmd-cli.cpp", 497, "GGML_ASSERT(%s) failed", "embd != nullptr");
 
             var new_n_past = ctx.n_past;
             res = mtmd.helper.mtmd_helper_decode_image_chunk(ctx.ctx_vision.?, ctx.lctx, chunk.?, embd, ctx.n_past, 0, ctx.n_batch, &new_n_past, null, null);
@@ -620,8 +624,8 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     }
 
     const System = struct {
-        /// The `eval_system_prompt_if_present` lambda (mtmd-cli.cpp:582
-        /// @b1b770d90).
+        /// The `eval_system_prompt_if_present` lambda (mtmd-cli.cpp:586
+        /// @171527522).
         fn evalIfPresent(cx: *CliContext, p: *const tools_common.params.Params) !c_int {
             if (p.system_prompt.len == 0) return 0;
             return evalMessage(cx, .{ .role = "system", .content = p.system_prompt });
@@ -726,7 +730,7 @@ const win32 = struct {
 };
 
 /// The Windows arm of the Ctrl+C handling, `console_ctrl_handler`
-/// (mtmd-cli.cpp:562 @b1b770d90).
+/// (mtmd-cli.cpp:566 @171527522).
 fn consoleCtrlHandler(ctrl_type: u32) callconv(.winapi) c_int {
     const ctrl_c_event: u32 = 0;
     if (ctrl_type == ctrl_c_event) {
@@ -736,7 +740,7 @@ fn consoleCtrlHandler(ctrl_type: u32) callconv(.winapi) c_int {
     return 0;
 }
 
-/// Ports `main` (mtmd-cli.cpp:520 @b1b770d90).
+/// Ports `main` (mtmd-cli.cpp:524 @171527522).
 pub fn main(init: std.process.Init) !u8 {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

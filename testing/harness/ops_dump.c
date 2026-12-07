@@ -1404,9 +1404,14 @@ int main(int argc, char ** argv) {
      * out_prod take the dequantize-quantize path with its work buffer. */
     puts("=== f8_e4m3 ===");
     {
-        static const int lens[] = { 16, 37, 515 };
+        /* Tails of 2, 6 and 7 (18, 22, 39) split differently into rounded
+         * groups and a fused remainder under an interleave of 2 and of 4
+         * (legacy.zig's f8_tail_group); tails of 0, 5 and 3 alone could not
+         * tell 4 from 2. */
+        static const int lens[] = { 16, 37, 515, 18, 22, 39 };
+        enum { n_lens = sizeof lens / sizeof lens[0] };
         static const int ncols[] = { 1, 2, 7 };
-        for (int li = 0; li < 3; li++) {
+        for (int li = 0; li < n_lens; li++) {
             for (int ci = 0; ci < 3; ci++) {
                 char label[96];
                 snprintf(label, sizeof label, "mul_mat f8_e4m3 x f32 [%d x 9] x %d", lens[li], ncols[ci]);
@@ -1423,7 +1428,7 @@ int main(int argc, char ** argv) {
          * unfused multiply-add agree -- measured: an unfused tail passed.
          * Scaling src1 by 1/3 first gives it a full 24-bit significand, so
          * the products round and where the fusion sits shows. */
-        for (int li = 1; li < 3; li++) {
+        for (int li = 1; li < n_lens; li++) {
             for (int nc = 1; nc <= 2; nc++) {
                 char label[96];
                 snprintf(label, sizeof label, "mul_mat f8_e4m3 x f32/3 [%d x 9] x %d", lens[li], nc);
@@ -1586,6 +1591,112 @@ int main(int argc, char ** argv) {
         struct ggml_tensor * lt = ggml_tri(ctx, ggml_scale_bias(ctx, ggml_abs(ctx, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 11, 11, 2)), 0.9f, 0.1f),
                                            GGML_TRI_TYPE_LOWER_DIAG);
         R(ggml_solve_tri(ctx, lt, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 11, 2), true, true, false));
+    }
+
+    puts("=== v1.1.0 ops ===");
+    {
+        #define F16_2D(a, b)  ggml_new_tensor_2d(ctx, GGML_TYPE_F16, a, b)
+        #define BF16_2D(a, b) ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, a, b)
+        R(ggml_sigmoid_back(ctx, a2, b2));
+        RW(ggml_sigmoid_back(ctx, a2, b2));
+        R(ggml_sigmoid_back(ctx, F16_2D(8, 4), F16_2D(8, 4)));
+        R(ggml_sleep(ctx, a2, 10));
+
+        /* The half-precision arms the ops gained: bits copied (tri, diag) or
+         * converted through type_conversion_table. */
+        R(ggml_tri(ctx, F16_2D(8, 8), GGML_TRI_TYPE_LOWER));
+        R(ggml_tri(ctx, ggml_new_tensor_3d(ctx, GGML_TYPE_BF16, 8, 8, 2), GGML_TRI_TYPE_UPPER_DIAG));
+        R(ggml_diag(ctx, ggml_new_tensor_1d(ctx, GGML_TYPE_F16, 8)));
+        R(ggml_diag(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, 8, 1)));
+        R(ggml_leaky_relu(ctx, BF16_2D(8, 4), 0.01f, false));
+        RW(ggml_leaky_relu(ctx, BF16_2D(8, 4), 0.01f, false));
+        R(ggml_clamp(ctx, BF16_2D(8, 4), -0.5f, 0.5f));
+        RW(ggml_clamp(ctx, BF16_2D(8, 4), -0.5f, 0.5f));
+        R(ggml_scale(ctx, F16_2D(8, 4), 2.5f));
+        R(ggml_scale_bias(ctx, F16_2D(8, 4), 2.5f, -1.25f));
+        RW(ggml_swiglu_oai(ctx, BF16_2D(8, 4), BF16_2D(8, 4), 1.702f, 7.0f));
+        RW(ggml_swiglu_clamp(ctx, BF16_2D(8, 4), BF16_2D(8, 4), 7.0f));
+        RW(ggml_swiglu_clamp(ctx, F16_2D(8, 4), F16_2D(8, 4), 7.0f));
+        R(ggml_rms_norm(ctx, BF16_2D(64, 5), 1e-5f));
+        RW(ggml_rms_norm(ctx, ggml_new_tensor_3d(ctx, GGML_TYPE_BF16, 37, 3, 2), 1e-6f));
+        {
+            struct ggml_tensor * qb  = ggml_new_tensor_3d(ctx, GGML_TYPE_BF16, 64, 4, 6);
+            struct ggml_tensor * pos = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 6);
+            R(ggml_rope_ext(ctx, qb, pos, NULL, 64, GGML_ROPE_TYPE_NEOX, 4096, 10000.0f, 1.0f, 0.0f, 1.0f, 32.0f, 1.0f));
+            R(ggml_rope_ext(ctx, qb, pos, NULL, 48, GGML_ROPE_TYPE_NORMAL, 2048, 10000.0f, 0.25f, 1.0f, 1.0f, 32.0f, 1.0f));
+            R(ggml_rope_ext_back(ctx, qb, pos, NULL, 64, GGML_ROPE_TYPE_NEOX, 4096, 10000.0f, 1.0f, 0.0f, 1.0f, 32.0f, 1.0f));
+        }
+        /* set_rows from BF16 rows: copied into BF16, widened through the
+         * per-thread scratch into anything else. */
+        RB(ggml_set_rows(ctx, BF16_2D(32, 16), BF16_2D(32, 4), ggml_new_tensor_1d(ctx, GGML_TYPE_I64, 4)), 16);
+        RB(ggml_set_rows(ctx, F16_2D(32, 16), BF16_2D(32, 4), ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 4)), 16);
+        RB(ggml_set_rows(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 32, 16), BF16_2D(32, 4), ggml_new_tensor_1d(ctx, GGML_TYPE_I64, 4)), 16);
+        RB(ggml_set_rows(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_Q8_0, 64, 16), BF16_2D(64, 6), ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 6)), 16);
+        /* get_rows runs on every thread from 262144 elements. */
+        RB(ggml_get_rows(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 1024, 300), ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 300)), 300);
+        RB(ggml_get_rows(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_Q4_0, 1024, 300), ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 260)), 300);
+        /* mul_mat's two-row kernels read their rows half the chunk apart. */
+        R(ggml_mul_mat(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_Q8_0, 64, 48), ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 64, 6)));
+        R(ggml_mul_mat(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_Q4_0, 128, 100), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 128, 4, 2)));
+        #undef F16_2D
+        #undef BF16_2D
+    }
+    {
+        /* The indexed bias on flash attention: table[bins[key, query], head,
+         * query] added to the mask before the ALiBi slope scales it. The
+         * index fill is bounded by the table's bin count. One-chunk, split-KV
+         * and tiled paths, with ALiBi and softcap on the first. */
+        const int nb_ = 7;
+        struct ggml_tensor * q  = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 64, 5, 4, 1);
+        struct ggml_tensor * k  = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 32, 2, 1);
+        struct ggml_tensor * v  = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 32, 2, 1);
+        struct ggml_tensor * m  = ggml_cast(ctx, causal_mask(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 32, 5), 27), GGML_TYPE_F16);
+        for (int c = 0; c < 2; c++) {
+            struct ggml_tensor * o = ggml_flash_attn_ext(ctx, q, k, v, m, 0.125f, c ? 8.0f : 0.0f, c ? 30.0f : 0.0f);
+            ggml_flash_attn_ext_add_indexed_bias(o, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, nb_, 4, 5), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 5));
+            run_amp(c ? "flash_attn_ext bias alibi+softcap" : "flash_attn_ext bias", o, nb_, 1.0f);
+        }
+        {
+            struct ggml_tensor * qs = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 64, 1, 4, 1);
+            struct ggml_tensor * ks = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 600, 2, 1);
+            struct ggml_tensor * vs = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 600, 2, 1);
+            struct ggml_tensor * ms = ggml_cast(ctx, causal_mask(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 600, 1), 550), GGML_TYPE_F16);
+            struct ggml_tensor * o  = ggml_flash_attn_ext(ctx, qs, ks, vs, ms, 0.125f, 0.0f, 0.0f);
+            ggml_flash_attn_ext_add_indexed_bias(o, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, nb_, 4, 1), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 600, 1));
+            run_amp("flash_attn_ext split-kv bias", o, nb_, 1.0f);
+        }
+        for (int kt = 0; kt < 2; kt++) {
+            const enum ggml_type tkv = kt == 0 ? GGML_TYPE_F16 : GGML_TYPE_F32;
+            struct ggml_tensor * qt  = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 64, 70, 4, 1);
+            struct ggml_tensor * kt_ = ggml_new_tensor_4d(ctx, tkv, 64, 150, 2, 1);
+            struct ggml_tensor * vt  = ggml_new_tensor_4d(ctx, tkv, 64, 150, 2, 1);
+            struct ggml_tensor * mt  = ggml_cast(ctx, causal_mask(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 150, 70), 80), GGML_TYPE_F16);
+            struct ggml_tensor * o   = ggml_flash_attn_ext(ctx, qt, kt_, vt, mt, 0.125f, 8.0f, 0.0f);
+            ggml_flash_attn_ext_add_indexed_bias(o, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, nb_, 4, 70), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 150, 70));
+            run_amp(kt == 0 ? "flash_attn_ext tiled f16 bias alibi" : "flash_attn_ext tiled f32 bias alibi", o, nb_, 1.0f);
+        }
+    }
+    {
+        /* The gated delta net's replay of the previous ubatch's pending
+         * tokens, keeping the final state or the replayed one; n_rep is
+         * bounded by n_pend + 1, so the two sequences replay 0 and 4. */
+        const int hs = 16, hc = 2, nt = 3, ns = 2, np = 4;
+        for (int t = 0; t < 3; t++) {
+            const int kda  = t == 2;
+            const int keep = t != 0;
+            struct ggml_tensor * q = ggml_l2_norm(ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, hs, hc, nt, ns), 1e-6f);
+            struct ggml_tensor * k = ggml_l2_norm(ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, hs, hc, nt, ns), 1e-6f);
+            struct ggml_tensor * v = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, hs, hc, nt, ns);
+            struct ggml_tensor * g = ggml_scale_bias(ctx, ggml_abs(ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, kda ? hs : 1, hc, nt, ns)), -5.0f, -1e-4f);
+            struct ggml_tensor * beta  = ggml_sigmoid(ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1, hc, nt, ns));
+            struct ggml_tensor * state = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, hs, hs, hc, ns);
+            struct ggml_tensor * pk  = ggml_l2_norm(ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, hs, hc, np, ns), 1e-6f);
+            struct ggml_tensor * pv  = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, hs, hc, np, ns);
+            struct ggml_tensor * pgb = ggml_scale_bias(ctx, ggml_abs(ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, kda ? hs : 1, hc, 2 * np, ns)), -0.5f, -1e-4f);
+            struct ggml_tensor * nr  = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, ns);
+            run_amp(t == 0 ? "gated_delta_net_ext replay" : t == 1 ? "gated_delta_net_ext replay keep" : "gated_delta_net_ext replay keep kda",
+                    ggml_gated_delta_net_ext(ctx, q, k, v, g, beta, state, pk, pv, pgb, nr, keep), np + 1, 1.0f);
+        }
     }
 
     puts("=== training ===");

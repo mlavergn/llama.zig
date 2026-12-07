@@ -149,6 +149,7 @@ static std::unique_ptr<mtmd_image_preprocessor> make_preprocessor(int kind, cons
         case 18: return std::make_unique<mtmd_image_preprocessor_minicpm_ocr_1_0>(ctx);
         case 19: return std::make_unique<mtmd_image_preprocessor_qwen3vl>(ctx);
         case 20: return std::make_unique<mtmd_image_preprocessor_kimik25>(ctx);
+        case 21: return std::make_unique<mtmd_image_preprocessor_inkling2v>(ctx);
         default: return nullptr;
     }
 }

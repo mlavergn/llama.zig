@@ -6,8 +6,8 @@
 //! Ports `ws::WebSocket`, `ws::WebSocketClient`, `ws::impl`,
 //! `detail::write_websocket_frame` and the handshake helpers from
 //! `llama.cpp/vendor/cpp-httplib/httplib.cpp` and
-//! `llama.cpp/vendor/cpp-httplib/httplib.h` (cpp-httplib 0.66.0, vendored at
-//! v1.0.0, `b1b770d90`). Each declaration names what it ports and the line it
+//! `llama.cpp/vendor/cpp-httplib/httplib.h` (cpp-httplib 0.67.0, vendored at
+//! v1.1.0, `171527522`). Each declaration names what it ports and the line it
 //! began at.
 //!
 //! # What is not here
@@ -24,16 +24,16 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 
-/// `CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH` (httplib.h:247 @b1b770d90).
+/// `CPPHTTPLIB_WEBSOCKET_MAX_PAYLOAD_LENGTH` (httplib.h:247 @171527522).
 const max_payload_length: usize = 16777216;
-/// `CPPHTTPLIB_WEBSOCKET_SERVER_READ_TIMEOUT_SECOND` (httplib.h:279 @b1b770d90).
+/// `CPPHTTPLIB_WEBSOCKET_SERVER_READ_TIMEOUT_SECOND` (httplib.h:279 @171527522).
 pub const server_read_timeout_second: i64 = 300;
-/// `CPPHTTPLIB_WEBSOCKET_CLOSE_TIMEOUT_SECOND` (httplib.h:283 @b1b770d90).
+/// `CPPHTTPLIB_WEBSOCKET_CLOSE_TIMEOUT_SECOND` (httplib.h:283 @171527522).
 const close_timeout_second: i64 = 5;
-/// `CPPHTTPLIB_WEBSOCKET_PING_INTERVAL_SECOND` (httplib.h:287 @b1b770d90).
+/// `CPPHTTPLIB_WEBSOCKET_PING_INTERVAL_SECOND` (httplib.h:287 @171527522).
 const ping_interval_second: i64 = 30;
 
-/// Ports `Opcode` (httplib.h:4585 @b1b770d90). Any four bits are read off
+/// Ports `Opcode` (httplib.h:4630 @171527522). Any four bits are read off
 /// the wire, as the C's cast takes them.
 pub const Opcode = enum(u8) {
     continuation = 0x0,
@@ -45,7 +45,7 @@ pub const Opcode = enum(u8) {
     _,
 };
 
-/// Ports `CloseStatus` (httplib.h:4594 @b1b770d90), the codes used here.
+/// Ports `CloseStatus` (httplib.h:4639 @171527522), the codes used here.
 pub const CloseStatus = enum(u16) {
     normal = 1000,
     going_away = 1001,
@@ -53,14 +53,14 @@ pub const CloseStatus = enum(u16) {
     invalid_payload = 1007,
 };
 
-/// Ports `ReadResult` (httplib.h:4612 @b1b770d90). `Timeout` is out of reach:
+/// Ports `ReadResult` (httplib.h:4657 @171527522). `Timeout` is out of reach:
 /// nothing here asks for a read timeout.
 pub const ReadResult = enum(c_int) { fail = 0, text = 1, binary = 2 };
 
-/// Ports `FrameRead` (httplib.h:4927 @b1b770d90).
+/// Ports `FrameRead` (httplib.h:4984 @171527522).
 const FrameRead = enum { ok, fail, timeout };
 
-/// Ports `fill_random_bytes` (httplib.cpp:915 @b1b770d90): unpredictable
+/// Ports `fill_random_bytes` (httplib.cpp:913 @171527522): unpredictable
 /// bytes for masking keys (RFC 6455 Section 5.3) and nonces.
 pub fn fillRandomBytes(out: []u8) void {
     if (comptime builtin.os.tag.isDarwin()) {
@@ -74,7 +74,7 @@ pub fn fillRandomBytes(out: []u8) void {
     }
 }
 
-/// Ports `is_valid_utf8` (httplib.cpp:709 @b1b770d90).
+/// Ports `is_valid_utf8` (httplib.cpp:707 @171527522).
 fn isValidUtf8(s: []const u8) bool {
     var i: usize = 0;
     const n = s.len;
@@ -115,7 +115,7 @@ fn isValidUtf8(s: []const u8) bool {
     return true;
 }
 
-/// Ports `is_valid_close_payload` (httplib.cpp:1105 @b1b770d90): RFC 6455
+/// Ports `is_valid_close_payload` (httplib.cpp:1103 @171527522): RFC 6455
 /// §5.5.1, §7.4: a Close payload is empty, or a status code that may be sent
 /// followed by a UTF-8 reason.
 fn isValidClosePayload(payload: []const u8) bool {
@@ -128,7 +128,7 @@ fn isValidClosePayload(payload: []const u8) bool {
     return may_be_sent and isValidUtf8(payload[2..]);
 }
 
-/// Ports `read_exact` (httplib.cpp:1007 @b1b770d90): exactly `buf.len`
+/// Ports `read_exact` (httplib.cpp:1005 @171527522): exactly `buf.len`
 /// bytes. A timeout is reported only when nothing at all was consumed: once a
 /// byte has been taken the stream sits mid-field and cannot be resumed.
 fn readExact(strm: *mod.socket.SocketStream, buf: []u8) FrameRead {
@@ -144,7 +144,7 @@ fn readExact(strm: *mod.socket.SocketStream, buf: []u8) FrameRead {
     return .ok;
 }
 
-/// Ports `read_websocket_frame` (httplib.cpp:1021 @b1b770d90): one frame into
+/// Ports `read_websocket_frame` (httplib.cpp:1019 @171527522): one frame into
 /// `payload`, cleared first and left unmasked.
 fn readWebsocketFrame(a: std.mem.Allocator, strm: *mod.socket.SocketStream, opcode: *Opcode, payload: *std.ArrayList(u8), fin: *bool, expect_masked: bool, max_len: usize) error{OutOfMemory}!FrameRead {
     // Read first 2 bytes. This is the only read that may report a timeout: it
@@ -215,7 +215,7 @@ fn readWebsocketFrame(a: std.mem.Allocator, strm: *mod.socket.SocketStream, opco
     return .ok;
 }
 
-/// Ports `write_websocket_frame` (httplib.cpp:926 @b1b770d90): the header,
+/// Ports `write_websocket_frame` (httplib.cpp:924 @171527522): the header,
 /// and the payload, masked in chunks when `mask` is set, each piece written
 /// whole (`write_data`), however many writes it takes.
 fn writeWebsocketFrame(strm: *mod.socket.SocketStream, opcode: Opcode, data: []const u8, fin: bool, mask: bool) bool {
@@ -266,7 +266,7 @@ fn writeWebsocketFrame(strm: *mod.socket.SocketStream, opcode: Opcode, data: []c
     return true;
 }
 
-/// Ports `websocket_accept_key` (httplib.cpp:878 @b1b770d90).
+/// Ports `websocket_accept_key` (httplib.cpp:876 @171527522).
 ///
 /// Return: the Base64 of the SHA-1, in `out`.
 pub fn websocketAcceptKey(client_key: []const u8, out: *[28]u8) []const u8 {
@@ -278,7 +278,9 @@ pub fn websocketAcceptKey(client_key: []const u8, out: *[28]u8) []const u8 {
     return std.base64.standard.Encoder.encode(out, &digest);
 }
 
-/// Ports `WebSocket` (httplib.h:4659 @b1b770d90).
+/// Ports `WebSocket` (httplib.h:4704 @171527522). `max_missed_pongs_` is
+/// `CPPHTTPLIB_WEBSOCKET_MAX_MISSED_PONGS`, 0, so no pong is watched and
+/// the pong-timeout members are not here.
 pub const WebSocket = struct {
     a: std.mem.Allocator,
     strm: *mod.socket.SocketStream,
@@ -293,15 +295,41 @@ pub const WebSocket = struct {
     ping_thread: ?std.Thread = null,
     ping_mutex: stdlib.sync.Mutex = .{},
     ping_cv: stdlib.sync.Condition = .{},
+    /// `server_stopping_`: a server connection's view of `Server::stop`,
+    /// which ends its `read` too.
+    server_stopping_fn: ?mod.socket.ReadInterrupt = null,
 
-    /// Ports `WebSocket` (httplib.h:4689 @b1b770d90), the constructor,
-    /// into `self`, which its ping thread points at.
-    pub fn init(self: *WebSocket, a: std.mem.Allocator, strm: *mod.socket.SocketStream, is_server: bool) void {
-        self.* = .{ .a = a, .strm = strm, .is_server = is_server };
+    /// Ports `WebSocket` (httplib.h:4734 @171527522), the constructor,
+    /// into `self`, which its ping thread and read interrupt point at.
+    pub fn init(self: *WebSocket, a: std.mem.Allocator, strm: *mod.socket.SocketStream, is_server: bool, server_stopping: ?mod.socket.ReadInterrupt) void {
+        self.* = .{ .a = a, .strm = strm, .is_server = is_server, .server_stopping_fn = server_stopping };
+        self.interruptReads();
         self.startHeartbeat();
     }
 
-    /// Ports the destructor of `WebSocket` (httplib.cpp:18892 @b1b770d90).
+    /// Ports `server_stopping` (httplib.h:4761 @171527522), a member of
+    /// `WebSocket`.
+    fn serverStopping(self: *const WebSocket) bool {
+        const f = self.server_stopping_fn orelse return false;
+        return f.func(f.ctx);
+    }
+
+    /// Ports `interrupt_reads` (httplib.cpp:19025 @171527522), a member of
+    /// `WebSocket`: the server stopping ends a `read` blocked on the peer,
+    /// as `listen` waits for every handler to return. No pong is watched
+    /// (`max_missed_pongs_` is 0), so only that sets the interrupt.
+    fn interruptReads(self: *WebSocket) void {
+        if (self.server_stopping_fn == null) return;
+        const Interrupt = struct {
+            fn stopping(ctx: ?*anyopaque) bool {
+                const w: *const WebSocket = @ptrCast(@alignCast(ctx.?));
+                return w.serverStopping();
+            }
+        };
+        self.strm.setReadInterrupt(.{ .ctx = self, .func = Interrupt.stopping });
+    }
+
+    /// Ports the destructor of `WebSocket` (httplib.cpp:19012 @171527522).
     pub fn deinit(self: *WebSocket) void {
         {
             self.ping_mutex.lock();
@@ -315,7 +343,7 @@ pub const WebSocket = struct {
         self.strm.setReadInterrupt(null);
     }
 
-    /// Ports `send_frame` (httplib.cpp:18712 @b1b770d90), a member of
+    /// Ports `send_frame` (httplib.cpp:18814 @171527522), a member of
     /// `WebSocket`.
     fn sendFrame(self: *WebSocket, op: Opcode, data: []const u8) bool {
         self.write_mutex.lock();
@@ -357,9 +385,10 @@ pub const WebSocket = struct {
         }
     }
 
-    /// Ports `read` (httplib.cpp:18719 @b1b770d90), a member of `WebSocket`:
+    /// Ports `read` (httplib.cpp:18821 @171527522), a member of `WebSocket`:
     /// the next whole message into `msg`, answering the control frames in
-    /// between.
+    /// between. A server going down closes the connection rather than wait
+    /// on it (`going_away`): its `listen` waits for this handler to return.
     pub fn read(self: *WebSocket, a: std.mem.Allocator, msg: *std.ArrayList(u8)) error{OutOfMemory}!ReadResult {
         var payload: std.ArrayList(u8) = .empty;
         defer payload.deinit(a);
@@ -375,6 +404,12 @@ pub const WebSocket = struct {
             var fin: bool = undefined;
 
             const r = try readWebsocketFrame(a, self.strm, &opcode, &payload, &fin, self.is_server, max_payload_length);
+            if (r != .ok and self.serverStopping()) {
+                read_locked = false;
+                self.read_mutex.unlock();
+                self.close(.going_away, "server stopping");
+                return .fail;
+            }
             // No read timeout was asked for, so the compile-time default is a
             // backstop, and elapsing it closes the connection.
             if (r != .ok) {
@@ -393,6 +428,10 @@ pub const WebSocket = struct {
                         var cont_payload: std.ArrayList(u8) = .empty;
                         defer cont_payload.deinit(a);
                         while (true) {
+                            // A close() from another thread ends the message being assembled,
+                            // as it ends the loop over frames above: a peer that keeps sending
+                            // fragments never lets a read reach a wait
+                            if (self.closed.load(.seq_cst)) return .fail;
                             var cont_opcode: Opcode = undefined;
                             var cont_fin: bool = undefined;
                             // Only what is left of the limit, but room for a control frame,
@@ -401,6 +440,12 @@ pub const WebSocket = struct {
                             // A timeout is not reportable here: half of a fragmented message is
                             // already in `msg` and read() has no way to resume it.
                             if (try readWebsocketFrame(a, self.strm, &cont_opcode, &cont_payload, &cont_fin, self.is_server, max_len) != .ok) {
+                                if (self.serverStopping()) {
+                                    read_locked = false;
+                                    self.read_mutex.unlock();
+                                    self.close(.going_away, "server stopping");
+                                    return .fail;
+                                }
                                 self.closed.store(true, .seq_cst);
                                 return .fail;
                             }
@@ -438,19 +483,19 @@ pub const WebSocket = struct {
         return .fail;
     }
 
-    /// Ports `send` (httplib.cpp:18839 @b1b770d90), a member of `WebSocket`:
+    /// Ports `send` (httplib.cpp:18954 @171527522), a member of `WebSocket`:
     /// a text frame.
     pub fn send(self: *WebSocket, data: []const u8) bool {
         return self.sendFrame(.text, data);
     }
 
-    /// Ports `send` (httplib.cpp:18843 @b1b770d90), the overload taking a
+    /// Ports `send` (httplib.cpp:18958 @171527522), the overload taking a
     /// pointer and a length, a member of `WebSocket`: a binary frame.
     pub fn sendBinary(self: *WebSocket, data: []const u8) bool {
         return self.sendFrame(.binary, data);
     }
 
-    /// Ports `close` (httplib.cpp:18847 @b1b770d90), a member of `WebSocket`.
+    /// Ports `close` (httplib.cpp:18962 @171527522), a member of `WebSocket`.
     pub fn close(self: *WebSocket, status: CloseStatus, reason: []const u8) void {
         if (self.closed.swap(true, .seq_cst)) return;
         self.ping_cv.broadcast();
@@ -483,25 +528,30 @@ pub const WebSocket = struct {
         if (!self.read_mutex.tryLock()) return;
         defer self.read_mutex.unlock();
 
-        // Use a short timeout to avoid hanging if the peer doesn't respond.
+        // A max timeout turns a negative (unbounded) read timeout into 0
         self.strm.setReadTimeout(close_timeout_second, 0);
+        self.strm.setMaxTimeout(close_timeout_second * 1000);
+        // The max timeout cuts a trickled frame short, the deadline a frame flood
+        const deadline = mod.socket.deadlineAfter(close_timeout_second, 0);
 
         var op: Opcode = undefined;
         var resp: std.ArrayList(u8) = .empty;
         defer resp.deinit(self.a);
         var fin: bool = undefined;
-        while ((readWebsocketFrame(self.a, self.strm, &op, &resp, &fin, self.is_server, 125) catch .fail) == .ok) {
+        while (stdlib.clock.steadyUs() < deadline and
+            (readWebsocketFrame(self.a, self.strm, &op, &resp, &fin, self.is_server, 125) catch .fail) == .ok)
+        {
             if (op == .close) break;
         }
     }
 
-    /// Ports `is_open` (httplib.cpp:18937 @b1b770d90), a member of
+    /// Ports `is_open` (httplib.cpp:19062 @171527522), a member of
     /// `WebSocket`.
     pub fn isOpen(self: *const WebSocket) bool {
         return !self.closed.load(.seq_cst);
     }
 
-    /// Ports `start_heartbeat` (httplib.cpp:18903 @b1b770d90), a member of
+    /// Ports `start_heartbeat` (httplib.cpp:19032 @171527522), a member of
     /// `WebSocket`: a ping every interval until the connection closes.
     fn startHeartbeat(self: *WebSocket) void {
         if (self.ping_interval_sec <= 0) return;
@@ -531,7 +581,7 @@ pub const WebSocket = struct {
     }
 };
 
-/// Ports `WebSocketClient` (httplib.h:4737 @b1b770d90) over a `ws://` URL.
+/// Ports `WebSocketClient` (httplib.h:4794 @171527522) over a `ws://` URL.
 /// The router sets no credentials, address maps or proxy on it, so 0.64.0's
 /// `set_basic_auth`, `set_bearer_token_auth` and the direct and tunnel
 /// hostname maps are not members.
@@ -546,7 +596,7 @@ pub const WebSocketClient = struct {
     strm: ?*mod.socket.SocketStream = null,
     ws: ?*WebSocket = null,
 
-    /// Ports `WebSocketClient` (httplib.cpp:18949 @b1b770d90), the
+    /// Ports `WebSocketClient` (httplib.cpp:19074 @171527522), the
     /// constructor: a scheme other than `ws` throws in the C, which no
     /// caller here reaches; this leaves the client invalid.
     pub fn init(a: std.mem.Allocator, scheme_host_port_path: []const u8, headers: mod.detail.Headers) WebSocketClient {
@@ -566,13 +616,13 @@ pub const WebSocketClient = struct {
         return self;
     }
 
-    /// Ports the destructor of `WebSocketClient` (httplib.cpp:19017
-    /// @b1b770d90).
+    /// Ports the destructor of `WebSocketClient` (httplib.cpp:19142
+    /// @171527522).
     pub fn deinit(self: *WebSocketClient) void {
         self.shutdownAndClose();
     }
 
-    /// Ports `shutdown_and_close` (httplib.cpp:19029 @b1b770d90), a member
+    /// Ports `shutdown_and_close` (httplib.cpp:19154 @171527522), a member
     /// of `WebSocketClient`.
     fn shutdownAndClose(self: *WebSocketClient) void {
         if (self.ws) |ws| {
@@ -592,7 +642,7 @@ pub const WebSocketClient = struct {
         }
     }
 
-    /// Ports `connect` (httplib.cpp:19132 @b1b770d90), a member of
+    /// Ports `connect` (httplib.cpp:19257 @171527522), a member of
     /// `WebSocketClient`: a socket, the upgrade request, and its answer
     /// checked. `create_stream`'s stream waits without bound, the read
     /// timeout being unset.
@@ -608,7 +658,7 @@ pub const WebSocketClient = struct {
         var impl = mod.client.ClientImpl.init(arena.allocator(), self.host, self.port);
         impl.read_timeout_sec = 0;
         var err: mod.client.Error = .success;
-        self.sock = try impl.createClientSocket(&err);
+        self.sock = try impl.createClientSocket(&err, null);
         if (self.sock == mod.socket.invalid_socket) return false;
 
         const strm = try self.a.create(mod.socket.SocketStream);
@@ -624,7 +674,7 @@ pub const WebSocketClient = struct {
 
         // The handshakes belong to establishing the connection, so an unset read
         // timeout leaves them bounded by the connection timeout instead of forever
-        // (`handshake_timeout`, httplib.cpp:19053 @b1b770d90): the C's stream
+        // (`handshake_timeout`, httplib.cpp:19178 @171527522): the C's stream
         // waits unbounded for these reads all the same.
         if (!try self.performHandshake(strm)) {
             self.shutdownAndClose();
@@ -632,14 +682,14 @@ pub const WebSocketClient = struct {
         }
 
         const ws = try self.a.create(WebSocket);
-        ws.init(self.a, strm, false);
+        ws.init(self.a, strm, false, null);
         self.ws = ws;
         return true;
     }
 
-    /// Ports `perform_websocket_handshake` (httplib.cpp:5777 @b1b770d90) and
-    /// `read_websocket_upgrade_response` (httplib.cpp:3709 @b1b770d90), with
-    /// `prepare_default_headers` (httplib.cpp:19114 @b1b770d90) before them,
+    /// Ports `perform_websocket_handshake` (httplib.cpp:5818 @171527522) and
+    /// `read_websocket_upgrade_response` (httplib.cpp:3750 @171527522), with
+    /// `prepare_default_headers` (httplib.cpp:19239 @171527522) before them,
     /// whose `add_authorization_header` adds nothing with no credentials set.
     fn performHandshake(self: *WebSocketClient, strm: *mod.socket.SocketStream) error{OutOfMemory}!bool {
         const a = self.a;
@@ -667,7 +717,7 @@ pub const WebSocketClient = struct {
         _ = try headers.emplace(ar, "Sec-WebSocket-Key", client_key);
         _ = try headers.emplace(ar, "Sec-WebSocket-Version", "13");
 
-        // `write_request_head` (httplib.cpp:5760 @b1b770d90): built in memory
+        // `write_request_head` (httplib.cpp:5801 @171527522): built in memory
         // first, so a rejected header never leaves a partial request on the wire
         var bstrm: mod.socket.BufferStream = .{ .a = ar };
         if (!mod.detail.isRequestTarget(self.path)) return false;
@@ -682,7 +732,7 @@ pub const WebSocketClient = struct {
         var accept_buf: [28]u8 = undefined;
         const expected_accept = websocketAcceptKey(client_key, &accept_buf);
 
-        // `read_response_head` (httplib.cpp:3694 @b1b770d90)
+        // `read_response_head` (httplib.cpp:3735 @171527522)
         var buf: [2048]u8 = undefined;
         var lr = mod.socket.LineReader.init(ar, strm, &buf);
         if (!try lr.getline()) return false;
@@ -706,28 +756,28 @@ pub const WebSocketClient = struct {
         return true;
     }
 
-    /// Ports `read` (httplib.cpp:19184 @b1b770d90), a member of
+    /// Ports `read` (httplib.cpp:19309 @171527522), a member of
     /// `WebSocketClient`.
     pub fn read(self: *WebSocketClient, a: std.mem.Allocator, msg: *std.ArrayList(u8)) error{OutOfMemory}!ReadResult {
         const ws = self.ws orelse return .fail;
         return ws.read(a, msg);
     }
 
-    /// Ports `send` (httplib.cpp:19189 @b1b770d90), a member of
+    /// Ports `send` (httplib.cpp:19314 @171527522), a member of
     /// `WebSocketClient`.
     pub fn send(self: *WebSocketClient, data: []const u8) bool {
         const ws = self.ws orelse return false;
         return ws.send(data);
     }
 
-    /// Ports `send` (httplib.cpp:19194 @b1b770d90), the overload taking a
+    /// Ports `send` (httplib.cpp:19319 @171527522), the overload taking a
     /// pointer and a length, a member of `WebSocketClient`.
     pub fn sendBinary(self: *WebSocketClient, data: []const u8) bool {
         const ws = self.ws orelse return false;
         return ws.sendBinary(data);
     }
 
-    /// Ports `close` (httplib.cpp:19199 @b1b770d90), a member of
+    /// Ports `close` (httplib.cpp:19324 @171527522), a member of
     /// `WebSocketClient`.
     pub fn close(self: *WebSocketClient) void {
         if (self.ws) |ws| ws.close(.normal, "");

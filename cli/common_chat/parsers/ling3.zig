@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/ling3.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`), new at v0.5.0. The parser is built in the order clang
+//! Ports `llama.cpp/common/parsers/ling3.cpp` (llama.cpp v1.1.0,
+//! `171527522`), new at v0.5.0. The parser is built in the order clang
 //! evaluates the C++ expressions, left to right, since a parser's id is its
 //! position.
 
@@ -80,7 +80,7 @@ const Build = struct {
             return b.plus(try b.plus(opener, try b.shl(closed_reasoning, response_format)), end);
         }
 
-        if (!self.has_tools or self.inputs.tool_choice == .none) {
+        if (!self.has_tools or self.inputs.tool_choice.mode == .none) {
             return b.plus(try b.plus(try b.plus(opener, reasoning), tail), end);
         }
 
@@ -100,7 +100,7 @@ const Build = struct {
         section = try b.plus(section, try b.optional(try b.literal(ROLE_END)));
         const tools_section = try b.triggerRule("ling3-tool-call", section);
 
-        const tools = if (self.inputs.tool_choice == .required) tools_section else try b.optional(tools_section);
+        const tools = if (self.inputs.tool_choice.mode == .required) tools_section else try b.optional(tools_section);
 
         return b.plus(try b.plus(try b.plus(try b.plus(try b.plus(opener, reasoning), content), tools), tail), end);
     }
@@ -176,7 +176,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_ling3` (parsers/ling3.cpp:11 @b1b770d90).
+/// Ports `common_chat_params_init_ling3` (parsers/ling3.cpp:11 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -237,7 +237,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = common_chat.parsers.hasResponseFormat(&inputs.json_schema);
     const extract_reasoning = inputs.reasoning_format != .none;
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
     var build: Build = .{
         .a = a,
@@ -251,7 +251,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !has_response_format and inputs.tool_choice != .required;
+        data.grammar_lazy = !has_response_format and inputs.tool_choice.mode != .required;
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
         try data.addWordTrigger(a, CALL_START);
     }

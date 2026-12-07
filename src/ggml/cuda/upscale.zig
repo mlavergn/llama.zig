@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/upscale.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/upscale.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/upscale.cuh` at v1.1.0 (`171527522`). The
 //! kernels -- `upscale_f32`, `upscale_f32_bilinear`,
 //! `upscale_f32_bilinear_antialias`, `upscale_f32_bicubic` -- stay CUDA.
 //!
@@ -15,7 +15,7 @@
 //! product wraps the way the C's does on this target (`*%`).
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_UPSCALE_BLOCK_SIZE` (upscale.cuh:3 @b1b770d90).
+/// Ports `CUDA_UPSCALE_BLOCK_SIZE` (upscale.cuh:3 @171527522).
 const block_size = 256;
 
 fn params(dst_size: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) ggml.cuda.kernels.LaunchParams {
@@ -27,14 +27,14 @@ fn params(dst_size: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) ggml.cuda
     };
 }
 
-/// Ports `upscale_f32_cuda` (upscale.cu:218 @b1b770d90), which launches with
+/// Ports `upscale_f32_cuda` (upscale.cu:218 @171527522), which launches with
 /// `<<<>>>`.
 fn upscaleF32Cuda(x: ?*const anyopaque, dst: ?*anyopaque, nb00: c_int, nb01: c_int, nb02: c_int, nb03: c_int, ne10: c_int, ne11: c_int, ne12: c_int, ne13: c_int, sf0: f32, sf1: f32, sf2: f32, sf3: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const dst_size: i64 = ne10 *% ne11 *% ne12 *% ne13;
     ggml.cuda.kernels.launch(ggml.cuda.kernels.get("upscale", "upscale_f32"), params(dst_size, stream), .{ x, dst, nb00, nb01, nb02, nb03, ne10, ne11, ne12, ne13, sf0, sf1, sf2, sf3 });
 }
 
-/// Ports `upscale_f32_bilinear_cuda` (upscale.cu:229 @b1b770d90), which
+/// Ports `upscale_f32_bilinear_cuda` (upscale.cu:229 @171527522), which
 /// launches with `<<<>>>`.
 fn upscaleF32BilinearCuda(x: ?*const anyopaque, dst: ?*anyopaque, nb00: c_int, nb01: c_int, nb02: c_int, nb03: c_int, ne00_src: c_int, ne01_src: c_int, ne10_dst: c_int, ne11_dst: c_int, ne12_dst: c_int, ne13_dst: c_int, sf0: f32, sf1: f32, sf2: f32, sf3: f32, pixel_offset: f32, antialias: bool, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const dst_size: i64 = ne10_dst *% ne11_dst *% ne12_dst *% ne13_dst;
@@ -46,7 +46,7 @@ fn upscaleF32BilinearCuda(x: ?*const anyopaque, dst: ?*anyopaque, nb00: c_int, n
     }
 }
 
-/// Ports `upscale_f32_bicubic_cuda` (upscale.cu:245 @b1b770d90), which
+/// Ports `upscale_f32_bicubic_cuda` (upscale.cu:245 @171527522), which
 /// launches with `<<<>>>`.
 fn upscaleF32BicubicCuda(x: ?*const anyopaque, dst: ?*anyopaque, nb00: c_int, nb01: c_int, nb02: c_int, nb03: c_int, ne00_src: c_int, ne01_src: c_int, ne10_dst: c_int, ne11_dst: c_int, ne12_dst: c_int, ne13_dst: c_int, sf0: f32, sf1: f32, sf2: f32, sf3: f32, pixel_offset: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const dst_size: i64 = ne10_dst *% ne11_dst *% ne12_dst *% ne13_dst;
@@ -66,7 +66,7 @@ fn ratio(a: i64, b: i64) f32 {
     return @as(f32, @floatFromInt(a)) / @as(f32, @floatFromInt(b));
 }
 
-/// Ports `ggml_cuda_op_upscale` (upscale.cu:257 @b1b770d90).
+/// Ports `ggml_cuda_op_upscale` (upscale.cu:257 @171527522).
 pub fn opUpscale(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_d: ?*const anyopaque = src0.data;

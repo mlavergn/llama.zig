@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! **Not a port, and not hand-written.** Extracted from
-//! `llama.cpp/ggml/src/ggml-quants.c` (v1.0.0, `b1b770d90`) by
+//! `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`) by
 //! `testing/scripts/iq-grids`.
 //!
 //! # Why these are not imported

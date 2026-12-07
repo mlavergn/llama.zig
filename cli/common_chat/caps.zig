@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/jinja/caps.h` and `llama.cpp/common/jinja/caps.cpp`
-//! (llama.cpp v1.0.0, `b1b770d90`): `jinja`'s `caps`, `caps_get` and its
+//! (llama.cpp v1.1.0, `171527522`): `jinja`'s `caps`, `caps_get` and its
 //! `caps_try_execute`. `caps_apply_preserve_reasoning` and
 //! `caps_apply_reasoning_effort` live in `template.zig`, beside the
 //! rendering they set up. Each declaration names what it ports and the line
@@ -24,11 +24,11 @@ const mod = @import("module.zig");
 const json = @import("json");
 const jinja = @import("zigjinja");
 
-/// `g_jinja_debug` (runtime.h:15 @b1b770d90): the engine's debug switch,
+/// `g_jinja_debug` (runtime.h:15 @171527522): the engine's debug switch,
 /// off unless a debugger sets it.
 pub var jinja_debug: bool = false;
 
-/// Ports `jinja`'s `caps` (caps.h:11 @b1b770d90).
+/// Ports `jinja`'s `caps` (caps.h:11 @171527522).
 pub const Caps = struct {
     supports_tools: bool = true,
     supports_tool_calls: bool = true,
@@ -40,6 +40,9 @@ pub const Caps = struct {
     /// to highest; the template's `gpa` owns them, and `Template.deinit` frees
     /// them
     reasoning_effort_levels: []const []const u8 = &.{},
+    /// reasoning effort levels the template raises on; owned as
+    /// `reasoning_effort_levels` is
+    reasoning_effort_rejected: []const []const u8 = &.{},
     supports_string_content: bool = true,
     supports_typed_content: bool = false,
     supports_object_arguments: bool = false,
@@ -47,7 +50,7 @@ pub const Caps = struct {
     /// One entry of `to_map`.
     pub const Entry = struct { name: []const u8, value: bool };
 
-    /// Ports `to_map` (caps.cpp:108 @b1b770d90), in the `std`'s `map`'s order:
+    /// Ports `to_map` (caps.cpp:108 @171527522), in the `std`'s `map`'s order:
     /// sorted by name.
     pub fn toMap(self: Caps) [9]Entry {
         return .{
@@ -63,7 +66,7 @@ pub const Caps = struct {
         };
     }
 
-    /// Ports `to_string` (caps.cpp:122 @b1b770d90).
+    /// Ports `to_string` (caps.cpp:122 @171527522).
     ///
     /// Return: owned by `a`.
     pub fn toString(self: Caps, a: std.mem.Allocator) mod.exception.Error![]u8 {
@@ -111,7 +114,7 @@ const CtxFn = union(enum) {
     reasoning_effort: []const u8,
 };
 
-/// Ports `caps_try_execute` (caps.cpp:37 @b1b770d90): `messages` and
+/// Ports `caps_try_execute` (caps.cpp:37 @171527522): `messages` and
 /// `tools` bound with empty BOS and EOS and a generation prompt, the
 /// context adjusted, the template run with statistics on. A render that
 /// fails leaves an empty result, as upstream catches and ignores it -- but
@@ -173,7 +176,7 @@ fn tryExecute(p: *Probe, gpa: std.mem.Allocator, tmpl: *const mod.template.Templ
     }
 }
 
-/// The retry's edit inside `caps_try_execute` (caps.cpp:37 @b1b770d90):
+/// The retry's edit inside `caps_try_execute` (caps.cpp:37 @171527522):
 /// `reasoning_content: ""` on every assistant message that has none.
 /// With `a` null it only reports whether there is one to add.
 ///
@@ -222,7 +225,7 @@ fn toolCallMessages(comptime args: []const u8, comptime second_call: bool) []con
         "{\"role\":\"user\",\"content\":\"User message\"}]";
 }
 
-/// `render` in `caps_get` (caps.cpp:132 @b1b770d90): a single user turn with
+/// `render` in `caps_get` (caps.cpp:132 @171527522): a single user turn with
 /// the given effort, nothing when the template raises.
 ///
 /// Return: the text, owned by `gpa`, or null.
@@ -233,14 +236,17 @@ fn renderEffort(gpa: std.mem.Allocator, tmpl: *const mod.template.Template, effo
     return if (p.success) try gpa.dupe(u8, p.result) else null;
 }
 
-/// The reasoning effort levels of `caps_get` (caps.cpp:132 @b1b770d90): an
+/// The reasoning effort levels of `caps_get` (caps.cpp:132 @171527522): an
 /// unknown level shows the render of the template fallback, a level that
 /// renders the same is not honored; levels sharing a render are aliases and
-/// the highest one is kept.
+/// the highest one is kept. A level the template raises on is rejected --
+/// but "none", which also turns thinking off -- and the rejections count
+/// only when some level rendered.
 ///
-/// Return: the levels, owned by `gpa`; the strings are static.
-fn reasoningEffortLevels(gpa: std.mem.Allocator, tmpl: *const mod.template.Template) mod.exception.Error![]const []const u8 {
-    const candidates = [_][]const u8{ "minimal", "low", "medium", "high", "xhigh", "max" };
+/// Return: the levels and the rejected ones, both owned by `gpa`; the
+/// strings are static.
+fn reasoningEffortLevels(gpa: std.mem.Allocator, tmpl: *const mod.template.Template) mod.exception.Error!struct { []const []const u8, []const []const u8 } {
+    const candidates = [_][]const u8{ "none", "minimal", "low", "medium", "high", "xhigh", "max" };
 
     const unknown = try renderEffort(gpa, tmpl, "REASONING_EFFORT_UNKNOWN");
     defer if (unknown) |u| gpa.free(u);
@@ -251,8 +257,14 @@ fn reasoningEffortLevels(gpa: std.mem.Allocator, tmpl: *const mod.template.Templ
     }
     var levels: std.ArrayList([]const u8) = .empty;
     errdefer levels.deinit(gpa);
+    var rejected: std.ArrayList([]const u8) = .empty;
+    defer rejected.deinit(gpa);
     next: for (candidates) |level| {
-        const rendered = (try renderEffort(gpa, tmpl, level)) orelse continue;
+        const rendered = (try renderEffort(gpa, tmpl, level)) orelse {
+            // "none" also turns thinking off, so the server does not answer it with an error
+            if (!std.mem.eql(u8, level, "none")) try rejected.append(gpa, level);
+            continue;
+        };
         if (unknown) |u| {
             if (std.mem.eql(u8, rendered, u)) {
                 gpa.free(rendered);
@@ -269,10 +281,13 @@ fn reasoningEffortLevels(gpa: std.mem.Allocator, tmpl: *const mod.template.Templ
         try renders.append(gpa, rendered);
         try levels.append(gpa, level);
     }
-    return levels.toOwnedSlice(gpa);
+    // a template that renders no level fails the probe for another reason, so its failures say nothing about the levels
+    const out_rejected: []const []const u8 = if (levels.items.len != 0) try gpa.dupe([]const u8, rejected.items) else &.{};
+    errdefer gpa.free(out_rejected);
+    return .{ try levels.toOwnedSlice(gpa), out_rejected };
 }
 
-/// Ports `caps_get` (caps.cpp:132 @b1b770d90): the template rendered over
+/// Ports `caps_get` (caps.cpp:132 @171527522): the template rendered over
 /// the probes, each capability read off what the render touched.
 pub fn capsGet(tmpl: *const mod.template.Template) mod.exception.Error!Caps {
     const gpa = tmpl.gpa;
@@ -390,10 +405,12 @@ pub fn capsGet(tmpl: *const mod.template.Template) mod.exception.Error!Caps {
     }
 
     if (result.supports_reasoning_effort) {
-        result.reasoning_effort_levels = try reasoningEffortLevels(gpa, tmpl);
+        const levels = try reasoningEffortLevels(gpa, tmpl);
+        result.reasoning_effort_levels = levels[0];
+        result.reasoning_effort_rejected = levels[1];
     }
 
-    // `JJ_DEBUG` (runtime.h:13 @b1b770d90): printed only under the engine's own debug switch
+    // `JJ_DEBUG` (runtime.h:13 @171527522): printed only under the engine's own debug switch
     // (`g_jinja_debug`), which nothing sets -- never through `common_log`
     if (jinja_debug) {
         var arena_state = std.heap.ArenaAllocator.init(gpa);

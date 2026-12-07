@@ -7,6 +7,7 @@ pub const fallback = @import("fallback.zig");
 pub const kscales = @import("kscales.zig");
 pub const mmla = @import("mmla.zig");
 pub const nibble4 = @import("nibble4.zig");
+pub const nodot = @import("nodot.zig");
 pub const q1_0 = @import("q1_0.zig");
 pub const q4_0 = @import("q4_0.zig");
 pub const q4_0_gemm = @import("q4_0_gemm.zig");

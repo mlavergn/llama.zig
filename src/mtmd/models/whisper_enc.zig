@@ -3,15 +3,15 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/whisper-enc.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names what it ports and the line it
+//! Ports `llama.cpp/tools/mtmd/models/whisper-enc.cpp` at v1.1.0
+//! (`171527522`). Each declaration names what it ports and the line it
 //! began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `build` (whisper-enc.cpp:3 @b1b770d90), a member of
+/// Ports `build` (whisper-enc.cpp:3 @171527522), a member of
 /// `mtmd_graph_whisper_enc`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
@@ -20,7 +20,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     const hparams = g.hparams;
 
     const n_frames = g.img.nx();
-    const n_pos = @divTrunc(n_frames, 2);
+    const n_pos = @divTrunc(n_frames + 1, 2); // stride-2 conv1d with padding 1
     mtmd.impl.ggmlAssert(mtmd.graph.ne(model.position_embeddings, 1) >= n_pos, "whisper-enc.cpp", 6, "model.position_embeddings->ne[1] >= n_pos");
 
     var inp = g.buildInpRaw(1);
@@ -88,6 +88,19 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
             cur = g.buildMm(model.mm_fc_w, cur);
             cur = llama.impl.llama_c.ggml_add(ctx0, cur, model.mm_fc_b);
         },
+        .higgs_audio => {
+            // depthwise conv (k=3, s=2, p=1) over time, then linear-relu-linear
+            cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
+            cur = llama.impl.llama_c.ggml_conv_1d_dw(ctx0, model.downsample_conv_w, cur, 2, 1, 1);
+            cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
+            cur = llama.impl.llama_c.ggml_add(ctx0, cur, model.downsample_conv_b);
+
+            cur = g.buildMm(model.mm_1_w, cur);
+            cur = llama.impl.llama_c.ggml_add(ctx0, cur, model.mm_1_b);
+            cur = llama.impl.llama_c.ggml_relu(ctx0, cur);
+            cur = g.buildMm(model.mm_2_w, cur);
+            cur = llama.impl.llama_c.ggml_add(ctx0, cur, model.mm_2_b);
+        },
         .voxtral => {
             // projector
             cur = g.buildFfn(cur, model.mm_1_w, model.mm_1_b, null, null, model.mm_2_w, model.mm_2_b, .gelu_erf, -1);
@@ -127,7 +140,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
             cur = llama.impl.llama_c.ggml_concat(ctx0, model.mm_boi, cur, 1);
             cur = llama.impl.llama_c.ggml_concat(ctx0, cur, model.mm_eoi, 1);
         },
-        else => mtmd.impl.abort("whisper-enc.cpp", 129, "build: unknown projector type"),
+        else => mtmd.impl.abort("whisper-enc.cpp", 142, "build: unknown projector type"),
     }
 
     g.cb(cur, "projected", -1);

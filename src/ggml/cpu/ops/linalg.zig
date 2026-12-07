@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # `out_prod` accumulates through `ggml_vec_mad_f32`
@@ -39,7 +39,7 @@ fn zeroDstAndSync(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.gg
     ggml.cpu.threading.ggml_barrier(@ptrCast(@alignCast(params.threadpool.?)));
 }
 
-/// Ports `ggml_compute_forward_out_prod_f32` (ops.cpp:4529 @b1b770d90), the
+/// Ports `ggml_compute_forward_out_prod_f32` (ops.cpp:4725 @171527522), the
 /// `GGML_VEC_MAD_UNROLL > 2` arm.
 fn outProdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -145,8 +145,8 @@ fn outProdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_compute_forward_out_prod_q_f32` (ops.cpp:4650 @b1b770d90) and
-/// `ggml_compute_forward_out_prod_f16_f32` (ops.cpp:4739 @b1b770d90).
+/// Ports `ggml_compute_forward_out_prod_q_f32` (ops.cpp:4846 @171527522) and
+/// `ggml_compute_forward_out_prod_f16_f32` (ops.cpp:4935 @171527522).
 ///
 /// The two differ in how a `src0` row is widened into the per-thread scratch
 /// row — the type's `to_float`, or `ggml_fp16_to_fp32_row` — and in their
@@ -242,7 +242,7 @@ fn outProdWiden(comptime is_f16: bool, params: *const ggml.cpu.defs.ComputeParam
     }
 }
 
-/// Ports `ggml_compute_forward_out_prod` (ops.cpp:4803 @b1b770d90).
+/// Ports `ggml_compute_forward_out_prod` (ops.cpp:4999 @171527522).
 pub fn ggml_compute_forward_out_prod(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -280,7 +280,7 @@ pub fn ggml_compute_forward_out_prod(params: *const ggml.cpu.defs.ComputeParams,
     }
 }
 
-/// Ports `ggml_compute_forward_scale_f32` (ops.cpp:4856 @b1b770d90).
+/// Ports `ggml_compute_forward_scale_f32` (ops.cpp:5052 @171527522).
 ///
 /// Rows need only be contiguous within themselves, so each flat
 /// row index is split into `i1`, `i2`, `i3` and every row addressed through
@@ -336,7 +336,8 @@ fn scaleF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
     }
 }
 
-/// Ports `ggml_compute_forward_scale_bf16` (ops.cpp:4908 @b1b770d90).
+/// Ports `ggml_compute_forward_scale_half` (ops.cpp:5105 @171527522), for
+/// `ggml_fp16_t` and `ggml_bf16_t` through `type_conversion_table`.
 ///
 /// Unlike `scaleF32` there is no `b == 0` split: every element is
 /// `s*x + b`, one expression, which clang contracts to one fused
@@ -344,8 +345,9 @@ fn scaleF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
 /// vectorised body and `fmadd` in the tail of `llama.cpp.zmake`'s `ops.o`.
 /// `ops-diff` cannot see it (BF16 rounding hides the last f32 bit; an
 /// unfused injection passed 2^20 elements), so the disassembly is the
-/// oracle.
-fn scaleBf16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+/// oracle. The F16 instance is the same source expression, which clang's
+/// front end fuses whatever the element type.
+fn scaleHalf(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous_rows(src0), "ggml_is_contiguous_rows(src0)");
@@ -379,27 +381,28 @@ fn scaleBf16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
         const j2 = @rem(@divTrunc(@as(i64, i), l.ne01), l.ne02);
         const j3 = @divTrunc(@as(i64, i), l.ne01 * l.ne02);
 
-        const x: [*]const ggml.impl.ggml_c.ggml_bf16_t = @ptrCast(@alignCast(s0 + ggml.cpu.ops.common.byteOff(j1, l.nb01) + ggml.cpu.ops.common.byteOff(j2, l.nb02) + ggml.cpu.ops.common.byteOff(j3, l.nb03)));
-        const y: [*]ggml.impl.ggml_c.ggml_bf16_t = @ptrCast(@alignCast(dd + ggml.cpu.ops.common.byteOff(j1, l.nb1) + ggml.cpu.ops.common.byteOff(j2, l.nb2) + ggml.cpu.ops.common.byteOff(j3, l.nb3)));
+        const x: [*]const T = @ptrCast(@alignCast(s0 + ggml.cpu.ops.common.byteOff(j1, l.nb01) + ggml.cpu.ops.common.byteOff(j2, l.nb02) + ggml.cpu.ops.common.byteOff(j3, l.nb03)));
+        const y: [*]T = @ptrCast(@alignCast(dd + ggml.cpu.ops.common.byteOff(j1, l.nb1) + ggml.cpu.ops.common.byteOff(j2, l.nb2) + ggml.cpu.ops.common.byteOff(j3, l.nb3)));
         for (0..@intCast(nc)) |k| {
-            y[k] = .{ .bits = ggml.impl.fp32ToBf16(@mulAdd(f32, s, ggml.impl.bf16ToFp32(x[k].bits), b)) };
+            y[k] = ggml.cpu.ops.common.fromF32(T, @mulAdd(f32, s, ggml.cpu.ops.common.toF32(T, x[k]), b));
         }
     }
 }
 
-/// Ports `ggml_compute_forward_scale` (ops.cpp:4952 @b1b770d90).
+/// Ports `ggml_compute_forward_scale` (ops.cpp:5149 @171527522).
 pub fn ggml_compute_forward_scale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => scaleF32(params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => scaleBf16(params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_F16 => scaleHalf(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_BF16 => scaleHalf(ggml.impl.ggml_c.ggml_bf16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
-/// Ports `ggml_compute_forward_set_f32` (ops.cpp:4976 @b1b770d90) and
-/// `ggml_compute_forward_set_i32` (ops.cpp:5047 @b1b770d90).
+/// Ports `ggml_compute_forward_set_f32` (ops.cpp:5177 @171527522) and
+/// `ggml_compute_forward_set_i32` (ops.cpp:5248 @171527522).
 ///
 /// Identical but for the element type and the `ggml_vec_cpy_*` they call.
 fn setT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -481,7 +484,7 @@ fn setT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml
     }
 }
 
-/// Ports `ggml_compute_forward_set` (ops.cpp:5118 @b1b770d90).
+/// Ports `ggml_compute_forward_set` (ops.cpp:5319 @171527522).
 pub fn ggml_compute_forward_set(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

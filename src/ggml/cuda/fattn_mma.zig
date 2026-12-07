@@ -4,13 +4,14 @@
 //! # Provenance
 //!
 //! Ported from the host half of
-//! `llama.cpp/ggml/src/ggml-cuda/fattn-mma-f16.cuh` at v1.0.0 (`b1b770d90`).
+//! `llama.cpp/ggml/src/ggml-cuda/fattn-mma-f16.cuh` at v1.1.0 (`171527522`).
 //! The K/V tile stride is `ggml_cuda_fattn_mma_get_swizzled` and one
 //! inline line in `ggml_cuda_flash_attn_ext_mma_f16_case`.
 //! The configuration tables are generated into `fattn_config_table.zig` by
 //! `testing/scripts/gen-fattn-config`. The kernel stays CUDA, one instantiation set
-//! per `(ncols1, ncols2)` in
-//! `template-instances/fattn-mma-f16-instance-ncols1_<n1>-ncols2_<n2>.cu`.
+//! per K/V type pair and `(ncols1, ncols2)` in
+//! `template-instances/fattn-mma-f16-instance-<K>-<V>-ncols1_<n1>-ncols2_<n2>.cu`;
+//! upstream instantiates only `f16-f16`.
 //!
 //! # Which translation unit
 //!
@@ -26,7 +27,7 @@ const ggml = @import("../module.zig");
 /// `sizeof(half2)`.
 const sizeof_half2 = 4;
 
-/// Ports `fattn_mma_config` (fattn-mma-f16.cuh:10 @b1b770d90).
+/// Ports `fattn_mma_config` (fattn-mma-f16.cuh:10 @171527522).
 pub const Config = struct {
     /// Number of threads per CUDA block.
     nthreads: c_int,
@@ -56,7 +57,7 @@ fn lookup(t: *const ggml.cuda.fattn_config_table.MmaTable, DKQ: c_int, DV: c_int
     return lookup(t.fallthrough.?, DKQ, DV, ncols);
 }
 
-/// Ports the host `ggml_cuda_fattn_mma_get_config` (fattn-mma-f16.cuh:267 @b1b770d90).
+/// Ports the host `ggml_cuda_fattn_mma_get_config` (fattn-mma-f16.cuh:267 @171527522).
 /// The `amd_mfma_available` and `amd_wmma_available` arms, which pick the
 /// CDNA and RDNA tables, are false for every CUDA compute capability; those
 /// tables are not generated.
@@ -71,7 +72,7 @@ fn getConfig(DKQ: c_int, DV: c_int, ncols: c_int, cc: c_int) Config {
     return lookup(&ggml.cuda.fattn_config_table.mma_volta, DKQ, DV, ncols);
 }
 
-/// Ports `get_cols_per_warp` (fattn-mma-f16.cuh:373 @b1b770d90).
+/// Ports `get_cols_per_warp` (fattn-mma-f16.cuh:373 @171527522).
 fn getColsPerWarp(cc: c_int) c_int {
     if (ggml.cuda.common.turingMmaAvailable(cc) or ggml.cuda.fattn_common.amdWmmaAvailable(cc) or ggml.cuda.fattn_common.amdMfmaAvailable(cc)) {
         return 16;
@@ -81,19 +82,19 @@ fn getColsPerWarp(cc: c_int) c_int {
     }
 }
 
-/// Ports the host `ggml_cuda_fattn_mma_get_nstages` (fattn-mma-f16.cuh:398 @b1b770d90),
-/// with `ggml_cuda_fattn_mma_get_nstages_target` (fattn-mma-f16.cuh:349 @b1b770d90)
+/// Ports the host `ggml_cuda_fattn_mma_get_nstages` (fattn-mma-f16.cuh:398 @171527522),
+/// with `ggml_cuda_fattn_mma_get_nstages_target` (fattn-mma-f16.cuh:349 @171527522)
 /// inlined.
 fn getNstages(DKQ: c_int, DV: c_int, ncols1: c_int, ncols2: c_int, cc: c_int) c_int {
     return if (ggml.cuda.common.cpAsyncAvailable(cc) and ncols2 >= 2) getConfig(DKQ, DV, ncols1 * ncols2, cc).nstages_target else 0;
 }
 
 /// The translation unit that holds `ggml_cuda_flash_attn_ext_mma_f16_case
-/// <DKQ, DV, ncols1, ncols2>` as `fattn.cu` reaches it: the instance file
-/// for every case `fattn-mma-f16.cuh` declares `extern` -- its
+/// <DKQ, DV, ncols1, ncols2, type_K, type_V>` as `fattn.cu` reaches it: the
+/// instance file for every case `fattn-mma-f16.cuh` declares `extern` -- its
 /// `DECL_FATTN_MMA_F16_CASE_ALL_NCOLS2` lines and the `extern` list after
-/// them -- and `fattn` itself for the rest.
-fn library(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int) []const u8 {
+/// them, all `f16-f16` -- and `fattn` itself for the rest.
+fn library(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type) []const u8 {
     const all_ncols2_dkq = [_]comptime_int{ 40, 64, 72, 80, 96, 112, 128, 256 };
     const extern_list = [_][4]comptime_int{
         .{ 512, 512, 4, 2 },  .{ 512, 512, 8, 2 },  .{ 512, 512, 16, 2 }, .{ 512, 512, 32, 2 },
@@ -104,6 +105,7 @@ fn library(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols
         .{ 576, 512, 1, 32 }, .{ 576, 512, 2, 32 },
     };
     const declared = blk: {
+        if (type_K != ggml.impl.ggml_c.GGML_TYPE_F16 or type_V != ggml.impl.ggml_c.GGML_TYPE_F16) break :blk false;
         // `DECL_FATTN_MMA_F16_CASE_ALL_NCOLS2(DKQ, DV, ncols)` for ncols in
         // {8, 16, 32, 64}: every `ncols2` in {1, 2, 4, 8, 16} with
         // `ncols1 = ncols / ncols2`.
@@ -122,12 +124,12 @@ fn library(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols
         break :blk false;
     };
     return if (declared)
-        std.fmt.comptimePrint("fattn-mma-f16-instance-ncols1_{d}-ncols2_{d}", .{ ncols1, ncols2 })
+        std.fmt.comptimePrint("fattn-mma-f16-instance-f16-f16-ncols1_{d}-ncols2_{d}", .{ ncols1, ncols2 })
     else
         "fattn";
 }
 
-/// Ports the host `ggml_cuda_fattn_mma_get_swizzled` (fattn-mma-f16.cuh:382 @b1b770d90):
+/// Ports the host `ggml_cuda_fattn_mma_get_swizzled` (fattn-mma-f16.cuh:382 @171527522):
 /// a K/V shared-memory tile is XOR-swizzled instead of padded by four
 /// `half2` when there is ldmatrix (Turing and later) and both the K and the
 /// V batch are a multiple of 32 `half2`. The kernels compute the same at
@@ -141,7 +143,7 @@ fn getSwizzled(DKQ: c_int, DV: c_int, ncols: c_int, cc: c_int) bool {
         @rem(cfg.nbatch_K2, 32) == 0 and @rem(cfg.nbatch_V2, 32) == 0;
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse` (fattn-mma-f16.cuh:1901 @b1b770d90):
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse` (fattn-mma-f16.cuh:1836 @171527522):
 /// the `(DKQ, DV, ncols1, ncols2)` instantiations that have a sparse-gather
 /// kernel, `use_sparse = true`. `fattn.zig`'s `ncols1` switch asks it too,
 /// at compile time, and `getBestKernel` at run time.
@@ -152,9 +154,9 @@ pub fn mayUseSparse(DKQ: c_int, DV: c_int, ncols1: c_int, ncols2: c_int) bool {
         (DKQ == 256 and DV == 256 and ncols1 == 8 and ncols2 == 8);
 }
 
-/// `flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse>`.
-fn kernel(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime use_logit_softcap: bool, comptime V_is_K_view: bool, comptime use_sparse: bool) ggml.cuda.kernels.Kernel {
-    return ggml.cuda.kernels.get(library(DKQ, DV, ncols1, ncols2), ggml.cuda.kernels.tmpl("flash_attn_ext_f16", &.{
+/// `flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse, type_K, type_V>`.
+fn kernel(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime use_logit_softcap: bool, comptime V_is_K_view: bool, comptime use_sparse: bool, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type) ggml.cuda.kernels.Kernel {
+    return ggml.cuda.kernels.get(library(DKQ, DV, ncols1, ncols2, type_K, type_V), ggml.cuda.kernels.tmpl("flash_attn_ext_f16", &.{
         ggml.cuda.kernels.int(DKQ),
         ggml.cuda.kernels.int(DV),
         ggml.cuda.kernels.int(ncols1),
@@ -162,10 +164,12 @@ fn kernel(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1
         ggml.cuda.kernels.boolean(use_logit_softcap),
         ggml.cuda.kernels.boolean(V_is_K_view),
         ggml.cuda.kernels.boolean(use_sparse),
+        ggml.cuda.kernels.ggmlType(type_K),
+        ggml.cuda.kernels.ggmlType(type_V),
     }));
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_mma_f16_case` (fattn-mma-f16.cuh:2124 @b1b770d90).
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16_case` (fattn-mma-f16.cuh:2075 @171527522).
 /// The shared Q tile is sized by `DKQ` padded to 16, for the
 /// head sizes 40 and 72.
 ///
@@ -176,7 +180,10 @@ fn kernel(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1
 /// raises the limit under `!GGML_USE_MUSA` implicitly, being inside the
 /// `!GGML_USE_MUSA` block (HIP compiles it too); MUSA is not
 /// defined here.
-pub fn mmaF16Case(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn mmaF16Case(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+    const T_K = ggml.cuda.fattn_common.kvDtype(type_K);
+    const T_V = ggml.cuda.fattn_common.kvDtype(type_V);
+
     const KQV = dst;
     const id = ggml.cuda.common.getDevice();
     const cc = ggml.cuda.common.info().devices[@intCast(id)].cc;
@@ -225,28 +232,28 @@ pub fn mmaF16Case(comptime DKQ: comptime_int, comptime DV: comptime_int, comptim
         if (comptime mayUseSparse(DKQ, DV, ncols1, ncols2)) {
             if (ggml.cuda.fattn.mmaF16ShallUseSparse(cc, dst, ncols1, ncols2)) {
                 const use_sparse_kernel = true;
-                fattn_kernel = comptime kernel(DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel);
+                fattn_kernel = comptime kernel(DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel, type_K, type_V);
                 use_sparse = true;
                 ggml.cuda.kernels.setSharedMemoryLimit(fattn_kernel, nbytes_shared_total);
             } else {
                 const use_sparse_kernel = false;
-                fattn_kernel = comptime kernel(DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel);
+                fattn_kernel = comptime kernel(DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel, type_K, type_V);
                 ggml.cuda.kernels.setSharedMemoryLimit(fattn_kernel, nbytes_shared_total);
             }
         } else {
             const use_sparse_kernel = false;
-            fattn_kernel = comptime kernel(DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel);
+            fattn_kernel = comptime kernel(DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel, type_K, type_V);
             ggml.cuda.kernels.setSharedMemoryLimit(fattn_kernel, nbytes_shared_total);
         }
     } else {
         const use_logit_softcap = true;
         const use_sparse_kernel = false;
-        fattn_kernel = comptime kernel(DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel);
+        fattn_kernel = comptime kernel(DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse_kernel, type_K, type_V);
         ggml.cuda.kernels.setSharedMemoryLimit(fattn_kernel, nbytes_shared_total);
     }
 
     const async_kv_preload = nstages == 2 and !use_sparse;
-    ggml.cuda.fattn_common.launchFattn(comptime library(DKQ, DV, ncols1, ncols2), DV, ncols1, ncols2, ctx, dst, .{
+    ggml.cuda.fattn_common.launchFattn(comptime library(DKQ, DV, ncols1, ncols2, type_K, type_V), DV, ncols1, ncols2, T_K, T_V, ctx, dst, .{
         .kernel = fattn_kernel,
         .nwarps = nwarps,
         .nbytes_shared = nbytes_shared_total,

@@ -39,6 +39,15 @@ static const char * dev_name(ggml_backend_dev_t dev) {
 static enum ggml_backend_dev_type dev_type(ggml_backend_dev_t dev) {
     return dev == &g_fast_dev ? GGML_BACKEND_DEVICE_TYPE_GPU : GGML_BACKEND_DEVICE_TYPE_CPU;
 }
+/* ggml_backend_sched_new reads every device's props since v1.1.0
+ * (ggml-backend.cpp:2436 @171527522: the fast_async_host_input cap); a
+ * device without get_props is a NULL call. Every cap stays false. */
+static void dev_props(ggml_backend_dev_t dev, struct ggml_backend_dev_props * props) {
+    memset(props, 0, sizeof(*props));
+    props->name        = dev->iface.get_name(dev);
+    props->description = dev->iface.get_description(dev);
+    props->type        = dev->iface.get_type(dev);
+}
 static ggml_backend_buffer_type_t dev_buffer_type(ggml_backend_dev_t dev) {
     return dev == &g_fast_dev ? &g_fast_buft : &g_slow_buft;
 }
@@ -72,6 +81,7 @@ static void stubs_init(void) {
     g_fast_dev.iface.get_name        = dev_name;
     g_fast_dev.iface.get_description = dev_name;
     g_fast_dev.iface.get_type        = dev_type;
+    g_fast_dev.iface.get_props       = dev_props;
     g_fast_dev.iface.get_buffer_type = dev_buffer_type;
     g_fast_dev.iface.supports_op     = dev_supports_op;
     g_fast_dev.iface.supports_buft   = dev_supports_buft;
@@ -192,6 +202,7 @@ static void acc_init(void) {
     g_acc_dev.iface.get_name        = (const char * (*)(ggml_backend_dev_t)) acc_name;
     g_acc_dev.iface.get_description = (const char * (*)(ggml_backend_dev_t)) acc_name;
     g_acc_dev.iface.get_type        = acc_dev_type;
+    g_acc_dev.iface.get_props       = dev_props;
     g_acc_dev.iface.get_buffer_type = acc_dev_buft;
     g_acc_dev.iface.supports_op     = acc_supports_op;
     g_acc_dev.iface.supports_buft   = acc_supports_buft;

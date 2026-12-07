@@ -9,7 +9,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/lfm3.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/lfm3.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_lfm3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph<decision>` with the lambda inside it.
 
@@ -17,7 +17,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_lfm3`'s `load_arch_hparams` (models/lfm3.cpp:4 @b1b770d90).
+/// Ports `llama_model_lfm3`'s `load_arch_hparams` (models/lfm3.cpp:4 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -52,7 +52,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_lfm3`'s `load_arch_tensors` (models/lfm3.cpp:33 @b1b770d90).
+/// Ports `llama_model_lfm3`'s `load_arch_tensors` (models/lfm3.cpp:33 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -116,7 +116,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_lfm3`'s `build_arch_graph` (models/lfm3.cpp:91 @b1b770d90).
+/// Ports `llama_model_lfm3`'s `build_arch_graph` (models/lfm3.cpp:91 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     if (!model.hparams.causal_attn) {
         return buildGraph(true, model, b);
@@ -125,7 +125,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// The constructor's `build_attn_block` lambda (models/lfm3.cpp:101
-/// @b1b770d90): Q/K norms, RoPE on the full layers through `rope_freqs`,
+/// @171527522): Q/K norms, RoPE on the full layers through `rope_freqs`,
 /// attention, and a per-head sigmoid gate before the output projection.
 fn buildAttnBlock(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_in: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, inp_attn: anytype, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -169,7 +169,7 @@ fn buildAttnBlock(model: *const llama.model.Model, b: *const llama.graph.Builder
 }
 
 /// Ports the constructor of `llama_model_lfm3`'s `graph<decision>`
-/// (models/lfm3.cpp:99 @b1b770d90).
+/// (models/lfm3.cpp:99 @171527522).
 fn buildGraph(comptime decision: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -219,7 +219,7 @@ fn buildGraph(comptime decision: bool, model: *const llama.model.Model, b: *cons
             prev_cur = llama.impl.llama_c.ggml_get_rows(ctx, prev_cur, inp_out_ids);
         }
 
-        cur = llama.impl.llama_c.ggml_add(ctx, prev_cur, cur);
+        cur = llama.impl.llama_c.ggml_add(ctx, cur, prev_cur);
 
         const ffn_norm_out = b.buildNorm(cur, layer.ffn_norm, null, .rms, il);
         b.cb(ffn_norm_out, "model.layers.{}.ffn_norm", il);
@@ -231,7 +231,7 @@ fn buildGraph(comptime decision: bool, model: *const llama.model.Model, b: *cons
             b.cb(ffn_out, "model.layers.{}.post_ffn_norm", il);
         }
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_out);
+        cur = llama.impl.llama_c.ggml_add(ctx, ffn_out, cur);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);

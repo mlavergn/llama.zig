@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/deepseekocr.cpp` at v1.0.0
-//! (`b1b770d90`). Each declaration names the C++ it replaces and the line
+//! Ports `llama.cpp/tools/mtmd/models/deepseekocr.cpp` at v1.1.0
+//! (`171527522`). Each declaration names the C++ it replaces and the line
 //! it began at.
 
 const std = @import("std");
@@ -14,7 +14,7 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `window_partition` (deepseekocr.cpp:5 @b1b770d90).
+/// Ports `window_partition` (deepseekocr.cpp:5 @171527522).
 fn windowPartition(ctx0: ?*llama.impl.llama_c.ggml_context, x: mtmd.graph.T, window: c_int) mtmd.graph.T {
     const ch = mtmd.graph.ne(x, 0);
     const w = mtmd.graph.ne(x, 1);
@@ -37,7 +37,7 @@ fn windowPartition(ctx0: ?*llama.impl.llama_c.ggml_context, x: mtmd.graph.T, win
     return cur;
 }
 
-/// Ports `window_unpartition` (deepseekocr.cpp:28 @b1b770d90).
+/// Ports `window_unpartition` (deepseekocr.cpp:28 @171527522).
 fn windowUnpartition(ctx0: ?*llama.impl.llama_c.ggml_context, x: mtmd.graph.T, w: c_int, h: c_int, window: c_int) mtmd.graph.T {
     const ch = mtmd.graph.ne(x, 0);
     // same as
@@ -59,7 +59,7 @@ fn windowUnpartition(ctx0: ?*llama.impl.llama_c.ggml_context, x: mtmd.graph.T, w
     return cur;
 }
 
-/// Ports `get_rel_pos` (deepseekocr.cpp:53 @b1b770d90).
+/// Ports `get_rel_pos` (deepseekocr.cpp:53 @171527522).
 fn getRelPos(ctx0: ?*llama.impl.llama_c.ggml_context, rel_pos: mtmd.graph.T, indices: mtmd.graph.T, q_size: c_int, k_size: c_int) mtmd.graph.T {
     const C = mtmd.graph.ne(rel_pos, 0); // channels
     const L = mtmd.graph.ne(rel_pos, 1); // length
@@ -92,7 +92,7 @@ fn getRelPos(ctx0: ?*llama.impl.llama_c.ggml_context, rel_pos: mtmd.graph.T, ind
     return cur; // [C, k_size, q_size]
 }
 
-/// Ports `conv_2d_f32` (deepseekocr.cpp:92 @b1b770d90): `ggml_conv_2d`
+/// Ports `conv_2d_f32` (deepseekocr.cpp:92 @171527522): `ggml_conv_2d`
 /// with the im2col kept in F32.
 fn conv2dF32(ctx0: ?*llama.impl.llama_c.ggml_context, a: mtmd.graph.T, b: mtmd.graph.T, s0: c_int, s1: c_int, p0: c_int, p1: c_int, d0: c_int, d1: c_int) mtmd.graph.T {
     const im2col_type: llama.impl.llama_c.ggml_type = if (a.?.type == llama.impl.llama_c.GGML_TYPE_F16) llama.impl.llama_c.GGML_TYPE_F16 else llama.impl.llama_c.GGML_TYPE_F32;
@@ -106,7 +106,7 @@ fn conv2dF32(ctx0: ?*llama.impl.llama_c.ggml_context, a: mtmd.graph.T, b: mtmd.g
     return result;
 }
 
-/// Ports `build_sam` (deepseekocr.cpp:108 @b1b770d90), a member of
+/// Ports `build_sam` (deepseekocr.cpp:108 @171527522), a member of
 /// `mtmd_graph_deepseekocr`: the SAM encoder, shared with DeepSeek-OCR 2.
 pub fn buildSam(g: *mtmd.graph.Graph, inp_raw: mtmd.graph.T) mtmd.graph.T {
     const ctx0 = g.ctx0;
@@ -249,7 +249,7 @@ pub fn buildSam(g: *mtmd.graph.Graph, inp_raw: mtmd.graph.T) mtmd.graph.T {
     return cur;
 }
 
-/// Ports `build` (deepseekocr.cpp:267 @b1b770d90), a member of `mtmd_graph_deepseekocr`.
+/// Ports `build` (deepseekocr.cpp:267 @171527522), a member of `mtmd_graph_deepseekocr`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

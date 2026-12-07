@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports the data half of `llama.cpp/common/chat-auto-parser.h` (llama.cpp
-//! v1.0.0, `b1b770d90`): `template_params`, `diff_split`,
+//! v1.1.0, `171527522`): `template_params`, `diff_split`,
 //! `compare_variants_result`, the four mode enums with their names, the
 //! four analysis sub-structs, the three analyzers' fields, `autoparser`'s
 //! fields, `segment_type` and `segment`. The analyzers' and the parser
@@ -19,7 +19,7 @@ const std = @import("std");
 const common_chat = @import("../module.zig");
 const json = @import("json");
 
-/// Ports `template_params` (chat-auto-parser.h:22 @b1b770d90): a probe's
+/// Ports `template_params` (chat-auto-parser.h:22 @171527522): a probe's
 /// render.
 pub const TemplateParams = struct {
     messages: json.Value = .null,
@@ -29,29 +29,29 @@ pub const TemplateParams = struct {
     extra_context: ?json.Value = null,
 };
 
-/// Ports `diff_split` (chat-auto-parser.h:30 @b1b770d90).
+/// Ports `diff_split` (chat-auto-parser.h:30 @171527522).
 pub const DiffSplit = struct {
     prefix: []const u8 = "",
     suffix: []const u8 = "",
     left: []const u8 = "",
     right: []const u8 = "",
 
-    /// Ports its `operator`== (chat-auto-parser.h:36 @b1b770d90).
+    /// Ports its `operator`== (chat-auto-parser.h:36 @171527522).
     pub fn eql(a: DiffSplit, b: DiffSplit) bool {
         return std.mem.eql(u8, a.prefix, b.prefix) and std.mem.eql(u8, a.suffix, b.suffix) and
             std.mem.eql(u8, a.left, b.left) and std.mem.eql(u8, a.right, b.right);
     }
 };
 
-/// Ports `compare_variants_result` (chat-auto-parser.h:42 @b1b770d90).
+/// Ports `compare_variants_result` (chat-auto-parser.h:42 @171527522).
 pub const CompareVariantsResult = struct {
     diff: DiffSplit,
     output_A: []const u8,
     output_B: []const u8,
 };
 
-/// Ports `reasoning_mode` (chat-auto-parser.h:85 @b1b770d90) and its
-/// `operator<<` (chat-auto-parser.h:91 @b1b770d90).
+/// Ports `reasoning_mode` (chat-auto-parser.h:86 @171527522) and its
+/// `operator<<` (chat-auto-parser.h:92 @171527522).
 pub const ReasoningMode = enum {
     NONE,
     TAG_BASED,
@@ -62,8 +62,8 @@ pub const ReasoningMode = enum {
     }
 };
 
-/// Ports `content_mode` (chat-auto-parser.h:105 @b1b770d90) and its
-/// `operator<<` (chat-auto-parser.h:111 @b1b770d90).
+/// Ports `content_mode` (chat-auto-parser.h:106 @171527522) and its
+/// `operator<<` (chat-auto-parser.h:112 @171527522).
 pub const ContentMode = enum {
     PLAIN,
     ALWAYS_WRAPPED,
@@ -74,8 +74,8 @@ pub const ContentMode = enum {
     }
 };
 
-/// Ports `call_id_position` (chat-auto-parser.h:125 @b1b770d90) and its
-/// `operator<<` (chat-auto-parser.h:132 @b1b770d90).
+/// Ports `call_id_position` (chat-auto-parser.h:126 @171527522) and its
+/// `operator<<` (chat-auto-parser.h:133 @171527522).
 pub const CallIdPosition = enum {
     NONE,
     PRE_FUNC_NAME,
@@ -87,8 +87,8 @@ pub const CallIdPosition = enum {
     }
 };
 
-/// Ports `tool_format` (chat-auto-parser.h:148 @b1b770d90) and its
-/// `operator<<` (chat-auto-parser.h:155 @b1b770d90).
+/// Ports `tool_format` (chat-auto-parser.h:149 @171527522) and its
+/// `operator<<` (chat-auto-parser.h:156 @171527522).
 pub const ToolFormat = enum {
     NONE,
     JSON_NATIVE,
@@ -100,7 +100,7 @@ pub const ToolFormat = enum {
     }
 };
 
-/// Ports `tool_format_analysis` (chat-auto-parser.h:174 @b1b770d90).
+/// Ports `tool_format_analysis` (chat-auto-parser.h:175 @171527522).
 pub const ToolFormatAnalysis = struct {
     mode: ToolFormat = .NONE,
     section_start: []const u8 = "",
@@ -118,7 +118,7 @@ pub const ToolFormatAnalysis = struct {
     parameter_order: std.ArrayList([]const u8) = .empty,
 };
 
-/// Ports `tool_function_analysis` (chat-auto-parser.h:194 @b1b770d90).
+/// Ports `tool_function_analysis` (chat-auto-parser.h:195 @171527522).
 pub const ToolFunctionAnalysis = struct {
     name_prefix: []const u8 = "",
     name_suffix: []const u8 = "",
@@ -126,7 +126,7 @@ pub const ToolFunctionAnalysis = struct {
     close: []const u8 = "",
 };
 
-/// Ports `tool_arguments_analysis` (chat-auto-parser.h:201 @b1b770d90).
+/// Ports `tool_arguments_analysis` (chat-auto-parser.h:202 @171527522).
 pub const ToolArgumentsAnalysis = struct {
     start: []const u8 = "",
     end: []const u8 = "",
@@ -138,34 +138,34 @@ pub const ToolArgumentsAnalysis = struct {
     tolerate_intertag_whitespace: bool = false,
 };
 
-/// Ports `tool_id_analysis` (chat-auto-parser.h:212 @b1b770d90).
+/// Ports `tool_id_analysis` (chat-auto-parser.h:213 @171527522).
 pub const ToolIdAnalysis = struct {
     pos: CallIdPosition = .NONE,
     prefix: []const u8 = "",
     suffix: []const u8 = "",
 };
 
-/// Ports `analyze_reasoning`'s fields (chat-auto-parser.h:256 @b1b770d90).
+/// Ports `analyze_reasoning`'s fields (chat-auto-parser.h:257 @171527522).
 pub const AnalyzeReasoning = struct {
     mode: ReasoningMode = .NONE,
     start: []const u8 = "",
     end: []const u8 = "",
 };
 
-/// Ports `analyze_content`'s fields (chat-auto-parser.h:283 @b1b770d90).
+/// Ports `analyze_content`'s fields (chat-auto-parser.h:284 @171527522).
 pub const AnalyzeContent = struct {
     mode: ContentMode = .PLAIN,
     start: []const u8 = "",
     end: []const u8 = "",
     requires_nonnull_content: bool = false,
 
-    /// Ports `is_always_wrapped` (chat-diff-analyzer.cpp:764 @b1b770d90).
+    /// Ports `is_always_wrapped` (chat-diff-analyzer.cpp:764 @171527522).
     pub fn isAlwaysWrapped(self: *const AnalyzeContent) bool {
         return self.mode == .ALWAYS_WRAPPED and self.start.len != 0 and self.end.len != 0;
     }
 };
 
-/// Ports `analyze_tools`'s fields (chat-auto-parser.h:304 @b1b770d90).
+/// Ports `analyze_tools`'s fields (chat-auto-parser.h:305 @171527522).
 pub const AnalyzeTools = struct {
     format: ToolFormatAnalysis = .{},
     function: ToolFunctionAnalysis = .{},
@@ -173,7 +173,7 @@ pub const AnalyzeTools = struct {
     call_id: ToolIdAnalysis = .{},
 };
 
-/// Ports `autoparser`'s fields (chat-auto-parser.h:381 @b1b770d90).
+/// Ports `autoparser`'s fields (chat-auto-parser.h:382 @171527522).
 pub const Autoparser = struct {
     jinja_caps: common_chat.caps.Caps = .{},
     user_start: []const u8 = "",
@@ -186,8 +186,8 @@ pub const Autoparser = struct {
     additional_stops: std.ArrayList([]const u8) = .empty,
 };
 
-/// Ports `segment_type` (chat-auto-parser.h:427 @b1b770d90) and its
-/// `operator<<` (chat-auto-parser.h:429 @b1b770d90).
+/// Ports `segment_type` (chat-auto-parser.h:428 @171527522) and its
+/// `operator<<` (chat-auto-parser.h:430 @171527522).
 pub const SegmentType = enum {
     TEXT,
     MARKER,
@@ -197,12 +197,12 @@ pub const SegmentType = enum {
     }
 };
 
-/// Ports `segment` (chat-auto-parser.h:440 @b1b770d90).
+/// Ports `segment` (chat-auto-parser.h:441 @171527522).
 pub const Segment = struct {
     type: SegmentType,
     value: []const u8,
 
-    /// Ports its `operator`== (chat-auto-parser.h:446 @b1b770d90).
+    /// Ports its `operator`== (chat-auto-parser.h:447 @171527522).
     pub fn eql(a: Segment, b: Segment) bool {
         return a.type == b.type and std.mem.eql(u8, a.value, b.value);
     }

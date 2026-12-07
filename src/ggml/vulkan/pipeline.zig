@@ -5,19 +5,19 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.0.0
-//! (`b1b770d90`). The C++ holds pipelines in `std::shared_ptr`s that live until
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
+//! (`171527522`). The C++ holds pipelines in `std::shared_ptr`s that live until
 //! their device is destroyed; here they are heap records owned by their
 //! device, never freed before it.
 
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `MAX_PARAMETER_COUNT` and `MAX_FUSED_ADDS` (ggml-vulkan-types.h:220, 222 @b1b770d90).
+/// Ports `MAX_PARAMETER_COUNT` and `MAX_FUSED_ADDS` (ggml-vulkan-types.h:235, 237 @171527522).
 pub const max_parameter_count = 12;
 pub const max_fused_adds = max_parameter_count - 3;
 
-/// Ports `vk_pipeline_struct` (ggml-vulkan-types.h:228 @b1b770d90).
+/// Ports `vk_pipeline_struct` (ggml-vulkan-types.h:249 @171527522).
 ///
 /// `initialized`, `compile_pending`, `all_pipelines` membership and the
 /// `next` link are guarded by the device's `compile_mutex`; `compiled` is
@@ -51,29 +51,33 @@ pub const Pipeline = struct {
     }
 };
 
-/// Ports `vk_matmul_pipeline_key` (ggml-vulkan-types.h:257 @b1b770d90): what a
+/// Ports `vk_matmul_pipeline_key` (ggml-vulkan-types.h:278 @171527522): what a
 /// matmul pipeline is looked up by -- the A and B types, whether it is the
-/// `mul_mat_id` form, and the accumulator.
+/// `mul_mat_id` form, the accumulator, and whether it is the Stream-K
+/// variant.
 pub const MatmulPipelineKey = struct {
     type_a: ggml.impl.ggml_c.ggml_type,
     type_b: ggml.impl.ggml_c.ggml_type,
     mul_mat_id: bool,
     f16acc: bool,
+    stream_k: bool = false,
 };
 
-/// Ports `vk_matmul_pipeline_pair` (ggml-vulkan-types.h:269 @b1b770d90): one
-/// tile configuration's unaligned pipeline and its optional aligned twin.
+/// Ports `vk_matmul_pipeline_pair` (ggml-vulkan-types.h:291 @171527522): one
+/// tile configuration's unaligned pipeline and its optional aligned twin, and
+/// the widest N a narrow-N tile serves (0 for the regular tiles).
 pub const MatmulPipelinePair = struct {
     unaligned: ?*Pipeline = null,
     aligned: ?*Pipeline = null,
     @"align": u32 = 0,
+    narrow_n_max: u32 = 0,
 };
 
 /// The pairs of one key, smallest tile first. Heap-allocated so a pointer
 /// to it survives the map growing, as a `std::map` node does.
 pub const MatmulPipelineList = std.ArrayList(MatmulPipelinePair);
 
-/// Ports `matmul_tile_selector_t` (ggml-vulkan-types.h:281 @b1b770d90): picks
+/// Ports `matmul_tile_selector_t` (ggml-vulkan-types.h:305 @171527522): picks
 /// the index of the tile configuration to use for an `m x n x k` product.
 pub const MatmulTileSelector = *const fn (mm: u32, n: u32, k: u32, shader_core_count: u32, configs: []const MatmulPipelinePair) u32;
 
@@ -84,7 +88,7 @@ const word_count_shift: u5 = ggml.vulkan.common.vulkan_c.SpvWordCountShift;
 
 /// Ports `kSpvOpCooperativeMatrixLoadTensorNV`,
 /// `kSpvCapabilityCooperativeMatrixDecodeVectorNV` and
-/// `kSpvTensorAddressingDecodeVectorFuncBit` (ggml-vulkan-types.h:1403, 1405, 1407 @b1b770d90).
+/// `kSpvTensorAddressingDecodeVectorFuncBit` (ggml-vulkan-types.h:1433, 1435, 1437 @171527522).
 const op_cooperative_matrix_load_tensor_nv: u32 = 5367;
 const capability_cooperative_matrix_decode_vector_nv: u32 = 5447;
 const tensor_addressing_decode_vector_func_bit: u32 = 0x4;
@@ -105,7 +109,7 @@ fn literalEq(words: []const u32, s: []const u8) bool {
     return std.mem.eql(u8, bytes[0..len], s);
 }
 
-/// Ports `ggml_vk_strip_decode_vector` (ggml-vulkan.cpp:383 @b1b770d90):
+/// Ports `ggml_vk_strip_decode_vector` (ggml-vulkan.cpp:383 @171527522):
 /// removes `SPV_NV_cooperative_matrix_decode_vector` from a module so a
 /// driver with only `SPV_NV_cooperative_matrix2` can load it.
 ///
@@ -197,7 +201,7 @@ fn stripDecodeVector(code: []const u32) ?[]u32 {
     return out.toOwnedSlice(std.heap.c_allocator) catch ggml.impl.abort("ggml_vulkan: out of memory");
 }
 
-/// Ports `ggml_vk_roll_bk_loop` (ggml-vulkan.cpp:503 @b1b770d90): swaps the
+/// Ports `ggml_vk_roll_bk_loop` (ggml-vulkan.cpp:503 @171527522): swaps the
 /// unroll hint of `mul_mm.comp`'s BK loop for `DontUnroll`.
 ///
 /// Return: the patched copy, owned by the caller, or null when no BK loop
@@ -313,7 +317,7 @@ fn patchFloatControls(device: *const ggml.vulkan.device.Device, spv_words: []con
 }
 
 /// What `ggml_vk_load_shaders` hands to the compile: `CompileTask`
-/// (ggml-vulkan-types.h:1473 @b1b770d90) without the pipeline.
+/// (ggml-vulkan-types.h:1506 @171527522) without the pipeline.
 pub const CompileArgs = struct {
     spv: []const u8,
     entrypoint: [:0]const u8,
@@ -334,7 +338,7 @@ fn createOrAbort(result: ggml.vulkan.common.vulkan_c.VkResult, comptime what: []
     ggml.impl.abort("ggml_vulkan: uncaught vk::SystemError");
 }
 
-/// Ports `ggml_vk_create_pipeline_func` (ggml-vulkan.cpp:574 @b1b770d90):
+/// Ports `ggml_vk_create_pipeline_func` (ggml-vulkan.cpp:574 @171527522):
 /// creates the shader module, layout and compute pipeline for `pipeline`,
 /// records it in the device's pipeline list and marks it compiled.
 ///
@@ -513,7 +517,7 @@ fn readStatistics(device: *ggml.vulkan.device.Device, pipeline: *Pipeline) void 
     }
 }
 
-/// Ports `ggml_vk_destroy_pipeline` (ggml-vulkan.cpp:836 @b1b770d90).
+/// Ports `ggml_vk_destroy_pipeline` (ggml-vulkan.cpp:836 @171527522).
 pub fn destroyPipeline(device: ggml.vulkan.common.vulkan_c.VkDevice, pipeline: *Pipeline) void {
     ggml.vulkan.common.dispatch.vkDestroyPipelineLayout.?(device, pipeline.layout, null);
     ggml.vulkan.common.dispatch.vkDestroyShaderModule.?(device, pipeline.shader_module, null);

@@ -5,8 +5,8 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/chat-auto-parser-helpers.h` and
-//! `llama.cpp/common/chat-auto-parser-helpers.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). Each declaration names what it ports and the line it began
+//! `llama.cpp/common/chat-auto-parser-helpers.cpp` (llama.cpp v1.1.0,
+//! `171527522`). Each declaration names what it ports and the line it began
 //! at.
 //!
 //! # Ownership
@@ -18,7 +18,7 @@ const std = @import("std");
 const common_chat = @import("../module.zig");
 const json = @import("json");
 
-/// Ports `trim_whitespace` (chat-auto-parser-helpers.cpp:12 @b1b770d90).
+/// Ports `trim_whitespace` (chat-auto-parser-helpers.cpp:12 @171527522).
 pub fn trimWhitespace(str: []const u8) []const u8 {
     var start: usize = 0;
     while (start < str.len and std.ascii.isWhitespace(str[start])) start += 1;
@@ -28,14 +28,14 @@ pub fn trimWhitespace(str: []const u8) []const u8 {
     return str[start .. end + 1];
 }
 
-/// Ports `trim_leading_whitespace` (chat-auto-parser-helpers.cpp:30 @b1b770d90).
+/// Ports `trim_leading_whitespace` (chat-auto-parser-helpers.cpp:30 @171527522).
 pub fn trimLeadingWhitespace(str: []const u8) []const u8 {
     var start: usize = 0;
     while (start < str.len and std.ascii.isWhitespace(str[start])) start += 1;
     return str[start..];
 }
 
-/// Ports `trim_trailing_whitespace` (chat-auto-parser-helpers.cpp:39 @b1b770d90).
+/// Ports `trim_trailing_whitespace` (chat-auto-parser-helpers.cpp:39 @171527522).
 pub fn trimTrailingWhitespace(str: []const u8) []const u8 {
     if (str.len == 0) return "";
     var end = str.len - 1;
@@ -45,14 +45,14 @@ pub fn trimTrailingWhitespace(str: []const u8) []const u8 {
     return str[0 .. end + 1];
 }
 
-/// Ports `trim_trailing_newlines` (chat-auto-parser-helpers.cpp:57 @b1b770d90).
+/// Ports `trim_trailing_newlines` (chat-auto-parser-helpers.cpp:57 @171527522).
 pub fn trimTrailingNewlines(str: []const u8) []const u8 {
     var end = str.len;
     while (end > 0 and str[end - 1] == '\n') end -= 1;
     return str[0..end];
 }
 
-/// Ports `common_prefix_len` (chat-auto-parser-helpers.cpp:66 @b1b770d90).
+/// Ports `common_prefix_len` (chat-auto-parser-helpers.cpp:66 @171527522).
 fn commonPrefixLen(left: []const u8, right: []const u8) usize {
     var n: usize = 0;
     const min_len = @min(left.len, right.len);
@@ -60,7 +60,7 @@ fn commonPrefixLen(left: []const u8, right: []const u8) usize {
     return n;
 }
 
-/// Ports `common_suffix_len` (chat-auto-parser-helpers.cpp:75 @b1b770d90).
+/// Ports `common_suffix_len` (chat-auto-parser-helpers.cpp:75 @171527522).
 fn commonSuffixLen(left: []const u8, right: []const u8) usize {
     var n: usize = 0;
     const min_len = @min(left.len, right.len);
@@ -72,7 +72,7 @@ fn cat(a: std.mem.Allocator, x: []const u8, y: []const u8) common_chat.exception
     return std.mem.concat(a, u8, &.{ x, y });
 }
 
-/// Ports `calculate_diff_split` (chat-auto-parser-helpers.cpp:84 @b1b770d90):
+/// Ports `calculate_diff_split` (chat-auto-parser-helpers.cpp:84 @171527522):
 /// the longest common prefix and suffix of two renders, each ending on a
 /// marker where one is in reach, and what is left of each between them.
 pub fn calculateDiffSplit(a: std.mem.Allocator, left: []const u8, right: []const u8) common_chat.exception.Error!common_chat.autoparser.types.DiffSplit {
@@ -196,7 +196,7 @@ fn joinSegments(a: std.mem.Allocator, segs: []const common_chat.autoparser.types
     return out.items;
 }
 
-/// Ports `until_common_prefix` (chat-auto-parser-helpers.cpp:207 @b1b770d90):
+/// Ports `until_common_prefix` (chat-auto-parser-helpers.cpp:207 @171527522):
 /// `full` up to the first occurrence of what `left` and `right` begin with.
 pub fn untilCommonPrefix(full: []const u8, left: []const u8, right: []const u8) []const u8 {
     const n = commonPrefixLen(left, right);
@@ -205,7 +205,7 @@ pub fn untilCommonPrefix(full: []const u8, left: []const u8, right: []const u8) 
     return full[0..pos];
 }
 
-/// Ports `after_common_suffix` (chat-auto-parser-helpers.cpp:234 @b1b770d90):
+/// Ports `after_common_suffix` (chat-auto-parser-helpers.cpp:234 @171527522):
 /// `full` after the last occurrence of what `left` and `right` end with.
 pub fn afterCommonSuffix(full: []const u8, left: []const u8, right: []const u8) []const u8 {
     const n = commonSuffixLen(left, right);
@@ -214,7 +214,7 @@ pub fn afterCommonSuffix(full: []const u8, left: []const u8, right: []const u8) 
     return full[pos + n ..];
 }
 
-/// Ports `segmentize_markers` (chat-auto-parser-helpers.cpp:266 @b1b770d90):
+/// Ports `segmentize_markers` (chat-auto-parser-helpers.cpp:266 @171527522):
 /// `<...>` and `[...]` runs as markers, everything between as text.
 ///
 /// Return: owned by `a`; each value borrowed from `text`.
@@ -245,7 +245,7 @@ pub fn segmentizeMarkers(a: std.mem.Allocator, text: []const u8) common_chat.exc
     return retval.items;
 }
 
-/// Ports `prune_whitespace_segments` (chat-auto-parser-helpers.cpp:298 @b1b770d90).
+/// Ports `prune_whitespace_segments` (chat-auto-parser-helpers.cpp:298 @171527522).
 pub fn pruneWhitespaceSegments(a: std.mem.Allocator, segments: []const common_chat.autoparser.types.Segment) common_chat.exception.Error![]common_chat.autoparser.types.Segment {
     var result: std.ArrayList(common_chat.autoparser.types.Segment) = .empty;
     for (segments) |seg| {
@@ -254,11 +254,11 @@ pub fn pruneWhitespaceSegments(a: std.mem.Allocator, segments: []const common_ch
     return result.items;
 }
 
-/// `ERR_TMPL` (chat-auto-parser-helpers.cpp:310 @b1b770d90): what a failed
+/// `ERR_TMPL` (chat-auto-parser-helpers.cpp:310 @171527522): what a failed
 /// probe render reads as.
 pub const err_tmpl = "#**ERROR**#";
 
-/// Ports `apply_template` (chat-auto-parser-helpers.cpp:312 @b1b770d90): a
+/// Ports `apply_template` (chat-auto-parser-helpers.cpp:312 @171527522): a
 /// probe rendered, `enable_thinking` bound in the extra context too, and
 /// `err_tmpl` when the template fails.
 pub fn applyTemplate(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, params: *const common_chat.autoparser.types.TemplateParams) common_chat.exception.Error![]const u8 {
@@ -280,7 +280,7 @@ pub fn applyTemplate(a: std.mem.Allocator, tmpl: *const common_chat.template.Tem
     return prompt.str(a);
 }
 
-/// Ports `compare_variants` (chat-auto-parser-helpers.cpp:332 @b1b770d90):
+/// Ports `compare_variants` (chat-auto-parser-helpers.cpp:332 @171527522):
 /// two probes rendered and diffed, `params_b` being `params_a` modified as
 /// the C++'s lambda modifies its copy.
 ///

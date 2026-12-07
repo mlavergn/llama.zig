@@ -159,4 +159,4 @@ fi
 zig build mtmd-decode-diff-build --release="${MTMD_DECODE_O:-fast}" >/dev/null 2>&1 \
     || { echo "FAIL: could not build mtmd-decode-diff (zig build mtmd-decode-diff-build)" >&2; exit 2; }
 exec zig-out/bin/mtmd-decode-diff "$@" "$CORPUS" llama.cpp/media llama.cpp/tools/mtmd/test-2.mp3 llama.cpp/tools/mtmd/tests \
-    llama.cpp/docs/android/imported-into-android-studio.jpg llama.cpp/tools/ui/tests/stories/fixtures/assets/1.jpg
+    llama.cpp/docs/android/imported-into-android-studio.jpg llama.cpp/ui/apps/chat/tests/stories/fixtures/assets/1.jpg

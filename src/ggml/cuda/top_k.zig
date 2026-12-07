@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/top-k.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/top-k.cuh` at v1.0.0 (`b1b770d90`). The
+//! `llama.cpp/ggml/src/ggml-cuda/top-k.cuh` at v1.1.0 (`171527522`). The
 //! radix-select kernels -- `top_k_radix_init`, `top_k_radix_histogram`,
 //! `top_k_radix_select`, `top_k_radix_gather` -- stay CUDA; the argsort arms sort with
 //! `argsort.zig`'s row sorters and copy the first `k` columns.
@@ -20,21 +20,21 @@
 //! select past 4096 columns, for one long row.
 
 const ggml = @import("../module.zig");
-/// Ports `GGML_CUDA_TOP_K_NCOLS_THRESHOLD_BITONIC` (top-k.cu:10 @b1b770d90),
+/// Ports `GGML_CUDA_TOP_K_NCOLS_THRESHOLD_BITONIC` (top-k.cu:10 @171527522),
 /// the CUDA arm.
 const ncols_threshold_bitonic = 512;
-/// Ports `GGML_CUDA_TOP_K_NCOLS_THRESHOLD_ARGSORT` (top-k.cu:15 @b1b770d90).
+/// Ports `GGML_CUDA_TOP_K_NCOLS_THRESHOLD_ARGSORT` (top-k.cu:15 @171527522).
 const ncols_threshold_argsort = 4096;
 /// Ports `GGML_CUDA_TOP_K_NCOLS_THRESHOLD_BITONIC_FEW_ROWS` (top-k.cu:23
-/// @b1b770d90), the CUDA arm: bitonic up to this width while nrows fits in
+/// @171527522), the CUDA arm: bitonic up to this width while nrows fits in
 /// one wave of SMs.
 const ncols_threshold_bitonic_few_rows = 1024;
-/// Ports `GGML_CUDA_TOP_K_NROWS_THRESHOLD` (top-k.cu:45 @b1b770d90), the arm
+/// Ports `GGML_CUDA_TOP_K_NROWS_THRESHOLD` (top-k.cu:45 @171527522), the arm
 /// without `CUB_TOP_K_AVAILABLE`: max rows for the per-row CUB path before
 /// switching to radix or bitonic.
 const nrows_threshold = 1;
 
-/// Ports `top_k_radix_state` (top-k.cu:92 @b1b770d90), for its size: the
+/// Ports `top_k_radix_state` (top-k.cu:92 @171527522), for its size: the
 /// host only allocates the states. It is `alignas(128)`, one
 /// state per cache line, and has no `equal_count`.
 const RadixState = extern struct {
@@ -48,7 +48,7 @@ comptime {
     if (@sizeOf(RadixState) != 128) @compileError("top_k_radix_state is alignas(128)");
 }
 
-/// Ports `top_k_radix_cuda` (top-k.cu:261 @b1b770d90), which launches with
+/// Ports `top_k_radix_cuda` (top-k.cu:251 @171527522), which launches with
 /// `<<<>>>`. The rows go in chunks that bound the histograms
 /// to 64 MB. Each block of a row reads a contiguous range of
 /// `block_cols` columns, and the gather breaks ties by column from the last
@@ -100,7 +100,7 @@ fn topKRadixCuda(pool: *ggml.cuda.common.Pool, src_in: [*]const f32, dst_in: [*]
     }
 }
 
-/// Ports `top_k_argsort_cuda` (top-k.cu:302 @b1b770d90): argsort each chunk
+/// Ports `top_k_argsort_cuda` (top-k.cu:292 @171527522): argsort each chunk
 /// of rows into a scratch buffer, bitonic or CUB, and copy the first `k`
 /// columns out.
 fn topKArgsortCuda(pool: *ggml.cuda.common.Pool, src_in: [*]const f32, dst_in: [*]c_int, ncols: c_int, nrows: i64, k: c_int, use_cub: bool, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
@@ -139,9 +139,9 @@ fn topKArgsortCuda(pool: *ggml.cuda.common.Pool, src_in: [*]const f32, dst_in: [
     }
 }
 
-/// Ports `ggml_cuda_op_top_k` (top-k.cu:330 @b1b770d90), the
+/// Ports `ggml_cuda_op_top_k` (top-k.cu:320 @171527522), the
 /// `GGML_CUDA_USE_CUB` arm without `CUB_TOP_K_AVAILABLE`, with
-/// `next_power_of_2` (top-k.cu:77 @b1b770d90), which is `argsort.cu`'s.
+/// `next_power_of_2` (top-k.cu:77 @171527522), which is `argsort.cu`'s.
 pub fn opTopK(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_d: [*]const f32 = @ptrCast(@alignCast(src0.data.?));

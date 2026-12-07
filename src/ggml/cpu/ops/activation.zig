@@ -1,10 +1,10 @@
-//! `unary`, `glu`, `silu_back` and `leaky_relu`: the activations `ops.cpp`
+//! `unary`, `glu`, `silu_back`, `sigmoid_back` and `leaky_relu`: the activations `ops.cpp`
 //! keeps for itself, and the two dispatchers that route every unary and
 //! gated-linear-unit op.
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # What lives here and what does not
@@ -23,8 +23,8 @@
 //! differ only in the element type and the `ggml_vec_*` they call — verified
 //! line by line, not assumed. The unary four collapse to `unaryRows` and the
 //! six gated units to `gluRows`, each over a comptime element type and kernel.
-//! `swiglu_oai` is the exception: it has no `vec.h` kernel and only an `f32`
-//! variant, so it is written out.
+//! `swiglu_oai` and `swiglu_clamp` are the exceptions: they have no `vec.h`
+//! kernel, so they are written out, over `type_conversion_table`.
 //!
 //! # `NDEBUG`
 //!
@@ -76,14 +76,14 @@ fn gegluQuickF32(n: i64, y: [*]f32, x: [*]const f32, g: [*]const f32) void {
 // gelu, gelu_erf, gelu_quick, silu
 
 /// Ports `ggml_compute_forward_gelu_f32` and `ggml_compute_forward_gelu_f16`
-/// (ops.cpp:2055, 2102 @b1b770d90), and with them
+/// (ops.cpp:2055, 2102 @171527522), and with them
 /// `ggml_compute_forward_gelu_erf_f32`, `ggml_compute_forward_gelu_erf_f16`,
 /// `ggml_compute_forward_gelu_quick_f32`,
 /// `ggml_compute_forward_gelu_quick_f16`, `ggml_compute_forward_silu_f32`
 /// and `ggml_compute_forward_silu_f16`
-/// (ops.cpp:2295, 2342, 2424, 2471, 2553, 2600 @b1b770d90), which are the
+/// (ops.cpp:2314, 2361, 2443, 2490, 2572, 2619 @171527522), which are the
 /// same body over a different `ggml_vec_*`, and
-/// `ggml_compute_forward_unary_bf16_rows` (ops.cpp:2015 @b1b770d90), the C's
+/// `ggml_compute_forward_unary_bf16_rows` (ops.cpp:2015 @171527522), the C's
 /// template for the BF16 arms, whose body is this one over `ggml_bf16_t`.
 ///
 /// Rows are split across threads; within a row the kernel runs over `nc`
@@ -145,26 +145,26 @@ fn unaryByType(
     }
 }
 
-/// Ports `ggml_compute_forward_gelu` (ops.cpp:2156 @b1b770d90) and
-/// `ggml_compute_forward_gelu_bf16` (ops.cpp:2150 @b1b770d90).
+/// Ports `ggml_compute_forward_gelu` (ops.cpp:2156 @171527522) and
+/// `ggml_compute_forward_gelu_bf16` (ops.cpp:2150 @171527522).
 fn gelu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     unaryByType(ggml.cpu.ops.vecinline.gelu_f32, ggml.cpu.ops.vecinline.gelu_f16, ggml.cpu.ops.vecinline.gelu_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_gelu_erf` (ops.cpp:2396 @b1b770d90) and
-/// `ggml_compute_forward_gelu_erf_bf16` (ops.cpp:2390 @b1b770d90).
+/// Ports `ggml_compute_forward_gelu_erf` (ops.cpp:2415 @171527522) and
+/// `ggml_compute_forward_gelu_erf_bf16` (ops.cpp:2409 @171527522).
 fn geluErf(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     unaryByType(ggml.cpu.ops.vecinline.gelu_erf_f32, ggml.cpu.ops.vecinline.gelu_erf_f16, ggml.cpu.ops.vecinline.gelu_erf_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_gelu_quick` (ops.cpp:2525 @b1b770d90) and
-/// `ggml_compute_forward_gelu_quick_bf16` (ops.cpp:2519 @b1b770d90).
+/// Ports `ggml_compute_forward_gelu_quick` (ops.cpp:2544 @171527522) and
+/// `ggml_compute_forward_gelu_quick_bf16` (ops.cpp:2538 @171527522).
 fn geluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     unaryByType(geluQuickF32, ggml.cpu.ops.vecinline.gelu_quick_f16, ggml.cpu.ops.vecinline.gelu_quick_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_silu` (ops.cpp:2654 @b1b770d90) and
-/// `ggml_compute_forward_silu_bf16` (ops.cpp:2648 @b1b770d90).
+/// Ports `ggml_compute_forward_silu` (ops.cpp:2673 @171527522) and
+/// `ggml_compute_forward_silu_bf16` (ops.cpp:2667 @171527522).
 ///
 /// The `f32` arm reaches `ggml_vec_silu_f32`, exported by `cpu/vec.zig` with
 /// its NEON polynomial `exp`; the `f16` and `bf16` arms are the scalar
@@ -178,7 +178,11 @@ fn silu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_
 // leaky_relu
 
 /// Ports `ggml_compute_forward_leaky_relu_f32` and
-/// `ggml_compute_forward_leaky_relu_f16` (ops.cpp:2681, 2711 @b1b770d90).
+/// `ggml_compute_forward_leaky_relu_half` (ops.cpp:2700, 2731 @171527522).
+///
+/// The half variant converts through `type_conversion_table` inline, where
+/// the f32 one calls `ggml_vec_leaky_relu_f32`; `pos + ns * neg` is one
+/// expression in both and clang fuses it.
 ///
 /// Single-threaded: every thread but the first returns at once. Rows are
 /// addressed by `nb[1]` alone, the C assuming (in an `assert` compiled out
@@ -200,17 +204,27 @@ fn leakyReluRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, d
     while (i < n) : (i += 1) {
         const y: [*]T = @ptrCast(@alignCast(dd + @as(usize, @intCast(i)) * dst.nb[1]));
         const x: [*]const T = @ptrCast(@alignCast(s0 + @as(usize, @intCast(i)) * src0.nb[1]));
-        if (T == f32) ggml.cpu.ops.vecinline.leaky_relu_f32(nc, y, x, negative_slope) else ggml.cpu.ops.vecinline.leaky_relu_f16(nc, y, x, negative_slope);
+        if (T == f32) {
+            ggml.cpu.ops.vecinline.leaky_relu_f32(nc, y, x, negative_slope);
+        } else {
+            for (0..@intCast(nc)) |k| {
+                const v = ggml.cpu.ops.common.toF32(T, x[k]);
+                const pos: f32 = if (v > 0.0) v else 0.0;
+                const neg: f32 = if (v < 0.0) v else 0.0;
+                y[k] = ggml.cpu.ops.common.fromF32(T, @mulAdd(f32, negative_slope, neg, pos));
+            }
+        }
     }
 }
 
-/// Ports `ggml_compute_forward_leaky_relu` (ops.cpp:2741 @b1b770d90).
+/// Ports `ggml_compute_forward_leaky_relu` (ops.cpp:2764 @171527522).
 pub fn ggml_compute_forward_leaky_relu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => leakyReluRows(f32, params, dst),
         ggml.impl.ggml_c.GGML_TYPE_F16 => leakyReluRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_BF16 => leakyReluRows(ggml.impl.ggml_c.ggml_bf16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -219,7 +233,7 @@ pub fn ggml_compute_forward_leaky_relu(params: *const ggml.cpu.defs.ComputeParam
 // silu_back
 
 /// Ports `ggml_compute_forward_silu_back_f32` and
-/// `ggml_compute_forward_silu_back_f16` (ops.cpp:2765, 2808 @b1b770d90).
+/// `ggml_compute_forward_silu_back_f16` (ops.cpp:2792, 2835 @171527522).
 ///
 /// Note the operand order: `src[0]` is the incoming gradient and `src[1]` the
 /// forward input, and the row count comes from `src[1]`.
@@ -254,13 +268,76 @@ fn siluBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, ds
     }
 }
 
-/// Ports `ggml_compute_forward_silu_back` (ops.cpp:2852 @b1b770d90).
+/// Ports `ggml_compute_forward_silu_back` (ops.cpp:2879 @171527522).
 pub fn ggml_compute_forward_silu_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => siluBackRows(f32, params, dst),
         ggml.impl.ggml_c.GGML_TYPE_F16 => siluBackRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
+        else => ggml.impl.abort("fatal error"),
+    }
+}
+
+// -----------------------------------------------------------------------------
+// sigmoid_back
+
+/// Ports `ggml_compute_forward_sigmoid_back_f32` and
+/// `ggml_compute_forward_sigmoid_back_f16` (ops.cpp:2904, 2947 @171527522).
+///
+/// As `siluBackRows`: `src[0]` is the incoming gradient, `src[1]` the
+/// forward input, and the row count comes from `src[1]`. The `#ifndef
+/// NDEBUG` finiteness scan is compiled out in the reference.
+fn sigmoidBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+    const grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+
+    ggml.impl.assert(ggml.types.ggml_is_contiguous_1(grad), "ggml_is_contiguous_1(grad)");
+    ggml.impl.assert(ggml.types.ggml_is_contiguous_1(src1), "ggml_is_contiguous_1(src1)");
+    ggml.impl.assert(ggml.types.ggml_is_contiguous_1(dst), "ggml_is_contiguous_1(dst)");
+    ggml.impl.assert(ggml.types.ggml_are_same_shape(src1, dst), "ggml_are_same_shape(src1, dst)");
+    ggml.impl.assert(ggml.types.ggml_are_same_shape(src1, grad), "ggml_are_same_shape(src1, grad)");
+
+    const ith: i64 = params.ith;
+    const nth: i64 = params.nth;
+
+    const nc: i64 = @as(c_int, @truncate(src1.ne[0]));
+    const nr: i64 = @as(c_int, @truncate(ggml.types.ggml_nrows(src1)));
+
+    // rows per thread
+    const dr = @divTrunc(nr + nth - 1, nth);
+
+    // row range for this thread
+    const ir0 = dr * ith;
+    const ir1 = @min(ir0 + dr, nr);
+
+    const dd: [*]u8 = @ptrCast(dst.data.?);
+    const s1: [*]u8 = @ptrCast(src1.data.?);
+    const gd: [*]u8 = @ptrCast(grad.data.?);
+
+    var j1: i64 = ir0;
+    while (j1 < ir1) : (j1 += 1) {
+        const row: usize = @intCast(j1);
+        const dx: [*]T = @ptrCast(@alignCast(dd + row * dst.nb[1]));
+        const x: [*]const T = @ptrCast(@alignCast(s1 + row * src1.nb[1]));
+        const dy: [*]const T = @ptrCast(@alignCast(gd + row * grad.nb[1]));
+        if (T == f32) ggml.cpu.ops.vecinline.sigmoid_backward_f32(nc, dx, x, dy) else ggml.cpu.ops.vecinline.sigmoid_backward_f16(nc, dx, x, dy);
+    }
+}
+
+/// Ports `ggml_compute_forward_sigmoid_back` (ops.cpp:2991 @171527522).
+///
+/// Parameters:
+/// - `params`: this thread's index, count and scratch.
+/// - `dst`: the `GGML_OP_SIGMOID_BACK` node; `src[0]` is dy, `src[1]` x.
+///
+/// Return: nothing; writes this thread's rows of `dst`.
+pub fn ggml_compute_forward_sigmoid_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+
+    switch (src0.type) {
+        ggml.impl.ggml_c.GGML_TYPE_F32 => sigmoidBackRows(f32, params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_F16 => sigmoidBackRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -348,16 +425,16 @@ const GluRows = struct {
 };
 
 /// Ports `ggml_compute_forward_reglu_f32` and `ggml_compute_forward_reglu_f16`
-/// (ops.cpp:2929, 2988 @b1b770d90), and with them
+/// (ops.cpp:3068, 3127 @171527522), and with them
 /// `ggml_compute_forward_geglu_f32`, `ggml_compute_forward_geglu_f16`,
 /// `ggml_compute_forward_swiglu_f32`, `ggml_compute_forward_swiglu_f16`,
 /// `ggml_compute_forward_geglu_erf_f32`,
 /// `ggml_compute_forward_geglu_erf_f16`,
 /// `ggml_compute_forward_geglu_quick_f32` and
 /// `ggml_compute_forward_geglu_quick_f16`
-/// (ops.cpp:3082, 3141, 3235, 3294, 3679, 3738, 3832, 3891 @b1b770d90),
+/// (ops.cpp:3221, 3280, 3374, 3433, 3827, 3886, 3980, 4039 @171527522),
 /// which differ from it only in the `ggml_vec_*` called, and
-/// `ggml_compute_forward_glu_bf16_rows` (ops.cpp:2878 @b1b770d90), the C's
+/// `ggml_compute_forward_glu_bf16_rows` (ops.cpp:3017 @171527522), the C's
 /// template for the BF16 arms: the same body and assertions over
 /// `ggml_bf16_t`.
 fn gluRows(
@@ -394,46 +471,44 @@ fn gluByType(
     }
 }
 
-/// Ports `ggml_compute_forward_reglu` (ops.cpp:3054 @b1b770d90) and
-/// `ggml_compute_forward_reglu_bf16` (ops.cpp:3048 @b1b770d90).
+/// Ports `ggml_compute_forward_reglu` (ops.cpp:3193 @171527522) and
+/// `ggml_compute_forward_reglu_bf16` (ops.cpp:3187 @171527522).
 fn reglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(ggml.cpu.ops.vecinline.reglu_f32, ggml.cpu.ops.vecinline.reglu_f16, ggml.cpu.ops.vecinline.reglu_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_geglu` (ops.cpp:3207 @b1b770d90) and
-/// `ggml_compute_forward_geglu_bf16` (ops.cpp:3201 @b1b770d90).
+/// Ports `ggml_compute_forward_geglu` (ops.cpp:3346 @171527522) and
+/// `ggml_compute_forward_geglu_bf16` (ops.cpp:3340 @171527522).
 fn geglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(ggml.cpu.ops.vecinline.geglu_f32, ggml.cpu.ops.vecinline.geglu_f16, ggml.cpu.ops.vecinline.geglu_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_swiglu` (ops.cpp:3360 @b1b770d90) and
-/// `ggml_compute_forward_swiglu_bf16` (ops.cpp:3354 @b1b770d90).
+/// Ports `ggml_compute_forward_swiglu` (ops.cpp:3499 @171527522) and
+/// `ggml_compute_forward_swiglu_bf16` (ops.cpp:3493 @171527522).
 fn swiglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(swigluF32, ggml.cpu.ops.vecinline.swiglu_f16, ggml.cpu.ops.vecinline.swiglu_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_geglu_erf` (ops.cpp:3804 @b1b770d90) and
-/// `ggml_compute_forward_geglu_erf_bf16` (ops.cpp:3798 @b1b770d90).
+/// Ports `ggml_compute_forward_geglu_erf` (ops.cpp:3952 @171527522) and
+/// `ggml_compute_forward_geglu_erf_bf16` (ops.cpp:3946 @171527522).
 fn gegluErf(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(ggml.cpu.ops.vecinline.geglu_erf_f32, ggml.cpu.ops.vecinline.geglu_erf_f16, ggml.cpu.ops.vecinline.geglu_erf_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_geglu_quick` (ops.cpp:3957 @b1b770d90) and
-/// `ggml_compute_forward_geglu_quick_bf16` (ops.cpp:3951 @b1b770d90).
+/// Ports `ggml_compute_forward_geglu_quick` (ops.cpp:4105 @171527522) and
+/// `ggml_compute_forward_geglu_quick_bf16` (ops.cpp:4099 @171527522).
 fn gegluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(gegluQuickF32, ggml.cpu.ops.vecinline.geglu_quick_f16, ggml.cpu.ops.vecinline.geglu_quick_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_swiglu_oai_f32` (ops.cpp:3388 @b1b770d90) and
-/// `ggml_compute_forward_swiglu_oai_f16` (ops.cpp:3455 @b1b770d90).
+/// Ports `ggml_compute_forward_swiglu_oai_f32` and
+/// `ggml_compute_forward_swiglu_oai_half` (ops.cpp:3527, 3595 @171527522).
 ///
 /// The clamped SwiGLU of gpt-oss: the value is capped at `limit` from above
 /// only, the gate on both sides, and the sigmoid is scaled by `alpha`. No
-/// expression in the loop adds a product, so nothing here contracts. The f16
-/// variant widens through `GGML_CPU_FP16_TO_FP32` and narrows
-/// through `GGML_CPU_FP32_TO_FP16`, unlike `swiglu_clamp`'s, which uses the
-/// non-CPU macros. Its `#ifndef NDEBUG` NaN/Inf scan is compiled out in the
-/// reference.
+/// expression in the loop adds a product, so nothing here contracts. The
+/// half variants convert through `type_conversion_table`. Its `#ifndef
+/// NDEBUG` NaN/Inf scan is compiled out in the reference.
 fn swigluOaiRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const g = GluRows.of(params, dst);
     const dd: [*]u8 = @ptrCast(dst.data.?);
@@ -455,28 +530,29 @@ fn swigluOaiRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, d
                 const out_glu = x / (1.0 + stdlib.libm.expf(alpha * (-x)));
                 dst_p[k] = out_glu * (y + 1.0);
             } else {
-                const x = stdlib.libcxx.min(f32, ggml.cpu.convert.cpuFp16ToFp32(src0_p[k]), limit);
-                const y = stdlib.libcxx.clamp(f32, ggml.cpu.convert.cpuFp16ToFp32(src1_p[k]), -limit, limit);
+                const x = stdlib.libcxx.min(f32, ggml.cpu.ops.common.toF32(T, src0_p[k]), limit);
+                const y = stdlib.libcxx.clamp(f32, ggml.cpu.ops.common.toF32(T, src1_p[k]), -limit, limit);
                 const out_glu = x / (1.0 + stdlib.libm.expf(alpha * (-x)));
-                dst_p[k] = ggml.cpu.convert.cpuFp32ToFp16(out_glu * (y + 1.0));
+                dst_p[k] = ggml.cpu.ops.common.fromF32(T, out_glu * (y + 1.0));
             }
         }
     }
 }
 
-/// Ports `ggml_compute_forward_swiglu_oai` (ops.cpp:3522 @b1b770d90).
+/// Ports `ggml_compute_forward_swiglu_oai` (ops.cpp:3662 @171527522).
 fn swigluOai(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => swigluOaiRows(f32, params, dst),
         ggml.impl.ggml_c.GGML_TYPE_F16 => swigluOaiRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_BF16 => swigluOaiRows(ggml.impl.ggml_c.ggml_bf16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_swiglu_clamp_f32` and
-/// `ggml_compute_forward_swiglu_clamp_f16` (ops.cpp:3546, 3605 @b1b770d90).
+/// `ggml_compute_forward_swiglu_clamp_half` (ops.cpp:3690, 3750 @171527522).
 ///
 /// SwiGLU with the gate capped at `limit` from above and the value clamped
 /// on both sides; unlike `swiglu_oai` the sigmoid is unscaled and the value
@@ -501,21 +577,22 @@ fn swigluClampRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams,
                 const up = stdlib.libcxx.clamp(f32, src1_p[k], -limit, limit);
                 dst_p[k] = gate / (1.0 + stdlib.libm.expf(-gate)) * up;
             } else {
-                const gate = stdlib.libcxx.min(f32, ggml.impl.fp16ToFp32(src0_p[k]), limit);
-                const up = stdlib.libcxx.clamp(f32, ggml.impl.fp16ToFp32(src1_p[k]), -limit, limit);
-                dst_p[k] = ggml.impl.fp32ToFp16(gate / (1.0 + stdlib.libm.expf(-gate)) * up);
+                const gate = stdlib.libcxx.min(f32, ggml.cpu.ops.common.toF32(T, src0_p[k]), limit);
+                const up = stdlib.libcxx.clamp(f32, ggml.cpu.ops.common.toF32(T, src1_p[k]), -limit, limit);
+                dst_p[k] = ggml.cpu.ops.common.fromF32(T, gate / (1.0 + stdlib.libm.expf(-gate)) * up);
             }
         }
     }
 }
 
-/// Ports `ggml_compute_forward_swiglu_clamp` (ops.cpp:3664 @b1b770d90).
+/// Ports `ggml_compute_forward_swiglu_clamp` (ops.cpp:3809 @171527522).
 fn swigluClamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => swigluClampRows(f32, params, dst),
         ggml.impl.ggml_c.GGML_TYPE_F16 => swigluClampRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
+        ggml.impl.ggml_c.GGML_TYPE_BF16 => swigluClampRows(ggml.impl.ggml_c.ggml_bf16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -523,7 +600,7 @@ fn swigluClamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
 // -----------------------------------------------------------------------------
 // The dispatchers
 
-/// Ports `ggml_compute_forward_unary` (ops.cpp:10245 @b1b770d90).
+/// Ports `ggml_compute_forward_unary` (ops.cpp:10512 @171527522).
 pub fn ggml_compute_forward_unary(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const op = ggml.types.ggml_get_unary_op(dst);
 
@@ -554,7 +631,7 @@ pub fn ggml_compute_forward_unary(params: *const ggml.cpu.defs.ComputeParams, ds
     }
 }
 
-/// Ports `ggml_compute_forward_glu` (ops.cpp:10349 @b1b770d90).
+/// Ports `ggml_compute_forward_glu` (ops.cpp:10616 @171527522).
 pub fn ggml_compute_forward_glu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const op = ggml.types.ggml_get_glu_op(dst);
 

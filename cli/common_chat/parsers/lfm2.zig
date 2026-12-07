@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/lfm2.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/lfm2.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -21,7 +21,7 @@ const think_start = "<think>";
 const think_end = "</think>";
 const gen_prompt = "<|im_start|>assistant\n";
 
-/// Ports `is_lfm2_template` (parsers/lfm2.cpp:5 @b1b770d90): the tool list wrapped
+/// Ports `is_lfm2_template` (parsers/lfm2.cpp:5 @171527522): the tool list wrapped
 /// in `<|tool_list_start|>` and `<|tool_list_end|>`.
 pub fn isLfm2Template(src: []const u8) bool {
     return common_chat.util.contains(src, "<|tool_list_start|>") and common_chat.util.contains(src, "<|tool_list_end|>");
@@ -43,14 +43,14 @@ const Build = struct {
             reasoning = try b.optional(try b.plusLit(try b.litPlus(think_start, try p.reasoning(try b.until(think_end))), think_end));
         }
 
-        if (!self.has_tools or self.inputs.tool_choice == .none) {
+        if (!self.has_tools or self.inputs.tool_choice.mode == .none) {
             if (self.has_response_format) {
                 const response_format = try p.content(try b.schemaJson(try b.json(), "response-format-schema", &self.inputs.json_schema, false));
                 return b.plus(try b.plus(try b.plus(generation_prompt, reasoning), response_format), end);
             }
             return b.plus(try b.plus(try b.plus(generation_prompt, reasoning), try p.content(try b.rest())), end);
         }
-        const calls = try b.plus(try b.plus(try b.literal(tool_call_start), try p.pythonStyleToolCalls(&self.inputs.tools, self.inputs.parallel_tool_calls, true)), try b.literal(tool_call_end));
+        const calls = try b.plus(try b.plus(try b.literal(tool_call_start), try p.pythonStyleToolCalls(&self.inputs.tools, self.inputs.parallel_tool_calls, true, true)), try b.literal(tool_call_end));
         const tool_calls = try b.rule("tool-calls", try b.triggerRule("tool-call", calls), false);
 
         const content = try p.content(try b.until(tool_call_start));
@@ -59,7 +59,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_lfm2` (parsers/lfm2.cpp:14 @b1b770d90).
+/// Ports `common_chat_params_init_lfm2` (parsers/lfm2.cpp:14 @171527522).
 /// `tool_list_tokens` preserves LFM2's system tool-list markers; LFM2.5
 /// renders without them.
 ///
@@ -100,7 +100,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const has_response_format = !inputs.json_schema.isNull() and inputs.json_schema.isObject();
     // Gate by reasoning format and whether the template supports <think>
     const extract_reasoning = inputs.reasoning_format != .none and common_chat.util.contains(tmpl.source(), think_start);
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
     if (inputs.hasContinuation()) {
         const m = &inputs.continue_msg;
@@ -125,7 +125,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice == .required));
+        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice.mode == .required));
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
         try data.addWordTrigger(a, tool_call_start);
     }

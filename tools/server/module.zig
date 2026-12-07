@@ -17,6 +17,7 @@ pub const convert = @import("convert.zig");
 pub const task = @import("task.zig");
 pub const result = @import("result.zig");
 pub const schema = @import("schema.zig");
+pub const slot_sched = @import("slot_sched.zig");
 pub const subproc = @import("subproc.zig");
 pub const queue = @import("queue.zig");
 pub const decision = @import("decision.zig");

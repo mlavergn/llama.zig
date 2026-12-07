@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ports parts of `llama.cpp/vendor/cpp-httplib/httplib.cpp` (cpp-httplib
-//! 0.66.0, vendored at v1.0.0, `b1b770d90`): the POSIX arm of each `#if
+//! 0.67.0, vendored at v1.1.0, `171527522`): the POSIX arm of each `#if
 //! _WIN32`, and the `_WIN32` arm of each call the client reaches. Each
 //! declaration names what it ports and the line it began at.
 //!
@@ -217,12 +217,12 @@ pub fn errno() c_int {
 }
 
 /// `signal(SIGPIPE, SIG_IGN)`, as `Server`'s constructor does
-/// (httplib.cpp:8726 @b1b770d90).
+/// (httplib.cpp:8788 @171527522).
 pub fn ignoreSigpipe() void {
     _ = stdlib.libc.signal(k.SIGPIPE, 1); // SIG_IGN
 }
 
-/// Ports `WSInit` (httplib.cpp:5557 @b1b770d90), the `_WIN32` static whose
+/// Ports `WSInit` (httplib.cpp:5598 @171527522), the `_WIN32` static whose
 /// constructor calls `WSAStartup`: Zig runs no static constructors, so the
 /// process's first resolve or socket starts Winsock instead. The
 /// destructor's `WSACleanup` at exit is not ported; the process's end
@@ -254,14 +254,14 @@ fn freeaddrinfo(ai: *Addrinfo) void {
     std.c.freeaddrinfo(ai);
 }
 
-/// Ports `set_socket_opt_impl` (httplib.cpp:515 @b1b770d90); the `_WIN32`
+/// Ports `set_socket_opt_impl` (httplib.cpp:513 @171527522); the `_WIN32`
 /// arm passes the value as `const char *`.
 fn setSocketOptImpl(sock: Socket, level: c_int, optname: c_int, optval: *const anyopaque, optlen: u32) bool {
     if (comptime is_windows) return ws2.setsockopt(sock, level, optname, @ptrCast(optval), @intCast(optlen)) == 0;
     return std.c.setsockopt(sock, level, @intCast(optname), optval, optlen) == 0;
 }
 
-/// Ports `set_socket_opt_time` (httplib.cpp:526 @b1b770d90); the `_WIN32`
+/// Ports `set_socket_opt_time` (httplib.cpp:524 @171527522); the `_WIN32`
 /// arm gives Winsock milliseconds in a `uint32_t`.
 pub fn setSocketOptTime(sock: Socket, level: c_int, optname: c_int, sec: i64, usec: i64) bool {
     if (comptime is_windows) {
@@ -272,27 +272,27 @@ pub fn setSocketOptTime(sock: Socket, level: c_int, optname: c_int, sec: i64, us
     return setSocketOptImpl(sock, level, optname, &timeout, @sizeOf(std.c.timeval));
 }
 
-/// Ports `set_socket_opt` (httplib.cpp:6653 @b1b770d90).
+/// Ports `set_socket_opt` (httplib.cpp:6696 @171527522).
 pub fn setSocketOpt(sock: Socket, level: c_int, optname: c_int, optval: c_int) bool {
     return setSocketOptImpl(sock, level, optname, &optval, @sizeOf(c_int));
 }
 
-/// Ports `close_socket` (httplib.cpp:1795 @b1b770d90): `closesocket` on
+/// Ports `close_socket` (httplib.cpp:1819 @171527522): `closesocket` on
 /// `_WIN32`.
 pub fn closeSocket(sock: Socket) c_int {
     if (comptime is_windows) return ws2.closesocket(sock);
     return std.c.close(sock);
 }
 
-/// Ports `shutdown_socket` (httplib.cpp:2118 @b1b770d90): `SD_BOTH` on
+/// Ports `shutdown_socket` (httplib.cpp:2154 @171527522): `SD_BOTH` on
 /// `_WIN32`.
 pub fn shutdownSocket(sock: Socket) c_int {
     if (comptime is_windows) return ws2.shutdown(sock, k.SHUT_RDWR);
     return std.c.shutdown(sock, k.SHUT_RDWR);
 }
 
-/// Ports `read_socket` (httplib.cpp:1830 @b1b770d90), with `handle_EINTR`
-/// (httplib.cpp:1803 @b1b770d90): retried after a microsecond while
+/// Ports `read_socket` (httplib.cpp:1854 @171527522), with `handle_EINTR`
+/// (httplib.cpp:1827 @171527522): retried after a microsecond while
 /// interrupted. The `_WIN32` arm passes the size as an `int`.
 pub fn readSocket(sock: Socket, ptr: [*]u8, size: usize, flags: c_int) isize {
     while (true) {
@@ -305,7 +305,7 @@ pub fn readSocket(sock: Socket, ptr: [*]u8, size: usize, flags: c_int) isize {
     }
 }
 
-/// Ports `send_socket` (httplib.cpp:1842 @b1b770d90), under `handle_EINTR`.
+/// Ports `send_socket` (httplib.cpp:1866 @171527522), under `handle_EINTR`.
 /// The `_WIN32` arm passes the size as an `int`.
 pub fn sendSocket(sock: Socket, ptr: [*]const u8, size: usize, flags: c_int) isize {
     while (true) {
@@ -318,14 +318,14 @@ pub fn sendSocket(sock: Socket, ptr: [*]const u8, size: usize, flags: c_int) isi
     }
 }
 
-/// Ports `poll_wrapper` (httplib.cpp:1855 @b1b770d90): `WSAPoll` on
+/// Ports `poll_wrapper` (httplib.cpp:1879 @171527522): `WSAPoll` on
 /// `_WIN32`.
 pub fn pollWrapper(fds: []PollFd, timeout: c_int) c_int {
     if (comptime is_windows) return ws2.WSAPoll(fds.ptr, @intCast(fds.len), timeout);
     return std.c.poll(fds.ptr, @intCast(fds.len), timeout);
 }
 
-/// Ports `select_impl` (httplib.cpp:1863 @b1b770d90): `poll` on one socket;
+/// Ports `select_impl` (httplib.cpp:1887 @171527522): `poll` on one socket;
 /// a negative `sec` waits forever.
 fn selectImpl(sock: Socket, events: c_short, sec: i64, usec: i64) isize {
     var pfd: PollFd = .{ .fd = sock, .events = events, .revents = 0 };
@@ -340,12 +340,12 @@ fn selectImpl(sock: Socket, events: c_short, sec: i64, usec: i64) isize {
     }
 }
 
-/// Ports `select_read` (httplib.cpp:1877 @b1b770d90).
+/// Ports `select_read` (httplib.cpp:1901 @171527522).
 pub fn selectRead(sock: Socket, sec: i64, usec: i64) isize {
     return selectImpl(sock, k.POLLIN, sec, usec);
 }
 
-/// Ports `select_write` (httplib.cpp:1881 @b1b770d90).
+/// Ports `select_write` (httplib.cpp:1905 @171527522).
 pub fn selectWrite(sock: Socket, sec: i64, usec: i64) isize {
     return selectImpl(sock, k.POLLOUT, sec, usec);
 }
@@ -356,28 +356,60 @@ pub const ReadInterrupt = struct {
     func: *const fn (ctx: ?*anyopaque) bool,
 };
 
-/// Ports `select_read_interruptible` (httplib.cpp:1912 @b1b770d90):
-/// `select_read`, but waits in slices and gives up once `interrupted`
-/// returns true. The last wait is rounded up to a whole millisecond, as
-/// `poll` takes milliseconds and would otherwise end before the deadline.
-/// A `sec` below zero never comes (`deadline_after`, httplib.cpp:1887
-/// @b1b770d90), as it waits forever in `select_impl`.
-pub fn selectReadInterruptible(sock: Socket, sec: i64, usec: i64, interrupted: ?ReadInterrupt) isize {
-    const it = interrupted orelse return selectRead(sock, sec, usec);
+/// A `steady_clock` time point in microseconds; `never` is
+/// `time_point::max()`.
+pub const Deadline = i64;
+pub const never: Deadline = std.math.maxInt(i64);
+
+/// Ports `deadline_after` (httplib.cpp:1911 @171527522): the point `sec`
+/// and `usec` from now, for `select_until`. A negative `sec`, or one past
+/// what the clock reaches (libc++'s `steady_clock` counts nanoseconds in
+/// 64 bits), never comes.
+pub fn deadlineAfter(sec: i64, usec: i64) Deadline {
+    const now_ns = stdlib.clock.steadyNs();
+    if (sec < 0 or sec >= @divTrunc(std.math.maxInt(i64) - now_ns, 1_000_000_000)) return never;
+    return @divTrunc(now_ns, 1000) + sec * 1_000_000 + usec;
+}
+
+/// Ports `select_until` (httplib.cpp:1928 @171527522): waits only for the
+/// time left until `deadline`. With `interrupted`, it waits in slices and
+/// gives up once `interrupted` returns true, as a local `shutdown` would
+/// not wake the wait on Windows. The last slice is rounded up to a whole
+/// millisecond, as `poll` takes milliseconds and would otherwise end
+/// before the deadline.
+pub fn selectUntil(sock: Socket, events: c_short, deadline: Deadline, interrupted: ?ReadInterrupt) isize {
+    const it = interrupted orelse {
+        if (deadline == never) return selectImpl(sock, events, -1, 0);
+        const left = deadline - stdlib.clock.steadyUs();
+        if (left <= 0) return 0;
+        return selectImpl(sock, events, @divTrunc(left, 1000000), @rem(left, 1000000));
+    };
     const slice: i64 = 100000;
-    const deadline: i64 = if (sec < 0) std.math.maxInt(i64) else stdlib.clock.steadyUs() + sec * 1000000 + usec;
     while (!it.func(it.ctx)) {
         const left = deadline -| stdlib.clock.steadyUs();
         const last = left < slice;
         // C++ integer division truncates toward zero.
         const wait_usec = if (last) @max(@divTrunc(left + 999, 1000) * 1000, 0) else slice;
-        const ret = selectImpl(sock, k.POLLIN, 0, wait_usec);
+        const ret = selectImpl(sock, events, 0, wait_usec);
         if (ret != 0 or last) return ret;
     }
     return 0;
 }
 
-/// Ports `is_socket_alive` (httplib.cpp:1959 @b1b770d90): nothing to read,
+/// Ports `select_interruptible` (httplib.cpp:1961 @171527522):
+/// `select_impl`, but waits in slices and gives up once `interrupted`
+/// returns true.
+pub fn selectInterruptible(sock: Socket, events: c_short, sec: i64, usec: i64, interrupted: ?ReadInterrupt) isize {
+    if (interrupted == null) return selectImpl(sock, events, sec, usec);
+    return selectUntil(sock, events, deadlineAfter(sec, usec), interrupted);
+}
+
+/// Ports `select_read_interruptible` (httplib.cpp:1969 @171527522).
+pub fn selectReadInterruptible(sock: Socket, sec: i64, usec: i64, interrupted: ?ReadInterrupt) isize {
+    return selectInterruptible(sock, k.POLLIN, sec, usec, interrupted);
+}
+
+/// Ports `is_socket_alive` (httplib.cpp:1995 @171527522): nothing to read,
 /// or a byte to peek at, means the peer is still there.
 pub fn isSocketAlive(sock: Socket) bool {
     const val = selectRead(sock, 0, 0);
@@ -387,13 +419,13 @@ pub fn isSocketAlive(sock: Socket) bool {
     return readSocket(sock, &buf, 1, k.MSG_PEEK) > 0;
 }
 
-/// Ports `is_accept_resource_error` (httplib.cpp:2677 @b1b770d90).
+/// Ports `is_accept_resource_error` (httplib.cpp:2713 @171527522).
 pub fn isAcceptResourceError() bool {
     const err = errno();
     return err == k.EMFILE or err == k.ENFILE or err == k.ENOBUFS or err == k.ENOMEM;
 }
 
-/// Ports `is_accept_transient_error` (httplib.cpp:2692 @b1b770d90).
+/// Ports `is_accept_transient_error` (httplib.cpp:2728 @171527522).
 pub fn isAcceptTransientError() bool {
     const err = errno();
     return err == k.EINTR or err == k.EAGAIN or err == k.EWOULDBLOCK or err == k.ECONNABORTED;
@@ -406,7 +438,7 @@ pub fn acceptSocket(sock: Socket) Socket {
     return std.c.accept(sock, null, null);
 }
 
-/// Ports `drain_and_close_socket` (httplib.cpp:2131 @b1b770d90): half-close,
+/// Ports `drain_and_close_socket` (httplib.cpp:2167 @171527522): half-close,
 /// read off what the peer still sends for up to 100 ms or 1 MiB, then shut
 /// down and close, so the peer sees a FIN rather than a reset.
 pub fn drainAndCloseSocket(sock: Socket) void {
@@ -426,7 +458,7 @@ pub fn drainAndCloseSocket(sock: Socket) void {
     _ = closeSocket(sock);
 }
 
-/// Ports `get_ip_and_port` (httplib.cpp:2833 @b1b770d90).
+/// Ports `get_ip_and_port` (httplib.cpp:2874 @171527522).
 fn getIpAndPort(a: std.mem.Allocator, addr: *const SockaddrStorage, addr_len: u32, ip: *[]const u8, port: *c_int) error{OutOfMemory}!bool {
     const fam = addr.family();
     if (fam != k.AF_INET and fam != k.AF_INET6) return false;
@@ -441,7 +473,7 @@ fn getIpAndPort(a: std.mem.Allocator, addr: *const SockaddrStorage, addr_len: u3
     return true;
 }
 
-/// Ports `is_ip_address` (httplib.cpp:5804 @b1b770d90): an IPv4 or IPv6
+/// Ports `is_ip_address` (httplib.cpp:5845 @171527522): an IPv4 or IPv6
 /// literal, as `inet_pton` reads one.
 pub fn isIpAddress(a: std.mem.Allocator, host: []const u8) error{OutOfMemory}!bool {
     const hz = try a.dupeSentinel(u8, host, 0);
@@ -452,7 +484,7 @@ pub fn isIpAddress(a: std.mem.Allocator, host: []const u8) error{OutOfMemory}!bo
     return stdlib.libc.inet_pton(k.AF_INET, hz.ptr, &addr4) == 1 or stdlib.libc.inet_pton(k.AF_INET6, hz.ptr, &addr6) == 1;
 }
 
-/// Ports `hosted_at` (httplib.cpp:6809 @b1b770d90), the overload filling a
+/// Ports `hosted_at` (httplib.cpp:6852 @171527522), the overload filling a
 /// vector: every address `hostname` resolves to over `SOCK_STREAM`, as
 /// `get_ip_and_port` spells it, appended to `addrs`. A failed lookup
 /// appends nothing and, on Linux other than Android, calls `res_init` so
@@ -491,14 +523,14 @@ pub fn hostedAt(a: std.mem.Allocator, hostname: []const u8, addrs: *std.ArrayLis
     }
 }
 
-/// Ports `get_local_ip_and_port` (httplib.cpp:2855 @b1b770d90).
+/// Ports `get_local_ip_and_port` (httplib.cpp:2896 @171527522).
 pub fn getLocalIpAndPort(a: std.mem.Allocator, sock: Socket, ip: *[]const u8, port: *c_int) error{OutOfMemory}!void {
     var addr: SockaddrStorage = .{};
     var len: u32 = @sizeOf(SockaddrStorage);
     if (std.c.getsockname(sock, @ptrCast(&addr), &len) == 0) _ = try getIpAndPort(a, &addr, len, ip, port);
 }
 
-/// Ports `get_remote_ip_and_port` (httplib.cpp:2864 @b1b770d90). A Unix
+/// Ports `get_remote_ip_and_port` (httplib.cpp:2905 @171527522). A Unix
 /// socket's peer is left alone: Linux's `SO_PEERCRED` pid is not taken, and
 /// Darwin defines no `SO_PEERPID`, so the C takes nothing there either.
 pub fn getRemoteIpAndPort(a: std.mem.Allocator, sock: Socket, ip: *[]const u8, port: *c_int) error{OutOfMemory}!void {
@@ -520,13 +552,13 @@ pub const SocketOptions = struct {
     }
 };
 
-/// Ports `default_socket_options` (httplib.cpp:6643 @b1b770d90).
+/// Ports `default_socket_options` (httplib.cpp:6686 @171527522).
 pub fn defaultSocketOptions(_: ?*anyopaque, sock: Socket) void {
     _ = setSocketOpt(sock, k.SOL_SOCKET, k.SO_REUSEPORT, 1);
 }
 
-/// Ports `unescape_abstract_namespace_unix_domain` (httplib.cpp:2169
-/// @b1b770d90): a leading `@` names Linux's abstract namespace.
+/// Ports `unescape_abstract_namespace_unix_domain` (httplib.cpp:2205
+/// @171527522): a leading `@` names Linux's abstract namespace.
 fn unescapeAbstractNamespaceUnixDomain(dst: []u8, s: []const u8) void {
     @memcpy(dst[0..s.len], s);
     if (s.len > 1 and s[0] == '@') dst[0] = 0;
@@ -539,7 +571,7 @@ pub const BindOrConnect = struct {
     func: *const fn (ctx: ?*anyopaque, sock: Socket, addr: ?*const anyopaque, addrlen: u32, quit: *bool) bool,
 };
 
-/// Ports `create_socket` (httplib.cpp:2511 @b1b770d90): with an empty
+/// Ports `create_socket` (httplib.cpp:2547 @171527522): with an empty
 /// `ip`, `host` goes to `getaddrinfo` with `address_family` and
 /// `socket_flags`, or -- for `AF_UNIX` -- straight into a `sockaddr_un`; a
 /// non-empty `ip` (a client's address map naming an IP literal) is
@@ -662,7 +694,7 @@ pub fn boundPort(sock: Socket) error{ GetSockName, UnsupportedAddressFamily }!c_
 /// readers -- `BodyReader` -- look.
 pub const StreamError = enum { success, timeout, connection_closed, read };
 
-/// Ports `SocketStream` (httplib.cpp:7830 @b1b770d90), the server's stream:
+/// Ports `SocketStream` (httplib.cpp:7873 @171527522), the server's stream:
 /// reads through a 4 KiB buffer of its own, writes straight to the socket
 /// once it polls writable. One is made per request, so bytes buffered past
 /// the end of one request are dropped with it, as the C drops them.
@@ -685,15 +717,15 @@ pub const SocketStream = struct {
 
     const read_buff_size: usize = 1024 * 4;
 
-    /// Ports `is_readable` (httplib.cpp:7844 @b1b770d90), a member of
+    /// Ports `is_readable` (httplib.cpp:7887 @171527522), a member of
     /// `SocketStream`: buffered bytes remain.
     pub fn isReadable(self: *const SocketStream) bool {
         return self.read_buff_off < self.read_buff_content_size;
     }
 
-    /// Ports `wait_readable` (httplib.cpp:7848 @b1b770d90), a member of
-    /// `SocketStream`, under `calc_actual_timeout` (httplib.cpp:7814
-    /// @b1b770d90).
+    /// Ports `wait_readable` (httplib.cpp:7891 @171527522), a member of
+    /// `SocketStream`, under `calc_actual_timeout` (httplib.cpp:7857
+    /// @171527522).
     fn waitReadable(self: *const SocketStream) bool {
         if (self.max_timeout_msec <= 0) {
             return selectReadInterruptible(self.sock, self.read_timeout_sec, self.read_timeout_usec, self.read_interrupted) > 0;
@@ -705,14 +737,14 @@ pub const SocketStream = struct {
         return selectReadInterruptible(self.sock, @divTrunc(actual, 1000), @rem(actual, 1000) * 1000, self.read_interrupted) > 0;
     }
 
-    /// Ports `set_read_timeout` (httplib.cpp:7982 @b1b770d90), a member of
+    /// Ports `set_read_timeout` (httplib.cpp:8025 @171527522), a member of
     /// `SocketStream`.
     pub fn setReadTimeout(self: *SocketStream, sec: i64, usec: i64) void {
         self.read_timeout_sec = sec;
         self.read_timeout_usec = usec;
     }
 
-    /// Ports `set_max_timeout` (httplib.cpp:7987 @b1b770d90), a member of
+    /// Ports `set_max_timeout` (httplib.cpp:8030 @171527522), a member of
     /// `SocketStream`: bounds the reads from now on to `msec` in total, on
     /// top of the timeout of each one. 0 lifts the bound.
     pub fn setMaxTimeout(self: *SocketStream, msec: i64) void {
@@ -720,19 +752,19 @@ pub const SocketStream = struct {
         self.start_time_us = stdlib.clock.steadyUs();
     }
 
-    /// Ports `set_read_interrupt` (httplib.cpp:7993 @b1b770d90), a member
+    /// Ports `set_read_interrupt` (httplib.cpp:8036 @171527522), a member
     /// of `SocketStream`.
     pub fn setReadInterrupt(self: *SocketStream, interrupted: ?ReadInterrupt) void {
         self.read_interrupted = interrupted;
     }
 
-    /// Ports `wait_writable` (httplib.cpp:7863 @b1b770d90), a member of
+    /// Ports `wait_writable` (httplib.cpp:7906 @171527522), a member of
     /// `SocketStream`.
     pub fn waitWritable(self: *const SocketStream) bool {
         return selectWrite(self.sock, self.write_timeout_sec, self.write_timeout_usec) > 0;
     }
 
-    /// Ports `ensure_readable` (httplib.cpp:7867 @b1b770d90), a member of
+    /// Ports `ensure_readable` (httplib.cpp:7910 @171527522), a member of
     /// `SocketStream`: the keep-alive loop's readiness, once.
     fn ensureReadable(self: *SocketStream) bool {
         if (self.readable_hint) {
@@ -742,25 +774,25 @@ pub const SocketStream = struct {
         return self.waitReadable();
     }
 
-    /// Ports `buffered_data` (httplib.cpp:7875 @b1b770d90), a member of
+    /// Ports `buffered_data` (httplib.cpp:7918 @171527522), a member of
     /// `SocketStream`.
     pub fn bufferedData(self: *const SocketStream) []const u8 {
         return self.read_buff[self.read_buff_off..self.read_buff_content_size];
     }
 
-    /// Ports `consume_buffered` (httplib.cpp:7880 @b1b770d90), a member of
+    /// Ports `consume_buffered` (httplib.cpp:7923 @171527522), a member of
     /// `SocketStream`.
     pub fn consumeBuffered(self: *SocketStream, size: usize) void {
         self.read_buff_off += size;
     }
 
-    /// Ports `is_peer_alive` (httplib.cpp:7885 @b1b770d90), a member of
+    /// Ports `is_peer_alive` (httplib.cpp:7928 @171527522), a member of
     /// `SocketStream`.
     pub fn isPeerAlive(self: *const SocketStream) bool {
         return isSocketAlive(self.sock);
     }
 
-    /// Ports `read` (httplib.cpp:7889 @b1b770d90), a member of
+    /// Ports `read` (httplib.cpp:7932 @171527522), a member of
     /// `SocketStream`, its size clamped to `INT_MAX` on `_WIN32`: buffered bytes first; otherwise, for a small read, a
     /// 4 KiB `recv` into the buffer, and for a large one straight into
     /// `ptr`.
@@ -803,7 +835,7 @@ pub const SocketStream = struct {
         }
     }
 
-    /// Ports `write` (httplib.cpp:7951 @b1b770d90), a member of
+    /// Ports `write` (httplib.cpp:7994 @171527522), a member of
     /// `SocketStream`: one `send` once the socket polls writable, clamped
     /// to `INT_MAX` on `_WIN32`, where Winsock's `send` takes an `int`.
     ///
@@ -815,9 +847,9 @@ pub const SocketStream = struct {
     }
 };
 
-/// Ports `BufferStream` (httplib.h:3912 @b1b770d90), the write side the
-/// server stages a response's head in: `write` (httplib.cpp:8014
-/// @b1b770d90) appends, `get_buffer` (httplib.cpp:8029 @b1b770d90) is
+/// Ports `BufferStream` (httplib.h:3925 @171527522), the write side the
+/// server stages a response's head in: `write` (httplib.cpp:8057
+/// @171527522) appends, `get_buffer` (httplib.cpp:8072 @171527522) is
 /// `buffer.items`.
 pub const BufferStream = struct {
     a: std.mem.Allocator,
@@ -833,7 +865,7 @@ pub const BufferStream = struct {
     }
 };
 
-/// Ports `stream_line_reader` (httplib.h:4051 @b1b770d90) over a
+/// Ports `stream_line_reader` (httplib.h:4064 @171527522) over a
 /// `SocketStream`: one line at a time into a fixed buffer, spilling into a
 /// growable one past it.
 pub const LineReader = struct {
@@ -851,8 +883,8 @@ pub const LineReader = struct {
         self.growable.deinit(self.a);
     }
 
-    /// Ports `ptr` (httplib.cpp:1571 @b1b770d90), a member of
-    /// `stream_line_reader`, with `size` (httplib.cpp:1579 @b1b770d90):
+    /// Ports `ptr` (httplib.cpp:1595 @171527522), a member of
+    /// `stream_line_reader`, with `size` (httplib.cpp:1603 @171527522):
     /// the line read so far.
     pub fn line(self: *const LineReader) []const u8 {
         if (self.growable.items.len == 0) return self.fixed[0..self.fixed_used];
@@ -865,14 +897,14 @@ pub const LineReader = struct {
         return std.mem.sliceTo(self.line(), 0);
     }
 
-    /// Ports `end_with_crlf` (httplib.cpp:1587 @b1b770d90), a member of
+    /// Ports `end_with_crlf` (httplib.cpp:1611 @171527522), a member of
     /// `stream_line_reader`.
     pub fn endWithCrlf(self: *const LineReader) bool {
         const l = self.line();
         return l.len >= 2 and l[l.len - 2] == '\r' and l[l.len - 1] == '\n';
     }
 
-    /// Ports `append` (httplib.cpp:1674 @b1b770d90), a member of
+    /// Ports `append` (httplib.cpp:1698 @171527522), a member of
     /// `stream_line_reader`.
     fn append(self: *LineReader, data: []const u8) error{OutOfMemory}!void {
         if (self.growable.items.len == 0 and self.fixed_used + data.len < self.fixed.len) {
@@ -885,7 +917,7 @@ pub const LineReader = struct {
         }
     }
 
-    /// Ports `getline` (httplib.cpp:1592 @b1b770d90), a member of
+    /// Ports `getline` (httplib.cpp:1616 @171527522), a member of
     /// `stream_line_reader`: through the first CRLF, scanning what the
     /// stream has buffered in one pass and reading a byte at a time
     /// otherwise. A bare LF does not end a line.
@@ -936,7 +968,7 @@ pub const LineReader = struct {
     }
 };
 
-/// Ports `keep_alive` (httplib.cpp:2023 @b1b770d90): waits, polling every
+/// Ports `keep_alive` (httplib.cpp:2059 @171527522): waits, polling every
 /// 10 ms, for the next request's first byte, until the server socket
 /// closes or `keep_alive_timeout_sec` passes.
 pub fn keepAlive(svr_sock: *const std.atomic.Value(Socket), sock: Socket, keep_alive_timeout_sec: i64) bool {
@@ -963,4 +995,12 @@ pub fn keepAlive(svr_sock: *const std.atomic.Value(Socket), sock: Socket, keep_a
 
 test {
     std.testing.refAllDecls(@This());
+}
+
+test "deadline_after never comes for a negative or out-of-range sec" {
+    try std.testing.expectEqual(never, deadlineAfter(-1, 0));
+    try std.testing.expectEqual(never, deadlineAfter(std.math.maxInt(i64) / 1_000_000_000, 0));
+    const before = stdlib.clock.steadyUs();
+    const d = deadlineAfter(2, 500);
+    try std.testing.expect(d >= before + 2_000_500 and d != never);
 }

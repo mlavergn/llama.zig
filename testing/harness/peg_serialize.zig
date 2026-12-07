@@ -6,9 +6,11 @@
 //! string; it no longer does, and the port has no serializer (`cli/peg/`).
 //! The gates compare whole arenas, so this keeps that form, and
 //! `harness_peg_save` in `testing/harness/peg_rec.h` writes the same for upstream's
-//! arena through its public members. One change from the old form: the rule
+//! arena through its public members. Changes from the old form: the rule
 //! map, whose libc++ iteration order no caller can see any more, is written
-//! sorted by name.
+//! sorted by name; the parsers added since (`token`, `token_not`, the
+//! `until` branches, a rule's start and rest) are written member by member,
+//! an `until`'s matcher left out, as it is built from its delimiters.
 
 const std = @import("std");
 const json = @import("json");
@@ -37,13 +39,6 @@ fn idArray(gpa: std.mem.Allocator, ids: []const peg.arena.ParserId) peg.errors.E
     return arr;
 }
 
-fn strArray(gpa: std.mem.Allocator, list: []const []const u8) peg.errors.Error!json.Value {
-    var arr = json.Value.emptyArray();
-    errdefer arr.deinit(gpa);
-    for (list) |s| arr.pushBack(gpa, try str(gpa, s)) catch |e| return je(e);
-    return arr;
-}
-
 fn typed(gpa: std.mem.Allocator, t: []const u8) peg.errors.Error!json.Value {
     var o = json.Value.emptyObject();
     errdefer o.deinit(gpa);
@@ -60,6 +55,8 @@ fn serializeParser(gpa: std.mem.Allocator, parser: *const peg.arena.Parser) peg.
         .start => "start",
         .end => "end",
         .literal => "literal",
+        .token => "token",
+        .token_not => "token_not",
         .sequence => "sequence",
         .choice => "choice",
         .repetition => "repetition",
@@ -76,13 +73,22 @@ fn serializeParser(gpa: std.mem.Allocator, parser: *const peg.arena.Parser) peg.
         .atomic => "atomic",
         .tag => "tag",
         .gbnf => "gbnf",
-        .ac => "ac",
     };
     var o = try typed(gpa, name);
     errdefer o.deinit(gpa);
     switch (parser.*) {
         .epsilon, .start, .end, .any, .space => {},
         .literal => |l| try put(gpa, &o, "literal", try str(gpa, l)),
+        .token => |t| {
+            try put(gpa, &o, "token", .{ .number_integer = t.token });
+            try put(gpa, &o, "piece", try str(gpa, t.piece));
+        },
+        .token_not => |ts| {
+            var arr = json.Value.emptyArray();
+            errdefer arr.deinit(gpa);
+            for (ts) |t| arr.pushBack(gpa, .{ .number_integer = t }) catch |e| return je(e);
+            try put(gpa, &o, "tokens", arr);
+        },
         .sequence, .choice => |c| try put(gpa, &o, "children", try idArray(gpa, c)),
         .repetition => |p| {
             try put(gpa, &o, "child", .{ .number_unsigned = p.child });
@@ -107,7 +113,22 @@ fn serializeParser(gpa: std.mem.Allocator, parser: *const peg.arena.Parser) peg.
             try put(gpa, &o, "max_count", .{ .number_integer = p.max_count });
         },
         .string => |d| try put(gpa, &o, "delimiter", try str(gpa, &.{d})),
-        .until => |d| try put(gpa, &o, "delimiters", try strArray(gpa, d)),
+        .until => |u| {
+            // the matcher is built from the branches' delimiters: not written
+            var branches = json.Value.emptyArray();
+            errdefer branches.deinit(gpa);
+            for (u.branches) |b| {
+                var bo = json.Value.emptyObject();
+                errdefer bo.deinit(gpa);
+                try put(gpa, &bo, "delimiter", .{ .number_unsigned = b.delimiter });
+                try put(gpa, &bo, "rest", .{ .number_unsigned = b.rest });
+                branches.pushBack(gpa, bo) catch |e| return je(e);
+            }
+            try put(gpa, &o, "branches", branches);
+            try put(gpa, &o, "include", .{ .boolean = u.include });
+            try put(gpa, &o, "optional", .{ .boolean = u.optional });
+            try put(gpa, &o, "content", .{ .number_unsigned = u.content });
+        },
         .schema => |p| {
             try put(gpa, &o, "child", .{ .number_unsigned = p.child });
             try put(gpa, &o, "name", try str(gpa, p.name));
@@ -117,6 +138,8 @@ fn serializeParser(gpa: std.mem.Allocator, parser: *const peg.arena.Parser) peg.
             try put(gpa, &o, "name", try str(gpa, p.name));
             try put(gpa, &o, "child", .{ .number_unsigned = p.child });
             try put(gpa, &o, "trigger", .{ .boolean = p.trigger });
+            try put(gpa, &o, "start", .{ .number_unsigned = p.start });
+            try put(gpa, &o, "rest", .{ .number_unsigned = p.rest });
         },
         .ref => |n| try put(gpa, &o, "name", try str(gpa, n)),
         .tag => |p| {
@@ -126,10 +149,6 @@ fn serializeParser(gpa: std.mem.Allocator, parser: *const peg.arena.Parser) peg.
         .gbnf => |p| {
             try put(gpa, &o, "child", .{ .number_unsigned = p.child });
             try put(gpa, &o, "grammar", try str(gpa, p.grammar));
-        },
-        .ac => |p| {
-            try put(gpa, &o, "child", .{ .number_unsigned = p.child });
-            try put(gpa, &o, "delimiters", try strArray(gpa, p.delimiters));
         },
     }
     return o;

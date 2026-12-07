@@ -11,7 +11,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/eagle3.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/eagle3.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_eagle3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph<is_enc>` with `build_inp_embd_enc`.
 
@@ -23,7 +23,7 @@ fn oom() noreturn {
     llama.impl.abort("models/eagle3.cpp", 0, "out of memory");
 }
 
-/// Ports `llama_model_eagle3`'s `load_arch_hparams` (models/eagle3.cpp:3 @b1b770d90).
+/// Ports `llama_model_eagle3`'s `load_arch_hparams` (models/eagle3.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -63,7 +63,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_eagle3`'s `load_arch_tensors` (models/eagle3.cpp:38 @b1b770d90).
+/// Ports `llama_model_eagle3`'s `load_arch_tensors` (models/eagle3.cpp:38 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -138,7 +138,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
     }
 }
 
-/// Ports `llama_model_eagle3`'s `build_arch_graph` (models/eagle3.cpp:315 @b1b770d90).
+/// Ports `llama_model_eagle3`'s `build_arch_graph` (models/eagle3.cpp:315 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     switch (params.gtype) {
         .encoder => buildGraphEnc(model, b),
@@ -155,7 +155,7 @@ fn otherModel(b: *const llama.graph.Builder) *const llama.model.Model {
 }
 
 /// Ports `llama_model_eagle3`'s `graph<true>`'s `build_inp_embd_enc`
-/// (models/eagle3.cpp:104 @b1b770d90): the target model's features, three
+/// (models/eagle3.cpp:104 @171527522): the target model's features, three
 /// layers concatenated, given as the batch's embeddings.
 fn buildInpEmbdEnc(b: *const llama.graph.Builder) *llama.impl.llama_c.ggml_tensor {
     const hp = b.hparams;
@@ -174,7 +174,7 @@ fn buildInpEmbdEnc(b: *const llama.graph.Builder) *llama.impl.llama_c.ggml_tenso
 }
 
 /// Ports the constructor of `llama_model_eagle3`'s `graph<true>`
-/// (models/eagle3.cpp:125 @b1b770d90): the encoder, which fuses the target
+/// (models/eagle3.cpp:125 @171527522): the encoder, which fuses the target
 /// model's features -- e.g. `[12288, n_tokens]` from its low, middle and
 /// high layers -- into `g_embeddings`, e.g. `[4096, n_tokens]`.
 fn buildGraphEnc(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
@@ -199,7 +199,7 @@ fn buildGraphEnc(model: *const llama.model.Model, b: *const llama.graph.Builder)
 }
 
 /// Ports the constructor of `llama_model_eagle3`'s `graph<false>`
-/// (models/eagle3.cpp:152 @b1b770d90): the decoder, over draft tokens and
+/// (models/eagle3.cpp:152 @171527522): the decoder, over draft tokens and
 /// the encoder's g_embeddings, to draft logits.
 fn buildGraphDec(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;

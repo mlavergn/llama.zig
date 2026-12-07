@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/granite.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/granite.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_granite`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` with `build_attention_layer` and
 //! `build_layer_ffn`. `llama_model_granite_moe` and `llama_model_minicpm`
@@ -19,7 +19,7 @@ fn oom() noreturn {
     llama.impl.abort("models/granite.cpp", 0, "out of memory");
 }
 
-/// Ports `llama_model_granite`'s `load_arch_hparams` (models/granite.cpp:5 @b1b770d90).
+/// Ports `llama_model_granite`'s `load_arch_hparams` (models/granite.cpp:5 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -75,7 +75,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     if (try meta.getKey(u32, .expert_shared_feed_forward_length, false, exc)) |v| hp.n_ff_shexp = v;
 }
 
-/// Ports `llama_model_granite`'s `load_arch_tensors` (models/granite.cpp:59 @b1b770d90).
+/// Ports `llama_model_granite`'s `load_arch_tensors` (models/granite.cpp:59 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -140,13 +140,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_granite`'s `build_arch_graph` (models/granite.cpp:119 @b1b770d90).
+/// Ports `llama_model_granite`'s `build_arch_graph` (models/granite.cpp:119 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_granite`'s `graph`
-/// (models/granite.cpp:123 @b1b770d90), which Granite MoE and MiniCPM
+/// (models/granite.cpp:123 @171527522), which Granite MoE and MiniCPM
 /// build with too.
 ///
 /// Parameters:
@@ -224,7 +224,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
 }
 
 /// Ports `llama_model_granite`'s `graph`'s `build_attention_layer`
-/// (models/granite.cpp:202 @b1b770d90).
+/// (models/granite.cpp:202 @171527522).
 fn buildAttentionLayer(
     b: *const llama.graph.Builder,
     cur_: *llama.impl.llama_c.ggml_tensor,
@@ -258,7 +258,7 @@ fn buildAttentionLayer(
 }
 
 /// Ports `llama_model_granite`'s `graph`'s `build_layer_ffn`
-/// (models/granite.cpp:227 @b1b770d90).
+/// (models/granite.cpp:227 @171527522).
 fn buildLayerFfn(b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, inpSA: *llama.impl.llama_c.ggml_tensor, model: *const llama.model.Model, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -295,9 +295,6 @@ fn buildLayerFfn(b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_t
             .norm_w = true,
             .w_scale = hp.expert_weights_scale,
             .gating_op = .softmax,
-            .up_exps_s = layer.ffn_up_exps_s,
-            .gate_exps_s = layer.ffn_gate_exps_s,
-            .down_exps_s = layer.ffn_down_exps_s,
         }, il);
         b.cb(moe_out, "ffn_moe_out", il);
 

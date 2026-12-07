@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/lfm-base.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/lfm-base.cpp` at v1.1.0 (`171527522`):
 //! every member of `llm_build_lfm_base`. The C++ makes them members of a
 //! subclass of `llm_graph_context`; here they are functions over the
 //! builder.
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 
 /// Ports `llm_build_lfm_base`'s `build_lfm_shortconv` (lfm-base.cpp:7
-/// @b1b770d90), the overload over a recurrent state: a gated depthwise
+/// @171527522), the overload over a recurrent state: a gated depthwise
 /// convolution over the last `n_shortconv_l_cache` tokens, whose state is
 /// the recurrent memory.
 ///
@@ -87,7 +87,7 @@ pub fn buildLfmShortconv(model: *const llama.model.Model, b: *const llama.graph.
 }
 
 /// Ports `llm_build_lfm_base`'s `build_lfm_shortconv` (lfm-base.cpp:69
-/// @b1b770d90), the overload with no recurrent state, for the decision
+/// @171527522), the overload with no recurrent state, for the decision
 /// graphs: causal over the ubatch from a zero state.
 ///
 /// Parameters:
@@ -127,7 +127,7 @@ pub fn buildLfmShortconvNoState(model: *const llama.model.Model, b: *const llama
 }
 
 /// Ports `llm_build_lfm_base`'s `build_lfm_dense_ffn` (lfm-base.cpp:95
-/// @b1b770d90).
+/// @171527522).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -145,7 +145,7 @@ pub fn buildLfmDenseFfn(model: *const llama.model.Model, b: *const llama.graph.B
 }
 
 /// Ports `llm_build_lfm_base`'s `build_lfm_moe_ffn` (lfm-base.cpp:107
-/// @b1b770d90).
+/// @171527522).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -169,9 +169,6 @@ pub fn buildLfmMoeFfn(model: *const llama.model.Model, b: *const llama.graph.Bui
         .norm_w = true,
         .w_scale = hp.expert_weights_scale,
         .gating_op = @fromBackingInt(@intCast(hp.expert_gating_func)),
-        .up_exps_s = layer.ffn_up_exps_s,
-        .gate_exps_s = layer.ffn_gate_exps_s,
-        .down_exps_s = layer.ffn_down_exps_s,
     }, il);
 }
 

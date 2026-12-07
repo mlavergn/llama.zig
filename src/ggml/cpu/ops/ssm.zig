@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.0.0 (`b1b770d90`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Two different state updates, on purpose
@@ -34,25 +34,16 @@ const ggml = @import("../../module.zig");
 const stdlib = @import("stdlib");
 
 /// Byte offset `i*nb`; see `common.byteOff`.
-/// Ports `ggml_compute_softplus_f32` (ggml-impl.h:107 @b1b770d90) through
-/// libm.
-///
-/// `impl.softplus` is the same expression on Zig's `@log` and `@exp`, which
-/// lower to LLVM intrinsics and need not match libm in the last bit. A private
-/// copy keeps this file on the functions the C calls.
-inline fn softplus(input: f32) f32 {
-    return if (input > 20.0) input else stdlib.libm.logf(1 + stdlib.libm.expf(input));
-}
 
 // -----------------------------------------------------------------------------
 // ssm_conv
 
-/// Ports `ggml_compute_forward_ssm_conv_f32` (ops.cpp:9811 @b1b770d90).
+/// Ports `ggml_compute_forward_ssm_conv_f32` (ops.cpp:10078 @171527522).
 ///
 /// `sumf += s[...] * c[...]` is one expression, but the loop is a
 /// contiguous reduction and the reference compiler vectorizes it: products in
-/// groups of `simd.strict_loop.group` are rounded, only the remainder is
-/// fused (`simd.strictDot`).
+/// groups of `stdlib.strict.strict_loop.group` are rounded, only the remainder is
+/// fused (`stdlib.strict.strictDot`).
 /// Fusing every step was 1 ULP out on 61 of 160 outputs under `make
 /// ops-diff`. The C says why it does not call `ggml_vec_dot_f32`: that one
 /// sums in `double`.
@@ -101,14 +92,14 @@ fn ssmConvF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
             while (j1 < ir) : (j1 += 1) {
                 // rowwise dot product
                 // d_conv
-                const sumf = ggml.cpu.simd.strictDot(s + @as(usize, @intCast(j1 * ncs)), cw + @as(usize, @intCast(j1 * nc)), 0, @intCast(nc), 0.0);
+                const sumf = stdlib.strict.strictDot(s + @as(usize, @intCast(j1 * ncs)), cw + @as(usize, @intCast(j1 * nc)), 0, @intCast(nc), 0.0);
                 x[@intCast(j1)] = sumf;
             }
         }
     }
 }
 
-/// Ports `ggml_compute_forward_ssm_conv` (ops.cpp:9864 @b1b770d90).
+/// Ports `ggml_compute_forward_ssm_conv` (ops.cpp:10131 @171527522).
 pub fn ggml_compute_forward_ssm_conv(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     switch (ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]).type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => ssmConvF32(params, dst),
@@ -119,7 +110,7 @@ pub fn ggml_compute_forward_ssm_conv(params: *const ggml.cpu.defs.ComputeParams,
 // -----------------------------------------------------------------------------
 // ssm_scan
 
-/// Ports `ggml_compute_forward_ssm_scan_f32` (ops.cpp:9881 @b1b770d90). The
+/// Ports `ggml_compute_forward_ssm_scan_f32` (ops.cpp:10148 @171527522). The
 /// Mamba-2 arm is the `GGML_SIMD` NEON one; the Mamba-1 arm is the
 /// non-SVE scalar loop.
 fn ssmScanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -196,7 +187,7 @@ fn ssmScanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
                 var h: i64 = ih0;
                 while (h < ih1) : (h += 1) {
                     const hu: usize = @intCast(h);
-                    const dt_soft_plus = softplus(dt[hu]);
+                    const dt_soft_plus = ggml.impl.softplus(dt[hu]);
                     const dA = stdlib.libm.expf(dt_soft_plus * A[hu]);
                     const g = @divTrunc(h, @divTrunc(nh, ng)); // repeat_interleave
 
@@ -246,13 +237,13 @@ fn ssmScanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
                         //
                         // The compiler vectorizes this tail when its guards
                         // pass, rounding `state * C` in groups of
-                        // `simd.strict_loop.group`; see
-                        // `simd.strictLoopVectorized`. `state` itself is
+                        // `stdlib.strict.strict_loop.group`; see
+                        // `stdlib.strict.strictLoopVectorized`. `state` itself is
                         // elementwise and fused either way.
                         const t0: usize = @intCast(np + ii * nc);
                         const tg: usize = @intCast(np + g * nc);
-                        const split: i64 = if (ggml.cpu.simd.strictLoopVectorized(nc - np, s + t0, &.{ s0 + t0, B + tg, C + tg }))
-                            ggml.cpu.simd.strictSplit(np, nc - np)
+                        const split: i64 = if (stdlib.strict.strictLoopVectorized(nc - np, s + t0, &.{ s0 + t0, B + tg, C + tg }))
+                            stdlib.strict.strictSplit(np, nc - np)
                         else
                             np;
                         var j0: i64 = np;
@@ -275,7 +266,7 @@ fn ssmScanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
                 // n_head
                 var h: i64 = ih0;
                 while (h < ih1) : (h += 1) {
-                    const dt_soft_plus = softplus(dt[@intCast(h)]);
+                    const dt_soft_plus = ggml.impl.softplus(dt[@intCast(h)]);
                     const g = @divTrunc(h, @divTrunc(nh, ng)); // repeat_interleave
 
                     // dim
@@ -290,17 +281,17 @@ fn ssmScanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
                         // On Darwin, vectorized by the compiler despite the
                         // `expf` -- each lane's call is scalarized -- when
                         // its guards pass: then `state * C` is rounded in
-                        // groups of `simd.strict_loop.group` and only the
+                        // groups of `stdlib.strict.strict_loop.group` and only the
                         // remainder fused. Measured on the reference `ops.o`;
-                        // see `simd.strictLoopVectorized`. Under
+                        // see `stdlib.strict.strictLoopVectorized`. Under
                         // `libm.math_errno` the `expf` may write `errno` and
                         // the loop stays scalar, all fused: the Linux
                         // reference has no per-lane `expf` calls here.
                         const r0: usize = @intCast(ii * nc);
                         const rg: usize = @intCast(g * nc);
                         const split: i64 = if (!stdlib.libm.math_errno and
-                            ggml.cpu.simd.strictLoopVectorized(nc, s + r0, &.{ s0 + r0, A + @as(usize, @intCast(h * nc)), B + rg, C + rg }))
-                            ggml.cpu.simd.strictSplit(0, nc)
+                            stdlib.strict.strictLoopVectorized(nc, s + r0, &.{ s0 + r0, A + @as(usize, @intCast(h * nc)), B + rg, C + rg }))
+                            stdlib.strict.strictSplit(0, nc)
                         else
                             0;
                         var j0: i64 = 0;
@@ -335,7 +326,7 @@ fn ssmScanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_compute_forward_ssm_scan` (ops.cpp:10104 @b1b770d90).
+/// Ports `ggml_compute_forward_ssm_scan` (ops.cpp:10371 @171527522).
 pub fn ggml_compute_forward_ssm_scan(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     switch (ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]).type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => ssmScanF32(params, dst),

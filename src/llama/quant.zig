@@ -9,11 +9,13 @@
 //!   categories, `tensor_allows_quantization`, the type-selection rules,
 //!   the fallback for shapes a type cannot hold, the threaded conversion,
 //!   the imatrix and prune handling, `llama_model_quantize_impl`, and the
-//!   helpers `llama-ext.h` declares for the type-selection test
+//!   helpers `llama-ext.h` declares for the type-selection test;
+//!   `target_bpw_type`, the search for a size or bpw target, is
+//!   `quant_bpw.zig`'s
 //! - `llama.cpp/src/llama-ext.h` -- `llama_quant_model_desc`
 //! - `llama.cpp/src/llama-impl.cpp` -- `llama_format_tensor_shape`
 //!
-//! All at v1.0.0 (`b1b770d90`). The C entry points are `api/quant.zig`'s.
+//! All at v1.1.0 (`171527522`). The C entry points are `api/quant.zig`'s.
 //!
 //! # The contract
 //!
@@ -41,7 +43,7 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 
-/// Ports `LLAMA_QUANT_MAX_BUF_SIZE` (llama-quant.cpp:44 @b1b770d90): the
+/// Ports `LLAMA_QUANT_MAX_BUF_SIZE` (llama-quant.cpp:53 @171527522): the
 /// most tensor data kept in memory while quantizing one tensor.
 pub const max_buf_size_default: usize = 8 * 1024 * 1024 * 1024;
 
@@ -81,7 +83,7 @@ const KeyZ = struct {
 // -----------------------------------------------------------------------------
 // Tensor categories
 
-/// Mirrors `tensor_category` (llama-quant.cpp:26 @b1b770d90).
+/// Mirrors `tensor_category` (llama-quant.cpp:35 @171527522).
 pub const Category = enum {
     token_embd,
     attention_q,
@@ -99,17 +101,45 @@ pub const Category = enum {
     other,
 };
 
-/// Ports `tensor_name_match_token_embd` (llama-quant.cpp:106 @b1b770d90).
-fn nameMatchTokenEmbd(name: []const u8) bool {
+/// Ports `tensor_name_match_token_embd` (llama-quant.cpp:105 @171527522).
+///
+/// Parameters:
+/// - `name`: the tensor's name.
+///
+/// Return: whether it is a token embedding table.
+pub fn nameMatchTokenEmbd(name: []const u8) bool {
     return std.mem.eql(u8, name, "token_embd.weight") or std.mem.eql(u8, name, "per_layer_token_embd.weight");
 }
 
-/// Ports `tensor_name_match_output_weight` (llama-quant.cpp:111 @b1b770d90).
-fn nameMatchOutputWeight(name: []const u8) bool {
+/// Ports `tensor_name_match_output_weight` (llama-quant.cpp:110 @171527522).
+///
+/// Parameters:
+/// - `name`: the tensor's name.
+///
+/// Return: whether it is the output head.
+pub fn nameMatchOutputWeight(name: []const u8) bool {
     return std.mem.eql(u8, name, "output.weight");
 }
 
-/// Ports `tensor_get_category` (llama-quant.cpp:121 @b1b770d90).
+/// The pattern of `tensor_name_match_unused_kv`'s static regex.
+const unused_kv_pattern = "^blk\\.(\\d+)\\.attn_[kv]\\.weight$";
+
+/// Ports `tensor_name_match_unused_kv` (llama-quant.cpp:115 @171527522):
+/// layers sharing the KV cache of an earlier layer never run their own
+/// `attn_k`/`attn_v`.
+fn nameMatchUnusedKv(re: *const mod.regex.Regex, tensor_name: []const u8, n_unused_from: c_int, exc: *mod.impl.Exception) mod.impl.Thrown!bool {
+    if (n_unused_from < 0) return false;
+
+    var m = mod.regex.Match.init();
+    defer m.deinit();
+    if (re.tryMatch(tensor_name, &m) catch |e| return exc.throw(.runtime_error, "{s}", .{mod.regex.errorText(e)})) {
+        return try stoi(tensor_name[m.position(1)..][0..m.length(1)], exc) >= n_unused_from;
+    }
+
+    return false;
+}
+
+/// Ports `tensor_get_category` (llama-quant.cpp:127 @171527522).
 ///
 /// Parameters:
 /// - `name`: the tensor's name.
@@ -133,27 +163,35 @@ pub fn getCategory(name: []const u8) Category {
     return .other;
 }
 
-/// Ports `tensor_is_expert` (llama-quant.cpp:166 @b1b770d90): whether the
+/// Ports `tensor_is_expert` (llama-quant.cpp:147 @171527522): whether the
 /// tensor is a MoE expert tensor, used by `GGML_OP_MUL_MAT_ID`.
 fn isExpert(name: []const u8) bool {
     return contains(name, "_exps.") or contains(name, "_chexps.");
 }
 
-/// Ports `category_is_attn_v` (llama-quant.cpp:172 @b1b770d90).
-fn categoryIsAttnV(cat: Category) bool {
+/// Ports `category_is_attn_v` (llama-quant.cpp:153 @171527522): the
+/// attention-v-like tensors, more sensitive to quantization.
+///
+/// Parameters:
+/// - `cat`: the category.
+///
+/// Return: whether it is attention-v-like.
+pub fn categoryIsAttnV(cat: Category) bool {
     return cat == .attention_v or cat == .attention_qkv or cat == .attention_kv_b;
 }
 
 // -----------------------------------------------------------------------------
 // Quantization state
 
-/// One compiled `tt_overrides` entry.
-const Pattern = struct {
+/// One compiled `tt_overrides` entry: `tensor_type_pattern`.
+pub const Pattern = struct {
+    /// The pattern's text, borrowed from the parameters.
+    pattern: [*:0]const u8,
     re: mod.regex.Regex,
     type: mod.impl.llama_c.enum_ggml_type,
 };
 
-/// Ports `quantize_state_impl` (llama-quant.cpp:182 @b1b770d90).
+/// Ports `quantize_state_impl` (llama-quant.cpp:158 @171527522).
 pub const State = struct {
     model: *const mod.model.Model,
     params: *const mod.impl.llama_c.llama_model_quantize_params,
@@ -166,20 +204,24 @@ pub const State = struct {
     i_ffn_down: c_int = 0,
     i_ffn_gate: c_int = 0,
     i_ffn_up: c_int = 0,
-
     n_fallback: c_int = 0,
-
     has_imatrix: bool = false,
 
     /// Tied until `output.weight` is seen.
     has_tied_embeddings: bool = true,
+    has_activations: bool = false,
 
-    /// The tensor-type overrides, compiled once.
+    /// The tensor-type overrides, compiled once and queried through
+    /// `tensorTypeOverrideFor`.
     tensor_type_patterns: std.ArrayList(Pattern) = .empty,
+    /// The types `target_exclude` bars from the target search.
+    ignored_types: [mod.impl.llama_c.GGML_TYPE_COUNT]bool = @splat(false),
+    has_ignored_types: bool = false,
 
-    /// Ports the constructor of `quantize_state_impl` (llama-quant.cpp:205
-    /// @b1b770d90): every override pattern is compiled, in order, and the
-    /// first that fails throws its `regex_error`.
+    /// Ports the constructor of `quantize_state_impl` (llama-quant.cpp:188
+    /// @171527522): every override pattern is compiled, in order, and the
+    /// first that fails throws its `regex_error`; then the excluded types,
+    /// up to `GGML_TYPE_COUNT`, are marked.
     ///
     /// Parameters:
     /// - `model`: the model; borrowed for the state's life.
@@ -191,11 +233,22 @@ pub const State = struct {
         var self: State = .{ .model = model, .params = params };
         errdefer self.deinit();
         if (params.tt_overrides != null) {
-            var p = params.tt_overrides;
-            while (p[0].pattern != null) : (p += 1) {
-                const re = mod.regex.Regex.compile(std.mem.span(p[0].pattern)) catch |e|
+            var o = params.tt_overrides;
+            while (o[0].pattern != null) : (o += 1) {
+                const re = mod.regex.Regex.compile(std.mem.span(o[0].pattern)) catch |e|
                     return exc.throw(.runtime_error, "{s}", .{mod.regex.errorText(e)});
-                self.tensor_type_patterns.append(std.heap.c_allocator, .{ .re = re, .type = p[0].type }) catch oom();
+                self.tensor_type_patterns.append(std.heap.c_allocator, .{ .pattern = o[0].pattern, .re = re, .type = o[0].type }) catch oom();
+            }
+        }
+
+        if (params.target_exclude != null) {
+            var t = params.target_exclude;
+            while (t[0] != mod.impl.llama_c.GGML_TYPE_COUNT) : (t += 1) {
+                const v: c_int = @bitCast(t[0]);
+                if (v >= 0 and v < mod.impl.llama_c.GGML_TYPE_COUNT) {
+                    self.ignored_types[@intCast(v)] = true;
+                    self.has_ignored_types = true;
+                }
             }
         }
         return self;
@@ -206,9 +259,40 @@ pub const State = struct {
         for (self.tensor_type_patterns.items) |*p| p.re.deinit();
         self.tensor_type_patterns.deinit(std.heap.c_allocator);
     }
+
+    /// Whether `target_exclude` bars `t`: `ignored_types[t]`.
+    ///
+    /// Parameters:
+    /// - `t`: a type below `GGML_TYPE_COUNT`.
+    ///
+    /// Return: whether it is barred.
+    pub fn ignored(self: *const State, t: mod.impl.llama_c.enum_ggml_type) bool {
+        return self.ignored_types[@intCast(t)];
+    }
 };
 
-/// Mirrors `tensor_metadata` (llama-quant.cpp:218 @b1b770d90).
+/// Ports `tensor_type_override_for` (llama-quant.cpp:208 @171527522): the
+/// first `--tensor-type` pattern that `regex_search` finds in the name.
+///
+/// Parameters:
+/// - `qs`: the state holding the compiled patterns.
+/// - `tensor_name`: the tensor's name.
+/// - `exc`: receives a search's `regex_error`.
+///
+/// Return: the override, or `GGML_TYPE_COUNT` when there is none.
+pub fn tensorTypeOverrideFor(qs: *const State, tensor_name: []const u8, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
+    if (qs.tensor_type_patterns.items.len == 0) return mod.impl.llama_c.GGML_TYPE_COUNT;
+
+    for (qs.tensor_type_patterns.items) |*p| {
+        var m = mod.regex.Match.init();
+        defer m.deinit();
+        if (p.re.trySearch(tensor_name, &m) catch |e| return exc.throw(.runtime_error, "{s}", .{mod.regex.errorText(e)})) return p.type;
+    }
+
+    return mod.impl.llama_c.GGML_TYPE_COUNT;
+}
+
+/// Mirrors `tensor_metadata` (llama-quant.cpp:220 @171527522).
 const Metadata = struct {
     name: [:0]u8 = undefined,
     target_type: mod.impl.llama_c.enum_ggml_type = 0,
@@ -238,7 +322,7 @@ fn stoi(digits: []const u8, exc: *mod.impl.Exception) mod.impl.Thrown!c_int {
 }
 
 /// The `std::map<int, std::string>` `remap_layer` fills: sorted by key.
-const LayerMap = struct {
+pub const LayerMap = struct {
     keys: std.ArrayList(c_int) = .empty,
     vals: std.ArrayList([]u8) = .empty,
 
@@ -265,7 +349,7 @@ const LayerMap = struct {
     }
 };
 
-/// Ports `remap_layer` (llama-quant.cpp:53 @b1b770d90).
+/// Ports `remap_layer` (llama-quant.cpp:60 @171527522).
 ///
 /// Return: the new name, owned by the caller: empty when the block is
 /// pruned, `orig_name` when nothing moves.
@@ -299,10 +383,16 @@ fn remapLayer(re: *const mod.regex.Regex, orig_name: []const u8, prune: []const 
     return std.heap.c_allocator.dupe(u8, orig_name) catch oom();
 }
 
-/// Ports `remap_imatrix` (llama-quant.cpp:81 @b1b770d90).
+/// Ports `remap_imatrix` (llama-quant.cpp:86 @171527522).
+///
+/// Parameters:
+/// - `re`: the compiled `blk_pattern`.
+/// - `orig_name`: the tensor's name in the output.
+/// - `mapped`: the block renumbering `remapLayer` filled.
+/// - `exc`: receives a search's `regex_error`.
 ///
 /// Return: the name the imatrix knows the tensor by, owned by the caller.
-fn remapImatrix(re: *const mod.regex.Regex, orig_name: [:0]const u8, mapped: *const LayerMap, exc: *mod.impl.Exception) mod.impl.Thrown![]u8 {
+pub fn remapImatrix(re: *const mod.regex.Regex, orig_name: [:0]const u8, mapped: *const LayerMap, exc: *mod.impl.Exception) mod.impl.Thrown![]u8 {
     if (mapped.empty()) return std.heap.c_allocator.dupe(u8, orig_name) catch oom();
 
     var m = mod.regex.Match.init();
@@ -317,7 +407,7 @@ fn remapImatrix(re: *const mod.regex.Regex, orig_name: [:0]const u8, mapped: *co
                 return std.fmt.allocPrint(std.heap.c_allocator, "{s}{d}{s}", .{ orig_name[0..pos], k, orig_name[pos + len ..] }) catch oom();
             }
         }
-        mod.impl.llama_c.ggml_abort("llama-quant.cpp", 96, "\n%s: imatrix mapping error for %s\n", "remap_imatrix", orig_name.ptr);
+        mod.impl.llama_c.ggml_abort("llama-quant.cpp", 98, "\n%s: imatrix mapping error for %s\n", "remap_imatrix", orig_name.ptr);
     }
 
     return std.heap.c_allocator.dupe(u8, orig_name) catch oom();
@@ -326,7 +416,7 @@ fn remapImatrix(re: *const mod.regex.Regex, orig_name: [:0]const u8, mapped: *co
 // -----------------------------------------------------------------------------
 // Dequantization
 
-/// Ports `llama_tensor_dequantize_impl` (llama-quant.cpp:231 @b1b770d90):
+/// Ports `llama_tensor_dequantize_impl` (llama-quant.cpp:230 @171527522):
 /// `nelements` of `type` at `data` as f32 in `f32_output`, split across
 /// `nthread` threads.
 fn dequantize(ty: mod.impl.llama_c.enum_ggml_type, data: *const anyopaque, f32_output: [*]f32, nelements: usize, nthread: c_int, exc: *mod.impl.Exception) mod.impl.Thrown!void {
@@ -350,7 +440,7 @@ fn dequantize(ty: mod.impl.llama_c.enum_ggml_type, data: *const anyopaque, f32_o
         @intCast(mod.impl.llama_c.ggml_blck_size(ty));
     const block_size_bytes = mod.impl.llama_c.ggml_type_size(ty);
 
-    mod.impl.assert(nelements % block_size == 0, "llama-quant.cpp", 268, "nelements % block_size == 0");
+    mod.impl.assert(nelements % block_size == 0, "llama-quant.cpp", 261, "nelements % block_size == 0");
     const nt: usize = @intCast(nthread);
     const nblocks = nelements / block_size;
     const blocks_per_thread = nblocks / nt;
@@ -367,7 +457,8 @@ fn dequantize(ty: mod.impl.llama_c.enum_ggml_type, data: *const anyopaque, f32_o
         const thr_elems = thr_blocks * block_size;
         const thr_block_bytes = thr_blocks * block_size_bytes;
         workers[tnum] = std.Thread.spawn(.{}, convertRun, .{
-            ty, qtype.*.to_float, base + in_buff_offs, f32_output + out_buff_offs, @as(i64, @intCast(thr_elems)),
+            // The lambda takes `int nels`.
+            ty, qtype.*.to_float, base + in_buff_offs, f32_output + out_buff_offs, @as(i64, @as(c_int, @truncate(@as(i64, @bitCast(thr_elems))))),
         }) catch oom();
         in_buff_offs += thr_block_bytes;
         out_buff_offs += thr_elems;
@@ -376,7 +467,7 @@ fn dequantize(ty: mod.impl.llama_c.enum_ggml_type, data: *const anyopaque, f32_o
 }
 
 /// The `compute` lambda of `llama_tensor_dequantize_impl`
-/// (llama-quant.cpp:231 @b1b770d90).
+/// (llama-quant.cpp:230 @171527522).
 fn convertRun(ty: mod.impl.llama_c.enum_ggml_type, to_float: mod.impl.llama_c.ggml_to_float_t, inbuf: [*]const u8, outbuf: [*]f32, nels: i64) void {
     if (ty == mod.impl.llama_c.GGML_TYPE_F16) {
         mod.impl.llama_c.ggml_fp16_to_fp32_row(@ptrCast(@alignCast(inbuf)), outbuf, nels);
@@ -390,7 +481,7 @@ fn convertRun(ty: mod.impl.llama_c.enum_ggml_type, to_float: mod.impl.llama_c.gg
 // -----------------------------------------------------------------------------
 // Which tensors are quantized
 
-/// Ports `tensor_allows_quantization` (llama-quant.cpp:302 @b1b770d90).
+/// Ports `tensor_allows_quantization` (llama-quant.cpp:288 @171527522).
 ///
 /// Parameters:
 /// - `params`: the quantization parameters.
@@ -420,6 +511,13 @@ pub fn tensorAllowsQuantization(params: *const mod.impl.llama_c.llama_model_quan
     // The Engram gate is an elementwise weight (ggml_mul), not a matmul operand.
     allowed = allowed and !contains(name, "engram_gate.weight");
 
+    // hy_v4_flash: these are ggml_add operands.
+    if (a == .hy_v4_flash) {
+        allowed = allowed and !contains(name, "engram_kv_b.weight");
+        allowed = allowed and !contains(name, "engram_hc_scale.weight");
+        allowed = allowed and !contains(name, "indexer_compressor_ape.weight");
+    }
+
     allowed = allowed and !contains(name, "altup");
     allowed = allowed and !contains(name, "laurel");
     allowed = allowed and !contains(name, "per_layer_model_proj");
@@ -429,6 +527,22 @@ pub fn tensorAllowsQuantization(params: *const mod.impl.llama_c.llama_model_quan
         allowed = allowed and !contains(name, "attn_gate.weight");
         allowed = allowed and !contains(name, "attn_ve_gate.weight");
         allowed = allowed and !contains(name, "mudd_");
+    }
+
+    // inkling2: short conv kernels, clip scales, residual mix queries, the
+    // relative bias projection and the loop tensors.
+    if (a == .inkling2 or a == .inkling2_loop) {
+        allowed = allowed and !contains(name, "_conv.weight");
+        allowed = allowed and !contains(name, "_clip.weight");
+        allowed = allowed and !contains(name, "_res_query.weight");
+        allowed = allowed and !contains(name, "attn_rel_bias.weight");
+        allowed = allowed and !contains(name, ".loop_");
+    }
+
+    // zaya1: the top-1 router and the grouped conv kernels stay F32.
+    if (a == .zaya1) {
+        allowed = allowed and !contains(name, "ffn_router_");
+        allowed = allowed and !contains(name, "cca_conv_grp");
     }
 
     // Positional embeddings and token types (BERT).
@@ -485,6 +599,12 @@ pub fn tensorAllowsQuantization(params: *const mod.impl.llama_c.llama_model_quan
         allowed = allowed and !contains(name, "hc_");
     }
 
+    // raon1_mini: mHC selectors and small RDA gate projections.
+    if (a == .raon1_mini) {
+        inline for (.{ "hc_", "ssm_f_a.weight", "ssm_f_b.weight", "ssm_beta.weight", "ssm_rda.weight" }) |s|
+            allowed = allowed and !contains(name, s);
+    }
+
     // the decision head of vllm-decision2 is small and computed in F32
     if (a == .vllm_decision2) {
         allowed = allowed and !std.mem.startsWith(u8, name, "decision.");
@@ -511,68 +631,85 @@ pub fn tensorAllowsQuantization(params: *const mod.impl.llama_c.llama_model_quan
 // -----------------------------------------------------------------------------
 // Type selection
 
-/// Ports `tensor_type_fallback` (llama-quant.cpp:451 @b1b770d90): a type
-/// whose block the tensor's rows can hold. A 32-block target with no
-/// fallback of its own goes straight to the F16 check.
-fn typeFallback(qs: *State, t: *const mod.impl.llama_c.ggml_tensor, target_type: mod.impl.llama_c.enum_ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
-    var return_type = target_type;
+/// Ports `fallback_type_for` (llama-quant.cpp:461 @171527522): the
+/// block-size-32 substitute for a target type a tensor's rows cannot hold.
+///
+/// Parameters:
+/// - `target_type`: the type.
+/// - `exc`: receives the throw for a type above 32 with no substitute.
+///
+/// Return: the substitute, or `GGML_TYPE_COUNT` for a 32-block type, which
+/// has nothing smaller to demote to.
+pub fn fallbackTypeFor(target_type: mod.impl.llama_c.enum_ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
+    return switch (target_type) {
+        // Block size 256 on the left, 32 on the right.
+        mod.impl.llama_c.GGML_TYPE_IQ1_S,
+        mod.impl.llama_c.GGML_TYPE_IQ1_M,
+        mod.impl.llama_c.GGML_TYPE_IQ2_XXS,
+        mod.impl.llama_c.GGML_TYPE_IQ2_XS,
+        mod.impl.llama_c.GGML_TYPE_IQ2_S,
+        mod.impl.llama_c.GGML_TYPE_IQ3_XXS,
+        mod.impl.llama_c.GGML_TYPE_IQ3_S,
+        mod.impl.llama_c.GGML_TYPE_IQ4_XS,
+        => mod.impl.llama_c.GGML_TYPE_IQ4_NL,
+        mod.impl.llama_c.GGML_TYPE_Q2_0,
+        mod.impl.llama_c.GGML_TYPE_Q2_K,
+        mod.impl.llama_c.GGML_TYPE_Q3_K,
+        mod.impl.llama_c.GGML_TYPE_TQ1_0,
+        mod.impl.llama_c.GGML_TYPE_TQ2_0,
+        => mod.impl.llama_c.GGML_TYPE_Q4_0,
+        mod.impl.llama_c.GGML_TYPE_Q4_K => mod.impl.llama_c.GGML_TYPE_Q5_0,
+        mod.impl.llama_c.GGML_TYPE_Q5_K => mod.impl.llama_c.GGML_TYPE_Q5_1,
+        mod.impl.llama_c.GGML_TYPE_Q6_K => mod.impl.llama_c.GGML_TYPE_Q8_0,
+        else => if (mod.impl.llama_c.ggml_blck_size(target_type) <= 32)
+            mod.impl.llama_c.GGML_TYPE_COUNT
+        else
+            exc.throw(.runtime_error, "no tensor type fallback is defined for type {s}", .{typeName(target_type)}),
+    };
+}
 
+/// Ports `tensor_type_fallback` (llama-quant.cpp:487 @171527522): a type
+/// whose block the tensor's rows can hold, F16 when the substitute cannot
+/// either.
+///
+/// Parameters:
+/// - `qs`: the state; its fallback count advances on a fallback.
+/// - `t`: the tensor.
+/// - `target_type`: the type wanted.
+/// - `exc`: receives what `fallbackTypeFor` throws.
+///
+/// Return: the type to write.
+pub fn typeFallback(qs: *State, t: *const mod.impl.llama_c.ggml_tensor, target_type: mod.impl.llama_c.enum_ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
     const ncols = t.ne[0];
     const qk_k = mod.impl.llama_c.ggml_blck_size(target_type);
+    // This tensor's shape is compatible with this quant.
+    if (@rem(ncols, qk_k) == 0) return target_type;
+    qs.n_fallback += 1;
+    mod.impl.logWarn("warning: %-36s - ncols %6lld not divisible by %3lld (required for type %7s) ", .{
+        @as([*:0]const u8, @ptrCast(&t.name)), @as(c_longlong, ncols), @as(c_longlong, qk_k), typeName(target_type),
+    });
 
-    if (@rem(ncols, qk_k) != 0) {
-        mod.impl.logWarn("warning: %-36s - ncols %6lld not divisible by %3lld (required for type %7s) ", .{
-            @as([*:0]const u8, @ptrCast(&t.name)), @as(c_longlong, ncols), @as(c_longlong, qk_k), typeName(target_type),
-        });
-        qs.n_fallback += 1;
-
-        return_type = switch (target_type) {
-            // Block size 256 on the left, 32 on the right.
-            mod.impl.llama_c.GGML_TYPE_IQ1_S,
-            mod.impl.llama_c.GGML_TYPE_IQ1_M,
-            mod.impl.llama_c.GGML_TYPE_IQ2_XXS,
-            mod.impl.llama_c.GGML_TYPE_IQ2_XS,
-            mod.impl.llama_c.GGML_TYPE_IQ2_S,
-            mod.impl.llama_c.GGML_TYPE_IQ3_XXS,
-            mod.impl.llama_c.GGML_TYPE_IQ3_S,
-            mod.impl.llama_c.GGML_TYPE_IQ4_XS,
-            => mod.impl.llama_c.GGML_TYPE_IQ4_NL,
-            mod.impl.llama_c.GGML_TYPE_Q2_0,
-            mod.impl.llama_c.GGML_TYPE_Q2_K,
-            mod.impl.llama_c.GGML_TYPE_Q3_K,
-            mod.impl.llama_c.GGML_TYPE_TQ1_0,
-            mod.impl.llama_c.GGML_TYPE_TQ2_0,
-            => mod.impl.llama_c.GGML_TYPE_Q4_0,
-            mod.impl.llama_c.GGML_TYPE_Q4_K => mod.impl.llama_c.GGML_TYPE_Q5_0,
-            mod.impl.llama_c.GGML_TYPE_Q5_K => mod.impl.llama_c.GGML_TYPE_Q5_1,
-            mod.impl.llama_c.GGML_TYPE_Q6_K => mod.impl.llama_c.GGML_TYPE_Q8_0,
-            // The target is already a 32-block type, so there is no
-            // smaller block to demote to; the check below turns it into
-            // F16, as a 256-block type does when its fallback does not fit.
-            else => if (qk_k <= 32)
-                target_type
-            else
-                return exc.throw(.runtime_error, "no tensor type fallback is defined for type {s}", .{typeName(target_type)}),
-        };
-        if (@rem(ncols, mod.impl.llama_c.ggml_blck_size(return_type)) != 0) {
-            // Most likely the first dimension is not divisible by 32.
-            mod.impl.logWarn("(WARNING: must use F16 due to unusual shape) ", .{});
-            return_type = mod.impl.llama_c.GGML_TYPE_F16;
-        }
-        mod.impl.logWarn("-> falling back to %7s\n", .{typeName(return_type)});
+    var fallback_type = try fallbackTypeFor(target_type, exc);
+    if (fallback_type == mod.impl.llama_c.GGML_TYPE_COUNT or @rem(ncols, mod.impl.llama_c.ggml_blck_size(fallback_type)) != 0) {
+        // The substitute does not fit either: most likely the first
+        // dimension is not divisible by 32.
+        mod.impl.logWarn("(WARNING: must use F16 due to unusual shape) ", .{});
+        fallback_type = mod.impl.llama_c.GGML_TYPE_F16;
     }
-    return return_type;
+    mod.impl.logWarn("-> falling back to %7s\n", .{typeName(fallback_type)});
+
+    return fallback_type;
 }
 
 /// The `use_more_bits` lambda of `llama_tensor_get_type_impl`
-/// (llama-quant.cpp:507 @b1b770d90), with C's truncating division.
+/// (llama-quant.cpp:517 @171527522), with C's truncating division.
 fn useMoreBits(i_layer: c_int, n_layers: c_int) bool {
     return i_layer < @divTrunc(n_layers, 8) or i_layer >= @divTrunc(7 * n_layers, 8) or
         @rem(i_layer - @divTrunc(n_layers, 8), 3) == 2;
 }
 
 /// The `layer_info` lambda of `llama_tensor_get_type_impl`
-/// (llama-quant.cpp:507 @b1b770d90): with experts, the layer is read from
+/// (llama-quant.cpp:517 @171527522): with experts, the layer is read from
 /// the name.
 fn layerInfo(n_expert: c_int, i_layer_in: c_int, n_layer: c_int, name: [:0]const u8, exc: *mod.impl.Exception) mod.impl.Thrown![2]c_int {
     var i_layer = i_layer_in;
@@ -587,13 +724,12 @@ fn layerInfo(n_expert: c_int, i_layer_in: c_int, n_layer: c_int, name: [:0]const
     return .{ i_layer, n_layer };
 }
 
-/// The `bits_per_weight` lambda of `llama_tensor_get_type_impl`
-/// (llama-quant.cpp:507 @b1b770d90).
+/// Ports `bits_per_weight` (llama-quant.cpp:512 @171527522).
 fn bitsPerWeight(t: mod.impl.llama_c.enum_ggml_type) f64 {
     return 8.0 * @as(f64, @floatFromInt(mod.impl.llama_c.ggml_type_size(t))) / @as(f64, @floatFromInt(mod.impl.llama_c.ggml_blck_size(t)));
 }
 
-/// Ports `llama_tensor_get_type_impl` (llama-quant.cpp:507 @b1b770d90): the
+/// Ports `llama_tensor_get_type_impl` (llama-quant.cpp:517 @171527522): the
 /// standard mixture for a file type, by category, layer and architecture.
 fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor: *const mod.impl.llama_c.ggml_tensor, ftype: mod.impl.llama_c.enum_llama_ftype, category: Category, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
     var new_type = new_type_in;
@@ -616,6 +752,16 @@ fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor:
             mod.impl.llama_c.GGML_TYPE_F32, mod.impl.llama_c.GGML_TYPE_BF16, mod.impl.llama_c.GGML_TYPE_F16 => {},
             else => return mod.impl.llama_c.GGML_TYPE_Q8_0,
         }
+    }
+
+    // raon1_mini: at Q6_K and Q8_0, where the floors below do not apply, the
+    // MLA latent projections keep their source precision (quantizing them
+    // costs +5.8% mean KL in Q8_0 for 44 MB). --pure and --tensor-type
+    // bypass this, as they do the floors.
+    if (a == .raon1_mini and (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q6_K or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q8_0) and
+        (contains(name, "attn_kv_a_mqa.weight") or contains(name, "attn_k_b.weight") or contains(name, "attn_v_b.weight")))
+    {
+        return tensor.type;
     }
 
     // bumping to q8_0 is preferred since these tensors are not really big
@@ -852,31 +998,60 @@ fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor:
         qs.i_ffn_up += 1;
     }
 
+    // raon1_mini: the dense attention projections and the shared expert
+    // carry most of the low-bit loss, attn_output and attn_gate most of all.
+    // Only raised to a floor, after the counters above moved, so the rest of
+    // the mixture does not change.
+    if (a == .raon1_mini and mod.impl.llama_c.ggml_is_quantized(new_type)) {
+        const k_4_5 = F.in(ftype, .{
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M,
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_M,
+        });
+        // IQ4_XS/NL and the 1-3 bit K and IQ mixtures (not Q2_0, TQ1_0,
+        // TQ2_0 or Q1_0).
+        const low = F.in(ftype, .{
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_NL,
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M,
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_L, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS,
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_S,
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M,  mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K,
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XXS,
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_S,
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_M,  mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_S,
+            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_M,
+        });
+        var floor_type: mod.impl.llama_c.enum_ggml_type = mod.impl.llama_c.GGML_TYPE_COUNT;
+        if (category == .attention_output or category == .attention_gate) {
+            floor_type = if (k_4_5) mod.impl.llama_c.GGML_TYPE_Q8_0 else if (low) mod.impl.llama_c.GGML_TYPE_Q6_K else mod.impl.llama_c.GGML_TYPE_COUNT;
+        } else if (contains(name, "attn_q_a.weight") or contains(name, "attn_q_b.weight") or
+            contains(name, "attn_k_b.weight") or contains(name, "attn_kv_a_mqa.weight") or
+            contains(name, "attn_v_b.weight") or contains(name, "_shexp.weight"))
+        {
+            floor_type = if (k_4_5 or low) mod.impl.llama_c.GGML_TYPE_Q6_K else mod.impl.llama_c.GGML_TYPE_COUNT;
+        } else if (category == .attention_q or category == .attention_k or category == .attention_v or contains(name, "ssm_g.weight")) {
+            floor_type = if (k_4_5) mod.impl.llama_c.GGML_TYPE_Q6_K else mod.impl.llama_c.GGML_TYPE_COUNT;
+        }
+        if (floor_type != mod.impl.llama_c.GGML_TYPE_COUNT and bitsPerWeight(new_type) < bitsPerWeight(floor_type)) {
+            new_type = floor_type;
+        }
+    }
+
     return new_type;
 }
 
-/// Ports `llama_tensor_get_type` (llama-quant.cpp:786 @b1b770d90): the type
+/// Ports `llama_tensor_get_type` (llama-quant.cpp:780 @171527522): the type
 /// a tensor is written as -- the user's overrides, else the mixture, then
-/// the fallback for its shape.
+/// the fallback for its shape. With a size or bpw target every tensor keeps
+/// its type here; `target_bpw_type` chooses later.
 fn getType(qs: *State, params: *const mod.impl.llama_c.llama_model_quantize_params, tensor: *const mod.impl.llama_c.ggml_tensor, default_type: mod.impl.llama_c.enum_ggml_type, category: Category, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
+    if (params.target_bpw != -1.0 or params.target_size != -1) return tensor.type;
     if (!tensorAllowsQuantization(params, qs.model.arch, tensor)) return tensor.type;
     if (params.token_embedding_type < mod.impl.llama_c.GGML_TYPE_COUNT and category == .token_embd) {
         // `per_layer_token_embd` follows `--token-embedding-type` by default,
         // but it is a large separate table, so an explicit `--tensor-type`
         // may name it.
-        var named = false;
-        if (std.mem.eql(u8, nameOf(tensor), "per_layer_token_embd.weight")) {
-            const tensor_name = nameOf(tensor);
-            for (qs.tensor_type_patterns.items) |*p| {
-                var m = mod.regex.Match.init();
-                defer m.deinit();
-                const hit = p.re.trySearch(tensor_name, &m) catch |e| return exc.throw(.runtime_error, "{s}", .{mod.regex.errorText(e)});
-                if (hit) {
-                    named = true;
-                    break;
-                }
-            }
-        }
+        const named = std.mem.eql(u8, nameOf(tensor), "per_layer_token_embd.weight") and
+            try tensorTypeOverrideFor(qs, nameOf(tensor), exc) != mod.impl.llama_c.GGML_TYPE_COUNT;
         if (!named) return params.token_embedding_type;
     }
     if (params.output_tensor_type < mod.impl.llama_c.GGML_TYPE_COUNT and category == .output) return params.output_tensor_type;
@@ -885,26 +1060,16 @@ fn getType(qs: *State, params: *const mod.impl.llama_c.llama_model_quantize_para
 
     if (mod.impl.llama_c.ggml_is_quantized(default_type)) {
         // The user's tensor types come first.
-        var manual = false;
-        if (qs.tensor_type_patterns.items.len != 0) {
-            const tensor_name = nameOf(tensor);
-            for (qs.tensor_type_patterns.items) |*p| {
-                var m = mod.regex.Match.init();
-                defer m.deinit();
-                const hit = p.re.trySearch(tensor_name, &m) catch |e| return exc.throw(.runtime_error, "{s}", .{mod.regex.errorText(e)});
-                if (hit) {
-                    if (p.type != new_type) {
-                        mod.impl.logWarn("%s: %-36s - applying manual override: %s -> %s\n", .{
-                            "llama_tensor_get_type", tensor_name.ptr, typeName(new_type), typeName(p.type),
-                        });
-                        new_type = p.type;
-                    }
-                    manual = true;
-                    break;
-                }
-            }
+        const manual_type = try tensorTypeOverrideFor(qs, nameOf(tensor), exc);
+        const manual = manual_type != mod.impl.llama_c.GGML_TYPE_COUNT;
+        if (manual and manual_type != new_type) {
+            mod.impl.logWarn("%s: %-36s - applying manual override: %s -> %s\n", .{
+                "llama_tensor_get_type", @as([*:0]const u8, @ptrCast(&tensor.name)), typeName(new_type), typeName(manual_type),
+            });
+            new_type = manual_type;
         }
 
+        // Otherwise the standard logic.
         if (!manual and !params.pure) {
             new_type = try getTypeImpl(qs, new_type, tensor, params.ftype, category, exc);
         }
@@ -935,14 +1100,14 @@ const QuantizeJob = struct {
     imatrix: ?[*]const f32,
 
     /// The `imatrix_for_row` lambda of `llama_tensor_quantize_impl`
-    /// (llama-quant.cpp:850 @b1b770d90): each expert has its own slice.
+    /// (llama-quant.cpp:821 @171527522): each expert has its own slice.
     fn imatrixForRow(imatrix: ?[*]const f32, row_global: i64, nrows_per_expert: i64, n_per_row: i64) ?[*]const f32 {
         const im = imatrix orelse return null;
         return im + @as(usize, @intCast(@divTrunc(row_global, nrows_per_expert) * n_per_row));
     }
 
     /// The `compute` lambda of `llama_tensor_quantize_impl`
-    /// (llama-quant.cpp:850 @b1b770d90). The C++ takes its rows -- up to a
+    /// (llama-quant.cpp:821 @171527522). The C++ takes its rows -- up to a
     /// chunk, never past an expert boundary -- and adds its total under a
     /// mutex; a compare-and-swap on the counter and an atomic add are the
     /// same exchange.
@@ -978,7 +1143,7 @@ const QuantizeJob = struct {
     }
 };
 
-/// Ports `llama_tensor_quantize_impl` (llama-quant.cpp:850 @b1b770d90):
+/// Ports `llama_tensor_quantize_impl` (llama-quant.cpp:821 @171527522):
 /// rows `[first_row, first_row + nrows)`, indexed across every expert's
 /// matrix, of `f32_data` as `new_type`, chunk by chunk on `nthread`
 /// threads. A chunk never crosses an expert boundary, since each expert has
@@ -1033,8 +1198,15 @@ fn quantizeRows(new_type: mod.impl.llama_c.enum_ggml_type, f32_data: [*]const f3
     return job.new_size.load(.seq_cst);
 }
 
-/// Ports `tensor_requires_imatrix` (llama-quant.cpp:925 @b1b770d90).
-fn requiresImatrix(tensor_name: []const u8, dst_type: mod.impl.llama_c.enum_ggml_type, ftype: mod.impl.llama_c.enum_llama_ftype) bool {
+/// Ports `tensor_requires_imatrix` (llama-quant.cpp:3130 @171527522).
+///
+/// Parameters:
+/// - `tensor_name`: the tensor's name.
+/// - `dst_type`: the type it is written as.
+/// - `ftype`: the file type.
+///
+/// Return: whether quantizing it needs an imatrix.
+pub fn requiresImatrix(tensor_name: []const u8, dst_type: mod.impl.llama_c.enum_ggml_type, ftype: mod.impl.llama_c.enum_llama_ftype) bool {
     if (nameMatchTokenEmbd(tensor_name) or nameMatchOutputWeight(tensor_name)) return false;
     return switch (dst_type) {
         mod.impl.llama_c.GGML_TYPE_IQ3_XXS,
@@ -1050,7 +1222,7 @@ fn requiresImatrix(tensor_name: []const u8, dst_type: mod.impl.llama_c.enum_ggml
     };
 }
 
-/// Ports `llama_ftype_get_default_type` (llama-quant.cpp:950 @b1b770d90).
+/// Ports `llama_ftype_get_default_type` (llama-quant.cpp:3150 @171527522).
 ///
 /// Parameters:
 /// - `ftype`: the file type.
@@ -1095,7 +1267,7 @@ pub fn ftypeGetDefaultType(ftype: mod.impl.llama_c.enum_llama_ftype) mod.impl.ll
     };
 }
 
-/// Ports `init_quantize_state_counters` (llama-quant.cpp:996 @b1b770d90).
+/// Ports `init_quantize_state_counters` (llama-quant.cpp:3197 @171527522).
 fn initCounters(qs: *State, names: []const []const u8, categories: []Category) void {
     for (names, categories) |name, *cat_out| {
         const cat = getCategory(name);
@@ -1109,7 +1281,7 @@ fn initCounters(qs: *State, names: []const []const u8, categories: []Category) v
     qs.n_ffn_up = n;
 }
 
-/// Ports `llama_format_tensor_shape` for a tensor (llama-impl.cpp:142 @b1b770d90).
+/// Ports `llama_format_tensor_shape` for a tensor (llama-impl.cpp:132 @171527522).
 fn formatTensorShape(t: *const mod.impl.llama_c.ggml_tensor, buf: *[256]u8) [*:0]const u8 {
     var len: usize = @intCast(stdlib.libc.snprintf(buf, buf.len, "%6lld", @as(c_longlong, t.ne[0])));
     var i: usize = 1;
@@ -1142,7 +1314,7 @@ const OutFile = struct {
         if (n != 0) _ = stdlib.libc.fwrite(data, 1, n, self.fp);
     }
 
-    /// Ports `zeros` (llama-quant.cpp:46 @b1b770d90).
+    /// Ports `zeros` (llama-quant.cpp:55 @171527522).
     fn zeros(self: *OutFile, n: usize) void {
         const z: [4096]u8 = @splat(0);
         var left = n;
@@ -1167,7 +1339,7 @@ const OutFile = struct {
 // The driver
 
 /// The `load_range` lambda of `llama_model_quantize_impl`
-/// (llama-quant.cpp:1016 @b1b770d90): a byte range of the current tensor,
+/// (llama-quant.cpp:3208 @171527522): a byte range of the current tensor,
 /// read into `read_data` without mmap.
 fn loadRange(ml: *const mod.loader.Loader, weight: *const mod.loader.Weight, read_data: *std.ArrayList(u8), offs: usize, size: usize, exc: *mod.impl.Exception) mod.impl.Thrown!?*const anyopaque {
     if (!ml.use_mmap and read_data.items.len < size) read_data.resize(std.heap.c_allocator, size) catch oom();
@@ -1180,7 +1352,31 @@ fn mib(n: usize) f64 {
     return @as(f64, @floatFromInt(n)) / 1024.0 / 1024.0;
 }
 
-/// Ports `llama_model_quantize_impl` (llama-quant.cpp:1016 @b1b770d90).
+/// Fills one side-data map from a `name`-terminated list, `emplace` keeping
+/// the first of a repeated name.
+fn fillSideData(map: *mod.quant_bpw.SideData, list: [*c]const mod.impl.llama_c.llama_model_imatrix_data) void {
+    var p = list;
+    while (p[0].name != null) : (p += 1) {
+        const data: []const f32 = if (p[0].size == 0) &.{} else p[0].data[0..p[0].size];
+        _ = map.getOrPut(std.mem.span(p[0].name), data) catch oom();
+    }
+}
+
+/// Throws on the first non-finite value, in the map's iteration order.
+fn checkFinite(map: *const mod.quant_bpw.SideData, comptime what: []const u8, exc: *mod.impl.Exception) mod.impl.Thrown!void {
+    var it = map.iterator();
+    while (it.next()) |kv| {
+        for (kv.value.*) |f| {
+            if (!std.math.isFinite(f)) {
+                var buf: [64]u8 = undefined;
+                _ = stdlib.libc.snprintf(&buf, buf.len, "%f", @as(f64, f));
+                return exc.throw(.runtime_error, what ++ " non-finite value {s}\n", .{std.mem.sliceTo(&buf, 0)});
+            }
+        }
+    }
+}
+
+/// Ports `llama_model_quantize_impl` (llama-quant.cpp:3208 @171527522).
 ///
 /// Parameters:
 /// - `fname_inp`: the model to read.
@@ -1207,7 +1403,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
 
     var splits: std.ArrayList([:0]const u8) = .empty;
     defer {
-        for (splits.items) |s| std.heap.c_allocator.free(s);
+        for (splits.items) |sp| std.heap.c_allocator.free(sp);
         splits.deinit(std.heap.c_allocator);
     }
     var ml = try mod.loader.Loader.init(.{ .path = fname_inp }, &splits, load_mode, true, false, true, params.kv_overrides, exc);
@@ -1228,31 +1424,45 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
 
     if (params.only_copy) ftype = ml.ftype;
 
-    // `std::unordered_map<std::string, std::vector<float>>`, iterated in
-    // libc++'s order by the finiteness check.
-    var i_data = stdlib.libcxx.StringMap([]const f32).init(std.heap.c_allocator) catch oom();
-    defer i_data.deinit();
-    var have_imatrix = false;
+    // The `std::unordered_map<std::string, std::vector<float>>`s, iterated
+    // in libc++'s order by the finiteness checks.
+    var vdata = mod.quant_bpw.SideData.init(std.heap.c_allocator) catch oom();
+    defer vdata.deinit();
+    var adata = mod.quant_bpw.SideData.init(std.heap.c_allocator) catch oom();
+    defer adata.deinit();
+    var sdata = mod.quant_bpw.SideData.init(std.heap.c_allocator) catch oom();
+    defer sdata.deinit();
+    var values_data: ?*const mod.quant_bpw.SideData = null;
+    var activations_data: ?*const mod.quant_bpw.SideData = null;
+    var statistics_data: ?*const mod.quant_bpw.SideData = null;
+    var sschema: std.ArrayList([*:0]const u8) = .empty;
+    defer sschema.deinit(std.heap.c_allocator);
+    var stats_schema: ?[]const [*:0]const u8 = null;
     if (params.imatrix != null) {
-        var p = params.imatrix;
-        while (p[0].name != null) : (p += 1) {
-            const data: []const f32 = if (p[0].size == 0) &.{} else p[0].data[0..p[0].size];
-            _ = i_data.getOrPut(std.mem.span(p[0].name), data) catch oom();
-        }
-        have_imatrix = true;
-        mod.impl.logInfo("\n%s: have importance matrix data with %d entries\n", .{ "llama_model_quantize_impl", @as(c_int, @intCast(i_data.count())) });
+        fillSideData(&vdata, params.imatrix);
+        values_data = &vdata;
+        mod.impl.logInfo("%s: have importance matrix data with %d entries", .{ "llama_model_quantize_impl", @as(c_int, @intCast(vdata.count())) });
         qs.has_imatrix = true;
-        var it = i_data.iterator();
-        while (it.next()) |kv| {
-            for (kv.value.*) |f| {
-                if (!std.math.isFinite(f)) {
-                    var buf: [64]u8 = undefined;
-                    _ = stdlib.libc.snprintf(&buf, buf.len, "%f", @as(f64, f));
-                    return exc.throw(.runtime_error, "imatrix contains non-finite value {s}\n", .{std.mem.sliceTo(&buf, 0)});
-                }
-            }
-        }
+        try checkFinite(&vdata, "imatrix contains", exc);
     }
+    if (params.activations != null) {
+        fillSideData(&adata, params.activations);
+        activations_data = &adata;
+        mod.impl.logInfo(" - %d activations", .{@as(c_int, @intCast(adata.count()))});
+        qs.has_activations = true;
+        try checkFinite(&adata, "activations contain", exc);
+    }
+    if (params.statistics != null) {
+        fillSideData(&sdata, params.statistics);
+        if (params.stats_schema != null) {
+            var sp = params.stats_schema;
+            while (sp[0] != null) : (sp += 1) sschema.append(std.heap.c_allocator, sp[0]) catch oom();
+            stats_schema = sschema.items;
+        }
+        statistics_data = &sdata;
+        mod.impl.logInfo(" and %d statistics", .{@as(c_int, @intCast(sdata.count()))});
+    }
+    mod.impl.logInfo("\n", .{});
 
     const alignment: usize = mod.impl.llama_c.GGUF_DEFAULT_ALIGNMENT;
     const ctx_out = mod.impl.llama_c.gguf_init_empty().?;
@@ -1293,16 +1503,32 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         }
     }
 
+    // The first layer without its own KV cache.
+    var n_unused_kv_from: c_int = -1;
+    {
+        const n_block: u32 = (try ml.meta.getKey(u32, .block_count, false, exc)) orelse 0;
+        const n_shared: u32 = (try ml.meta.getKey(u32, .attention_shared_kv_layers, false, exc)) orelse 0;
+        if (n_shared > 0 and n_shared <= n_block) n_unused_kv_from = @bitCast(n_block - n_shared);
+    }
+
     var re_blk = mod.regex.Regex.compile(blk_pattern) catch unreachable;
     defer re_blk.deinit();
+    var re_unused_kv = mod.regex.Regex.compile(unused_kv_pattern) catch unreachable;
+    defer re_unused_kv.deinit();
 
     var mapped: LayerMap = .{};
     defer mapped.deinit();
     var blk_id: c_int = 0;
 
-    // The list of weights.
+    // The list of weights, and the names of those no layer runs.
     var tensors: std.ArrayList(*mod.loader.Weight) = .empty;
     defer tensors.deinit(std.heap.c_allocator);
+    var unused_kv_tensors: std.StringHashMapUnmanaged(void) = .empty;
+    defer {
+        var ki = unused_kv_tensors.keyIterator();
+        while (ki.next()) |k| std.heap.c_allocator.free(k.*);
+        unused_kv_tensors.deinit(std.heap.c_allocator);
+    }
     tensors.ensureTotalCapacity(std.heap.c_allocator, ml.weights.items.len) catch oom();
     for (ml.weights.items) |*w| {
         const orig = std.heap.c_allocator.dupeSentinel(u8, nameOf(w.tensor), 0) catch oom();
@@ -1319,6 +1545,11 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
             _ = mod.impl.llama_c.ggml_set_name(w.tensor, z.ptr);
             mod.impl.logDebug("%s: tensor %s remapped to %s\n", .{ "llama_model_quantize_impl", orig.ptr, mod.impl.llama_c.ggml_get_name(w.tensor) });
         }
+        if (try nameMatchUnusedKv(&re_unused_kv, orig, n_unused_kv_from, exc)) {
+            const gop = unused_kv_tensors.getOrPut(std.heap.c_allocator, remapped) catch oom();
+            if (!gop.found_existing) gop.key_ptr.* = std.heap.c_allocator.dupe(u8, remapped) catch oom();
+        }
+
         tensors.appendAssumeCapacity(w);
     }
     if (prune_list.items.len != 0) {
@@ -1389,6 +1620,13 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
             m.target_type = tensor.type;
         }
 
+        if (m.allows_quantization and unused_kv_tensors.contains(m.name)) {
+            m.target_type = try typeFallback(&qs, tensor, mod.impl.llama_c.GGML_TYPE_Q4_0, exc);
+            mod.impl.logInfo("%s: unused tensor (%s shares an earlier layer's kv cache) - converting to %s\n", .{
+                "llama_model_quantize_impl", m.name.ptr, typeName(m.target_type),
+            });
+        }
+
         m.requires_imatrix = requiresImatrix(nameOf(tensor), m.target_type, ftype);
 
         if (params.imatrix != null) {
@@ -1404,6 +1642,22 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
                     "============================================================================\n\n", .{ m.name.ptr, typeName(m.target_type) });
                 return exc.throw(.runtime_error, "this quantization requires an imatrix!", .{});
             }
+        }
+    }
+
+    // Missing imatrix coverage, reported early.
+    if (values_data) |vd| {
+        var no_imatrix: std.ArrayList([:0]const u8) = .empty;
+        defer no_imatrix.deinit(std.heap.c_allocator);
+        for (metadata) |*m| {
+            if (!m.allows_quantization or unused_kv_tensors.contains(m.name)) continue;
+            if (nameMatchTokenEmbd(m.name) or nameMatchOutputWeight(m.name)) continue;
+            if (vd.get(m.remapped_imatrix_name) == null) no_imatrix.append(std.heap.c_allocator, m.name) catch oom();
+        }
+
+        if (no_imatrix.items.len != 0) {
+            mod.impl.logWarn("%s: %zu quantizable tensors have no imatrix data:\n", .{ "llama_model_quantize_impl", no_imatrix.items.len });
+            for (no_imatrix.items) |name| mod.impl.logWarn("%s:     %s\n", .{ "llama_model_quantize_impl", name.ptr });
         }
     }
 
@@ -1428,6 +1682,95 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
 
     const max_buf_size: usize = if (params.max_buf_size != 0) params.max_buf_size else max_buf_size_default;
 
+    var bpw_overrides: mod.quant_bpw.TypeMap = .empty;
+    defer bpw_overrides.deinit(std.heap.c_allocator);
+    if ((params.target_bpw != -1.0 or params.target_size != -1) and !params.only_copy) {
+        if (params.imatrix == null) {
+            return exc.throw(.runtime_error, "--target-bpw/--target-size require an imatrix but none was provided\n", .{});
+        }
+        if (params.pure) {
+            mod.impl.logWarn("%s: --target-bpw/--target-size specified with --pure, ignoring --pure\n", .{"llama_model_quantize_impl"});
+        }
+        if (params.target_size >= 0) {
+            mod.impl.logInfo("%s: computing tensor quantization mix to achieve file size %.2f MiB\n", .{ "llama_model_quantize_impl", @as(f64, @floatFromInt(params.target_size)) / 1024.0 / 1024.0 });
+        } else {
+            mod.impl.logInfo("%s: computing tensor quantization mix to achieve %.4f bpw\n", .{ "llama_model_quantize_impl", @as(f64, params.target_bpw) });
+        }
+
+        if (qs.has_ignored_types) {
+            var barred: std.ArrayList(u8) = .empty;
+            defer barred.deinit(std.heap.c_allocator);
+            for (qs.ignored_types, 0..) |ig, i| {
+                if (ig) {
+                    if (barred.items.len != 0) barred.appendSlice(std.heap.c_allocator, ", ") catch oom();
+                    barred.appendSlice(std.heap.c_allocator, std.mem.span(typeName(@intCast(i)))) catch oom();
+                }
+            }
+            barred.append(std.heap.c_allocator, 0) catch oom();
+
+            mod.impl.logInfo("%s: --target-exclude ignores quant types: %s\n", .{ "llama_model_quantize_impl", @as([*:0]const u8, @ptrCast(barred.items.ptr)) });
+
+            // Pinned types take precedence over ignored ones.
+            for (qs.tensor_type_patterns.items) |*p| {
+                if (p.type < mod.impl.llama_c.GGML_TYPE_COUNT and qs.ignored(p.type)) {
+                    mod.impl.logWarn("%s: --tensor-type pattern '%s' pins type %s which is ignored by --target-exclude, keeping the pinned type\n", .{
+                        "llama_model_quantize_impl", p.pattern, typeName(p.type),
+                    });
+                }
+            }
+
+            const type_flags = [_]struct { [*:0]const u8, mod.impl.llama_c.enum_ggml_type }{
+                .{ "--token-embedding-type", params.token_embedding_type },
+                .{ "--output-tensor-type", params.output_tensor_type },
+            };
+            for (type_flags) |tf| {
+                if (tf[1] < mod.impl.llama_c.GGML_TYPE_COUNT and qs.ignored(tf[1])) {
+                    mod.impl.logWarn("%s: %s pins type %s which is ignored by --target-exclude, keeping the pinned type\n", .{ "llama_model_quantize_impl", tf[0], typeName(tf[1]) });
+                }
+            }
+        }
+
+        // The tensor types fixed by --tensor-type and the embedding and
+        // output flags.
+        var locked_tensors: mod.quant_bpw.TypeMap = .empty;
+        defer locked_tensors.deinit(std.heap.c_allocator);
+        for (tensors.items, metadata) |w, *m| {
+            if (!m.allows_quantization) continue;
+            const name = nameOf(w.tensor);
+            var locked = try tensorTypeOverrideFor(&qs, name, exc);
+            if (m.category == .token_embd) {
+                const named = locked != mod.impl.llama_c.GGML_TYPE_COUNT and std.mem.eql(u8, name, "per_layer_token_embd.weight");
+                if (params.token_embedding_type < mod.impl.llama_c.GGML_TYPE_COUNT and !named) {
+                    locked = params.token_embedding_type;
+                } else if (locked == mod.impl.llama_c.GGML_TYPE_COUNT and qs.has_tied_embeddings and params.output_tensor_type < mod.impl.llama_c.GGML_TYPE_COUNT) {
+                    // Tied embeddings take the output type, as in
+                    // llama_tensor_get_type_impl.
+                    locked = params.output_tensor_type;
+                }
+            } else if (m.category == .output and params.output_tensor_type < mod.impl.llama_c.GGML_TYPE_COUNT) {
+                locked = params.output_tensor_type;
+            }
+
+            if (locked != mod.impl.llama_c.GGML_TYPE_COUNT) locked_tensors.put(std.heap.c_allocator, name, locked) catch oom();
+        }
+
+        // No budget for the KV tensors no layer runs.
+        for (metadata) |*m| {
+            if (m.allows_quantization and unused_kv_tensors.contains(m.name)) locked_tensors.put(std.heap.c_allocator, m.name, m.target_type) catch oom();
+        }
+
+        // The types that meet the size or bpw target.
+        const lt: ?*const mod.quant_bpw.TypeMap = if (locked_tensors.count() == 0) null else &locked_tensors;
+        bpw_overrides = try mod.quant_bpw.targetBpwType(&ml, &qs, tensors.items, &mapped, &re_blk, values_data, activations_data, statistics_data, stats_schema, lt, nthread, exc);
+        for (tensors.items, metadata) |w, *m| {
+            const name = nameOf(w.tensor);
+            if (bpw_overrides.get(name)) |t| {
+                m.target_type = t;
+                m.requires_imatrix = requiresImatrix(name, m.target_type, ftype);
+            }
+        }
+    }
+
     var cur_split: c_int = -1;
     var fout: OutFile = .{};
     defer fout.close();
@@ -1449,12 +1792,14 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         /// The `new_ofstream` lambda.
         fn open(f: *OutFile, ctxs: []?*mod.impl.llama_c.gguf_context, cur: *c_int, index: c_int, out: [:0]const u8, keep_split: bool, n: u16, exc_: *mod.impl.Exception) mod.impl.Thrown!void {
             cur.* = index;
-            mod.impl.assert(ctxs[@intCast(index)] != null, "llama-quant.cpp", 1252, "ctx_outs[cur_split] && \"Find uninitialized gguf_context\"");
+            mod.impl.assert(ctxs[@intCast(index)] != null, "llama-quant.cpp", 3573, "ctx_outs[cur_split] && \"Find uninitialized gguf_context\"");
             var path_buf: ?[]u8 = null;
             defer if (path_buf) |b| std.heap.c_allocator.free(b);
             var fname: [*:0]const u8 = out.ptr;
             if (keep_split) {
-                const b = std.heap.c_allocator.alloc(u8, mod.mmap.pathMax()) catch oom();
+                // `fname_out.size() + sizeof("-00000-of-00000.gguf")`, NUL
+                // included.
+                const b = std.heap.c_allocator.alloc(u8, out.len + "-00000-of-00000.gguf".len + 1) catch oom();
                 @memset(b, 0);
                 path_buf = b;
                 _ = mod.api.llama.llama_split_path(b.ptr, b.len, out.ptr, index, n);
@@ -1472,6 +1817,9 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
 
     // The main pass.
     for (tensors.items, metadata) |weight, *tm| {
+        if (params.abort_callback) |cb| {
+            if (cb(params.abort_callback_data)) return exc.throw(.runtime_error, "interrupted", .{});
+        }
         const tensor = weight.tensor;
 
         if (!params.dry_run and (weight.idx != cur_split and params.keep_split)) {
@@ -1499,11 +1847,11 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
             // The size the quantization would have, without quantizing.
             if (do_quantize) {
                 new_size = @as(usize, @intCast(mod.impl.llama_c.ggml_nrows(tensor))) * mod.impl.llama_c.ggml_row_size(new_type, tensor.ne[0]);
-                mod.impl.logInfo("size = %8.2f MiB -> %8.2f MiB (%s)\n", .{ mib(tensor_size), mib(new_size), typeName(new_type) });
+                mod.impl.logInfo("size = %.2f MiB -> %.2f MiB (%s)\n", .{ mib(tensor_size), mib(new_size), typeName(new_type) });
                 if (!will_require_imatrix and tm.requires_imatrix) will_require_imatrix = true;
             } else {
                 new_size = tensor_size;
-                mod.impl.logInfo("size = %8.3f MiB\n", .{mib(new_size)});
+                mod.impl.logInfo("size = %.2f MiB\n", .{mib(new_size)});
             }
             total_size_org += tensor_size;
             total_size_new += new_size;
@@ -1512,7 +1860,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
 
         if (!do_quantize) {
             new_size = tensor_size;
-            mod.impl.logInfo("size = %8.3f MiB\n", .{mib(tensor_size)});
+            mod.impl.logInfo("size = %.2f MiB\n", .{mib(tensor_size)});
 
             // Copy in slabs of whole rows, so that each slab can be validated.
             const row_size = mod.impl.llama_c.ggml_row_size(tensor.type, tensor.ne[0]);
@@ -1525,25 +1873,25 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
             }
         } else {
             var imatrix: ?[*]const f32 = null;
-            if (have_imatrix) {
-                if (i_data.get(tm.remapped_imatrix_name)) |entry| {
+            if (values_data) |vd| {
+                if (vd.get(tm.remapped_imatrix_name)) |entry| {
                     const want: usize = @intCast(tensor.ne[0] * tensor.ne[2] * tensor.ne[3]);
                     if (entry.*.len == want) {
                         imatrix = entry.*.ptr;
                     } else {
+                        const got: c_int = @truncate(@as(i64, @intCast(entry.*.len)));
+                        const size_int: c_int = @as(c_int, @truncate(tensor.ne[0])) *% @as(c_int, @truncate(tensor.ne[2])) *% @as(c_int, @truncate(tensor.ne[3]));
                         mod.impl.logInfo("\n====== %s: imatrix size %d is different from tensor size %d for %s\n", .{
-                            "llama_model_quantize_impl", @as(c_int, @truncate(@as(i64, @intCast(entry.*.len)))), @as(c_int, @truncate(tensor.ne[0] * tensor.ne[2] * tensor.ne[3])), mod.impl.llama_c.ggml_get_name(tensor),
+                            "llama_model_quantize_impl", got, size_int, mod.impl.llama_c.ggml_get_name(tensor),
                         });
                         // An old split Mixtral with a new imatrix lands
                         // here; tok_embd always does, and is let through.
                         if (!nameMatchTokenEmbd(nameOf(tensor))) {
-                            return exc.throw(.runtime_error, "imatrix size {d} is different from tensor size {d} for {s}", .{
-                                @as(c_int, @truncate(@as(i64, @intCast(entry.*.len)))), @as(c_int, @truncate(tensor.ne[0] * tensor.ne[2] * tensor.ne[3])), nameOf(tensor),
-                            });
+                            return exc.throw(.runtime_error, "imatrix size {d} is different from tensor size {d} for {s}", .{ got, size_int, nameOf(tensor) });
                         }
                     }
                 } else {
-                    mod.impl.logInfo("\n====== %s: did not find weights for %s\n", .{ "llama_model_quantize_impl", mod.impl.llama_c.ggml_get_name(tensor) });
+                    mod.impl.logInfo("\n====== %s: did not find imatrix data for %s\n", .{ "llama_model_quantize_impl", mod.impl.llama_c.ggml_get_name(tensor) });
                 }
             }
             if (imatrix == null and tm.requires_imatrix) {
@@ -1558,10 +1906,10 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
                 return exc.throw(.runtime_error, "requantizing from type {s} is disabled", .{typeName(tensor.type)});
             }
 
-            mod.impl.logInfo("converting to %s .. ", .{typeName(new_type)});
+            mod.impl.logInfo("converting to %7s ", .{typeName(new_type)});
             _ = stdlib.libc.fflush(mod.impl.cStdout());
             // and what a tool wrote through `stdlib.stdio`
-            @import("stdlib").stdio.stdout().flush();
+            stdlib.stdio.stdout().flush();
 
             const n_per_row = tensor.ne[0];
             const nrows_per_expert = tensor.ne[1];
@@ -1607,7 +1955,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
                 fout.write(work.items.ptr, size_cur);
                 new_size += size_cur;
             }
-            mod.impl.logInfo("size = %8.2f MiB -> %8.2f MiB\n", .{ mib(tensor_size), mib(new_size) });
+            mod.impl.logInfo("size = %.2f MiB -> %.2f MiB\n", .{ mib(tensor_size), mib(new_size) });
         }
         total_size_org += tensor_size;
         total_size_new += new_size;
@@ -1615,7 +1963,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         // The metadata, as we go.
         const ctx = ctx_outs[@intCast(cur_split)];
         mod.impl.llama_c.gguf_set_tensor_type(ctx, tm.name.ptr, new_type);
-        mod.impl.assert(mod.impl.llama_c.gguf_get_tensor_size(ctx, mod.impl.llama_c.gguf_find_tensor(ctx, tm.name.ptr)) == new_size, "llama-quant.cpp", 1434, "gguf_get_tensor_size(ctx_outs[cur_split].get(), gguf_find_tensor(ctx_outs[cur_split].get(), metadata[i].name.c_str())) == new_size");
+        mod.impl.assert(mod.impl.llama_c.gguf_get_tensor_size(ctx, mod.impl.llama_c.gguf_find_tensor(ctx, tm.name.ptr)) == new_size, "llama-quant.cpp", 3741, "gguf_get_tensor_size(ctx_outs[cur_split].get(), gguf_find_tensor(ctx_outs[cur_split].get(), metadata[i].name.c_str())) == new_size");
 
         // The data is already written; add the padding.
         fout.zeros(std.mem.alignForward(usize, new_size, alignment) - new_size);
@@ -1627,8 +1975,8 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
     if (!params.dry_run) Files.close(&fout, ctx_outs, cur_split);
 
     const n_elements: f64 = @floatFromInt(ml.n_elements);
-    mod.impl.logInfo("%s: model size  = %8.2f MiB (%.2f BPW)\n", .{ "llama_model_quantize_impl", mib(total_size_org), @as(f64, @floatFromInt(total_size_org)) * 8.0 / n_elements });
-    mod.impl.logInfo("%s: quant size  = %8.2f MiB (%.2f BPW)\n", .{ "llama_model_quantize_impl", mib(total_size_new), @as(f64, @floatFromInt(total_size_new)) * 8.0 / n_elements });
+    mod.impl.logInfo("%s: model size  = %8.2f MiB (%7.4f BPW)\n", .{ "llama_model_quantize_impl", mib(total_size_org), @as(f64, @floatFromInt(total_size_org)) * 8.0 / n_elements });
+    mod.impl.logInfo("%s: quant size  = %8.2f MiB (%7.4f BPW)\n", .{ "llama_model_quantize_impl", mib(total_size_new), @as(f64, @floatFromInt(total_size_new)) * 8.0 / n_elements });
 
     if (params.imatrix == null and params.dry_run and will_require_imatrix) {
         mod.impl.logWarn("%s: WARNING: dry run completed successfully, but actually completing this quantization will require an imatrix!\n", .{"llama_model_quantize_impl"});
@@ -1639,7 +1987,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
     }
 }
 
-/// Ports `llama_model_quantize_default_params` (llama-quant.cpp:1468 @b1b770d90).
+/// Ports `llama_model_quantize_default_params` (llama-quant.cpp:3766 @171527522).
 ///
 /// Return: the default parameters.
 pub fn defaultParams() mod.impl.llama_c.llama_model_quantize_params {
@@ -1659,13 +2007,22 @@ pub fn defaultParams() mod.impl.llama_c.llama_model_quantize_params {
         .tt_overrides = null,
         .prune_layers = null,
         .max_buf_size = max_buf_size_default,
+        .activations = null,
+        .statistics = null,
+        .stats_schema = null,
+        .target_bpw = -1.0,
+        .target_size = -1,
+        .state_file = null,
+        .target_exclude = null,
+        .abort_callback = null,
+        .abort_callback_data = null,
     };
 }
 
 // -----------------------------------------------------------------------------
 // The type-selection helpers of llama-ext.h
 
-/// Mirrors `llama_quant_model_desc` (llama-ext.h:57 @b1b770d90).
+/// Mirrors `llama_quant_model_desc` (llama-ext.h:57 @171527522).
 pub const ModelDesc = extern struct {
     architecture: [*:0]const u8,
     n_embd: u32,
@@ -1678,7 +2035,7 @@ pub const ModelDesc = extern struct {
     n_embd_head_v: u32,
 };
 
-/// Ports `llama_quant_init` (llama-quant.cpp:1508 @b1b770d90).
+/// Ports `llama_quant_init` (llama-quant.cpp:3808 @171527522).
 ///
 /// Parameters:
 /// - `model`: the model; borrowed for the state's life.
@@ -1693,15 +2050,17 @@ pub fn quantInit(model: *const mod.model.Model, params: *const mod.impl.llama_c.
     return qs;
 }
 
-/// Ports `llama_quant_free` (llama-quant.cpp:1514 @b1b770d90).
+/// Ports `llama_quant_free` (llama-quant.cpp:3812 @171527522), which takes
+/// the state `const`, as `delete` may.
 ///
 /// Return: nothing.
-pub fn quantFree(qs: *State) void {
-    qs.deinit();
-    std.heap.c_allocator.destroy(qs);
+pub fn quantFree(qs: *const State) void {
+    const m = @constCast(qs);
+    m.deinit();
+    std.heap.c_allocator.destroy(m);
 }
 
-/// Ports `llama_quant_model_from_metadata` (llama-quant.cpp:1518 @b1b770d90):
+/// Ports `llama_quant_model_from_metadata` (llama-quant.cpp:3816 @171527522):
 /// a model with only what type selection reads.
 ///
 /// Parameters:
@@ -1725,7 +2084,7 @@ pub fn modelFromMetadata(desc: *const ModelDesc, exc: *mod.impl.Exception) mod.i
     hp.n_embd_head_k_full = desc.n_embd_head_k;
     hp.n_embd_head_v_full = desc.n_embd_head_v;
     hp.n_layer_all = desc.n_layer;
-    mod.impl.assert(desc.n_layer > 0 and desc.n_layer <= 512, "llama-quant.cpp", 1533, "desc->n_layer > 0 && desc->n_layer <= LLAMA_MAX_LAYERS");
+    mod.impl.assert(desc.n_layer > 0 and desc.n_layer <= 512, "llama-quant.cpp", 3829, "desc->n_layer > 0 && desc->n_layer <= LLAMA_MAX_LAYERS");
     hp.n_expert = desc.n_expert;
 
     for (0..desc.n_layer) |i| {
@@ -1736,15 +2095,15 @@ pub fn modelFromMetadata(desc: *const ModelDesc, exc: *mod.impl.Exception) mod.i
     return m;
 }
 
-/// Ports `llama_quant_tensor_allows_quantization` (llama-quant.cpp:1545
-/// @b1b770d90).
+/// Ports `llama_quant_tensor_allows_quantization` (llama-quant.cpp:3841
+/// @171527522).
 ///
 /// Return: whether `tensor` may be quantized under `qs`'s parameters.
 pub fn quantTensorAllowsQuantization(qs: *const State, tensor: *const mod.impl.llama_c.ggml_tensor) bool {
     return tensorAllowsQuantization(qs.params, qs.model.arch, tensor);
 }
 
-/// Ports `llama_quant_compute_types` (llama-quant.cpp:1551 @b1b770d90): the
+/// Ports `llama_quant_compute_types` (llama-quant.cpp:3845 @171527522): the
 /// type each tensor would get, with the state reset first.
 ///
 /// Parameters:

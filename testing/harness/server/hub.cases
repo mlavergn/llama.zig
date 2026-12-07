@@ -356,10 +356,10 @@ GET /models
 GET /models
 !mocklog
 
-# --- the router's own -mu and -mmu reach every model's offline
-# resolution (update_caps copies its model), which cannot find them: the
-# text default until a child has downloaded and loaded them, when the
-# child's own modalities replace it (update_status)
+# --- -mu and -mmu beside --models-preset: since v1.1.0 a model URL is a
+# model (server_role_detect, server.cpp:106 @171527522), so this is a
+# single-model instance, not a router: it serves the downloaded model and
+# refuses /models/load and /models/unload, which is what both sides must do
 !noenv
 !env LLAMA_CACHE=$CWD/cache
 !env MODEL_ENDPOINT=$MOCK
@@ -367,11 +367,9 @@ GET /models
 !fulllog
 GET /models
 POST /models/load {"model":"byurl"}
-!waitfor /models "id":"byurl"[^{]*\{"value":"loaded"
 GET /models
 !mocklog
 POST /models/unload {"model":"byurl"}
-!waitfor /models "id":"byurl"[^{]*\{"value":"unloaded"
 GET /models
 
 # --- (bbc2e4b65) a -mu, -mmu or draft URL gets the token only when it

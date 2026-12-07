@@ -9,8 +9,8 @@
 // `common_chat_templates_init`, `common_chat_templates_apply`,
 // `common_chat_parse`, `common_chat_peg_parse`, and the auto-parser helpers
 // `calculate_diff_split`, `until_common_prefix`, `after_common_suffix`,
-// `segmentize_markers` and `compare_variants`, and the `common_chat_session`
-// class, to the `rec_*` wrappers below. Each calls the real function and appends what it was given, as one
+// `segmentize_markers` and `compare_variants`, the `common_chat_session`
+// class and `common_chat_templates_set_specials`, to the `rec_*` wrappers below. Each calls the real function and appends what it was given, as one
 // JSON line, to the file named by `CHAT_PARSE_REC`: the records
 // `testing/harness/chat_parse_ref.cpp` and `testing/harness/chat_parse_diff.zig` both replay.
 // The tests still run against the real code and must still pass.
@@ -123,7 +123,8 @@ inline common_json inputs(const common_chat_templates_inputs & in) {
         tools.push_back(common_json::array({ t.name, t.description, t.parameters, t.defer_loading }));
     }
     j["tools"]            = tools;
-    j["tool_choice"]      = (int) in.tool_choice;
+    j["tool_choice"]      = (int) in.tool_choice.mode;
+    j["tool_choice_allowed"] = in.tool_choice.allowed;
     j["parallel"]         = in.parallel_tool_calls;
     j["reasoning_format"] = (int) in.reasoning_format;
     j["enable_thinking"]  = in.enable_thinking;
@@ -154,21 +155,37 @@ inline std::string saved(const common_peg_arena & arena) {
     return arena.empty() ? std::string() : harness_peg_save(arena);
 }
 
-inline void parse_record(const std::string & parser, common_chat_format format, const std::string & gen,
-                         const std::string & input, bool is_partial) {
+// Tokens only when one is set: plain text carries none.
+inline bool has_tokens(const std::vector<llama_token> & tokens) {
+    for (auto t : tokens) {
+        if (t != LLAMA_TOKEN_NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline void parse_record(const std::string & parser, common_chat_format format, const common_chat_input & gen,
+                         const common_chat_input & input, bool is_partial) {
     common_json j = common_json::object();
     j["op"]        = "parse";
     j["format"]    = (int) format;
-    j["gen"]       = gen;
+    j["gen"]       = gen.text;
     j["parser"]    = parser;
-    j["input_hex"] = hex(input);
+    j["input_hex"] = hex(input.text);
     j["partial"]   = is_partial;
+    if (has_tokens(input.tokens)) {
+        j["tokens"] = input.tokens;
+    }
+    if (has_tokens(gen.tokens)) {
+        j["gen_tokens"] = gen.tokens;
+    }
     write(j);
 }
 
 inline void parse_record(const common_peg_arena & arena, const common_chat_input & input, bool is_partial,
                          const common_chat_parser_params & params) {
-    parse_record(saved(arena), params.format, params.generation_prompt.text, input.text, is_partial);
+    parse_record(saved(arena), params.format, params.generation_prompt, input, is_partial);
 }
 
 }  // namespace chat_parse_rec
@@ -249,6 +266,9 @@ class rec_common_chat_session : public common_chat_session {
         }
         recorded = true;
         parser_text = chat_parse_rec::saved(parser());
+        // the generation prompt as the session tokenizes it
+        gen = vocab ? common_chat_input_tokenize(vocab, generation_prompt())
+            : params.tokenize ? params.tokenize(generation_prompt()) : common_chat_input(generation_prompt());
         common_json j = common_json::object();
         j["op"]         = "apply";
         j["t"]          = it->second;
@@ -258,7 +278,7 @@ class rec_common_chat_session : public common_chat_session {
         j["gen_out"]    = generation_prompt();
         chat_parse_rec::write(j);
         if (inputs.continue_final_message != COMMON_CHAT_CONTINUATION_NONE && !params.echo) {
-            chat_parse_rec::parse_record(parser_text, format(), generation_prompt(), "", true);
+            chat_parse_rec::parse_record(parser_text, format(), gen, common_chat_input(), true);
         }
     } catch (...) {
         auto it = chat_parse_rec::ids().find(tmpls);
@@ -273,26 +293,56 @@ class rec_common_chat_session : public common_chat_session {
     }
 
     const common_chat_msg & feed(const common_chat_input & chunk) {
-        reply += chunk.text;
+        append(chunk);
         if (recorded) {
-            chat_parse_rec::parse_record(parser_text, format(), generation_prompt(), reply, true);
+            chat_parse_rec::parse_record(parser_text, format(), gen, reply, true);
         }
         return common_chat_session::feed(chunk);
     }
 
     const common_chat_msg & finish(const common_chat_input & chunk = {}) {
-        reply += chunk.text;
+        append(chunk);
         if (recorded) {
-            chat_parse_rec::parse_record(parser_text, format(), generation_prompt(), reply, false);
+            chat_parse_rec::parse_record(parser_text, format(), gen, reply, false);
         }
         return common_chat_session::finish(chunk);
     }
 
   private:
-    bool        recorded = false;
-    std::string parser_text;
-    std::string reply;
+    bool              recorded = false;
+    std::string       parser_text;
+    common_chat_input gen;
+    common_chat_input reply;
+
+    // the reply so far, text and tokens, as the session accumulates it
+    void append(const common_chat_input & chunk) {
+        reply.text += chunk.text;
+        reply.tokens.insert(reply.tokens.end(), chunk.tokens.begin(), chunk.tokens.end());
+        reply.tokens.resize(reply.text.size(), LLAMA_TOKEN_NULL);
+    }
 };
+
+// The special tokens a test gives templates, as if the vocabulary defined them.
+inline void rec_common_chat_templates_set_specials(struct common_chat_templates * tmpls, common_peg_tokens specials) {
+    auto it = chat_parse_rec::ids().find(tmpls);
+    if (it != chat_parse_rec::ids().end()) {
+        common_json ids_j    = common_json::array();
+        common_json tokens_j = common_json::array();
+        for (const auto & [text, id] : specials.ids) {
+            ids_j.push_back(common_json::array({ text, id }));
+        }
+        for (const auto & [id, tok] : specials.tokens) {
+            tokens_j.push_back(common_json::array({ id, tok.text, (int) tok.attr }));
+        }
+        common_json j = common_json::object();
+        j["op"]     = "specials";
+        j["t"]      = it->second;
+        j["ids"]    = ids_j;
+        j["tokens"] = tokens_j;
+        chat_parse_rec::write(j);
+    }
+    common_chat_templates_set_specials(tmpls, std::move(specials));
+}
 
 inline diff_split rec_calculate_diff_split(const std::string & left, const std::string & right) {
     common_json j = common_json::object();
@@ -359,3 +409,4 @@ inline std::optional<compare_variants_result> rec_compare_variants(const common_
 #define segmentize_markers          rec_segmentize_markers
 #define compare_variants            rec_compare_variants
 #define common_chat_session         rec_common_chat_session
+#define common_chat_templates_set_specials rec_common_chat_templates_set_specials

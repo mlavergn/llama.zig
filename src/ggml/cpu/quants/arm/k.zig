@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.0.0,
-//! `b1b770d90`), the `__ARM_NEON` arms of the dot products at lines 1685,
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.1.0,
+//! `171527522`), the `__ARM_NEON` arms of the dot products at lines 1685,
 //! 2018, 2334, 2864 and 2964. Each function names the C it replaces and the
 //! line it began at.
 //!
@@ -56,7 +56,7 @@ inline fn dotv(a: ggml.cpu.quants.arch.neon.i8x16, b: ggml.cpu.quants.arch.neon.
 }
 
 /// The widening product of eight `i16` pairs, summed into four `i32` lanes,
-/// as `vmull_s16` is used throughout the NEON arm (arch/arm/quants.c:1971 @b1b770d90).
+/// as `vmull_s16` is used throughout the NEON arm (arch/arm/quants.c:2201 @171527522).
 ///
 /// `vmull_s16` on each half and `vaddq_s32` between them. The widening is what
 /// keeps a `mins * bsums` product from overflowing sixteen bits.
@@ -67,7 +67,7 @@ inline fn mullSum(a: ggml.cpu.quants.arch.neon.i16x8, b: ggml.cpu.quants.arch.ne
     );
 }
 
-/// Ports `ggml_vec_dot_q2_K_q8_K` (arch/arm/quants.c:1688 @b1b770d90).
+/// Ports `ggml_vec_dot_q2_K_q8_K` (arch/arm/quants.c:1918 @171527522).
 ///
 /// Two-bit weights with a four-bit scale and four-bit minimum per group of
 /// sixteen, both packed into the same byte -- `scales & 0xF` and
@@ -151,7 +151,7 @@ pub fn ggml_vec_dot_q2_K_q8_K(
     s[0] = sum;
 }
 
-/// Ports `ggml_vec_dot_q3_K_q8_K` (arch/arm/quants.c:2021 @b1b770d90).
+/// Ports `ggml_vec_dot_q3_K_q8_K` (arch/arm/quants.c:2251 @171527522).
 ///
 /// Three-bit weights: two bits in `qs` and an **inverted** high bit in
 /// `hmask`. The inversion is why the kernel uses `vbicq_u8(mask, qhbits)` --
@@ -303,7 +303,7 @@ inline fn unpackQ5K(packed_scales: *const [12]u8) [4]u32 {
     return utmp;
 }
 
-/// Ports `ggml_vec_dot_q4_K_q8_K` (arch/arm/quants.c:2337 @b1b770d90), the `__ARM_NEON`
+/// Ports `ggml_vec_dot_q4_K_q8_K` (arch/arm/quants.c:2567 @171527522), the `__ARM_NEON`
 /// arm.
 ///
 /// Note `sumf -= dmin * mins` **before** the weight loop and `sumf += d * ...`
@@ -411,7 +411,7 @@ pub fn ggml_vec_dot_q4_K_q8_K(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_q5_K_q8_K` (arch/arm/quants.c:2869 @b1b770d90).
+/// Ports `ggml_vec_dot_q5_K_q8_K` (arch/arm/quants.c:3099 @171527522).
 ///
 /// Five-bit weights: four in `qs` and the fifth taken from `qh` two bits at a
 /// time, the mask vectors being shifted down by two after each group.
@@ -511,7 +511,7 @@ pub fn ggml_vec_dot_q5_K_q8_K(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_q6_K_q8_K` (arch/arm/quants.c:2969 @b1b770d90), the `__ARM_NEON`
+/// Ports `ggml_vec_dot_q6_K_q8_K` (arch/arm/quants.c:3199 @171527522), the `__ARM_NEON`
 /// arm.
 ///
 /// Six-bit weights, four in `ql` and two in `qh`, with signed scales that need

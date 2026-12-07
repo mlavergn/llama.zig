@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/ministral3.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/ministral3.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -28,7 +28,7 @@ const Build = struct {
         const b = &p.b;
         const generation_prompt = try b.eps();
         const reasoning = if (self.extract_reasoning)
-            try b.optional(try b.plusLit(try b.litPlus("[THINK]", try p.reasoning(try b.until("[/THINK]"))), "[/THINK]"))
+            try b.optional(try b.plus(try b.litPlus("[THINK]", try p.reasoning(try b.untilOneOf(&.{ "[/THINK]", "[TOOL_CALLS]" }))), try b.choice(&.{ try b.literal("[/THINK]"), try b.peek(try b.literal("[TOOL_CALLS]")) })))
         else
             try b.eps();
 
@@ -42,11 +42,11 @@ const Build = struct {
         }
 
         // Tool call parser
-        if (self.has_tools and self.inputs.tool_choice != .none) {
+        if (self.has_tools and self.inputs.tool_choice.mode != .none) {
             self.tool_choice = try b.choiceEmpty();
             common_chat.parsers.foreachFunction(&self.inputs.tools, self, tool) catch |e| return common_chat.util.toPeg(e);
 
-            const min_calls: c_int = if (self.inputs.tool_choice == .required) 1 else 0;
+            const min_calls: c_int = if (self.inputs.tool_choice.mode == .required) 1 else 0;
             const max_calls: c_int = if (self.inputs.parallel_tool_calls) -1 else 1;
             const tool_calls = try b.triggerRule("tool-call", try b.repeat(try b.litPlus("[TOOL_CALLS]", self.tool_choice), min_calls, max_calls));
 
@@ -132,7 +132,7 @@ fn adjustMessages(a: std.mem.Allocator, messages: *const json.Value) common_chat
     return adjusted_messages;
 }
 
-/// Ports `common_chat_params_init_ministral_3` (parsers/ministral3.cpp:3 @b1b770d90).
+/// Ports `common_chat_params_init_ministral_3` (parsers/ministral3.cpp:3 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -147,7 +147,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
 
     data.supports_thinking = true;
     data.thinking_start_tag = "[THINK]";
-    try data.thinking_end_tags.append(a, "[/THINK]");
+    try data.thinking_end_tags.appendSlice(a, &.{ "[/THINK]", "[TOOL_CALLS]" });
     data.prompt = try common_chat.template.directApplyImpl(a, tmpl, inputs, &adjusted_messages, null, null);
     data.generation_prompt = try common_chat.template.generationPromptImpl(a, tmpl, inputs, &adjusted_messages, null, null);
     data.format = .peg_native;
@@ -177,7 +177,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (build.include_grammar) {
-        data.grammar_lazy = !has_response_format and has_tools and inputs.tool_choice == .auto;
+        data.grammar_lazy = !has_response_format and has_tools and inputs.tool_choice.mode == .auto;
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
         try data.addWordTrigger(a, "[TOOL_CALLS]");
     }

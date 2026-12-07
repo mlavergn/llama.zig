@@ -4,19 +4,18 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/server/server-cors-proxy.h` (llama.cpp v1.0.0,
-//! `b1b770d90`) -- `proxy_header_to_lower`, `proxy_request` and the two
-//! handlers -- and `common_http_parse_url` from `llama.cpp/common/http.h`.
+//! Ports `llama.cpp/tools/server/server-cors-proxy.h` (llama.cpp v1.1.0,
+//! `171527522`) -- `proxy_header_to_lower`, `proxy_request` and
+//! `proxy_make_handler` -- and `common_http_parse_url` from `llama.cpp/common/http.h`.
 //! Each declaration names what it ports and the line it began at. The
 //! forwarding itself is `proxy.zig`'s `server_http_proxy`.
 
 const std = @import("std");
 const common_chat = @import("common_chat");
 const mod = @import("module.zig");
-const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
 
-/// Ports `common_http_url` (common/http.h:17 @b1b770d90).
+/// Ports `common_http_url` (common/http.h:17 @171527522).
 pub const HttpUrl = struct {
     scheme: []const u8 = "",
     user: []const u8 = "",
@@ -37,7 +36,7 @@ fn stoi(a: std.mem.Allocator, s: []const u8) !c_int {
     };
 }
 
-/// Ports `common_http_parse_url` (common/http.h:31 @b1b770d90): scheme, user and
+/// Ports `common_http_parse_url` (common/http.h:31 @171527522): scheme, user and
 /// password, host (an IPv6 literal unbracketed), port and path.
 pub fn parseUrl(a: std.mem.Allocator, url: []const u8) !HttpUrl {
     var parts: HttpUrl = .{};
@@ -91,18 +90,19 @@ pub fn parseUrl(a: std.mem.Allocator, url: []const u8) !HttpUrl {
     return parts;
 }
 
-/// Ports `proxy_header_to_lower` (server-cors-proxy.h:16 @b1b770d90).
+/// Ports `proxy_header_to_lower` (server-cors-proxy.h:16 @171527522).
 fn proxyHeaderToLower(a: std.mem.Allocator, header: []const u8) ![]u8 {
     return std.ascii.allocLowerString(a, header);
 }
 
-/// Ports `proxy_request` (server-cors-proxy.h:23 @b1b770d90): the `url`
+/// Ports `proxy_request` (server-cors-proxy.h:23 @171527522): the `url`
 /// parameter's target, and the request's `x-llama-server-proxy-header-*`
 /// headers with that prefix removed, forwarded. The target must resolve to
-/// public addresses (unless `LLAMA_SERVER_DEBUG_PROXY_ALLOW_PRIVATE`, a
-/// test-only escape hatch), the client connects to the checked one, and a
-/// redirect comes back through the proxy so that each hop is checked.
-fn proxyRequest(req: *const mod.http.Req, method: []const u8) !*mod.http.Res {
+/// public addresses (unless `allow_private_urls`,
+/// `--ui-mcp-proxy-allow-private-urls`), the client connects to the checked
+/// one, and a redirect comes back through the proxy so that each hop is
+/// checked.
+fn proxyRequest(req: *const mod.http.Req, method: []const u8, allow_private_urls: bool) !*mod.http.Res {
     var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -135,9 +135,7 @@ fn proxyRequest(req: *const mod.http.Req, method: []const u8) !*mod.http.Res {
         try headers.put(a, new_key, e.value);
     }
 
-    // test-only escape hatch
-    const allow_private = if (stdlib.env.get("LLAMA_SERVER_DEBUG_PROXY_ALLOW_PRIVATE")) |v| v.len != 0 else false;
-    const resolved = try mod.oaicompat.serverResolvePublicAddr(a, parsed_url.host, allow_private);
+    const resolved = try mod.oaicompat.serverResolvePublicAddr(a, parsed_url.host, allow_private_urls);
     const res = try mod.proxy.Proxy.create(
         method,
         parsed_url.scheme,
@@ -168,17 +166,43 @@ fn proxyRequest(req: *const mod.http.Req, method: []const u8) !*mod.http.Res {
     return res;
 }
 
-/// Ports `proxy_handler_post` (server-cors-proxy.h:89 @b1b770d90).
-pub const handler_post: mod.http.Handler = .{ .ctx = null, .func = post };
-/// Ports `proxy_handler_get` (server-cors-proxy.h:93 @b1b770d90).
-pub const handler_get: mod.http.Handler = .{ .ctx = null, .func = get };
+/// What a handler of `proxy_make_handler` captures.
+const HandlerConfig = struct {
+    method: []const u8,
+    allow_private_urls: bool,
+};
 
-fn post(_: ?*anyopaque, req: *const mod.http.Req) anyerror!*mod.http.Res {
-    return proxyRequest(req, "POST");
+/// The captures of every handler `makeHandler` gives: the C's lambda holds
+/// its own copy, the two methods the server registers times the flag.
+const handler_configs = [_]HandlerConfig{
+    .{ .method = "GET", .allow_private_urls = false },
+    .{ .method = "GET", .allow_private_urls = true },
+    .{ .method = "POST", .allow_private_urls = false },
+    .{ .method = "POST", .allow_private_urls = true },
+};
+
+/// Ports `proxy_make_handler` (server-cors-proxy.h:88 @171527522): a handler
+/// that proxies requests with `method`.
+///
+/// Parameters:
+/// - `method`: "GET" or "POST", the methods the server registers.
+/// - `allow_private_urls`: targets may resolve to local and private
+///   addresses.
+///
+/// Return: the handler, whose context is static.
+pub fn makeHandler(method: []const u8, allow_private_urls: bool) mod.http.Handler {
+    for (&handler_configs) |*cfg| {
+        if (std.mem.eql(u8, cfg.method, method) and cfg.allow_private_urls == allow_private_urls) {
+            return .{ .ctx = @constCast(cfg), .func = handle };
+        }
+    }
+    // the C captures any method; the server registers only these
+    std.process.abort();
 }
 
-fn get(_: ?*anyopaque, req: *const mod.http.Req) anyerror!*mod.http.Res {
-    return proxyRequest(req, "GET");
+fn handle(ctx: ?*anyopaque, req: *const mod.http.Req) anyerror!*mod.http.Res {
+    const cfg: *const HandlerConfig = @ptrCast(@alignCast(ctx.?));
+    return proxyRequest(req, cfg.method, cfg.allow_private_urls);
 }
 
 // -----------------------------------------------------------------------------

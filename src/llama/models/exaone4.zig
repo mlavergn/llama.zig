@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/exaone4.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/exaone4.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_exaone4`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph<iswa>`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_exaone4`'s `load_arch_hparams` (models/exaone4.cpp:3 @b1b770d90).
+/// Ports `llama_model_exaone4`'s `load_arch_hparams` (models/exaone4.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -39,7 +39,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_exaone4`'s `load_arch_tensors` (models/exaone4.cpp:25 @b1b770d90).
+/// Ports `llama_model_exaone4`'s `load_arch_tensors` (models/exaone4.cpp:25 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nr = llama.loader.tensor_not_required;
@@ -92,7 +92,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_exaone4`'s `get_rope_params` (models/exaone4.cpp:74 @b1b770d90):
+/// Ports `llama_model_exaone4`'s `get_rope_params` (models/exaone4.cpp:74 @171527522):
 /// the RoPE of a layer, for the graph and the K-shift alike.
 ///
 /// Parameters:
@@ -111,7 +111,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_exaone4`'s `build_arch_graph` (models/exaone4.cpp:84 @b1b770d90).
+/// Ports `llama_model_exaone4`'s `build_arch_graph` (models/exaone4.cpp:84 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     if (b.hparams.swa_type == @backingInt(llama.hparams.SwaType.standard)) {
         buildGraph(true, model, b);
@@ -121,7 +121,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_exaone4`'s `graph<iswa>`
-/// (models/exaone4.cpp:93 @b1b770d90).
+/// (models/exaone4.cpp:93 @171527522).
 fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

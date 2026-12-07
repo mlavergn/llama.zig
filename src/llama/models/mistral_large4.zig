@@ -5,15 +5,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/mistral-large4.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_mistral_large4`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/mistral-large4.cpp` at v1.1.0
+//! (`171527522`): `llama_model_mistral_large4`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_mistral_large4`'s `load_arch_hparams` (models/mistral-large4.cpp:6 @b1b770d90).
+/// Ports `llama_model_mistral_large4`'s `load_arch_hparams` (models/mistral-large4.cpp:6 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -69,7 +69,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_mistral_large4`'s `load_arch_tensors` (models/mistral-large4.cpp:58 @b1b770d90).
+/// Ports `llama_model_mistral_large4`'s `load_arch_tensors` (models/mistral-large4.cpp:58 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     _ = ml;
     const l = self.loadLocals();
@@ -171,7 +171,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // The graph
 
 /// Ports `llama_model_mistral_large4`'s `get_rope_params_indexer` (models/mistral-large4.cpp:151
-/// @b1b770d90): the indexer keys rotate with the model's RoPE type and frequency factors.
+/// @171527522): the indexer keys rotate with the model's RoPE type and frequency factors.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -188,14 +188,14 @@ pub fn getRopeParamsIndexer(model: *const llama.model.Model, cparams: *const lla
     return res;
 }
 
-/// Ports `llama_model_mistral_large4`'s `build_arch_graph` (models/mistral-large4.cpp:160 @b1b770d90).
+/// Ports `llama_model_mistral_large4`'s `build_arch_graph` (models/mistral-large4.cpp:160 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
     buildGraph(model, b);
 }
 
 /// `build_ssmax`, a lambda of the `graph` constructor
-/// (models/mistral-large4.cpp:164 @b1b770d90): the per-head SSMax scale
+/// (models/mistral-large4.cpp:164 @171527522): the per-head SSMax scale
 /// `s * log(pos + 1) + b`, `{1, n_head, n_tokens}`.
 fn buildSsmax(b: *const llama.graph.Builder, ssmax_pos: *llama.impl.llama_c.ggml_tensor, s: ?*llama.impl.llama_c.ggml_tensor, bias: ?*llama.impl.llama_c.ggml_tensor, n_head_l: i64) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -205,7 +205,7 @@ fn buildSsmax(b: *const llama.graph.Builder, ssmax_pos: *llama.impl.llama_c.ggml
 }
 
 /// `pad_rope`, a lambda of the `graph` constructor
-/// (models/mistral-large4.cpp:164 @b1b770d90): NoPE layers keep the cache
+/// (models/mistral-large4.cpp:164 @171527522): NoPE layers keep the cache
 /// layout of the RoPE layers by zero-filling the RoPE part.
 fn padRope(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -214,7 +214,7 @@ fn padRope(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor) *l
     return llama.impl.llama_c.ggml_concat(ctx, x, zeros, 0);
 }
 
-/// Ports the constructor of `llama_model_mistral_large4`'s `graph` (models/mistral-large4.cpp:164 @b1b770d90).
+/// Ports the constructor of `llama_model_mistral_large4`'s `graph` (models/mistral-large4.cpp:164 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -339,45 +339,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 indexer_weights = llama.impl.llama_c.ggml_scale(ctx, indexer_weights, 1.0 / stdlib.libm.sqrtfInt(n_embd_indexer_head * n_indexer_head));
                 b.cb(indexer_weights, "indexer_weights", il);
 
-                var indexer_score: *llama.impl.llama_c.ggml_tensor = undefined;
-                if (cp.fused_lid) {
-                    indexer_score = llama.impl.llama_c.ggml_lightning_indexer(ctx, indexer_q, indexer_k, indexer_weights, inp_attn_dsa.self_attn_mask_lid.raw);
-                    b.cb(indexer_score, "indexer_score", il);
-                    b.res.addFusedNode(.{ .op = .lightning_indexer, .tensor = indexer_score, .il = il });
-                } else {
-                    // The indexer kq.
-                    indexer_q = llama.impl.llama_c.ggml_permute(ctx, indexer_q, 0, 2, 1, 3);
-                    b.cb(indexer_q, "indexer_q", il);
-                    indexer_k = llama.impl.llama_c.ggml_permute(ctx, indexer_k, 0, 2, 1, 3);
-                    b.cb(indexer_k, "indexer_k", il);
-
-                    var indexer_kq: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, indexer_k, indexer_q);
-                    b.cb(indexer_kq, "indexer_kq", il);
-
-                    // ReLU requires contiguous tensors.
-                    indexer_kq = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, indexer_kq, 2, 1, 0, 3));
-                    b.cb(indexer_kq, "indexer_kq", il);
-
-                    indexer_score = llama.impl.llama_c.ggml_relu(ctx, indexer_kq);
-                    b.cb(indexer_score, "indexer_score", il);
-
-                    // The scores times the indexer weights.
-                    indexer_score = llama.impl.llama_c.ggml_mul(ctx, indexer_score, indexer_weights);
-                    b.cb(indexer_score, "indexer_score", il);
-
-                    // Summed over the q's n_indexer_head dimension.
-                    indexer_score = llama.impl.llama_c.ggml_sum_rows(ctx, indexer_score);
-                    b.cb(indexer_score, "indexer_score", il);
-
-                    // Permuted to match the KQ mask.
-                    indexer_score = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, indexer_score, 2, 1, 0, 3));
-                    b.cb(indexer_score, "indexer_score", il);
-
-                    // The masked indexer scores.
-                    const indexer_kq_mask = inp_attn_dsa.self_attn_mask_lid.raw;
-                    indexer_score = llama.impl.llama_c.ggml_add(ctx, indexer_score, indexer_kq_mask);
-                    b.cb(indexer_score, "indexer_score", il);
-                }
+                const indexer_score: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_lightning_indexer(ctx, indexer_q, indexer_k, indexer_weights, inp_attn_dsa.self_attn_mask_lid.raw);
+                b.cb(indexer_score, "indexer_score", il);
 
                 // The indices of the top k indexer scores.
                 const n_top_k: u32 = if (indexer_score.ne[0] < n_indexer_top_k) @intCast(indexer_score.ne[0]) else n_indexer_top_k;
@@ -385,7 +348,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 prev_top_k = top_k;
                 b.cb(top_k, "top_k", il);
             } else {
-                llama.impl.assert(prev_top_k != null, "models/mistral-large4.cpp", 340, "prev_top_k != nullptr && \"shared indexer layer must follow a previous full indexer layer\"");
+                llama.impl.assert(prev_top_k != null, "models/mistral-large4.cpp", 302, "prev_top_k != nullptr && \"shared indexer layer must follow a previous full indexer layer\"");
                 top_k = prev_top_k.?;
                 b.cb(top_k, "top_k", il);
             }
@@ -491,9 +454,6 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 .w_scale = hp.expert_weights_scale,
                 .gating_op = @fromBackingInt(@intCast(hp.expert_gating_func)),
                 .gate_up_exps = layer.ffn_gate_up_exps,
-                .up_exps_s = layer.ffn_up_exps_s,
-                .gate_exps_s = layer.ffn_gate_exps_s,
-                .down_exps_s = layer.ffn_down_exps_s,
             }, il);
             b.cb(moe_out, "ffn_moe_out", il);
 
@@ -532,6 +492,15 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
+}
+
+/// Ports `llama_model_mistral_large4`'s `lid_k_hdmd` (src/models/models.h:1741
+/// @171527522): whether the lightning indexer keys take a Hadamard
+/// transform.
+///
+/// Return: true.
+pub fn lidKHdmd(_: *const llama.model.Model) bool {
+    return true;
 }
 
 // -----------------------------------------------------------------------------

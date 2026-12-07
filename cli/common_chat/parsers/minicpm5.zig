@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/minicpm5.cpp` (llama.cpp v1.0.0,
-//! `b1b770d90`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/minicpm5.cpp` (llama.cpp v1.1.0,
+//! `171527522`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -41,13 +41,13 @@ const Build = struct {
             return b.plus(head, try p.content(try b.schemaJson(try b.json(), "response-format", &self.inputs.json_schema, false)));
         }
 
-        if (self.has_tools and self.inputs.tool_choice != .none) {
+        if (self.has_tools and self.inputs.tool_choice.mode != .none) {
             // CDATA lets a value carry characters that would otherwise close the tag (e.g.
             // </param>); capture the inner text only, excluding the CDATA markers.
             var cdata = try b.literal("<![CDATA[");
-            cdata = try b.plus(cdata, try b.acOne(try b.plus(try p.toolArgStringValue(try b.until("]]>")), try b.literal("]]>")), "]]>"));
+            cdata = try b.plus(cdata, try b.throughLit(try p.toolArgStringValue(try b.until("]]>")), "]]>"));
             cdata = try b.plus(cdata, try p.toolArgClose(try b.literal("</param>")));
-            const plain = try b.plus(try b.negate(try b.literal("<![CDATA[")), try b.acOne(try b.plus(try p.toolArgStringValue(try b.until("</param>")), try p.toolArgClose(try b.literal("</param>"))), "</param>"));
+            const plain = try b.plus(try b.negate(try b.literal("<![CDATA[")), try b.throughOne(try p.toolArgStringValue(try b.until("</param>")), try p.toolArgClose(try b.literal("</param>"))));
             self.string_value = try b.choice(&.{ cdata, plain });
 
             self.tool_choice = try b.choiceEmpty();
@@ -110,7 +110,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_minicpm5` (parsers/minicpm5.cpp:6 @b1b770d90).
+/// Ports `common_chat_params_init_minicpm5` (parsers/minicpm5.cpp:6 @171527522).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -133,7 +133,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const has_tools = common_chat.parsers.hasTools(&inputs.tools);
     const has_response_format = common_chat.parsers.hasResponseFormat(&inputs.json_schema);
     const extract_reasoning = inputs.reasoning_format != .none;
-    const include_grammar = has_response_format or (has_tools and inputs.tool_choice != .none);
+    const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
     if (inputs.hasContinuation()) {
         const m = &inputs.continue_msg;
@@ -159,7 +159,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const arena = &data.parser.?;
 
     if (include_grammar) {
-        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice == .required));
+        data.grammar_lazy = !(has_response_format or (has_tools and inputs.tool_choice.mode == .required));
         data.grammar = try common_chat.parsers.grammar(a, arena, data.grammar_lazy);
         try data.addWordTrigger(a, "<function");
     }

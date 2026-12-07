@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/kolibri1.cpp` at v1.0.0 (`b1b770d90`):
+//! Ported from `llama.cpp/src/models/kolibri1.cpp` at v1.1.0 (`171527522`):
 //! `llama_model_kolibri1`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -14,7 +14,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_kolibri1`'s `load_arch_hparams` (models/kolibri1.cpp:3 @b1b770d90).
+/// Ports `llama_model_kolibri1`'s `load_arch_hparams` (models/kolibri1.cpp:3 @171527522).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -44,7 +44,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_kolibri1`'s `load_arch_tensors` (models/kolibri1.cpp:29 @b1b770d90).
+/// Ports `llama_model_kolibri1`'s `load_arch_tensors` (models/kolibri1.cpp:29 @171527522).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -87,13 +87,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_kolibri1`'s `build_arch_graph` (models/kolibri1.cpp:172 @b1b770d90).
+/// Ports `llama_model_kolibri1`'s `build_arch_graph` (models/kolibri1.cpp:172 @171527522).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_kolibri1`'s `graph`
-/// (models/kolibri1.cpp:68 @b1b770d90).
+/// (models/kolibri1.cpp:68 @171527522).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;

@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/ricursive.cpp` at v1.0.0
-//! (`b1b770d90`): `llama_model_ricursive`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/ricursive.cpp` at v1.1.0
+//! (`171527522`): `llama_model_ricursive`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
@@ -23,7 +23,7 @@ fn throwC(exc: *llama.impl.Exception, comptime fmt: [:0]const u8, args: anytype)
     return exc.throw(.runtime_error, "{s}", .{buf[0..len]});
 }
 
-/// Ports `llama_model_ricursive`'s `load_arch_hparams` (models/ricursive.cpp:3 @b1b770d90).
+/// Ports `llama_model_ricursive`'s `load_arch_hparams` (models/ricursive.cpp:3 @171527522).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -97,7 +97,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_ricursive`'s `load_arch_tensors` (models/ricursive.cpp:60 @b1b770d90).
+/// Ports `llama_model_ricursive`'s `load_arch_tensors` (models/ricursive.cpp:60 @171527522).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -162,8 +162,8 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 // The graph
 
 /// Ports `llama_model_ricursive`'s `build_arch_graph`
-/// (models/ricursive.cpp:109 @b1b770d90) and the constructor of its `graph`
-/// (models/ricursive.cpp:113 @b1b770d90).
+/// (models/ricursive.cpp:109 @171527522) and the constructor of its `graph`
+/// (models/ricursive.cpp:113 @171527522).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -193,6 +193,8 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     while (il < b.n_layer) : (il += 1) {
         const ilu: u32 = @intCast(il);
         const layer = &model.layers[ilu];
+
+        b.res.t_layer_inp[ilu] = inpL;
 
         var inpSA = inpL;
 

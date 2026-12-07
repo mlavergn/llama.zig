@@ -150,7 +150,7 @@ def main():
     w("//! is `null`. Where an initializer repeats a key, the first entry is the")
     w("//! one kept, as `std::map`'s initializer keeps it.")
     w("")
-    w('const c = @import("impl.zig").c;')
+    w('const mod = @import("module.zig");')
     w("")
 
     def emit_enum(zname, cname, line, vals, prefix):
@@ -169,7 +169,7 @@ def main():
     w("/// Mirrors `llm_tensor_info` (llama-arch.h:%d @%s)." % (line_of(hdr, "struct llm_tensor_info {"), COMMIT))
     w("pub const TensorInfo = struct {")
     w("    layer: TensorLayer,")
-    w("    op: c.enum_ggml_op,")
+    w("    op: mod.impl.llama_c.enum_ggml_op,")
     w("};")
     w("")
 
@@ -193,7 +193,7 @@ def main():
     for v in tensors:
         if v in tensor_infos:
             layer, op = tensor_infos[v]
-            w("    .{ .layer = .%s, .op = c.%s }," % (ident(layer, "LLM_TENSOR_LAYER_"), op))
+            w("    .{ .layer = .%s, .op = mod.impl.llama_c.%s }," % (ident(layer, "LLM_TENSOR_LAYER_"), op))
         else:
             w("    null, // %s" % v)
     w("};")
