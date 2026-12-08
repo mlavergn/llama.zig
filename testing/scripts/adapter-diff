@@ -38,7 +38,10 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-SDK="$(xcrun --sdk macosx --show-sdk-path)"
+# The system libraries the harness links beside libggml.a: the Metal
+# frameworks on macOS, the CUDA libraries on Linux. See testing/scripts/platform-libs.
+. testing/scripts/platform-libs
+platform_libs exe
 
 zig c++ -mcpu=baseline -c testing/harness/adapter_ref.cpp -o "$tmp/adapter_ref.o" -std=c++17 -O2 -w \
     -I llama.cpp/src -I llama.cpp/include -I llama.cpp/ggml/include 2>"$tmp/cerr" \
@@ -52,8 +55,7 @@ zig build-exe -mcpu baseline -femit-bin="$tmp/adapter_diff" -Ofast -lc \
     --dep llama --dep stdlib -Mroot=testing/harness/adapter_diff.zig \
     --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
     "$tmp/adapter_ref.o" zig-out/lib/libllama-ref.a zig-out/lib/libggml.a -lc++ \
-    -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
-    -F "$SDK/System/Library/Frameworks" 2>"$tmp/berr" \
+    "${PLATFORM_LIBS[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -40 "$tmp/berr" >&2; exit 1; }
 
 status=0

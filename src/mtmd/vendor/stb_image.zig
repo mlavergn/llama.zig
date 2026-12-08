@@ -21,8 +21,10 @@
 //!   `stbi__resample_row_hv_2_simd` and `stbi__YCbCr_to_RGB_simd`
 //!   (stb_image.h:3597, 3753 @171527522), take bytes and compute the
 //!   scalar values: their dropped fraction bits sit below the final shift,
-//!   and their saturation is the scalar clamp. x86 runs the scalar IDCT
-//!   (`stbi__idct_block`); the SSE2 one is not ported;
+//!   and their saturation is the scalar clamp. x86's SSE2 IDCT
+//!   (`stbi__idct_simd`, stb_image.h:2591 @171527522) saturates its
+//!   column pass where the scalar one keeps 32 bits, so x86 runs a port of
+//!   it too (`idctSse2`);
 //! - **`pow(float, float)` is C++'s float overload**, `powf`, in the HDR to
 //!   LDR conversion -- a C build would call the double `pow`;
 //! - `STBI_ASSERT` is `assert`, compiled out under `NDEBUG`.
@@ -1799,12 +1801,18 @@ fn idct1d(s0: c_int, s1: c_int, s2: c_int, s3: c_int, s4: c_int, s5: c_int, s6: 
 }
 
 /// The IDCT the reference runs: `STBI_NEON` is on for every aarch64 target
-/// since stb_image v2.32, so `stbi__setup_jpeg` installs `stbi__idct_simd`
-/// there. It matches `idctBlock` on in-range coefficients but not on the
-/// corrupt ones a damaged file decodes to (its sums wrap at 16 bits, its
-/// narrowing truncates and its final pack saturates), so the port runs the
-/// kernel the reference runs. x86's SSE2 kernel is not ported: `idctBlock`.
-const idctKernel = if (@import("builtin").cpu.arch == .aarch64) idctNeon else idctBlock;
+/// since stb_image v2.32, and `STBI__SSE2` on every x86 target but 32-bit
+/// MinGW, so `stbi__setup_jpeg` installs `stbi__idct_simd` there. Each
+/// matches `idctBlock` on in-range coefficients but not on the corrupt ones
+/// a damaged file decodes to (their sums wrap at 16 bits, their narrowing
+/// truncates or saturates and their final pack saturates), so the port runs
+/// the kernel the reference runs.
+const idctKernel = switch (@import("builtin").cpu.arch) {
+    .aarch64 => idctNeon,
+    .x86_64 => idctSse2,
+    .x86 => if (@import("builtin").abi.isGnu() and @import("builtin").os.tag == .windows) idctBlock else idctSse2,
+    else => idctBlock,
+};
 
 /// The NEON constants of `stbi__idct_simd`, `vdup_n_s16(stbi__f2f(x))`.
 const neon_rot = struct {
@@ -1893,6 +1901,90 @@ fn idctNeon(out: [*]u8, out_stride: usize, data: *const [64]i16) void {
             const v = (@as(i32, n) + 1) >> 1;
             out[r * out_stride + j] = if (v < 0) 0 else if (v > 255) 255 else @intCast(v);
         }
+    }
+}
+
+/// The SSE2 constants of `stbi__idct_simd`, `dct_const(x, y)`: the even
+/// lanes of the `_mm_madd_epi16` multiply `x`, the odd ones `y`, each
+/// narrowed to `short` by `_mm_setr_epi16`.
+const sse2_rot = struct {
+    const r0_0: [2]i16 = .{ @truncate(f2f(0.5411961)), @truncate(f2f(0.5411961) + f2f(-1.847759065)) };
+    const r0_1: [2]i16 = .{ @truncate(f2f(0.5411961) + f2f(0.765366865)), @truncate(f2f(0.5411961)) };
+    const r1_0: [2]i16 = .{ @truncate(f2f(1.175875602) + f2f(-0.899976223)), @truncate(f2f(1.175875602)) };
+    const r1_1: [2]i16 = .{ @truncate(f2f(1.175875602)), @truncate(f2f(1.175875602) + f2f(-2.562915447)) };
+    const r2_0: [2]i16 = .{ @truncate(f2f(-1.961570560) + f2f(0.298631336)), @truncate(f2f(-1.961570560)) };
+    const r2_1: [2]i16 = .{ @truncate(f2f(-1.961570560)), @truncate(f2f(-1.961570560) + f2f(3.072711026)) };
+    const r3_0: [2]i16 = .{ @truncate(f2f(-0.390180644) + f2f(2.053119869)), @truncate(f2f(-0.390180644)) };
+    const r3_1: [2]i16 = .{ @truncate(f2f(-0.390180644)), @truncate(f2f(-0.390180644) + f2f(1.501321110)) };
+};
+
+/// `dct_rot`'s `_mm_madd_epi16` on one lane: two exact 32-bit products,
+/// added wrapping at 32 bits.
+fn sMadd(x: i16, y: i16, c: [2]i16) i32 {
+    return (@as(i32, x) * c[0]) +% (@as(i32, y) * c[1]);
+}
+
+/// `_mm_packs_epi32` on one lane: saturate to 16 bits.
+fn sPacks(x: i32) i16 {
+    return @intCast(std.math.clamp(x, std.math.minInt(i16), std.math.maxInt(i16)));
+}
+
+/// One lane of `stbi__idct_simd`'s `dct_pass(bias, shift)`, the `STBI__SSE2`
+/// arm: eight inputs to eight outputs `row0` .. `row7`, each biased,
+/// shifted and saturated by `dct_bfly32o`.
+fn sse2Pass(r: [8]i16, bias: i32, comptime shift: u5) [8]i16 {
+    // even part
+    const t2e = sMadd(r[2], r[6], sse2_rot.r0_0);
+    const t3e = sMadd(r[2], r[6], sse2_rot.r0_1);
+    const sum04 = r[0] +% r[4];
+    const dif04 = r[0] -% r[4];
+    // dct_widen: the 16 bits unpacked to the top of 32, shifted down by 4
+    const t0e: i32 = @as(i32, sum04) << 12;
+    const t1e: i32 = @as(i32, dif04) << 12;
+    const x0 = t0e +% t3e;
+    const x3 = t0e -% t3e;
+    const x1 = t1e +% t2e;
+    const x2 = t1e -% t2e;
+    // odd part
+    const y0o = sMadd(r[7], r[3], sse2_rot.r2_0);
+    const y2o = sMadd(r[7], r[3], sse2_rot.r2_1);
+    const y1o = sMadd(r[5], r[1], sse2_rot.r3_0);
+    const y3o = sMadd(r[5], r[1], sse2_rot.r3_1);
+    const sum17 = r[1] +% r[7];
+    const sum35 = r[3] +% r[5];
+    const y4o = sMadd(sum17, sum35, sse2_rot.r1_0);
+    const y5o = sMadd(sum17, sum35, sse2_rot.r1_1);
+    const x4 = y0o +% y4o;
+    const x5 = y1o +% y5o;
+    const x6 = y2o +% y5o;
+    const x7 = y3o +% y4o;
+    // dct_bfly32o
+    const a0 = x0 +% bias;
+    const a1 = x1 +% bias;
+    const a2 = x2 +% bias;
+    const a3 = x3 +% bias;
+    return .{
+        sPacks((a0 +% x7) >> shift), sPacks((a1 +% x6) >> shift), sPacks((a2 +% x5) >> shift), sPacks((a3 +% x4) >> shift),
+        sPacks((a3 -% x4) >> shift), sPacks((a2 -% x5) >> shift), sPacks((a1 -% x6) >> shift), sPacks((a0 -% x7) >> shift),
+    };
+}
+
+/// Ports `stbi__idct_simd` (stb_image.h:2591 @171527522), the `STBI__SSE2`
+/// arm, one lane at a time: the column pass biases by 512 and shifts by 10,
+/// the transpose turns columns into rows, the row pass biases by
+/// `65536 + (128 << 17)` and shifts by 17, each narrowing with
+/// `_mm_packs_epi32`; `_mm_packus_epi16` packs to bytes.
+fn idctSse2(out: [*]u8, out_stride: usize, data: *const [64]i16) void {
+    var tmp: [8][8]i16 = undefined; // [spatial row][column]
+    for (0..8) |c| {
+        var in: [8]i16 = undefined;
+        for (0..8) |k| in[k] = data[k * 8 + c];
+        const o = sse2Pass(in, 512, 10);
+        for (0..8) |k| tmp[k][c] = o[k];
+    }
+    for (0..8) |r| {
+        const o = sse2Pass(tmp[r], 65536 + (128 << 17), 17);
+        for (0..8) |j| out[r * out_stride + j] = if (o[j] < 0) 0 else if (o[j] > 255) 255 else @intCast(o[j]);
     }
 }
 
@@ -4781,4 +4873,32 @@ test "an ASCII PGM is rescaled to its max value" {
     defer std.testing.allocator.free(r.ok.pixels);
     // 3 >= maxv clamps to maxv - 1, then * 255 / maxv
     try std.testing.expectEqualSlices(u8, &.{ 0, 85, 170 }, r.ok.pixels);
+}
+
+test "the SSE2 IDCT matches the scalar one on in-range coefficients, and saturates on corrupt ones" {
+    // stb_image.h says its SSE2 IDCT "produces bit-identical results to the
+    // generic C version" -- for coefficients a valid file decodes to.
+    var prng: std.Random.DefaultPrng = .init(42);
+    const random = prng.random();
+    for (0..2000) |_| {
+        var data: [64]i16 = undefined;
+        for (&data) |*d| d.* = random.intRangeAtMost(i16, -128, 127);
+        var a: [64]u8 = undefined;
+        var b: [64]u8 = undefined;
+        idctSse2(&a, 8, &data);
+        idctBlock(&b, 8, &data);
+        try std.testing.expectEqualSlices(u8, &b, &a);
+    }
+    // A corrupt DC whose column pass overflows 16 bits: the scalar IDCT keeps
+    // 32 bits and clamps to 255, SSE2's `_mm_packs_epi32` saturates the
+    // column to 32767 first, which the row pass carries to the same 255; a
+    // sum that wraps at 16 bits (row0 + row4) is where the two part.
+    var data: [64]i16 = @splat(0);
+    data[0] = 32767;
+    data[32] = 32767;
+    var a: [64]u8 = undefined;
+    var b: [64]u8 = undefined;
+    idctSse2(&a, 8, &data);
+    idctBlock(&b, 8, &data);
+    try std.testing.expect(!std.mem.eql(u8, &a, &b));
 }

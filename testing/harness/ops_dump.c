@@ -1675,6 +1675,19 @@ int main(int argc, char ** argv) {
             ggml_flash_attn_ext_add_indexed_bias(o, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, nb_, 4, 70), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 150, 70));
             run_amp(kt == 0 ? "flash_attn_ext tiled f16 bias alibi" : "flash_attn_ext tiled f32 bias alibi", o, nb_, 1.0f);
         }
+        /* Two streams: stream s's bias and index rows start at s * n_query.
+         * With one stream that offset is zero and a kernel ignoring it
+         * passed -- measured, on the one-chunk path. */
+        for (int tl = 0; tl < 2; tl++) {
+            const int nq = tl ? 70 : 5, nkv = tl ? 150 : 32;
+            struct ggml_tensor * q2 = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 64, nq, 4, 2);
+            struct ggml_tensor * k2 = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, nkv, 2, 2);
+            struct ggml_tensor * v2 = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, nkv, 2, 2);
+            struct ggml_tensor * m2 = ggml_cast(ctx, causal_mask(ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, nkv, nq, 1, 2), nkv - nq), GGML_TYPE_F16);
+            struct ggml_tensor * o  = ggml_flash_attn_ext(ctx, q2, k2, v2, m2, 0.125f, tl ? 8.0f : 0.0f, 0.0f);
+            ggml_flash_attn_ext_add_indexed_bias(o, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, nb_, 4, 2 * nq), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, nkv, 2 * nq));
+            run_amp(tl ? "flash_attn_ext tiled bias 2 streams" : "flash_attn_ext bias 2 streams", o, nb_, 1.0f);
+        }
     }
     {
         /* The gated delta net's replay of the previous ubatch's pending

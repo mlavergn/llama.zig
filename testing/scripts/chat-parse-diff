@@ -126,6 +126,9 @@ COVERAGE = [
     '"reasoning_effort_levels":["', "asr.system Perform ASR in French.", "asr.system Perform ASR in xx.",
     "asr.system Perform ASR in French.", "asr.has_language 1",
     "JSON is nested more than 128 levels deep", "tts <s>[voice alice][lang fr]", "L E common_chat_templates_init: failed to parse the tts chat template",
+    # VibeVoice-ASR's prompt, LFM3's speech line, special tokens given to templates
+    "asr.has_context 1", "asr.media_first 1", "asr.needs_audio_length 1",
+    "seconds audio, with extra info: Alice, Bob", "speech_system Speak in French.", "specials ",
     "(?!commentary<\\\\|message\\\\|>)", "<\\\\|start\\\\|>assistant(\\\\s+to)", "think_start <|channel|>analysis<|message|>",
 ]
 
@@ -463,6 +466,11 @@ SYNTHETIC = [
      "{{ '<tool_call><function=' ~ tool_call.name ~ '>' }}<parameter=a>x</parameter></function></tool_call>"
      "{%- endfor %}{%- endif %}<|im_end|>\n{% endfor %}"
      "{%- if add_generation_prompt %}<|im_start|>assistant\n{% endif %}"),
+    # VibeVoice-ASR's marker: the ASR prompt with the audio length and the
+    # user's context, the media first
+    ("synthetic-vibevoice-asr",
+     "{#- You are a helpful assistant that transcribes audio input into text output in JSON format. -#}"
+     "{% for m in messages %}<|{{ m.role }}|>{{ m.content }}{% endfor %}{% if add_generation_prompt %}<|assistant|>{% endif %}"),
     ("synthetic-no-system",
      "{% for m in messages %}{% if m.role == 'user' %}[U]{{ m.content }}{% elif m.role == 'assistant' %}"
      "[A]{{ m.content }}{% endif %}{% endfor %}{% if add_generation_prompt %}[A]{% endif %}"),

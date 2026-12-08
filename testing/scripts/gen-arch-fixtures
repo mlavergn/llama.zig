@@ -162,6 +162,9 @@ for v in nopost d1; do
 done
 "$tmp/extra" "$OUT" "$SEED" --variant nocap beam >> "$tmp/extra.log" 2>&1 \
     || [ "$?" -le 1 ] || echo "failed beam (nocap): the C++ aborted" >> "$tmp/extra.log"
+# Moshi with input-only vocabulary rows: a head narrower than the vocabulary.
+"$tmp/extra" "$OUT" "$SEED" --variant headpad moshi >> "$tmp/extra.log" 2>&1 \
+    || [ "$?" -le 1 ] || echo "failed moshi (headpad): the C++ aborted" >> "$tmp/extra.log"
 # Granite-Switch, eagle3, DFlash, clef and vllm-decision2, which the recipe cannot build at all:
 # see the header of testing/harness/arch_fixtures_draft.cpp.
 "$tmp/draft" "$OUT" "$SEED" >> "$tmp/extra.log" 2>&1 \

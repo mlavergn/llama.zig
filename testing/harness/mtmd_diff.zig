@@ -1693,6 +1693,47 @@ pub fn main(init: std.process.Init) !u8 {
         print("gen init {} max_frames {d}\n", .{ g != null, api.mtmd_helper_gen_audio_max_frames(g) });
         api.mtmd_helper_gen_audio_free(g);
     }
+    // check_context's refusals (v1.1.0), which the context above passes:
+    // YuE2 wants its training context per sequence, YuE2 and MiniMax Music 3
+    // a backbone vocabulary holding their codes (the plain qwen3 fixture's
+    // has none). The fixture's training context is 256, the least
+    // n_ctx_seq there is (llama-context.cpp:430 @171527522 pads to 256), so
+    // the backbone is loaded again claiming 1024.
+    if (std.mem.eql(u8, modality, "tts-yue2") or std.mem.eql(u8, modality, "tts-music3")) {
+        var ov: [2]llama_c.struct_llama_model_kv_override = @splat(std.mem.zeroes(llama_c.struct_llama_model_kv_override));
+        const key = "qwen3.context_length";
+        @memcpy(ov[0].key[0..key.len], key);
+        ov[0].tag = llama_c.LLAMA_KV_OVERRIDE_TYPE_INT;
+        ov[0].unnamed_0.val_i64 = 1024;
+        var mpl = mp;
+        mpl.kv_overrides = &ov;
+        if (api.llama_model_load_from_file(text_model.ptr, mpl)) |lm| {
+            defer api.llama_model_free(lm);
+            for ([_]u32{ 256, 1024 }) |n_ctx| {
+                var cps = cp;
+                cps.n_ctx = n_ctx;
+                cps.n_seq_max = 1;
+                if (api.llama_init_from_model(lm, cps)) |lc| {
+                    defer api.llama_free(lc);
+                    const g = api.mtmd_helper_gen_audio_init(lc, mctx);
+                    print("gen init n_ctx {d} of 1024 {}\n", .{ n_ctx, g != null });
+                    api.mtmd_helper_gen_audio_free(g);
+                }
+            }
+        } else print("gen init: the backbone does not load with a longer context\n", .{});
+        const dir = std.fs.path.dirname(text_model) orelse ".";
+        const plain = try std.fmt.allocPrintSentinel(a, "{s}/text-qwen3.gguf", .{dir}, 0);
+        defer a.free(plain);
+        if (api.llama_model_load_from_file(plain.ptr, mp)) |pm| {
+            defer api.llama_model_free(pm);
+            if (api.llama_init_from_model(pm, cp)) |pc| {
+                defer api.llama_free(pc);
+                const g = api.mtmd_helper_gen_audio_init(pc, mctx);
+                print("gen init foreign vocab {}\n", .{g != null});
+                api.mtmd_helper_gen_audio_free(g);
+            }
+        } else print("gen init foreign vocab: no {s}\n", .{plain});
+    }
     const hc = api.mtmd_helper_get_capabilities(model, mctx);
     const hc0 = api.mtmd_helper_get_capabilities(model, null);
     print("helper cap chat {} vision {} audio {} video {} stream {} duplex {} text {} gen {} spk {} support_video {} null chat {} text {}\n", .{

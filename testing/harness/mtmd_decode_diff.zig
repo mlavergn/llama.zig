@@ -1829,11 +1829,18 @@ fn synthImages(gpa: std.mem.Allocator, list: *std.ArrayList(File), rnd: std.Rand
         var b: Builder = .{ .gpa = gpa };
         var hdr: [96]u8 = undefined;
         b.bytes(try std.fmt.bufPrint(&hdr, "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {d} +X {d}\n", .{ sz[1], sz[0] }));
-        for (0..sz[0] * sz[1]) |_| {
-            b.u8_(130 + rnd.uintLessThan(u8, 100));
-            b.u8_(rnd.int(u8));
-            b.u8_(rnd.int(u8));
-            b.u8_(if (rnd.uintLessThan(u8, 5) == 0) 0 else 110 + rnd.uintLessThan(u8, 40));
+        for (0..sz[0] * sz[1]) |i| {
+            const px = [4]u8{
+                130 + rnd.uintLessThan(u8, 100),
+                rnd.int(u8),
+                rnd.int(u8),
+                if (rnd.uintLessThan(u8, 5) == 0) 0 else 110 + rnd.uintLessThan(u8, 40),
+            };
+            // every later row opens with what would be an RLE header of this
+            // width, which only a decoder that stays flat reads as a pixel
+            if (i != 0 and i % sz[0] == 0) {
+                b.bytes(&.{ 2, 2, @intCast(sz[0] >> 8), @intCast(sz[0] & 0xFF) });
+            } else b.bytes(&px);
         }
         add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/hdr-flat-{d}x{d}", .{ sz[0], sz[1] }), &b);
     }
@@ -1851,7 +1858,7 @@ fn synthImages(gpa: std.mem.Allocator, list: *std.ArrayList(File), rnd: std.Rand
         add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/hdr-size-{d}", .{idx}), &b);
     }
 
-    // GIF: real LZW (dictionary codes, the self-reference case, a full dictionary), every
+    // GIF: real LZW (dictionary codes, the self-reference case; the full dictionary below), every
     // minimum code size, a local table with a transparent index, no global table
     for ([_]u8{ 2, 3, 5, 8 }) |cs| for ([_]bool{ false, true }) |local| for ([_]u32{ 0, 300 }) |clear_every| {
         const w: u32 = if (cs == 8) 96 else 37;
@@ -1883,10 +1890,47 @@ fn synthImages(gpa: std.mem.Allocator, list: *std.ArrayList(File), rnd: std.Rand
             @memset(pixels[i..][0..run], v);
             i += run;
         }
-        gifLzw(&b, cs, pixels, clear_every);
+        gifLzw(&b, cs, pixels, clear_every, null);
         b.u8_(0x3B);
         add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/gif-lzw-cs{d}-l{d}-c{d}", .{ cs, @intFromBool(local), clear_every }), &b);
     };
+    // The images above emit fewer codes than the dictionary holds; this one
+    // fills all 4096 entries and keeps coding past them (256 colours in runs
+    // of one or two, no clear). Its own generator, so the draws above and
+    // below stay as they were.
+    {
+        var fprng = std.Random.DefaultPrng.init(0x6177);
+        const frnd = fprng.random();
+        const w: u32 = 128;
+        const h: u32 = 96;
+        var b: Builder = .{ .gpa = gpa };
+        b.bytes("GIF89a");
+        b.le16(@intCast(w));
+        b.le16(@intCast(h));
+        b.u8_(0x80 | 7);
+        b.u8_(0);
+        b.u8_(0);
+        for (0..256 * 3) |_| b.u8_(frnd.int(u8));
+        b.u8_(0x2C);
+        b.le16(0);
+        b.le16(0);
+        b.le16(@intCast(w));
+        b.le16(@intCast(h));
+        b.u8_(0);
+        const pixels = try gpa.alloc(u8, w * h);
+        defer gpa.free(pixels);
+        var i: usize = 0;
+        while (i < pixels.len) {
+            const run = @min(pixels.len - i, 1 + frnd.uintLessThan(usize, 2));
+            @memset(pixels[i..][0..run], frnd.int(u8));
+            i += run;
+        }
+        // the last 64 pixels are left to the decoder's background, then
+        // code 4095, the last entry, is read back from the full dictionary
+        gifLzw(&b, 8, pixels[0 .. pixels.len - 64], 0, 4095);
+        b.u8_(0x3B);
+        add(gpa, list, "synth/gif-lzw-full", &b);
+    }
 
     // GIF: broken LZW streams and headers
     const GifBad = struct { name: []const u8, cs: u8, codes: []const u16 };
@@ -1966,8 +2010,9 @@ const GifBits = struct {
 /// codes, the self-reference (KwKwK) case, the code size growing to 12 and
 /// a full dictionary unless `clear_every` (codes) clears it first. The
 /// code-size schedule follows the decoder's (`stbi__process_gif_raster`),
-/// whose dictionary lags the encoder's by one entry.
-fn gifLzw(b: *Builder, cs: u8, pixels: []const u8, clear_every: u32) void {
+/// whose dictionary lags the encoder's by one entry. `extra`, when set, is
+/// one more code emitted after the pixels.
+fn gifLzw(b: *Builder, cs: u8, pixels: []const u8, clear_every: u32, extra: ?u32) void {
     const gpa = b.gpa;
     b.u8_(cs);
     const clear: u32 = @as(u32, 1) << @intCast(cs);
@@ -2016,6 +2061,7 @@ fn gifLzw(b: *Builder, cs: u8, pixels: []const u8, clear_every: u32) void {
         dec_avail += 1;
         if (dec_avail > (@as(u32, 1) << @intCast(size)) - 1 and dec_avail < 4096) size += 1;
     }
+    if (extra) |code| bits.put(gpa, code, size);
     bits.put(gpa, clear + 1, size);
     bits.finish(gpa);
     gifBlocks(b, bits.out.items);

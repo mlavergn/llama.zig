@@ -748,6 +748,10 @@ fn runOp(op: []const u8, j: *json.Value) !void {
         try guarded(opG(j));
     } else if (std.mem.eql(u8, op, "PC")) {
         try guarded(opPC(j));
+    } else if (std.mem.eql(u8, op, "GR")) {
+        try opGR(j);
+    } else if (std.mem.eql(u8, op, "SS")) {
+        try guarded(opSS(j));
     } else if (std.mem.eql(u8, op, "PIPE")) {
         try opPipe(j);
     } else if (std.mem.eql(u8, op, "L")) {
@@ -1168,6 +1172,7 @@ fn pcOp(cache: *server_data.slot_sched.PromptCache, cur: *server_data.slot_sched
                 };
             }
         }
+        if (o.size() > 5) try p.setLora(try loraOf(try o.atIndex(5)));
         const st = try cache.alloc(&p, try (try o.atIndex(2)).get(usize), try (try o.atIndex(3)).get(usize));
         try linef("alloc {d}", .{@intFromBool(st != null)});
     } else if (std.mem.eql(u8, k, "update")) {
@@ -1176,11 +1181,13 @@ fn pcOp(cache: *server_data.slot_sched.PromptCache, cur: *server_data.slot_sched
     } else if (std.mem.eql(u8, k, "cur")) {
         cur.deinit();
         cur.* = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+        if (o.size() > 2) try cur.setLora(try loraOf(try o.atIndex(2)));
         try line("cur");
     } else if (std.mem.eql(u8, k, "load")) {
         var nt = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token), false);
         defer nt.deinit();
-        const ok = try cache.load(cur, &nt, &.{}, text_ctx, null, 0);
+        const lora_new: []const tools_common.params.LoraInfo = if (o.size() > 2) try loraOf(try o.atIndex(2)) else &.{};
+        const ok = try cache.load(cur, &nt, lora_new, text_ctx, null, 0);
         const tt = try cur.tokens.getTextTokens(ra());
         try linef("load {d} {s}", .{ @intFromBool(ok), try toksStr(tt) });
     }
@@ -1190,6 +1197,99 @@ fn pcOp(cache: *server_data.slot_sched.PromptCache, cur: *server_data.slot_sched
         try s.print(ra(), " [{d},{d},{d},{d}]", .{ st.prompt.tokens.size(), st.data.main.len, st.data.drft.len, st.prompt.checkpoints.items.len });
     }
     try line(s.items);
+}
+
+/// A lora config of the slot scheduler's records, as the reference's
+/// `lora_of`: scales only, no adapter.
+fn loraOf(j: *json.Value) ![]const tools_common.params.LoraInfo {
+    var res: std.ArrayList(tools_common.params.LoraInfo) = .empty;
+    var it = j.items();
+    while (it.next()) |sc| try res.append(ra(), .{ .path = "", .scale = try sc.value.get(f32) });
+    return res.items;
+}
+
+/// `server_prompt::get_reuse` over a prompt of text tokens and its checkpoints.
+fn opGR(j: *json.Value) !void {
+    var p: server_data.slot_sched.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try j.at("tokens")).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+    defer p.deinit();
+    var cit = (try j.at("ckpts")).items();
+    while (cit.next()) |c| {
+        const ck = try server_data.task.CheckpointRef.create(gpa);
+        ck.ck.pos_min = try (try c.value.atIndex(0)).get(i32);
+        ck.ck.pos_max = try (try c.value.atIndex(1)).get(i32);
+        ck.ck.n_tokens = try (try c.value.atIndex(2)).get(i64);
+        p.checkpoints.append(gpa, ck) catch |e| {
+            ck.release();
+            return e;
+        };
+    }
+    var qit = (try j.at("q")).items();
+    while (qit.next()) |q| {
+        const res = p.getReuse(try (try q.value.atIndex(0)).get(i32), try (try q.value.atIndex(1)).get(bool), try (try q.value.atIndex(2)).get(i32), try (try q.value.atIndex(3)).get(i32));
+        var ckpt: i32 = -1;
+        for (p.checkpoints.items, 0..) |ck, i| {
+            if (res.ckpt == &ck.ck) ckpt = @intCast(i);
+        }
+        try linef("reuse {d} {d} {d}", .{ res.n_past, res.pos_next, ckpt });
+    }
+}
+
+/// `server_slot_sched`: `get_free_slots` and `select` over slots, a task,
+/// its lora config and a prompt cache.
+fn opSS(j: *json.Value) !void {
+    const tj = try j.at("task");
+    var task = server_data.task.Task.initType(@fromBackingInt(@intCast(try tj.value("type", c_int, 0))));
+    defer task.deinit(gpa);
+    task.id = 7;
+    task.id_slot = try tj.value("id_slot", c_int, -1);
+    task.tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try tj.at("tokens")).getSlice(ra(), llama.impl.llama_c.llama_token), false);
+
+    const sj = try j.at("slots");
+    const prompts = try ra().alloc(server_data.slot_sched.ServerPrompt, sj.size());
+    var n_prompts: usize = 0;
+    defer for (prompts[0..n_prompts]) |*p| p.deinit();
+    const slots = try ra().alloc(server_data.slot_sched.SlotInfo, sj.size());
+    for (prompts, slots, 0..) |*p, *info, i| {
+        const s = try sj.atIndex(i);
+        p.* = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try s.at("tokens")).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+        n_prompts += 1;
+        try p.setLora(try loraOf(try s.at("lora")));
+        info.* = .{
+            .id = try (try s.at("id")).get(c_int),
+            .task = if (try s.value("busy_task", bool, false)) &task else null,
+            .is_processing = try (try s.at("proc")).get(bool),
+            .t_last_used = try (try s.at("t")).get(i64),
+            .prompt = p,
+        };
+    }
+
+    var cache_state: server_data.slot_sched.PromptCache = undefined;
+    var cache: ?*server_data.slot_sched.PromptCache = null;
+    defer if (cache) |c| c.deinit();
+    const cj = try j.at("cache");
+    if (!cj.isNull()) {
+        cache_state = server_data.slot_sched.PromptCache.init(gpa, 0, 0);
+        cache = &cache_state;
+        var it = cj.items();
+        while (it.next()) |c| {
+            var p: server_data.slot_sched.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try c.value.at("tokens")).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+            defer p.deinit();
+            try p.setLora(try loraOf(try c.value.at("lora")));
+            _ = try cache_state.alloc(&p, 10, 0);
+        }
+        try linef("cached {d}", .{cache_state.states.items.len});
+    }
+
+    const sched: server_data.slot_sched.SlotSched = .{ .slot_prompt_similarity = try (try j.at("sim")).get(f32) };
+    var fit = (try j.at("free")).items();
+    while (fit.next()) |f| {
+        var s: std.ArrayList(u8) = .empty;
+        try s.appendSlice(ra(), "free");
+        for (try sched.getFreeSlots(ra(), slots, try (try f.value.atIndex(0)).get(usize), try (try f.value.atIndex(1)).get(c_int))) |id| try s.print(ra(), " {d}", .{id});
+        try line(s.items);
+    }
+    const plan = try sched.select(slots, &task, try loraOf(try j.at("lora")), cache);
+    try linef("plan {d} {d}", .{ plan.id_slot, @intFromBool(plan.update_cache) });
 }
 
 fn alwaysStop(_: *anyopaque) bool {
@@ -1414,10 +1514,11 @@ fn chatLog(level: common_chat.msg.Level, text: []const u8) void {
 
 fn showDecisionTask(t: *const server_data.task.Task) !void {
     const d = &t.decision;
-    try linef("task {d} labels{s} markers{s} column{d} pointer{d} first{d} order{s} n_scores{d} embd{d} logits{d} no_batching{d} pooled{d}", .{
-        t.id,                        try toksStr(d.labels.items), try toksStr(d.markers.items), d.column,                   d.pointer,
-        d.posFirst(),                try toksStr(d.order.items),  d.n_scores,                   @intFromBool(t.needEmbd()), @intFromBool(t.needLogits()),
-        @intFromBool(d.no_batching), @intFromBool(d.pooled),
+    // a packed set's outputs: labels per output, where each is read, each token's question
+    try linef("task {d} labels{s} markers{s} column{d} pointer{d} first{d} order{s} n_scores{d} embd{d} logits{d} no_batching{d} pooled{d} label_groups{s} label_pos{s} group{s}", .{
+        t.id,                        try toksStr(d.labels.items), try toksStr(d.markers.items),      d.column,                       d.pointer,
+        d.posFirst(),                try toksStr(d.order.items),  d.n_scores,                        @intFromBool(t.needEmbd()),     @intFromBool(t.needLogits()),
+        @intFromBool(d.no_batching), @intFromBool(d.pooled),      try toksStr(d.label_groups.items), try toksStr(d.label_pos.items), try toksStr(d.group.items),
     });
     try showTokens("prompt", &t.tokens);
 }

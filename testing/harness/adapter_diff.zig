@@ -156,6 +156,22 @@ fn normalize(log: []const u8) std.ArrayList(u8) {
             out.appendSlice(std.heap.c_allocator, "P") catch unreachable;
             continue;
         }
+        if (std.mem.find(u8, line, "available_memory_kb: ")) |at| {
+            // CUDA on a unified-memory device reads the system's free
+            // memory from /proc/meminfo, which moves between any two reads.
+            // `loader_diff.zig` masks it the same way.
+            out.appendSlice(std.heap.c_allocator, line[0 .. at + "available_memory_kb: ".len]) catch unreachable;
+            out.appendSlice(std.heap.c_allocator, "N") catch unreachable;
+            continue;
+        }
+        if (std.mem.find(u8, line, " MiB free")) |end| {
+            var start = end;
+            while (start > 0 and std.ascii.isDigit(line[start - 1])) start -= 1;
+            out.appendSlice(std.heap.c_allocator, line[0..start]) catch unreachable;
+            out.appendSlice(std.heap.c_allocator, "N") catch unreachable;
+            out.appendSlice(std.heap.c_allocator, line[end..]) catch unreachable;
+            continue;
+        }
         out.appendSlice(std.heap.c_allocator, line) catch unreachable;
     }
     const sorted = input_tensor_order.sortRuns(std.heap.c_allocator, out.items);

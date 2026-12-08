@@ -71,6 +71,23 @@ static void dies(const char * label, void (*fn)(void)) {
     printf("%-28s %s\n", label, WIFSIGNALED(st) ? "aborted" : "returned");
 }
 
+/* Which of `cand` sits in each source slot: `dump` records only whether a
+ * slot is set, so two same-shaped inputs swapped between slots would pass.
+ * '-' is an empty slot, '?' a tensor not in `cand`. */
+static void wiring(const char * label, const struct ggml_tensor * t, const struct ggml_tensor * const * cand, int n) {
+    printf("%-28s wiring=", label);
+    for (int i = 0; i < GGML_MAX_SRC; i++) {
+        int k = -1;
+        for (int j = 0; j < n; j++) {
+            if (t->src[i] == cand[j]) { k = j; break; }
+        }
+        if (!t->src[i]) printf("-");
+        else if (k < 0) printf("?");
+        else printf("%c", 'a' + k);
+    }
+    printf("\n");
+}
+
 /* (#30135): a negative offset passed through `size_t` would wrap
  * into an out-of-bounds `int32_t` slot; `ggml_acc_impl` asserts it. */
 static void acc_negative_offset(void) {
@@ -232,7 +249,8 @@ static void fab_no_mask(void) {
 static void gdn_replay_ok(void)   { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), GDN_NR(), true); }
 static void gdn_keep_alone(void)  { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), NULL, NULL, NULL, NULL, true); }
 static void gdn_partial(void)     { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), NULL, GDN_NR(), false); }
-static void gdn_pend_gb_ne2(void) { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PK(), GDN_NR(), false); }
+/* pend_gb's ne[0] matches g's, so only its ne[2] (n_pend, not 2*n_pend) is wrong. */
+static void gdn_pend_gb_ne2(void) { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1, 4, 5, 2), GDN_NR(), false); }
 static void gdn_n_rep_f32(void)   { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 2), false); }
 static void gdn_n_rep_ne(void)    { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 3), false); }
 
@@ -240,6 +258,9 @@ static void gdn_n_rep_ne(void)    { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q
 bool ggml_op_alloc_size_may_expand(enum ggml_op op);
 
 int main(void) {
+    /* Line-buffered, so a constructor that aborts leaves every line before it
+     * in the file and graph-diff can name the one that died. */
+    setvbuf(stdout, NULL, _IOLBF, 0);
     struct ggml_init_params p = { 256u * 1024u * 1024u, NULL, true /*no_alloc*/ };
     ctx = ggml_init(p);
     if (!ctx) { fprintf(stderr, "ggml_init failed\n"); return 1; }
@@ -306,6 +327,10 @@ int main(void) {
     D(ggml_leaky_relu(ctx, a2, 0.01f, false));
     D(ggml_silu_back(ctx, a2, b2));
     D(ggml_sigmoid_back(ctx, a2, b2));
+    {
+        const struct ggml_tensor * c[] = { a2, b2 };
+        wiring("ggml_sigmoid_back(a2, b2)", ggml_sigmoid_back(ctx, a2, b2), c, 2);
+    }
 
     puts("=== gated linear units ===");
     D(ggml_swiglu(ctx, a2));
@@ -712,10 +737,19 @@ int main(void) {
 
         struct ggml_tensor * fa = fab_node();
         printf("has_indexed_bias before=%d\n", ggml_flash_attn_ext_has_indexed_bias(fa));
-        ggml_flash_attn_ext_add_indexed_bias(fa, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8));
-        printf("has_indexed_bias after=%d on add=%d\n", ggml_flash_attn_ext_has_indexed_bias(fa),
-               ggml_flash_attn_ext_has_indexed_bias(ggml_add(ctx, a2, b2)));
+        struct ggml_tensor * fab_table = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8);
+        struct ggml_tensor * fab_idx   = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8);
+        ggml_flash_attn_ext_add_indexed_bias(fa, fab_table, fab_idx);
+        /* rope's op param 5 is freq_base, never zero: the op check matters. */
+        struct ggml_tensor * rope = ggml_rope_ext(ctx, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 64, 4, 6), ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 6),
+                                                  NULL, 64, GGML_ROPE_TYPE_NEOX, 4096, 10000.0f, 1.0f, 0.0f, 1.0f, 32.0f, 1.0f);
+        printf("has_indexed_bias after=%d on add=%d on rope=%d\n", ggml_flash_attn_ext_has_indexed_bias(fa),
+               ggml_flash_attn_ext_has_indexed_bias(ggml_add(ctx, a2, b2)), ggml_flash_attn_ext_has_indexed_bias(rope));
         D(fa);
+        {
+            const struct ggml_tensor * c[] = { fa->src[0], fa->src[1], fa->src[2], fa->src[3], fab_table, fab_idx };
+            wiring("fa indexed bias", fa, c, 6);
+        }
         ggml_flash_attn_ext_add_indexed_bias(fa, NULL, NULL);
         printf("has_indexed_bias cleared=%d\n", ggml_flash_attn_ext_has_indexed_bias(fa));
         D(fa);
@@ -730,6 +764,12 @@ int main(void) {
         D(ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), NULL, NULL, NULL, NULL, false));
         D(ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), GDN_NR(), false));
         D(ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), GDN_NR(), true));
+        {
+            /* q, k, v share a shape, as do g and beta, and pend_k and pend_v. */
+            struct ggml_tensor * m[] = { GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), GDN_NR() };
+            const struct ggml_tensor * c[] = { m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9] };
+            wiring("gdn replay", ggml_gated_delta_net_ext(ctx, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], true), c, 10);
+        }
         D(ggml_gated_delta_net(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), 3));
         dies("gdn replay valid", gdn_replay_ok);
         dies("gdn keep without replay", gdn_keep_alone);
@@ -753,7 +793,20 @@ int main(void) {
         for (int i = 0; i < ggml_graph_n_nodes(gb); i++) {
             char label[32];
             snprintf(label, sizeof label, "backward node %d", i);
-            dump(label, ggml_graph_node(gb, i));
+            struct ggml_tensor * t = ggml_graph_node(gb, i);
+            dump(label, t);
+            /* Each input as the node it is (nN), the parameter (x) or another
+             * leaf (l): sigmoid's backward takes x, tanh's squares its output. */
+            printf("  inputs=");
+            for (int s = 0; s < GGML_MAX_SRC && t->src[s]; s++) {
+                int k = -1;
+                for (int j = 0; j < ggml_graph_n_nodes(gb); j++) {
+                    if (ggml_graph_node(gb, j) == t->src[s]) { k = j; break; }
+                }
+                if (k >= 0) printf("n%d,", k);
+                else printf("%s,", t->src[s] == x ? "x" : "l");
+            }
+            printf("\n");
         }
     }
 

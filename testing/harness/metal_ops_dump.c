@@ -14,7 +14,13 @@
  * only what one decode reaches: nothing there calls TOP_K_MASK, POOL_1D or
  * a MUL_MAT_ID with `-1` ids. `make metal-diff` compares the vtables and
  * dispatches nothing. It covers FLASH_ATTN_EXT over K/V row lists, the contiguous unary and
- * binary kernels' and GLU's threadgroup shapes, and MXFP4's `mul_mv`.
+ * binary kernels' and GLU's threadgroup shapes, MXFP4's `mul_mv`, CONV_2D's
+ * implicit GEMM and its split reduction, GATED_DELTA_NET's replay, the
+ * `_prec_f32`/`_prec_bf16` mat-mul kernels, NVFP4's `mul_mv` and few-row
+ * MMA, and NORM + MUL (+ ADD) fused with the norm as the MUL's `src1`.
+ *
+ * Run with the argument `simdgroup` it runs only the cases whose kernel the
+ * tensor API decides, for a pass with GGML_METAL_TENSOR_DISABLE set.
  *
  * What a line means
  * -----------------
@@ -91,6 +97,17 @@ static void fill_floats(struct ggml_tensor * t, float amp) {
         uint8_t * q = malloc(nb);
         for (size_t i = 0; i < nb; i++) q[i] = (uint8_t) rnd();
         for (size_t i = 0; i + bs <= nb; i += bs) q[i] = (uint8_t) (120 + rnd() % 8);
+        ggml_backend_tensor_set(t, q, 0, nb);
+        free(q);
+    } else if (t->type == GGML_TYPE_NVFP4) {
+        /* four UE4M3 sub-block scales near 2^0, then thirty-two bytes of e2m1 pairs */
+        const size_t bs = ggml_type_size(t->type);
+        const size_t nb = ggml_nbytes(t);
+        uint8_t * q = malloc(nb);
+        for (size_t i = 0; i < nb; i++) q[i] = (uint8_t) rnd();
+        for (size_t i = 0; i + bs <= nb; i += bs) {
+            for (size_t j = 0; j < 4; j++) q[i + j] = (uint8_t) (0x30 + rnd() % 16);
+        }
         ggml_backend_tensor_set(t, q, 0, nb);
         free(q);
     } else {
@@ -427,10 +444,30 @@ static void mul_mat_id_cases(void) {
         finish(label, out);
     }
 
-    /* No `src[1]` precision case: ggml-metal-device.m's
-     * `ggml_metal_supports_mul_mat_src1_prec` refuses GGML_PREC_F32
-     * outright, MUL_MAT_ID takes no other, and nothing past `supports_op`
-     * reads the precision, so a BF16 MUL_MAT is the plain kernel. */
+    /* `src[1]` precision on the map path: `_prec_f32` takes the simdgroup
+     * kernel even where the tensor API is on, `_prec_bf16` rounds `src1`
+     * to BF16 (never for MXFP4 or NVFP4 weights, which take the plain
+     * kernel). See prec_cases for MUL_MAT. */
+    {
+        const enum ggml_type ptypes[] = { GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_Q4_0, GGML_TYPE_NVFP4 };
+        const enum ggml_prec precs[] = { GGML_PREC_F32, GGML_PREC_BF16 };
+        for (int t = 0; t < 4; t++) {
+            for (int p = 0; p < 2; p++) {
+                begin(seed++);
+                struct ggml_tensor * w = ggml_new_tensor_3d(ctx, ptypes[t], 128, 96, 8);
+                struct ggml_tensor * x = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 128, 2, 48);
+                struct ggml_tensor * ids = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 2, 48);
+                struct ggml_tensor * out = ggml_mul_mat_id(ctx, w, x, ids);
+                ggml_prec_set_src(out, precs[p], 1);
+                alloc_all();
+                fill_floats(w, 0.5f);
+                fill_floats(x, 1.0f);
+                fill_ids(ids, 8, 0);
+                snprintf(label, sizeof label, "MUL_MAT_ID %s prec=%s", ggml_type_name(ptypes[t]), p ? "bf16" : "f32");
+                finish(label, out);
+            }
+        }
+    }
 
     for (int skip = 0; skip < 2; skip++) {
         begin(seed++);
@@ -737,9 +774,249 @@ static void topk_moe_gate_cases(void) {
     }
 }
 
-int main(void) {
+/* CONV_2D's implicit GEMM: the reduction over KW*KH*IC split across
+ * threadgroups into the scratch past `dst` (hashed) and summed by a second
+ * kernel when the output is small, `nsplit` 1 when it is large or the
+ * reduction short. The split count is recomputed from the steps per split,
+ * so 20 steps asked for 6 splits take 5, and 144 capped at 32 take 29.
+ * Batched images (the tensor kernel's `z` is `N*nsplit`), strides, padding,
+ * dilation, F16 and F32 weights, and output channels either side of the
+ * simdgroup kernel's 32. */
+struct c2d {
+    enum ggml_type type;
+    int64_t KW, KH, IC, OC, IW, IH, N;
+    int s0, s1, p0, p1, d0, d1;
+};
+
+static void conv_2d_cases(void) {
+    char label[160];
+    uint64_t seed = 9200;
+    const struct c2d cs[] = {
+        /* nsplit 1: a short reduction, then a large output */
+        { GGML_TYPE_F16, 3, 3,   3,  16, 33, 29, 1, 1, 1, 1, 1, 1, 1 },
+        { GGML_TYPE_F32, 3, 3,   8,  40, 20, 18, 2, 1, 1, 1, 1, 1, 1 },
+        { GGML_TYPE_F16, 3, 3,  32,  64, 96, 96, 2, 1, 1, 1, 1, 1, 1 },
+        /* nsplit 6, 5 (20 steps), 29 (144 steps, capped at 32) */
+        { GGML_TYPE_F16, 3, 3,  64,  40, 16, 16, 1, 1, 1, 1, 1, 1, 1 },
+        { GGML_TYPE_F32, 1, 1, 640,  24, 12, 10, 2, 1, 1, 0, 0, 1, 1 },
+        { GGML_TYPE_F16, 3, 3, 512,  48,  8,  8, 1, 1, 1, 1, 1, 1, 1 },
+        { GGML_TYPE_F32, 3, 3, 512,  20,  9,  7, 3, 1, 1, 1, 1, 1, 1 },
+        /* strided, dilated, uneven padding, under both splits */
+        { GGML_TYPE_F16, 5, 3,  96,  72, 31, 23, 2, 2, 1, 2, 0, 1, 2 },
+        { GGML_TYPE_F32, 3, 5,   7,  33, 40, 37, 1, 2, 3, 1, 2, 2, 1 },
+    };
+    for (size_t i = 0; i < sizeof cs / sizeof *cs; i++) {
+        const struct c2d c = cs[i];
+        begin(seed++);
+        struct ggml_tensor * k = ggml_new_tensor_4d(ctx, c.type, c.KW, c.KH, c.IC, c.OC);
+        struct ggml_tensor * x = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, c.IW, c.IH, c.IC, c.N);
+        struct ggml_tensor * out = ggml_conv_2d_direct(ctx, k, x, c.s0, c.s1, c.p0, c.p1, c.d0, c.d1);
+        alloc_all();
+        fill_floats(k, 0.25f);
+        fill_floats(x, 1.0f);
+        snprintf(label, sizeof label, "CONV_2D %s k=%lldx%lldx%lldx%lld in=%lldx%lldx%lld s=%d,%d p=%d,%d d=%d,%d",
+                 ggml_type_name(c.type), (long long) c.KW, (long long) c.KH, (long long) c.IC, (long long) c.OC,
+                 (long long) c.IW, (long long) c.IH, (long long) c.N, c.s0, c.s1, c.p0, c.p1, c.d0, c.d1);
+        finish(label, out);
+    }
+}
+
+/* GATED_DELTA_NET's replay (`ggml_gated_delta_net_ext`): the pending
+ * tokens of the previous ubatch run first, `n_rep` of them per sequence
+ * (none, some, all), and the state written is the one after the replay
+ * when `keep`, else the final one. A scalar gate and KDA's per-channel
+ * one; K heads shared by pairs of V heads; and the plain op beside it. */
+static void gdn_case(int64_t S, int64_t H_k, int64_t H_v, int64_t n_tok, int64_t n_seq, int64_t n_pend,
+                     int replay, int keep, int kda, uint64_t seed) {
+    char label[160];
+    begin(seed);
+
+    const int64_t G = kda ? S : 1;
+    struct ggml_tensor * q  = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S, H_k, n_tok, n_seq);
+    struct ggml_tensor * k  = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S, H_k, n_tok, n_seq);
+    struct ggml_tensor * v  = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S, H_v, n_tok, n_seq);
+    struct ggml_tensor * g  = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, G, H_v, n_tok, n_seq);
+    struct ggml_tensor * b  = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1, H_v, n_tok, n_seq);
+    struct ggml_tensor * s  = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S, S, H_v, n_seq);
+    struct ggml_tensor * pk = replay ? ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S, H_k, n_pend, n_seq) : NULL;
+    struct ggml_tensor * pv = replay ? ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S, H_v, n_pend, n_seq) : NULL;
+    struct ggml_tensor * pg = replay ? ggml_new_tensor_4d(ctx, GGML_TYPE_F32, G, H_v, 2*n_pend, n_seq) : NULL;
+    struct ggml_tensor * nr = replay ? ggml_new_tensor_1d(ctx, GGML_TYPE_I32, n_seq) : NULL;
+    struct ggml_tensor * out = ggml_gated_delta_net_ext(ctx, q, k, v, g, b, s, pk, pv, pg, nr, keep);
+    alloc_all();
+
+    fill_floats(q, 0.5f);
+    fill_floats(k, 0.5f);
+    fill_floats(v, 1.0f);
+    fill_floats(s, 0.5f);
+
+    /* gates in (-0.5, 0], so exp(g) decays; betas in (0, 1) */
+    struct ggml_tensor * gates[] = { g, b, pg };
+    for (int i = 0; i < 3; i++) {
+        if (!gates[i]) continue;
+        const int64_t n = ggml_nelements(gates[i]);
+        float * f = malloc(n * sizeof(float));
+        for (int64_t j = 0; j < n; j++) f[j] = gates[i] == b ? 0.5f + 0.45f * frnd() : -0.25f * (frnd() + 1.0f);
+        if (gates[i] == pg) {
+            /* the second half of each sequence's rows are betas, in element 0 */
+            for (int64_t sq = 0; sq < n_seq; sq++) {
+                for (int64_t t = n_pend; t < 2*n_pend; t++) {
+                    for (int64_t h = 0; h < H_v; h++) {
+                        f[((sq*2*n_pend + t)*H_v + h)*G] = 0.5f + 0.45f * frnd();
+                    }
+                }
+            }
+        }
+        ggml_backend_tensor_set(gates[i], f, 0, n * sizeof(float));
+        free(f);
+    }
+    if (replay) {
+        fill_floats(pk, 0.5f);
+        fill_floats(pv, 1.0f);
+        int32_t * r = malloc(n_seq * sizeof(int32_t));
+        for (int64_t sq = 0; sq < n_seq; sq++) r[sq] = (int32_t) ((sq + seed) % (n_pend + 1));
+        fill_i32(nr, r);
+        free(r);
+    }
+
+    snprintf(label, sizeof label, "GDN S=%lld h=%lld/%lld tok=%lld seq=%lld pend=%lld rep=%d keep=%d kda=%d",
+             (long long) S, (long long) H_k, (long long) H_v, (long long) n_tok, (long long) n_seq,
+             (long long) n_pend, replay, keep, kda);
+    finish(label, out);
+}
+
+static void gdn_cases(void) {
+    uint64_t seed = 9300;
+    const int64_t Ss[] = { 64, 128 };
+    for (int a = 0; a < 2; a++) {
+        for (int kda = 0; kda < 2; kda++) {
+            gdn_case(Ss[a], 2, 4, 5, 3, 0, 0, 0, kda, seed++);
+            for (int keep = 0; keep < 2; keep++) {
+                gdn_case(Ss[a], 2, 4, 5, 3, 3, 1, keep, kda, seed++);
+                gdn_case(Ss[a], 4, 4, 1, 4, 2, 1, keep, kda, seed++);
+            }
+        }
+    }
+}
+
+/* MUL_MAT's `src[1]` precision (`ggml_prec_set_src`): `_prec_f32` keeps
+ * `src1` in F32 on the simdgroup kernel even where the tensor API is on;
+ * `_prec_bf16` rounds it to BF16 -- with the tensor API only for F32
+ * weights, without it for all but BF16. Past the few-row MMA kernels' 16
+ * rows, either side of the output tile and the 32-element input block. */
+static void prec_cases(void) {
+    char label[128];
+    uint64_t seed = 9400;
+    const enum ggml_type types[] = { GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16, GGML_TYPE_Q4_0 };
+    const enum ggml_prec precs[] = { GGML_PREC_F32, GGML_PREC_BF16 };
+    /* `bco` is 0 only for the last: the tensor API's tile is 64x128 and
+     * decides it even for the simdgroup kernel when the API is on */
+    const int64_t shapes[][3] = { { 128, 96, 33 }, { 128, 128, 64 }, { 100, 70, 40 }, { 256, 64, 128 } };
+    for (int t = 0; t < 4; t++) {
+        for (int p = 0; p < 2; p++) {
+            for (int s = 0; s < 4; s++) {
+                if (types[t] == GGML_TYPE_Q4_0 && shapes[s][0] % 32 != 0) continue;
+                begin(seed++);
+                struct ggml_tensor * w = ggml_new_tensor_2d(ctx, types[t], shapes[s][0], shapes[s][1]);
+                struct ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, shapes[s][0], shapes[s][2]);
+                struct ggml_tensor * out = ggml_mul_mat(ctx, w, x);
+                ggml_prec_set_src(out, precs[p], 1);
+                alloc_all();
+                fill_floats(w, 0.5f);
+                fill_floats(x, 1.0f);
+                snprintf(label, sizeof label, "MUL_MAT %s prec=%s %lldx%lldx%lld", ggml_type_name(types[t]),
+                         p ? "bf16" : "f32", (long long) shapes[s][0], (long long) shapes[s][1], (long long) shapes[s][2]);
+                finish(label, out);
+            }
+        }
+    }
+}
+
+/* NVFP4 `mul_mv` (one and two rows), the few-row MMA kernels (3 to 8
+ * rows one tile, 9 to 16 two), and `mul_mm` past them; few and many
+ * weight rows, so the MMA tiling takes different simdgroup and tile
+ * counts, and a broadcast batch. */
+static void nvfp4_cases(void) {
+    char label[128];
+    uint64_t seed = 9500;
+    const int64_t n_toks[] = { 1, 2, 3, 8, 9, 16, 17 };
+    const int64_t shapes[][2] = { { 256, 70 }, { 1024, 2100 } };
+    for (int s = 0; s < 2; s++) {
+        for (size_t i = 0; i < sizeof n_toks / sizeof *n_toks; i++) {
+            begin(seed++);
+            struct ggml_tensor * w = ggml_new_tensor_2d(ctx, GGML_TYPE_NVFP4, shapes[s][0], shapes[s][1]);
+            struct ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, shapes[s][0], n_toks[i]);
+            struct ggml_tensor * out = ggml_mul_mat(ctx, w, x);
+            alloc_all();
+            fill_floats(w, 1.0f);
+            fill_floats(x, 1.0f);
+            snprintf(label, sizeof label, "MUL_MAT nvfp4 %lldx%lld tokens=%lld",
+                     (long long) shapes[s][0], (long long) shapes[s][1], (long long) n_toks[i]);
+            finish(label, out);
+        }
+    }
+    for (int i = 0; i < 3; i++) {
+        const int64_t nt = i == 0 ? 1 : i == 1 ? 2 : 5;
+        begin(seed++);
+        struct ggml_tensor * w = ggml_new_tensor_3d(ctx, GGML_TYPE_NVFP4, 192, 40, 2);
+        struct ggml_tensor * x = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 192, nt, 4);
+        struct ggml_tensor * out = ggml_mul_mat(ctx, w, x);
+        alloc_all();
+        fill_floats(w, 1.0f);
+        fill_floats(x, 1.0f);
+        snprintf(label, sizeof label, "MUL_MAT nvfp4 bcast tokens=%lld", (long long) nt);
+        finish(label, out);
+    }
+}
+
+/* NORM and RMS_NORM fused with the MUL (and ADD) after them where the
+ * norm is the MUL's `src1`, and the MUL the ADD's: the encoder must take
+ * the fused operand from the other side. A weight the full shape of the
+ * norm (it is the MUL's `src0`, so it sets the shape), rows a multiple of
+ * four and not. */
+static void norm_mul_cases(void) {
+    char label[128];
+    uint64_t seed = 9600;
+    for (int rms = 0; rms < 2; rms++) {
+        for (int add = 0; add < 3; add++) {
+            for (int odd = 0; odd < 2; odd++) {
+                const int64_t ne0 = odd ? 1001 : 512;
+                begin(seed++);
+                struct ggml_tensor * x = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, ne0, 3, 2);
+                struct ggml_tensor * w = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, ne0, 3, 2);
+                struct ggml_tensor * c = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, ne0, 3, 2);
+                struct ggml_tensor * n = rms ? ggml_rms_norm(ctx, x, 1e-5f) : ggml_norm(ctx, x, 1e-5f);
+                struct ggml_tensor * out = ggml_mul(ctx, w, n);
+                /* add 1: the MUL is the ADD's src1 as well; add 2: its src0 */
+                if (add == 1) out = ggml_add(ctx, c, out);
+                if (add == 2) out = ggml_add(ctx, out, c);
+                alloc_all();
+                fill_floats(x, 2.0f);
+                fill_floats(w, 1.0f);
+                fill_floats(c, 1.0f);
+                snprintf(label, sizeof label, "NORM_MUL %s src1 add=%d ne0=%lld", rms ? "rms" : "norm", add, (long long) ne0);
+                finish(label, out);
+            }
+        }
+    }
+}
+
+int main(int argc, char ** argv) {
+    /* line-buffered, so the backend's pipeline log on stderr interleaves with the cases */
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
     backend = ggml_backend_metal_init();
     if (!backend) { fprintf(stderr, "no Metal backend\n"); return 1; }
+
+    /* `simdgroup`: only the cases whose kernel choice depends on the tensor
+     * API, for a run with GGML_METAL_TENSOR_DISABLE set */
+    if (argc > 1 && strcmp(argv[1], "simdgroup") == 0) {
+        conv_2d_cases();
+        prec_cases();
+        nvfp4_cases();
+        ggml_backend_free(backend);
+        return 0;
+    }
 
     argmax_cases();
     top_k_mask_cases();
@@ -751,6 +1028,11 @@ int main(void) {
     mxfp4_cases();
     group_norm_cases();
     topk_moe_gate_cases();
+    conv_2d_cases();
+    gdn_cases();
+    prec_cases();
+    nvfp4_cases();
+    norm_mul_cases();
 
     ggml_backend_free(backend);
     return 0;

@@ -526,10 +526,10 @@ fn init() Info {
     const rtld: std.c.RTLD = if (@import("builtin").os.tag == .linux) .{ .NOW = true } else .{ .NOW = true, .LOCAL = true };
     var library: ?*anyopaque = std.c.dlopen("libnvidia-ml.so.1", rtld);
     var nvml: Nvml = .{
-        .init = @ptrCast(nvmlSymbol(library, "nvmlInit_v2")),
-        .shutdown = @ptrCast(nvmlSymbol(library, "nvmlShutdown")),
-        .get_device = @ptrCast(nvmlSymbol(library, "nvmlDeviceGetHandleByPciBusId_v2")),
-        .get_brand = @ptrCast(nvmlSymbol(library, "nvmlDeviceGetBrand")),
+        .init = @ptrCast(@alignCast(nvmlSymbol(library, "nvmlInit_v2"))),
+        .shutdown = @ptrCast(@alignCast(nvmlSymbol(library, "nvmlShutdown"))),
+        .get_device = @ptrCast(@alignCast(nvmlSymbol(library, "nvmlDeviceGetHandleByPciBusId_v2"))),
+        .get_brand = @ptrCast(@alignCast(nvmlSymbol(library, "nvmlDeviceGetBrand"))),
     };
     nvml.initialized = nvml.init != null and nvml.shutdown != null and nvml.get_device != null and nvml.get_brand != null and nvml.init.?() == cuda_c.NVML_SUCCESS;
 

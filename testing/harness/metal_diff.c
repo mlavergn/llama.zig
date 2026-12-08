@@ -61,6 +61,8 @@ EXTRA(ggml_metal_op_flash_attn_ext_extra_kv_f16)
 EXTRA(ggml_metal_op_flash_attn_ext_extra_idx)
 EXTRA(ggml_metal_op_flash_attn_ext_extra_rows)
 EXTRA(ggml_metal_op_argmax_extra)
+EXTRA(ggml_metal_op_top_k_extra)
+EXTRA(ggml_metal_op_conv_2d_extra_tmp)
 #undef EXTRA
 extern bool ggml_metal_op_flash_attn_ext_use_vec(const struct ggml_tensor *);
 extern bool ref_ggml_metal_op_flash_attn_ext_use_vec(const struct ggml_tensor *);
@@ -627,6 +629,109 @@ static void argmax_extra_diff(ggml_backend_buffer_type_t bt_a, ggml_backend_buff
     if (none == 0)   { printf("  no row took one pass\n"); fails++; }
     if (split == 0)  { printf("  no row split below the cap\n"); fails++; }
     if (capped == 0) { printf("  no row reached the part cap\n"); fails++; }
+}
+
+/* TOP_K's scratch: two `int32` per input element for the bitonic sort
+ * (rows up to 128), and for radix-select room for a bitonic pass over
+ * 128-element rows unless `dst` is bigger (more than 256 kept). Rows
+ * either side of 128, kept counts either side of 256. */
+static void top_k_extra_diff(ggml_backend_buffer_type_t bt_a, ggml_backend_buffer_type_t bt_b) {
+    printf("=== Metal TOP_K scratch: ported vs reference ===\n");
+
+    struct ggml_init_params ip = { 16u * 1024u * 1024u, NULL, true };
+    struct ggml_context * ctx = ggml_init(ip);
+    char lbl[160];
+
+    const int64_t ne00s[] = { 8, 127, 128, 129, 256, 257, 300, 1000, 5000 };
+    const int64_t ks[]    = { 1, 8, 127, 128, 255, 256, 257, 1000 };
+    const int64_t nrows[] = { 1, 3, 64 };
+    int bitonic = 0, radix_small = 0, radix_big = 0;
+
+    for (size_t a = 0; a < sizeof ne00s / sizeof *ne00s; a++) {
+        for (size_t b = 0; b < sizeof ks / sizeof *ks; b++) {
+            if (ks[b] > ne00s[a]) continue;
+            for (size_t r = 0; r < sizeof nrows / sizeof *nrows; r++) {
+                const int64_t ne00 = ne00s[a], k = ks[b], nr = nrows[r];
+                struct ggml_tensor * x = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, ne00, nr, 2);
+                struct ggml_tensor * t = ggml_top_k(ctx, x, (int) k);
+
+                bitonic     += ne00 <= 128;
+                radix_small += ne00 > 128 && k <= 256;
+                radix_big   += ne00 > 128 && k > 256;
+
+                snprintf(lbl, sizeof lbl, "top_k_extra(ne00=%lld k=%lld rows=%lld)", (long long) ne00, (long long) k, (long long) nr);
+                cmp_sz(lbl, ggml_metal_op_top_k_extra(t), ref_ggml_metal_op_top_k_extra(t));
+                snprintf(lbl, sizeof lbl, "top_k get_alloc_size(ne00=%lld k=%lld rows=%lld)", (long long) ne00, (long long) k, (long long) nr);
+                cmp_sz(lbl, ggml_backend_buft_get_alloc_size(bt_a, t), ggml_backend_buft_get_alloc_size(bt_b, t));
+            }
+        }
+    }
+
+    ggml_free(ctx);
+
+    checks += 3;
+    if (bitonic == 0)     { printf("  no row took the bitonic sort\n"); fails++; }
+    if (radix_small == 0) { printf("  no radix row kept fewer than its bitonic room\n"); fails++; }
+    if (radix_big == 0)   { printf("  no radix row kept more than its bitonic room\n"); fails++; }
+}
+
+/* CONV_2D's scratch: the partial sums of the implicit GEMM's split
+ * reduction, none when it is not split (a short reduction, or an output
+ * of a million elements or more), the split capped at 32 and recomputed
+ * from the steps per split (20 steps asked for 6 splits take 5). */
+static void conv_2d_extra_diff(ggml_backend_buffer_type_t bt_a, ggml_backend_buffer_type_t bt_b) {
+    printf("=== Metal CONV_2D scratch: ported vs reference ===\n");
+
+    struct ggml_init_params ip = { 16u * 1024u * 1024u, NULL, true };
+    struct ggml_context * ctx = ggml_init(ip);
+    char lbl[200];
+
+    /* KW, KH, IC, OC, IW, IH, N, s0, p0, d0 */
+    const int64_t cs[][10] = {
+        { 3, 3,    3,  16,  33,  29, 1, 1, 1, 1 },
+        { 3, 3,    8,  40,  20,  18, 2, 1, 1, 1 },
+        { 3, 3,   32,  64,  96,  96, 2, 1, 1, 1 },
+        { 3, 3,   32,  64, 128, 128, 1, 1, 1, 1 },
+        { 3, 3,   64,  40,  16,  16, 1, 1, 1, 1 },
+        { 1, 1,  640,  24,  12,  10, 2, 1, 0, 1 },
+        { 1, 1, 3072,  16,   8,   8, 1, 1, 0, 1 },
+        { 3, 3,  512,  48,   8,   8, 1, 1, 1, 1 },
+        { 3, 3,  512,  20,   9,   7, 3, 1, 1, 1 },
+        { 5, 3,   96,  72,  31,  23, 2, 2, 2, 1 },
+        { 3, 5,    7,  33,  40,  37, 1, 2, 1, 2 },
+        { 7, 7, 1024, 256,  64,  64, 4, 2, 3, 1 },
+        { 1, 1,   95,   8,   4,   4, 1, 1, 0, 1 },
+        { 1, 1,   96,   8,   4,   4, 1, 1, 0, 1 },
+    };
+    int none = 0, split = 0;
+
+    for (size_t i = 0; i < sizeof cs / sizeof *cs; i++) {
+        for (int f = 0; f < 2; f++) {
+            const int64_t * c = cs[i];
+            struct ggml_tensor * k = ggml_new_tensor_4d(ctx, f ? GGML_TYPE_F32 : GGML_TYPE_F16, c[0], c[1], c[2], c[3]);
+            struct ggml_tensor * x = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, c[4], c[5], c[2], c[6]);
+            struct ggml_tensor * t = ggml_conv_2d_direct(ctx, k, x, (int) c[7], (int) c[7], (int) c[8], (int) c[8], (int) c[9], (int) c[9]);
+
+            const size_t want = ref_ggml_metal_op_conv_2d_extra_tmp(t);
+            none  += want == 0;
+            split += want != 0;
+
+            snprintf(lbl, sizeof lbl, "conv_2d_extra_tmp(%s k=%lldx%lldx%lldx%lld in=%lldx%lldx%lld)", f ? "f32" : "f16",
+                     (long long) c[0], (long long) c[1], (long long) c[2], (long long) c[3],
+                     (long long) c[4], (long long) c[5], (long long) c[6]);
+            cmp_sz(lbl, ggml_metal_op_conv_2d_extra_tmp(t), want);
+            snprintf(lbl, sizeof lbl, "conv_2d get_alloc_size(%s k=%lldx%lldx%lldx%lld in=%lldx%lldx%lld)", f ? "f32" : "f16",
+                     (long long) c[0], (long long) c[1], (long long) c[2], (long long) c[3],
+                     (long long) c[4], (long long) c[5], (long long) c[6]);
+            cmp_sz(lbl, ggml_backend_buft_get_alloc_size(bt_a, t), ggml_backend_buft_get_alloc_size(bt_b, t));
+        }
+    }
+
+    ggml_free(ctx);
+
+    checks += 2;
+    if (none == 0)  { printf("  no CONV_2D left its reduction whole\n"); fails++; }
+    if (split == 0) { printf("  no CONV_2D split its reduction\n"); fails++; }
 }
 
 static void fusion_diff(ggml_backend_buffer_type_t buft) {
@@ -1537,6 +1642,9 @@ int main(void) {
         if (probes[i]->op == GGML_OP_ARGMAX) {
             CMP_EXTRA(ggml_metal_op_argmax_extra)
         }
+        if (probes[i]->op == GGML_OP_TOP_K) {
+            CMP_EXTRA(ggml_metal_op_top_k_extra)
+        }
         if (probes[i]->op == GGML_OP_FLASH_ATTN_EXT) {
             CMP_EXTRA(ggml_metal_op_flash_attn_ext_extra_pad)
             CMP_EXTRA(ggml_metal_op_flash_attn_ext_extra_blk)
@@ -1577,6 +1685,8 @@ int main(void) {
     mma_predicates_diff();
     mul_mat_id_extra_diff(bt_a, bt_b);
     argmax_extra_diff(bt_a, bt_b);
+    top_k_extra_diff(bt_a, bt_b);
+    conv_2d_extra_diff(bt_a, bt_b);
 
     backend_a = ggml_backend_dev_init(dev_a, NULL);
     backend_b = ggml_backend_dev_init(dev_b, NULL);

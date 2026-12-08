@@ -62,6 +62,10 @@ zig cc -mcpu=baseline testing/harness/graph_dump.c -o "$tmp/port" -std=c11 -I ll
 if [ "$rc_ref" -ne 0 ] || [ "$rc_port" -ne 0 ]; then
     echo "FAIL: dump exited non-zero (reference=$rc_ref ported=$rc_port)" >&2
     tail -5 "$tmp/ref.err" "$tmp/port.err" >&2
+    # The construction that died is the one after the last line printed; name it.
+    echo "last line before the exit (reference / ported):" >&2
+    tail -1 "$tmp/ref.txt" >&2
+    tail -1 "$tmp/port.txt" >&2
     exit 1
 fi
 if [ ! -s "$tmp/ref.txt" ]; then

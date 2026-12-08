@@ -1385,7 +1385,9 @@ fn genExprInner(d: *Desc, depth: usize, avail: *std.ArrayList(u32)) u32 {
             }
         },
         30 => return d.untilP(genDelimiter(d, depth, avail)),
-        31 => return d.triggerRuleSr(nameStr(), genDelimiter(d, depth, avail), sub(d, depth, avail)),
+        // now and then one start shared: a scanning grammar's trigger rules
+        // must not share one
+        31 => return d.triggerRuleSr(nameStr(), if (chance(30)) d.lit("<shared>") else genDelimiter(d, depth, avail), sub(d, depth, avail)),
         19 => {
             const a = sub(d, depth, avail);
             const w = d.op(.schema);
@@ -1822,6 +1824,7 @@ const required_phrases = [_][]const u8{
     "RE:through requires at least one branch",
     "IA:token is not registered with the builder: ",
     "RE:trigger rule without a start in a scanning grammar: ",
+    " must not share a start",
     "RE:No root parser set",
     "OR:vector",
     "JE:[json.exception.type_error.316]",

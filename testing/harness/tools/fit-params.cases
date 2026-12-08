@@ -29,11 +29,13 @@
 # loaded once
 -m $DATA/main.gguf --ple $DATA/shard.gguf -c 512 -fitp on
 -m $DATA/main.gguf --shard $DATA/shard.gguf,$DATA/shard.gguf,$DATA/main.gguf -c 512
+# Upstream throws through main in the two cases below, and std::terminate
+# races common_log's worker: on the GB10 the nonexistent model's three load
+# errors were lost in 8 runs of 20, and the "printing estimated memory" line
+# before them was lost too (2, 3 or 5 lines of 5 in 20 runs); the unfound
+# split's "invalid split file name" and its two load errors were lost in 11
+# runs of 12. A mask holds for every case after it, so it comes first. Every
+# queued line is masked; the abort itself is still compared.
+!mask /(failed to open GGUF file|invalid split file name|error loading model|failed to load model|printing estimated memory)/d
 !fail -m $DATA/main.gguf -c 512 -fitp on
-# Upstream throws through main here, and std::terminate races common_log's
-# worker: on the GB10 its three load errors were lost in 8 runs of 20, and
-# the "printing estimated memory" line before them was
-# lost too (2, 3 or 5 lines of 5 in 20 runs). Every queued line is masked;
-# the abort itself is still compared.
-!mask /(failed to open GGUF file|error loading model|failed to load model|printing estimated memory)/d
 !fail -m /nonexistent/model.gguf -fitp on

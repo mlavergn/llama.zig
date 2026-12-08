@@ -107,6 +107,16 @@ static std::string toks_str(const llama_tokens & t) {
     return s + "]";
 }
 
+// A lora config of the slot scheduler's records: scales only, no adapter;
+// a non-zero scale would ask the null adapter for its invocation tokens.
+static std::vector<common_adapter_lora_info> lora_of(const json & j) {
+    std::vector<common_adapter_lora_info> res;
+    for (const auto & sc : j) {
+        res.push_back({ "", sc.get<float>(), "", "", nullptr });
+    }
+    return res;
+}
+
 // the loaded models
 static std::vector<llama_model *> vocab_models;
 static llama_model * text_model = nullptr;
@@ -835,6 +845,7 @@ static void run(const std::string & op, const std::string & payload) {
                                 p.checkpoints.push_back(ck);
                             }
                         }
+                        if (o.size() > 5) p.lora = lora_of(o.at(5));
                         auto * st = cache.alloc(p, o.at(2).get<size_t>(), o.at(3).get<size_t>());
                         line(std::string("alloc ") + (st ? "1" : "0"));
                     } else if (k == "update") {
@@ -842,10 +853,12 @@ static void run(const std::string & op, const std::string & payload) {
                         line("update");
                     } else if (k == "cur") {
                         cur.tokens = server_tokens(o.at(1).get<std::vector<int>>(), false);
+                        // the port's `cur` is a new prompt: no lora config unless given
+                        cur.lora = lora_of(o.size() > 2 ? o.at(2) : json::array());
                         line("cur");
                     } else if (k == "load") {
                         server_tokens nt(o.at(1).get<std::vector<int>>(), false);
-                        const bool ok = cache.load(cur, nt, {}, text_ctx, nullptr, 0);
+                        const bool ok = cache.load(cur, nt, o.size() > 2 ? lora_of(o.at(2)) : std::vector<common_adapter_lora_info>(), text_ctx, nullptr, 0);
                         line(std::string("load ") + (ok ? "1" : "0") + " " + toks_str(cur.tokens.get_text_tokens()));
                     }
                     std::string s = "cache " + std::to_string(cache.states.size()) + " " + std::to_string(cache.size()) + " " + std::to_string(cache.n_tokens()) + " " + std::to_string(cache.limit_size);
@@ -855,6 +868,69 @@ static void run(const std::string & op, const std::string & payload) {
                     line(s);
                 });
             }
+        });
+    } else if (op == "GR") {
+        // server_prompt::get_reuse over a prompt of text tokens and its checkpoints
+        server_prompt p;
+        p.tokens = server_tokens(j.at("tokens").get<std::vector<int>>(), false);
+        for (const auto & c : j.at("ckpts")) {
+            auto ck = std::make_shared<common_prompt_checkpoint>();
+            ck->pos_min  = c.at(0).get<llama_pos>();
+            ck->pos_max  = c.at(1).get<llama_pos>();
+            ck->n_tokens = c.at(2).get<int64_t>();
+            p.checkpoints.push_back(ck);
+        }
+        for (const auto & q : j.at("q")) {
+            const auto res = p.get_reuse(q.at(0).get<int32_t>(), q.at(1).get<bool>(), q.at(2).get<int32_t>(), q.at(3).get<llama_pos>());
+            int ckpt = -1;
+            int i = 0;
+            for (const auto & ck : p.checkpoints) {
+                if (ck == res.ckpt) ckpt = i;
+                i++;
+            }
+            line("reuse " + std::to_string(res.n_past) + " " + std::to_string(res.pos_next) + " " + std::to_string(ckpt));
+        }
+    } else if (op == "SS") {
+        // server_slot_sched: get_free_slots and select over slots, a task, its lora config and a prompt cache
+        guarded([&] {
+            server_task task((server_task_type) j.at("task").value("type", 0));
+            task.id      = 7;
+            task.id_slot = j.at("task").value("id_slot", -1);
+            task.tokens  = server_tokens(j.at("task").at("tokens").get<std::vector<int>>(), false);
+            std::vector<server_prompt> prompts(j.at("slots").size());
+            std::vector<server_slot_info> slots;
+            for (size_t i = 0; i < prompts.size(); i++) {
+                const auto & s = j.at("slots").at(i);
+                prompts[i].tokens = server_tokens(s.at("tokens").get<std::vector<int>>(), false);
+                prompts[i].lora   = lora_of(s.at("lora"));
+                server_slot_info info;
+                info.id            = s.at("id").get<int>();
+                info.task          = s.value("busy_task", false) ? &task : nullptr;
+                info.is_processing = s.at("proc").get<bool>();
+                info.t_last_used   = s.at("t").get<int64_t>();
+                info.prompt        = &prompts[i];
+                slots.push_back(info);
+            }
+            std::unique_ptr<server_prompt_cache> cache;
+            if (!j.at("cache").is_null()) {
+                cache = std::make_unique<server_prompt_cache>(0, 0);
+                for (const auto & c : j.at("cache")) {
+                    server_prompt p;
+                    p.tokens = server_tokens(c.at("tokens").get<std::vector<int>>(), false);
+                    p.lora   = lora_of(c.at("lora"));
+                    cache->alloc(p, 10, 0);
+                }
+                line("cached " + std::to_string(cache->states.size()));
+            }
+            server_slot_sched sched;
+            sched.slot_prompt_similarity = j.at("sim").get<float>();
+            for (const auto & f : j.at("free")) {
+                std::string s = "free";
+                for (int id : sched.get_free_slots(slots, f.at(0).get<size_t>(), f.at(1).get<int>())) s += " " + std::to_string(id);
+                line(s);
+            }
+            const auto plan = sched.select(slots, task, lora_of(j.at("lora")), cache.get());
+            line("plan " + std::to_string(plan.id_slot) + " " + (plan.update_cache ? "1" : "0"));
         });
     } else if (op == "PIPE") {
         server_pipe<int> p;
@@ -968,7 +1044,10 @@ static void run(const std::string & op, const std::string & payload) {
                                 " first" + std::to_string(t.decision.pos_first()) + " order" + toks_str(t.decision.order) +
                                 " n_scores" + std::to_string(t.decision.n_scores) +
                                 " embd" + (t.need_embd() ? "1" : "0") + " logits" + (t.need_logits() ? "1" : "0") +
-                                " no_batching" + (t.decision.no_batching ? "1" : "0") + " pooled" + (t.decision.pooled ? "1" : "0");
+                                " no_batching" + (t.decision.no_batching ? "1" : "0") + " pooled" + (t.decision.pooled ? "1" : "0") +
+                                // a packed set's outputs: labels per output, where each is read, each token's question
+                                " label_groups" + toks_str(t.decision.label_groups) + " label_pos" + toks_str(t.decision.label_pos) +
+                                " group" + toks_str(t.decision.group);
                 line(s);
                 show_tokens("prompt", t.tokens);
             };

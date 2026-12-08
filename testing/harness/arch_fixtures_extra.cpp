@@ -37,8 +37,9 @@
 // K2 Horizon with one of four value experts, softmax routing, and no output
 // gate or value-router bias. `--variant gqa` gives Nemotron
 // a Q wider than n_embd, `--variant nopost` writes LFM3
-// without its sandwich norms and `--variant d1` as a decision model, and
-// `--variant nocap` Beam without a softcap key. Written as `<arch>-<variant>-dense.gguf` (or `-moe.gguf`).
+// without its sandwich norms and `--variant d1` as a decision model,
+// `--variant nocap` Beam without a softcap key, and `--variant headpad`
+// Moshi with a head narrower than its vocabulary. Written as `<arch>-<variant>-dense.gguf` (or `-moe.gguf`).
 //
 // Usage: arch_fixtures_extra <out-dir> <seed> [--variant hs64] <arch>...
 // Prints one line per fixture: `wrote <path>` or `failed <arch> (<config>): <why>`.
@@ -320,6 +321,22 @@ static bool write_fixture(llm_arch arch, bool moe, size_t seed, const std::strin
         }
         if (arch == LLM_ARCH_K2_HORIZON && variant == "mova1" &&
             (name.find(".attn_gate.") != std::string::npos || name.find(".attn_v_gate.bias") != std::string::npos)) {
+            continue;
+        }
+        // Moshi's input-only vocabulary rows (models/moshi.cpp:25, 123
+        // @171527522): the head is as wide as `output.weight`, and the graph
+        // pads the missing logits with -inf. A model built from user data
+        // has no file to read that width from, so its head is the whole
+        // vocabulary; `headpad`'s file gets its first n_vocab - 3 rows.
+        if (arch == LLM_ARCH_MOSHI && variant == "headpad" && name == "output.weight") {
+            ggml_init_params ip = { 0, nullptr, false };
+            ip.mem_size = ggml_nbytes(t) + ggml_tensor_overhead();
+            ggml_context * tctx = ggml_init(ip);
+            ggml_tensor * narrow = ggml_new_tensor_2d(tctx, t->type, t->ne[0], t->ne[1] - 3);
+            ggml_set_name(narrow, t->name);
+            ggml_backend_tensor_get(t, narrow->data, 0, ggml_nbytes(narrow));
+            gguf_add_tensor(out, narrow);
+            keep.push_back(tctx);
             continue;
         }
         // LFM3 without `use_sandwich_norm`: the user-data path builds both of
