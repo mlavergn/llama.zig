@@ -10,7 +10,7 @@
 //!   `get_kv_rows_slices`, `args_set_input_attn_mask`,
 //!   `set_input_attn_mask_impl` and `llm_graph_input_k_shift`
 //!
-//! All at v1.1.0 (`171527522`). The cell bookkeeping is `kv_cells.zig`'s.
+//! All at v1.1.1 (`1579b0254`). The cell bookkeeping is `kv_cells.zig`'s.
 //!
 //! # Shared cells
 //!
@@ -31,12 +31,12 @@ fn swaType(hp: *const mod.hparams.Hparams) mod.hparams.SwaType {
     return @fromBackingInt(@intCast(hp.swa_type));
 }
 
-/// Ports `ggml_is_power_of_2` (llama-kv-cache.cpp:17 @171527522).
+/// Ports `ggml_is_power_of_2` (llama-kv-cache.cpp:17 @1579b0254).
 fn isPowerOf2(n: c_int) bool {
     return (n & (n - 1)) == 0;
 }
 
-/// Ports `ggml_gen_hadamard` (llama-kv-cache.cpp:23 @171527522): the
+/// Ports `ggml_gen_hadamard` (llama-kv-cache.cpp:23 @1579b0254): the
 /// orthonormal Walsh-Hadamard rotation of size `n`, whose square is the
 /// identity. The C++ handles a non-F32 tensor that it never creates; the
 /// matrix is always F32 here.
@@ -57,13 +57,13 @@ fn genHadamard(data: []f32, n: usize) void {
 }
 
 /// `LLAMA_NON_CAUSAL_TYPE_SWA_ONLY` and `LLAMA_NON_CAUSAL_TYPE_SWA_FULL`,
-/// of `llama_non_causal_type` (llama-hparams.h:33 @171527522): with a
+/// of `llama_non_causal_type` (llama-hparams.h:33 @1579b0254): with a
 /// non-causal context, whether only the SWA layers drop causality, and
 /// whether SWA still applies within the current ubatch.
 const non_causal_type_swa_only: c_int = 1;
 const non_causal_type_swa_full: c_int = 2;
 
-/// Mirrors `llama_kv_cache`'s `stream_copy_info` (llama-kv-cache.h:22 @171527522):
+/// Mirrors `llama_kv_cache`'s `stream_copy_info` (llama-kv-cache.h:22 @1579b0254):
 /// stream copies queued for the next update.
 pub const StreamCopyInfo = struct {
     ssrc: std.ArrayList(u32) = .empty,
@@ -80,7 +80,7 @@ pub const StreamCopyInfo = struct {
     }
 };
 
-/// Mirrors `llama_kv_cache`'s `slot_info` (llama-kv-cache.h:34 @171527522):
+/// Mirrors `llama_kv_cache`'s `slot_info` (llama-kv-cache.h:34 @1579b0254):
 /// where a ubatch's tokens go, per stream.
 pub const SlotInfo = struct {
     s0: u32 = 0,
@@ -108,14 +108,14 @@ pub const SlotInfo = struct {
         return out;
     }
 
-    /// Ports `slot_info`'s `head` (llama-kv-cache.h:45 @171527522).
+    /// Ports `slot_info`'s `head` (llama-kv-cache.h:45 @1579b0254).
     pub fn head(self: *const SlotInfo) u32 {
         mod.impl.assert(self.idxs.items.len == 1, "llama-kv-cache.h", 46, "idxs.size() == 1");
         mod.impl.assert(self.idxs.items[0].items.len != 0, "llama-kv-cache.h", 47, "!idxs[0].empty()");
         return self.idxs.items[0].items[0];
     }
 
-    /// Ports `slot_info`'s `resize` (llama-kv-cache.h:54 @171527522).
+    /// Ports `slot_info`'s `resize` (llama-kv-cache.h:54 @1579b0254).
     pub fn resize(self: *SlotInfo, n: usize) void {
         self.strm.resize(std.heap.c_allocator, n) catch oom();
         while (self.idxs.items.len > n) {
@@ -125,30 +125,30 @@ pub const SlotInfo = struct {
         while (self.idxs.items.len < n) self.idxs.append(std.heap.c_allocator, .empty) catch oom();
     }
 
-    /// Ports `slot_info`'s `size` (llama-kv-cache.h:57 @171527522).
+    /// Ports `slot_info`'s `size` (llama-kv-cache.h:57 @1579b0254).
     pub fn size(self: *const SlotInfo) usize {
         mod.impl.assert(self.idxs.items.len == self.strm.items.len, "llama-kv-cache.h", 58, "idxs.size() == strm.size()");
         mod.impl.assert(self.idxs.items.len != 0, "llama-kv-cache.h", 59, "!idxs.empty()");
         return self.idxs.items[0].items.len;
     }
 
-    /// Ports `slot_info`'s `n_stream` (llama-kv-cache.h:64 @171527522).
+    /// Ports `slot_info`'s `n_stream` (llama-kv-cache.h:64 @1579b0254).
     pub fn nStream(self: *const SlotInfo) usize {
         return self.strm.items.len;
     }
 
-    /// Ports `slot_info`'s `empty` (llama-kv-cache.h:68 @171527522).
+    /// Ports `slot_info`'s `empty` (llama-kv-cache.h:68 @1579b0254).
     pub fn isEmpty(self: *const SlotInfo) bool {
         return self.idxs.items.len == 0;
     }
 
-    /// Ports `slot_info`'s `clear` (llama-kv-cache.h:72 @171527522).
+    /// Ports `slot_info`'s `clear` (llama-kv-cache.h:72 @1579b0254).
     pub fn clear(self: *SlotInfo) void {
         for (self.idxs.items) |*v| v.deinit(std.heap.c_allocator);
         self.idxs.clearRetainingCapacity();
     }
 
-    /// Ports `slot_info`'s `is_contiguous` (llama-kv-cache.h:77 @171527522).
+    /// Ports `slot_info`'s `is_contiguous` (llama-kv-cache.h:77 @1579b0254).
     pub fn isContiguous(self: *const SlotInfo) bool {
         if (self.idxs.items.len == 0 or self.idxs.items[0].items.len == 0) return true;
         if (self.idxs.items.len > 1) return false;
@@ -160,7 +160,7 @@ pub const SlotInfo = struct {
     }
 };
 
-/// `kv_layer` (llama-kv-cache.h:278 @171527522): one layer's K and V,
+/// `kv_layer` (llama-kv-cache.h:278 @1579b0254): one layer's K and V,
 /// their dequant scales, their per-stream views, and their Hadamard
 /// rotations.
 const KvLayer = struct {
@@ -181,7 +181,7 @@ const Shared = struct {
     cells: std.ArrayList(mod.kv_cells.KvCells) = .empty,
 };
 
-/// Ports `llama_kv_cache` (llama-kv-cache.h:20 @171527522).
+/// Ports `llama_kv_cache` (llama-kv-cache.h:20 @1579b0254).
 pub const KvCache = struct {
     model: *const mod.model.Model,
     hparams: *const mod.hparams.Hparams,
@@ -232,7 +232,7 @@ pub const KvCache = struct {
     }
 
     /// Ports the constructor of `llama_kv_cache` (llama-kv-cache.cpp:65
-    /// @171527522) at its defaults `name_tag = ""`, `is_indexer = false`.
+    /// @1579b0254) at its defaults `name_tag = ""`, `is_indexer = false`.
     ///
     /// Parameters mirror the C++'s; `filter`, `reuse` and `share` may be
     /// empty.
@@ -261,7 +261,7 @@ pub const KvCache = struct {
     }
 
     /// Ports the constructor of `llama_kv_cache` (llama-kv-cache.cpp:65
-    /// @171527522) with its `name_tag` and `is_indexer`: a model can hold
+    /// @1579b0254) with its `name_tag` and `is_indexer`: a model can hold
     /// more than one cache, so the tag keeps the tensor names unique
     /// (`cache_<tag>k_l<il>`); an indexer cache's keys are rotated with
     /// the indexer RoPE parameters.
@@ -550,7 +550,7 @@ pub const KvCache = struct {
     }
 
     /// Ports `llama_kv_cache`'s `init_rotation` (llama-kv-cache.cpp:376
-    /// @171527522): a copy of each rotation in a buffer of the type its
+    /// @1579b0254): a copy of each rotation in a buffer of the type its
     /// layer's cache lives in, so no rotation travels host to device per
     /// graph. Also builds `k_rot_il` and `v_rot_il`, which `get_k_rot` and
     /// `get_v_rot` return.
@@ -680,7 +680,7 @@ pub const KvCache = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache`'s `clear` (llama-kv-cache.cpp:424 @171527522).
+    /// Ports `llama_kv_cache`'s `clear` (llama-kv-cache.cpp:424 @1579b0254).
     pub fn clear(self: *KvCache, data: bool) void {
         for (0..self.n_stream) |s| {
             self.cells()[s].reset();
@@ -691,7 +691,7 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `seq_rm` (llama-kv-cache.cpp:437 @171527522).
+    /// Ports `llama_kv_cache`'s `seq_rm` (llama-kv-cache.cpp:437 @1579b0254).
     pub fn seqRm(self: *KvCache, seq_id: i32, p0_: i32, p1_: i32) bool {
         // [TAG_KV_CACHE_SHARE_CELLS]
         if (self.other != null) return true;
@@ -726,7 +726,7 @@ pub const KvCache = struct {
         return true;
     }
 
-    /// Ports `llama_kv_cache`'s `seq_cp` (llama-kv-cache.cpp:494 @171527522).
+    /// Ports `llama_kv_cache`'s `seq_cp` (llama-kv-cache.cpp:494 @1579b0254).
     pub fn seqCp(self: *KvCache, seq_id_src: i32, seq_id_dst: i32, p0_: i32, p1_: i32) void {
         if (self.other != null) return;
 
@@ -783,7 +783,7 @@ pub const KvCache = struct {
         self.v_heads.items[s1] = self.v_heads.items[s0];
     }
 
-    /// Ports `llama_kv_cache`'s `seq_keep` (llama-kv-cache.cpp:586 @171527522).
+    /// Ports `llama_kv_cache`'s `seq_keep` (llama-kv-cache.cpp:586 @1579b0254).
     pub fn seqKeep(self: *KvCache, seq_id: i32) void {
         if (self.other != null) return;
         mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 592, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
@@ -800,7 +800,7 @@ pub const KvCache = struct {
         if (new_head != cl.size() and new_head < head.*) head.* = new_head;
     }
 
-    /// Ports `llama_kv_cache`'s `seq_add` (llama-kv-cache.cpp:613 @171527522).
+    /// Ports `llama_kv_cache`'s `seq_add` (llama-kv-cache.cpp:613 @1579b0254).
     pub fn seqAdd(self: *KvCache, seq_id: i32, p0_: i32, p1_: i32, shift: i32) void {
         if (self.other != null) return;
         mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 619, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
@@ -832,7 +832,7 @@ pub const KvCache = struct {
         head.* = if (new_head != cl.size()) new_head else 0;
     }
 
-    /// Ports `llama_kv_cache`'s `seq_div` (llama-kv-cache.cpp:663 @171527522).
+    /// Ports `llama_kv_cache`'s `seq_div` (llama-kv-cache.cpp:663 @1579b0254).
     pub fn seqDiv(self: *KvCache, seq_id: i32, p0_: i32, p1_: i32, d: c_int) void {
         if (self.other != null) return;
         mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 669, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
@@ -850,14 +850,14 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `seq_pos_min` (llama-kv-cache.cpp:702 @171527522).
+    /// Ports `llama_kv_cache`'s `seq_pos_min` (llama-kv-cache.cpp:702 @1579b0254).
     pub fn seqPosMin(self: *const KvCache, seq_id: i32) i32 {
         if (self.other) |o| return o.seqPosMin(seq_id);
         mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 708, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
         return self.cells()[self.seq_to_stream.items[@intCast(seq_id)]].seqPosMin(seq_id);
     }
 
-    /// Ports `llama_kv_cache`'s `seq_pos_max` (llama-kv-cache.cpp:715 @171527522).
+    /// Ports `llama_kv_cache`'s `seq_pos_max` (llama-kv-cache.cpp:715 @1579b0254).
     pub fn seqPosMax(self: *const KvCache, seq_id: i32) i32 {
         if (self.other) |o| return o.seqPosMax(seq_id);
         mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 721, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
@@ -865,13 +865,13 @@ pub const KvCache = struct {
     }
 
     /// Ports `llama_kv_cache`'s `memory_breakdown` (llama-kv-cache.cpp:728
-    /// @171527522): the KV buffers and the rotation buffers.
+    /// @1579b0254): the KV buffers and the rotation buffers.
     pub fn memoryBreakdown(self: *const KvCache, out: *std.ArrayList(mod.memory.BuftSize)) void {
         self.ctxs_bufs.memoryBreakdown(out);
         self.attn_rot_bufs.memoryBreakdown(out);
     }
 
-    /// Ports `llama_kv_cache`'s `init_batch` (llama-kv-cache.cpp:738 @171527522):
+    /// Ports `llama_kv_cache`'s `init_batch` (llama-kv-cache.cpp:738 @1579b0254):
     /// split the batch and find a slot for every ubatch. With several
     /// streams and `embd_all` (every token an output, or non-causal
     /// attention), each sequence stays whole in one ubatch.
@@ -898,12 +898,12 @@ pub const KvCache = struct {
         return KvCacheContext.createStatus(.failed_prepare);
     }
 
-    /// Ports `llama_kv_cache`'s `init_full` (llama-kv-cache.cpp:773 @171527522).
+    /// Ports `llama_kv_cache`'s `init_full` (llama-kv-cache.cpp:773 @1579b0254).
     pub fn initFull(self: *KvCache) *KvCacheContext {
         return KvCacheContext.createFull(self);
     }
 
-    /// Ports `llama_kv_cache`'s `init_update` (llama-kv-cache.cpp:777 @171527522).
+    /// Ports `llama_kv_cache`'s `init_update` (llama-kv-cache.cpp:777 @1579b0254).
     pub fn initUpdate(self: *KvCache, lctx: *anyopaque, optimize: bool) *KvCacheContext {
         _ = optimize;
         const do_shift = self.getHasShift();
@@ -912,7 +912,7 @@ pub const KvCache = struct {
         return KvCacheContext.createUpdate(self, lctx, do_shift, sc);
     }
 
-    /// Ports `llama_kv_cache`'s `prepare` (llama-kv-cache.cpp:785 @171527522):
+    /// Ports `llama_kv_cache`'s `prepare` (llama-kv-cache.cpp:785 @1579b0254):
     /// place every ubatch in turn to find their slots, then put the cells
     /// back as they were.
     ///
@@ -982,7 +982,7 @@ pub const KvCache = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cache`'s `update` (llama-kv-cache.cpp:851 @171527522):
+    /// Ports `llama_kv_cache`'s `update` (llama-kv-cache.cpp:851 @1579b0254):
     /// pending stream copies, then a K-shift if positions moved.
     ///
     /// Return: whether a graph was computed.
@@ -1033,7 +1033,7 @@ pub const KvCache = struct {
         return updated;
     }
 
-    /// Ports `llama_kv_cache`'s `find_slot` (llama-kv-cache.cpp:935 @171527522).
+    /// Ports `llama_kv_cache`'s `find_slot` (llama-kv-cache.cpp:935 @1579b0254).
     ///
     /// Return: the slot; empty when the ubatch does not fit.
     pub fn findSlot(self: *const KvCache, ubatch: *const mod.batch.Ubatch, cont: bool) SlotInfo {
@@ -1090,12 +1090,30 @@ pub const KvCache = struct {
                     n_tested += 1;
 
                     // A cell is usable when empty, or held by one sequence
-                    // whose SWA masks it.
+                    // whose SWA masks it, or shared by several sequences
+                    // (e.g. after llama_memory_seq_cp in a unified cache)
+                    // and masked by the SWA of all of them.
                     var can_use = cl.isEmpty(idx);
                     if (!can_use and cl.seqCount(idx) == 1) {
                         const pos_cell = cl.posGet(idx);
                         const seq_id_cell = cl.seqGet(idx);
                         if (mod.hparams.Hparams.isMaskedSwa(self.n_swa, self.swa_type, pos_cell, cl.seqPosMax(seq_id_cell) + 1)) can_use = true;
+                    } else if (!can_use and self.n_swa > 0 and self.swa_type != .none) {
+                        const pos_cell = cl.posGet(idx);
+                        const seq_set = cl.seqGetAll(idx);
+
+                        // SWA mask
+                        can_use = true;
+
+                        var seq_id_cell: u32 = 0;
+                        while (seq_id_cell < mod.cparams.max_seq) : (seq_id_cell += 1) {
+                            if (seq_set.isSet(seq_id_cell) and
+                                !mod.hparams.Hparams.isMaskedSwa(self.n_swa, self.swa_type, pos_cell, cl.seqPosMax(@intCast(seq_id_cell)) + 1))
+                            {
+                                can_use = false;
+                                break;
+                            }
+                        }
                     }
                     if (can_use) {
                         res.idxs.items[s].append(std.heap.c_allocator, idx) catch oom();
@@ -1177,7 +1195,7 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `apply_ubatch` (llama-kv-cache.cpp:1134 @171527522).
+    /// Ports `llama_kv_cache`'s `apply_ubatch` (llama-kv-cache.cpp:1150 @1579b0254).
     pub fn applyUbatch(self: *KvCache, sinfo: *const SlotInfo, ubatch: *const mod.batch.Ubatch) void {
         if (self.other != null) return;
 
@@ -1194,10 +1212,18 @@ pub const KvCache = struct {
                 const idx = sinfo.idxs.items[s].items[ii];
 
                 if (!cl.isEmpty(idx)) {
-                    std.debug.assert(cl.seqCount(idx) == 1);
-                    const seq_id = cl.seqGet(idx);
+                    // the cell can be shared by several sequences (see
+                    // find_slot)
+                    const seq_set = cl.seqGetAll(idx);
                     const pos = cl.posGet(idx);
-                    seq_pos_max_rm[@intCast(seq_id)] = @max(seq_pos_max_rm[@intCast(seq_id)], pos);
+
+                    var seq_id: u32 = 0;
+                    while (seq_id < mod.cparams.max_seq) : (seq_id += 1) {
+                        if (seq_set.isSet(seq_id)) {
+                            seq_pos_max_rm[seq_id] = @max(seq_pos_max_rm[seq_id], pos);
+                        }
+                    }
+
                     cl.rm(idx);
                 }
 
@@ -1229,7 +1255,7 @@ pub const KvCache = struct {
         // purge positions below the ones overwritten.
         for (0..mod.cparams.max_seq) |s| {
             if (seq_pos_max_rm[s] == -1) continue;
-            mod.impl.assert(s < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 1205, "s < seq_to_stream.size()");
+            mod.impl.assert(s < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 1224, "s < seq_to_stream.size()");
             const cl = &self.cells()[self.seq_to_stream.items[s]];
             if (cl.seqPosMin(@intCast(s)) <= seq_pos_max_rm[s]) {
                 mod.impl.logDebug("%s: purging positions [%d, %d] of sequence %d from KV cache\n", .{ "apply_ubatch", cl.seqPosMin(@intCast(s)), seq_pos_max_rm[s], @as(c_int, @intCast(s)) });
@@ -1244,7 +1270,7 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `get_can_shift` (llama-kv-cache.cpp:1225 @171527522).
+    /// Ports `llama_kv_cache`'s `get_can_shift` (llama-kv-cache.cpp:1244 @1579b0254).
     pub fn getCanShift(self: *const KvCache) bool {
         // Step35's per-layer RoPE dims break the single global n_rot.
         if (self.model.arch == .step35) return false;
@@ -1252,40 +1278,40 @@ pub const KvCache = struct {
         return true;
     }
 
-    /// Ports `llama_kv_cache`'s `get_size` (llama-kv-cache.cpp:1236 @171527522).
+    /// Ports `llama_kv_cache`'s `get_size` (llama-kv-cache.cpp:1255 @1579b0254).
     pub fn getSize(self: *const KvCache) u32 {
         return self.cells()[self.seq_to_stream.items[0]].size();
     }
 
-    /// Ports `llama_kv_cache`'s `get_n_seq_max` (llama-kv-cache.cpp:1242 @171527522).
+    /// Ports `llama_kv_cache`'s `get_n_seq_max` (llama-kv-cache.cpp:1261 @1579b0254).
     pub fn getNSeqMax(self: *const KvCache) u32 {
         return self.n_seq_max;
     }
 
-    /// Ports `llama_kv_cache`'s `get_n_stream` (llama-kv-cache.cpp:1246 @171527522).
+    /// Ports `llama_kv_cache`'s `get_n_stream` (llama-kv-cache.cpp:1265 @1579b0254).
     pub fn getNStream(self: *const KvCache) u32 {
         return self.n_stream;
     }
 
-    /// Ports `llama_kv_cache`'s `get_has_shift` (llama-kv-cache.cpp:1250 @171527522).
+    /// Ports `llama_kv_cache`'s `get_has_shift` (llama-kv-cache.cpp:1269 @1579b0254).
     pub fn getHasShift(self: *const KvCache) bool {
         var result = false;
         for (self.cells()[0..self.n_stream]) |*cl| result = result or cl.getHasShift();
         return result;
     }
 
-    /// Ports `llama_kv_cache`'s `type_k` (llama-kv-cache.cpp:1260 @171527522).
+    /// Ports `llama_kv_cache`'s `type_k` (llama-kv-cache.cpp:1279 @1579b0254).
     pub fn typeK(self: *const KvCache) mod.impl.llama_c.enum_ggml_type {
         return self.layers.items[0].k.type;
     }
 
-    /// Ports `llama_kv_cache`'s `type_v` (llama-kv-cache.cpp:1264 @171527522).
+    /// Ports `llama_kv_cache`'s `type_v` (llama-kv-cache.cpp:1283 @1579b0254).
     pub fn typeV(self: *const KvCache) mod.impl.llama_c.enum_ggml_type {
         return self.layers.items[0].v.?.type;
     }
 
-    /// Ports `llama_kv_cache`'s `get_layer_ids` (llama-kv-cache.cpp:1268
-    /// @171527522): the model layers the cache holds, in its order.
+    /// Ports `llama_kv_cache`'s `get_layer_ids` (llama-kv-cache.cpp:1287
+    /// @1579b0254): the model layers the cache holds, in its order.
     ///
     /// Return: the ids, the caller's to free.
     pub fn getLayerIds(self: *const KvCache) std.ArrayList(u32) {
@@ -1295,26 +1321,26 @@ pub const KvCache = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cache`'s `get_k_storage` (llama-kv-cache.cpp:1279 @171527522).
+    /// Ports `llama_kv_cache`'s `get_k_storage` (llama-kv-cache.cpp:1298 @1579b0254).
     pub fn getKStorage(self: *const KvCache, il: i32) *mod.impl.llama_c.ggml_tensor {
         return self.layers.items[@intCast(self.map_layer_ids.get(il).?)].k;
     }
 
-    /// Ports `llama_kv_cache`'s `get_cells` (llama-kv-cache.cpp:1285 @171527522).
+    /// Ports `llama_kv_cache`'s `get_cells` (llama-kv-cache.cpp:1304 @1579b0254).
     pub fn getCells(self: *const KvCache, seq_id: i32) *const mod.kv_cells.KvCells {
-        mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 1286, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
+        mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 1305, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
         return &self.cells()[self.seq_to_stream.items[@intCast(seq_id)]];
     }
 
-    /// Ports `llama_kv_cache`'s `get_stream` (llama-kv-cache.cpp:1291 @171527522).
+    /// Ports `llama_kv_cache`'s `get_stream` (llama-kv-cache.cpp:1310 @1579b0254).
     ///
     /// Return: the stream holding `seq_id`'s cells.
     pub fn getStream(self: *const KvCache, seq_id: i32) u32 {
-        mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 1292, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
+        mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 1311, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
         return self.seq_to_stream.items[@intCast(seq_id)];
     }
 
-    /// Ports `llama_kv_cache`'s `get_n_kv` (llama-kv-cache.cpp:1297 @171527522):
+    /// Ports `llama_kv_cache`'s `get_n_kv` (llama-kv-cache.cpp:1316 @1579b0254):
     /// the cells to attend over, padded so the graph stays constant.
     pub fn getNKv(self: *const KvCache, sinfo: *const SlotInfo) u32 {
         var result: u32 = 0;
@@ -1327,8 +1353,8 @@ pub const KvCache = struct {
         return result;
     }
 
-    /// Ports `llama_kv_cache`'s `get_n_kv_slices` (llama-kv-cache.cpp:1313
-    /// @171527522): attention over the cells of each sequence of the ubatch
+    /// Ports `llama_kv_cache`'s `get_n_kv_slices` (llama-kv-cache.cpp:1332
+    /// @1579b0254): attention over the cells of each sequence of the ubatch
     /// instead of the whole cache (`ggml_flash_attn_ext_rows`). The ubatch
     /// splits into slices of tokens with one sequence each; when it cannot
     /// (interleaved or coupled sequences), it is one slice over the cells
@@ -1365,8 +1391,8 @@ pub const KvCache = struct {
         return 1;
     }
 
-    /// Ports `llama_kv_cache`'s `get_n_kv_rows` (llama-kv-cache.cpp:1376
-    /// @171527522): the padded length of the longest cell list of the
+    /// Ports `llama_kv_cache`'s `get_n_kv_rows` (llama-kv-cache.cpp:1395
+    /// @1579b0254): the padded length of the longest cell list of the
     /// slices; 0 when kv_rows are not used (several streams).
     pub fn getNKvRows(self: *const KvCache, ubatch: *const mod.batch.Ubatch) u32 {
         if (self.n_stream != 1) {
@@ -1403,11 +1429,11 @@ pub const KvCache = struct {
     }
 
     fn layerAt(self: *const KvCache, il: i32) *const KvLayer {
-        const ikv = self.map_layer_ids.get(il) orelse mod.impl.abort("llama-kv-cache.cpp", 1407, "map::at:  key not found");
+        const ikv = self.map_layer_ids.get(il) orelse mod.impl.abort("llama-kv-cache.cpp", 1426, "map::at:  key not found");
         return &self.layers.items[@intCast(ikv)];
     }
 
-    /// Ports `llama_kv_cache`'s `get_k` (llama-kv-cache.cpp:1406 @171527522).
+    /// Ports `llama_kv_cache`'s `get_k` (llama-kv-cache.cpp:1425 @1579b0254).
     pub fn getK(self: *const KvCache, ctx: *mod.impl.llama_c.ggml_context, il: i32, n_kv: u32, sinfo: *const SlotInfo) *mod.impl.llama_c.ggml_tensor {
         const k = self.layerAt(il).k;
         const kv_size: u64 = self.getSize();
@@ -1417,7 +1443,7 @@ pub const KvCache = struct {
         return mod.impl.llama_c.ggml_view_4d(ctx, k, self.hparams.nEmbdHeadK(ilu), self.hparams.nHeadKv(ilu), n_kv, ns, mod.impl.llama_c.ggml_row_size(k.type, self.hparams.nEmbdHeadK(ilu)), mod.impl.llama_c.ggml_row_size(k.type, @intCast(n_embd_k_gqa)), mod.impl.llama_c.ggml_row_size(k.type, @intCast(n_embd_k_gqa * kv_size)), mod.impl.llama_c.ggml_row_size(k.type, @intCast(n_embd_k_gqa * kv_size)) * sinfo.s0);
     }
 
-    /// Ports `llama_kv_cache`'s `get_v` (llama-kv-cache.cpp:1426 @171527522).
+    /// Ports `llama_kv_cache`'s `get_v` (llama-kv-cache.cpp:1445 @1579b0254).
     pub fn getV(self: *const KvCache, ctx: *mod.impl.llama_c.ggml_context, il: i32, n_kv: u32, sinfo: *const SlotInfo) *mod.impl.llama_c.ggml_tensor {
         const v = self.layerAt(il).v.?;
         const kv_size: u64 = self.getSize();
@@ -1433,30 +1459,25 @@ pub const KvCache = struct {
         return mod.impl.llama_c.ggml_view_4d(ctx, v, n_kv, self.hparams.nHeadKv(ilu), hv, ns, mod.impl.llama_c.ggml_row_size(v.type, @intCast(kv_size * hv)), mod.impl.llama_c.ggml_row_size(v.type, @intCast(kv_size)), mod.impl.llama_c.ggml_row_size(v.type, @intCast(kv_size * n_embd_v_gqa)), mod.impl.llama_c.ggml_row_size(v.type, @intCast(kv_size * n_embd_v_gqa)) * sinfo.s0);
     }
 
-    /// Ports `is_type_scaled` (llama-kv-cache.cpp:1458 @171527522).
-    fn isTypeScaled(t: mod.impl.llama_c.enum_ggml_type) bool {
-        return t == mod.impl.llama_c.GGML_TYPE_F8_E4M3;
-    }
-
-    /// Ports `llama_kv_cache`'s `get_k_scale` (llama-kv-cache.cpp:1462 @171527522).
+    /// Ports `llama_kv_cache`'s `get_k_scale` (llama-kv-cache.cpp:1477 @1579b0254).
     ///
     /// Return: layer `il`'s K dequant scale for a scaled cache type, else null.
     pub fn getKScale(self: *const KvCache, il: i32) ?*mod.impl.llama_c.ggml_tensor {
-        if (!isTypeScaled(self.typeK())) {
+        if (!mod.impl.llama_c.ggml_needs_scale(self.typeK())) {
             return null;
         }
         return self.layerAt(il).k_scale;
     }
 
-    /// Ports `llama_kv_cache`'s `get_v_scale` (llama-kv-cache.cpp:1472 @171527522).
+    /// Ports `llama_kv_cache`'s `get_v_scale` (llama-kv-cache.cpp:1487 @1579b0254).
     pub fn getVScale(self: *const KvCache, il: i32) ?*mod.impl.llama_c.ggml_tensor {
-        if (!isTypeScaled(self.typeV())) {
+        if (!mod.impl.llama_c.ggml_needs_scale(self.typeV())) {
             return null;
         }
         return self.layerAt(il).v_scale;
     }
 
-    /// Ports `llama_kv_cache`'s `cpy_k` (llama-kv-cache.cpp:1482 @171527522):
+    /// Ports `llama_kv_cache`'s `cpy_k` (llama-kv-cache.cpp:1497 @1579b0254):
     /// store the current K values into the cache.
     pub fn cpyK(self: *const KvCache, ctx: *mod.impl.llama_c.ggml_context, k_cur_: *mod.impl.llama_c.ggml_tensor, k_idxs: *mod.impl.llama_c.ggml_tensor, il: i32, sinfo: *const SlotInfo) *mod.impl.llama_c.ggml_tensor {
         _ = sinfo;
@@ -1467,7 +1488,7 @@ pub const KvCache = struct {
         const n_embd_gqa = n_embd_head * n_head;
 
         // Dims 0 and 1 merge.
-        mod.impl.assert(mod.impl.llama_c.ggml_row_size(k_cur_.type, n_embd_head) == k_cur_.nb[1], "llama-kv-cache.cpp", 1497, "ggml_row_size(k_cur->type, n_embd_head) == k_cur->nb[1]");
+        mod.impl.assert(mod.impl.llama_c.ggml_row_size(k_cur_.type, n_embd_head) == k_cur_.nb[1], "llama-kv-cache.cpp", 1512, "ggml_row_size(k_cur->type, n_embd_head) == k_cur->nb[1]");
         const k_cur = mod.impl.llama_c.ggml_view_2d(ctx, k_cur_, n_embd_gqa, n_tokens, k_cur_.nb[2], 0);
 
         const n_stream = k.ne[2];
@@ -1479,7 +1500,7 @@ pub const KvCache = struct {
         return mod.impl.llama_c.ggml_set_rows(ctx, k, k_cur, k_idxs);
     }
 
-    /// Ports `llama_kv_cache`'s `cpy_v` (llama-kv-cache.cpp:1517 @171527522).
+    /// Ports `llama_kv_cache`'s `cpy_v` (llama-kv-cache.cpp:1532 @1579b0254).
     pub fn cpyV(self: *const KvCache, ctx: *mod.impl.llama_c.ggml_context, v_cur_: *mod.impl.llama_c.ggml_tensor, v_idxs: *mod.impl.llama_c.ggml_tensor, il: i32, sinfo: *const SlotInfo) *mod.impl.llama_c.ggml_tensor {
         _ = sinfo;
         var v = self.layerAt(il).v.?;
@@ -1489,7 +1510,7 @@ pub const KvCache = struct {
         const n_tokens = v_cur.ne[2];
         const n_embd_gqa = n_embd_head * n_head;
 
-        mod.impl.assert(mod.impl.llama_c.ggml_row_size(v_cur.type, n_embd_head) == v_cur.nb[1], "llama-kv-cache.cpp", 1531, "ggml_row_size(v_cur->type, n_embd_head) == v_cur->nb[1]");
+        mod.impl.assert(mod.impl.llama_c.ggml_row_size(v_cur.type, n_embd_head) == v_cur.nb[1], "llama-kv-cache.cpp", 1546, "ggml_row_size(v_cur->type, n_embd_head) == v_cur->nb[1]");
 
         const n_stream = v.ne[2];
 
@@ -1519,7 +1540,7 @@ pub const KvCache = struct {
         return mod.impl.llama_c.ggml_set_rows(ctx, v_view, v_cur, v_idxs);
     }
 
-    /// Ports `llama_kv_cache`'s `build_input_k_idxs` (llama-kv-cache.cpp:1573 @171527522).
+    /// Ports `llama_kv_cache`'s `build_input_k_idxs` (llama-kv-cache.cpp:1588 @1579b0254).
     pub fn buildInputKIdxs(self: *const KvCache, ctx: *mod.impl.llama_c.ggml_context, ubatch: *const mod.batch.Ubatch) *mod.impl.llama_c.ggml_tensor {
         _ = self;
         const k_idxs = mod.impl.llama_c.ggml_new_tensor_1d(ctx, mod.impl.llama_c.GGML_TYPE_I64, ubatch.n_tokens);
@@ -1528,7 +1549,7 @@ pub const KvCache = struct {
         return k_idxs;
     }
 
-    /// Ports `llama_kv_cache`'s `build_input_v_idxs` (llama-kv-cache.cpp:1584 @171527522).
+    /// Ports `llama_kv_cache`'s `build_input_v_idxs` (llama-kv-cache.cpp:1599 @1579b0254).
     pub fn buildInputVIdxs(self: *const KvCache, ctx: *mod.impl.llama_c.ggml_context, ubatch: *const mod.batch.Ubatch) *mod.impl.llama_c.ggml_tensor {
         const n_tokens: i64 = ubatch.n_tokens;
         const v_idxs = if (!self.v_trans)
@@ -1540,26 +1561,26 @@ pub const KvCache = struct {
         return v_idxs;
     }
 
-    /// Ports `llama_kv_cache`'s `get_k_rot` (llama-kv-cache.cpp:1601
-    /// @171527522): each model layer's K rotation, null where it has none.
+    /// Ports `llama_kv_cache`'s `get_k_rot` (llama-kv-cache.cpp:1616
+    /// @1579b0254): each model layer's K rotation, null where it has none.
     ///
     /// Return: `[n_layer_all]`, borrowed until the cache is destroyed.
     pub fn getKRot(self: *const KvCache) []const ?*mod.impl.llama_c.ggml_tensor {
         return self.k_rot_il;
     }
 
-    /// Ports `llama_kv_cache`'s `get_v_rot` (llama-kv-cache.cpp:1609
-    /// @171527522): each model layer's V rotation, null where it has none.
+    /// Ports `llama_kv_cache`'s `get_v_rot` (llama-kv-cache.cpp:1624
+    /// @1579b0254): each model layer's V rotation, null where it has none.
     ///
     /// Return: `[n_layer_all]`, borrowed until the cache is destroyed.
     pub fn getVRot(self: *const KvCache) []const ?*mod.impl.llama_c.ggml_tensor {
         return self.v_rot_il;
     }
 
-    /// Ports `llama_kv_cache`'s `set_input_k_idxs` (llama-kv-cache.cpp:1617 @171527522).
+    /// Ports `llama_kv_cache`'s `set_input_k_idxs` (llama-kv-cache.cpp:1632 @1579b0254).
     pub fn setInputKIdxs(self: *const KvCache, dst: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch, sinfo: *const SlotInfo) void {
-        mod.impl.assert(ubatch.n_tokens == sinfo.size() * sinfo.nStream(), "llama-kv-cache.cpp", 1619, "n_tokens == (int64_t) sinfo.size()*sinfo.n_stream()");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 1621, "ggml_backend_buffer_is_host(dst->buffer)");
+        mod.impl.assert(ubatch.n_tokens == sinfo.size() * sinfo.nStream(), "llama-kv-cache.cpp", 1634, "n_tokens == (int64_t) sinfo.size()*sinfo.n_stream()");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 1636, "ggml_backend_buffer_is_host(dst->buffer)");
         const data: [*]i64 = @ptrCast(@alignCast(dst.data));
         for (0..sinfo.nStream()) |s| {
             const offs: i64 = @as(i64, sinfo.strm.items[s]) * self.getSize();
@@ -1567,10 +1588,10 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `set_input_v_idxs` (llama-kv-cache.cpp:1633 @171527522).
+    /// Ports `llama_kv_cache`'s `set_input_v_idxs` (llama-kv-cache.cpp:1648 @1579b0254).
     pub fn setInputVIdxs(self: *const KvCache, dst: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch, sinfo: *const SlotInfo) void {
-        mod.impl.assert(ubatch.n_tokens == sinfo.size() * sinfo.nStream(), "llama-kv-cache.cpp", 1635, "n_tokens == (int64_t) sinfo.size()*sinfo.n_stream()");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 1637, "ggml_backend_buffer_is_host(dst->buffer)");
+        mod.impl.assert(ubatch.n_tokens == sinfo.size() * sinfo.nStream(), "llama-kv-cache.cpp", 1650, "n_tokens == (int64_t) sinfo.size()*sinfo.n_stream()");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 1652, "ggml_backend_buffer_is_host(dst->buffer)");
         const data: [*]i64 = @ptrCast(@alignCast(dst.data));
         if (!self.v_trans) {
             for (0..sinfo.nStream()) |s| {
@@ -1592,9 +1613,9 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `set_input_k_shift` (llama-kv-cache.cpp:1666 @171527522).
+    /// Ports `llama_kv_cache`'s `set_input_k_shift` (llama-kv-cache.cpp:1681 @1579b0254).
     pub fn setInputKShift(self: *const KvCache, dst: *mod.impl.llama_c.ggml_tensor) void {
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 1667, "ggml_backend_buffer_is_host(dst->buffer)");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 1682, "ggml_backend_buffer_is_host(dst->buffer)");
         const data: [*]i32 = @ptrCast(@alignCast(dst.data));
         for (0..self.n_stream) |s| {
             const cl = &self.cells()[s];
@@ -1605,17 +1626,17 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `set_input_attn_mask` (llama-kv-cache.cpp:1907
-    /// @171527522): the cell rows of each slice, when kv_rows are used, and
+    /// Ports `llama_kv_cache`'s `set_input_attn_mask` (llama-kv-cache.cpp:1922
+    /// @1579b0254): the cell rows of each slice, when kv_rows are used, and
     /// the mask, dispatching to `set_input_attn_mask_impl`
-    /// (llama-kv-cache.cpp:1899 @171527522) over the element type and the
+    /// (llama-kv-cache.cpp:1914 @1579b0254) over the element type and the
     /// four flags. Either tensor left unallocated is not set.
     pub fn setInputAttnMask(self: *const KvCache, attn_mask: *const mod.graph.AttnMask, ubatch: *const mod.batch.Ubatch, causal_attn_: bool) void {
         // The cell rows of each slice.
         if (attn_mask.rows) |rows_t| {
             if (rows_t.buffer != null) {
-                mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(rows_t.buffer), "llama-kv-cache.cpp", 1910, "ggml_backend_buffer_is_host(attn_mask.rows->buffer)");
-                mod.impl.assert(self.n_stream == 1, "llama-kv-cache.cpp", 1911, "n_stream == 1");
+                mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(rows_t.buffer), "llama-kv-cache.cpp", 1925, "ggml_backend_buffer_is_host(attn_mask.rows->buffer)");
+                mod.impl.assert(self.n_stream == 1, "llama-kv-cache.cpp", 1926, "n_stream == 1");
 
                 const n_rows = rows_t.ne[0];
                 const n_slices: u32 = @intCast(rows_t.ne[1]);
@@ -1642,13 +1663,13 @@ pub const KvCache = struct {
         // The streams in the current ubatch.
         const n_stream = dst.ne[3];
 
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 1932, "ggml_backend_buffer_is_host(dst->buffer)");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 1947, "ggml_backend_buffer_is_host(dst->buffer)");
 
         if (rows != null) {
-            mod.impl.assert(attn_mask.rows.?.ne[0] == n_kv and attn_mask.rows.?.ne[1] == n_stream, "llama-kv-cache.cpp", 1935, "attn_mask.rows->ne[0] == n_kv && attn_mask.rows->ne[1] == n_stream");
+            mod.impl.assert(attn_mask.rows.?.ne[0] == n_kv and attn_mask.rows.?.ne[1] == n_stream, "llama-kv-cache.cpp", 1950, "attn_mask.rows->ne[0] == n_kv && attn_mask.rows->ne[1] == n_stream");
         }
 
-        mod.impl.assert(@rem(n_tokens, n_stream) == 0, "llama-kv-cache.cpp", 1938, "n_tokens%n_stream == 0");
+        mod.impl.assert(@rem(n_tokens, n_stream) == 0, "llama-kv-cache.cpp", 1953, "n_tokens%n_stream == 0");
 
         // See `llama_non_causal_type`: with SWA_ONLY only the SWA cache, or
         // the SWA layers of a single cache, become non-causal.
@@ -1683,13 +1704,13 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `set_input_pos_bucket` (llama-kv-cache.cpp:1980 @171527522).
+    /// Ports `llama_kv_cache`'s `set_input_pos_bucket` (llama-kv-cache.cpp:1995 @1579b0254).
     pub fn setInputPosBucket(self: *const KvCache, dst: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch) void {
         const n_tokens: usize = ubatch.n_tokens;
-        mod.impl.assert(self.n_stream == 1, "llama-kv-cache.cpp", 1983, "n_stream == 1 && \"TODO: support multiple streams\"");
+        mod.impl.assert(self.n_stream == 1, "llama-kv-cache.cpp", 1998, "n_stream == 1 && \"TODO: support multiple streams\"");
         const cl = &self.cells()[0];
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 1986, "ggml_backend_buffer_is_host(dst->buffer)");
-        mod.impl.assert(!ubatch.equalSeqs(), "llama-kv-cache.cpp", 1987, "!ubatch->equal_seqs()");
+        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-kv-cache.cpp", 2001, "ggml_backend_buffer_is_host(dst->buffer)");
+        mod.impl.assert(!ubatch.equalSeqs(), "llama-kv-cache.cpp", 2002, "!ubatch->equal_seqs()");
         const data: [*]i32 = @ptrCast(@alignCast(dst.data));
         const n_kv: usize = @intCast(dst.ne[0]);
         for (0..n_tokens) |i| {
@@ -1701,8 +1722,8 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `set_input_kpool` (llama-kv-cache.cpp:2005
-    /// @171527522): the pools of `kpool` consecutive tokens of each sequence
+    /// Ports `llama_kv_cache`'s `set_input_kpool` (llama-kv-cache.cpp:2020
+    /// @1579b0254): the pools of `kpool` consecutive tokens of each sequence
     /// of the ubatch, in the order of their positions, for a pooled indexer
     /// (hy_v4_flash). They are rebuilt from the cells for every ubatch, so no
     /// sequence edit can leave them stale.
@@ -1733,17 +1754,17 @@ pub const KvCache = struct {
     ) void {
         const gpa = std.heap.c_allocator;
         const c = mod.impl.llama_c;
-        mod.impl.assert(self.n_stream == 1, "llama-kv-cache.cpp", 2007, "n_stream == 1 && \"TODO: support multiple streams\"");
-        mod.impl.assert(pool_idxs.ne[0] == kpool and tail_idxs.ne[0] == kpool, "llama-kv-cache.cpp", 2008, "pool_idxs->ne[0] == kpool && tail_idxs->ne[0] == kpool");
-        mod.impl.assert(pool_mask.type == c.GGML_TYPE_F16, "llama-kv-cache.cpp", 2009, "pool_mask->type == GGML_TYPE_F16");
-        mod.impl.assert(sinfo.idxs.items.len == 1 and sinfo.idxs.items[0].items.len == ubatch.n_tokens, "llama-kv-cache.cpp", 2010, "sinfo.idxs.size() == 1 && sinfo.idxs[0].size() == ubatch->n_tokens");
+        mod.impl.assert(self.n_stream == 1, "llama-kv-cache.cpp", 2022, "n_stream == 1 && \"TODO: support multiple streams\"");
+        mod.impl.assert(pool_idxs.ne[0] == kpool and tail_idxs.ne[0] == kpool, "llama-kv-cache.cpp", 2023, "pool_idxs->ne[0] == kpool && tail_idxs->ne[0] == kpool");
+        mod.impl.assert(pool_mask.type == c.GGML_TYPE_F16, "llama-kv-cache.cpp", 2024, "pool_mask->type == GGML_TYPE_F16");
+        mod.impl.assert(sinfo.idxs.items.len == 1 and sinfo.idxs.items[0].items.len == ubatch.n_tokens, "llama-kv-cache.cpp", 2025, "sinfo.idxs.size() == 1 && sinfo.idxs[0].size() == ubatch->n_tokens");
 
         const cl = &self.cells()[0];
 
         const n_tokens: i64 = ubatch.n_tokens;
         const n_pool: i64 = pool_idxs.ne[1];
         const n_planes: u32 = self.hparams.nPosPerEmbd();
-        mod.impl.assert(pool_mask.ne[0] == n_pool and pool_pos.ne[0] == n_pool * n_planes and n_kv <= cl.size(), "llama-kv-cache.cpp", 2017, "pool_mask->ne[0] == n_pool && pool_pos->ne[0] == n_pool*n_planes && n_kv <= cells.size()");
+        mod.impl.assert(pool_mask.ne[0] == n_pool and pool_pos.ne[0] == n_pool * n_planes and n_kv <= cl.size(), "llama-kv-cache.cpp", 2032, "pool_mask->ne[0] == n_pool && pool_pos->ne[0] == n_pool*n_planes && n_kv <= cells.size()");
 
         // one pool per kpool consecutive tokens of each sequence of the ubatch, in sequence order
         // the order is the position, then the cell: the tokens of an image share their position with M-RoPE
@@ -1835,7 +1856,7 @@ pub const KvCache = struct {
         }
 
         if (@as(i64, @intCast(first.items.len)) > n_pool) {
-            c.ggml_abort("llama-kv-cache.cpp", 2075, "the ubatch has %zu pools, the graph has room for %lld", first.items.len, @as(c_longlong, n_pool));
+            c.ggml_abort("llama-kv-cache.cpp", 2090, "the ubatch has %zu pools, the graph has room for %lld", first.items.len, @as(c_longlong, n_pool));
         }
 
         const n_pool_u: usize = @intCast(n_pool);
@@ -1875,7 +1896,7 @@ pub const KvCache = struct {
             const seq_id = ubatch.seq_id[i][0];
             const s: usize = @intCast(ubatch.seq_idx[@intCast(seq_id)]);
             const r: i32 = rank[s].items[sinfo.idxs.items[0].items[i]];
-            mod.impl.assert(r >= 0, "llama-kv-cache.cpp", 2104, "r >= 0");
+            mod.impl.assert(r >= 0, "llama-kv-cache.cpp", 2119, "r >= 0");
             const group: i32 = @divTrunc(r, @as(i32, @intCast(kpool)));
 
             // the token sees the full pools of its sequence before its own
@@ -1897,16 +1918,16 @@ pub const KvCache = struct {
         c.ggml_backend_tensor_set(tail_idxs, tail_idxs_data.ptr, 0, c.ggml_nbytes(tail_idxs));
     }
 
-    /// Ports `llama_kv_cache`'s `has_cell_ext` (llama-kv-cache.cpp:2125
-    /// @171527522): whether `llama_kv_cell_ext` holds what a state save and
+    /// Ports `llama_kv_cache`'s `has_cell_ext` (llama-kv-cache.cpp:2140
+    /// @1579b0254): whether `llama_kv_cell_ext` holds what a state save and
     /// restore must keep -- M-RoPE's 2D position, or the token the PLE and
     /// Engram n-gram hashes need.
     pub fn hasCellExt(self: *const KvCache) bool {
         return self.hparams.nPosPerEmbd() > 1 or self.hparams.ple_n_heads > 0;
     }
 
-    /// Ports `llama_kv_cache`'s `set_input_relative_pos` (llama-kv-cache.cpp:2130
-    /// @171527522): each token's distance to each cell of its stream,
+    /// Ports `llama_kv_cache`'s `set_input_relative_pos` (llama-kv-cache.cpp:2145
+    /// @1579b0254): each token's distance to each cell of its stream,
     /// `extent` for an empty cell, a cell ahead of the token, or one at
     /// `extent` or farther.
     ///
@@ -1917,7 +1938,7 @@ pub const KvCache = struct {
     /// Return: nothing.
     pub fn setInputRelativePos(self: *const KvCache, dst: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch, extent: u32) void {
         const gpa = std.heap.c_allocator;
-        mod.impl.assert(dst.type == mod.impl.llama_c.GGML_TYPE_I32, "llama-kv-cache.cpp", 2131, "dst->type == GGML_TYPE_I32");
+        mod.impl.assert(dst.type == mod.impl.llama_c.GGML_TYPE_I32, "llama-kv-cache.cpp", 2146, "dst->type == GGML_TYPE_I32");
         const n_kv: usize = @intCast(dst.ne[0]);
         const data = gpa.alloc(i32, n_kv * ubatch.n_tokens) catch oom();
         defer gpa.free(data);
@@ -1931,8 +1952,8 @@ pub const KvCache = struct {
         mod.impl.llama_c.ggml_backend_tensor_set(dst, data.ptr, 0, mod.impl.llama_c.ggml_nbytes(dst));
     }
 
-    /// Ports `llama_kv_cache`'s `get_prev_tokens` (llama-kv-cache.cpp:2144
-    /// @171527522): for every token of the ubatch, the ids of the `n`
+    /// Ports `llama_kv_cache`'s `get_prev_tokens` (llama-kv-cache.cpp:2159
+    /// @1579b0254): for every token of the ubatch, the ids of the `n`
     /// tokens before it in its sequence, `LLAMA_TOKEN_NULL` where there are
     /// none. `apply_ubatch` has already stored this ubatch, so the cells
     /// cover its own tokens too; the nearest cell at or before a position
@@ -1997,29 +2018,29 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `total_size` (llama-kv-cache.cpp:2203 @171527522).
+    /// Ports `llama_kv_cache`'s `total_size` (llama-kv-cache.cpp:2218 @1579b0254).
     pub fn totalSize(self: *const KvCache) usize {
         var size: usize = 0;
         for (self.ctxs_bufs.bufs.items) |e| size += mod.impl.llama_c.ggml_backend_buffer_get_size(e.buf);
         return size;
     }
 
-    /// Ports `llama_kv_cache`'s `size_k_bytes` (llama-kv-cache.cpp:2213 @171527522).
+    /// Ports `llama_kv_cache`'s `size_k_bytes` (llama-kv-cache.cpp:2228 @1579b0254).
     fn sizeKBytes(self: *const KvCache) usize {
         var size: usize = 0;
         for (self.layers.items) |l| size += mod.impl.llama_c.ggml_nbytes(l.k);
         return size;
     }
 
-    /// Ports `llama_kv_cache`'s `size_v_bytes` (llama-kv-cache.cpp:2223 @171527522).
+    /// Ports `llama_kv_cache`'s `size_v_bytes` (llama-kv-cache.cpp:2238 @1579b0254).
     fn sizeVBytes(self: *const KvCache) usize {
         var size: usize = 0;
         for (self.layers.items) |l| size += if (l.v) |v| mod.impl.llama_c.ggml_nbytes(v) else 0;
         return size;
     }
 
-    /// Ports `llama_kv_cache`'s `build_rope_shift` (llama-kv-cache.cpp:2233
-    /// @171527522): re-rotate layer `il`'s cached keys `k` by `shift`, with
+    /// Ports `llama_kv_cache`'s `build_rope_shift` (llama-kv-cache.cpp:2248
+    /// @1579b0254): re-rotate layer `il`'s cached keys `k` by `shift`, with
     /// the layer's RoPE -- the indexer's for an indexer cache.
     fn buildRopeShift(self: *const KvCache, cparams: *const mod.cparams.Cparams, ctx: *mod.impl.llama_c.ggml_context, k: *mod.impl.llama_c.ggml_tensor, shift: *mod.impl.llama_c.ggml_tensor, rot: ?*mod.impl.llama_c.ggml_tensor, il: u32) *mod.impl.llama_c.ggml_tensor {
         const rp = if (self.is_indexer) self.model.getRopeParamsIndexer(cparams, il) else self.model.getRopeParams(cparams, il);
@@ -2034,7 +2055,7 @@ pub const KvCache = struct {
         const n_embd_head_k: i64 = self.hparams.nEmbdHeadK(il);
         const n_cells: i64 = @divTrunc(mod.impl.llama_c.ggml_nelements(k), n_embd_k_gqa);
 
-        if (!mod.impl.llama_c.ggml_is_quantized(k.type) and k.type != mod.impl.llama_c.GGML_TYPE_F8_E4M3 and rot == null and rp.k_norm == null) {
+        if (!mod.impl.llama_c.ggml_is_quantized(k.type) and !mod.impl.llama_c.ggml_needs_scale(k.type) and rot == null and rp.k_norm == null) {
             // only the n_rot dimensions rotate
             const k_rope = mod.impl.llama_c.ggml_view_3d(ctx, k, rp.n_rot, n_head_kv, n_cells, mod.impl.llama_c.ggml_row_size(k.type, n_embd_head_k), mod.impl.llama_c.ggml_row_size(k.type, n_embd_k_gqa), mod.impl.llama_c.ggml_row_size(k.type, rp.n_offs));
 
@@ -2072,9 +2093,9 @@ pub const KvCache = struct {
         return mod.impl.llama_c.ggml_cpy(ctx, tmp, k);
     }
 
-    /// Ports `llama_kv_cache`'s `build_graph_shift` (llama-kv-cache.cpp:2321 @171527522).
+    /// Ports `llama_kv_cache`'s `build_graph_shift` (llama-kv-cache.cpp:2336 @1579b0254).
     fn buildGraphShift(self: *const KvCache, res: *mod.graph.Result, lctx: *mod.context.Context) *mod.impl.llama_c.ggml_cgraph {
-        mod.impl.assert(self.other == null, "llama-kv-cache.cpp", 2323, "!other");
+        mod.impl.assert(self.other == null, "llama-kv-cache.cpp", 2338, "!other");
         const ctx = res.getCtx();
         const gf = res.getGf();
 
@@ -2095,7 +2116,7 @@ pub const KvCache = struct {
         return gf;
     }
 
-    /// Ports `llama_kv_cache`'s `state_write` (llama-kv-cache.cpp:2352 @171527522).
+    /// Ports `llama_kv_cache`'s `state_write` (llama-kv-cache.cpp:2367 @1579b0254).
     /// A partial state holds only the SWA caches, so a cache without SWA
     /// writes nothing under `LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY`.
     pub fn stateWrite(self: *const KvCache, w: mod.io.Writer, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
@@ -2132,7 +2153,7 @@ pub const KvCache = struct {
 
             var check: u32 = 0;
             for (cr.data.items) |r| check += r[1] - r[0];
-            mod.impl.assert(cell_count == check, "llama-kv-cache.cpp", 2410, "cell_count == cell_count_check");
+            mod.impl.assert(cell_count == check, "llama-kv-cache.cpp", 2425, "cell_count == cell_count_check");
 
             try w.writeValue(cell_count, exc);
             if (cell_count == 0) continue;
@@ -2147,13 +2168,13 @@ pub const KvCache = struct {
         data: std.ArrayList([2]u32) = .empty,
     };
 
-    /// Ports `llama_kv_cache`'s `state_read` (llama-kv-cache.cpp:2424 @171527522).
+    /// Ports `llama_kv_cache`'s `state_read` (llama-kv-cache.cpp:2439 @1579b0254).
     pub fn stateRead(self: *KvCache, r: mod.io.Reader, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         return self.stateReadSinfo(r, seq_id, flags, null, null, exc);
     }
 
-    /// Ports `llama_kv_cache`'s `state_read_sinfo` (llama-kv-cache.cpp:2428
-    /// @171527522): `state_read`, plus the cells the restored tokens went
+    /// Ports `llama_kv_cache`'s `state_read_sinfo` (llama-kv-cache.cpp:2443
+    /// @1579b0254): `state_read`, plus the cells the restored tokens went
     /// to. A cache mirroring another (the qwen4exp indexer) must not search
     /// for cells of its own: two searches agree only by luck.
     ///
@@ -2171,7 +2192,7 @@ pub const KvCache = struct {
         if ((flags & mod.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) != 0 and self.swa_type == .none) {
             return;
         }
-        mod.impl.assert(seq_id == -1 or (seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len), "llama-kv-cache.cpp", 2444, "seq_id == -1 || (seq_id >= 0 && (size_t) seq_id < seq_to_stream.size())");
+        mod.impl.assert(seq_id == -1 or (seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len), "llama-kv-cache.cpp", 2459, "seq_id == -1 || (seq_id >= 0 && (size_t) seq_id < seq_to_stream.size())");
 
         if (sinfos_out) |out| {
             for (out.items) |*si| si.deinit();
@@ -2223,8 +2244,8 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `state_clear` (llama-kv-cache.cpp:2984
-    /// @171527522): undo a `state_read` of `seq_id`, -1 for the whole cache,
+    /// Ports `llama_kv_cache`'s `state_clear` (llama-kv-cache.cpp:2999
+    /// @1579b0254): undo a `state_read` of `seq_id`, -1 for the whole cache,
     /// that another memory module failed to complete. A cell another
     /// sequence still uses keeps its data.
     ///
@@ -2235,7 +2256,7 @@ pub const KvCache = struct {
             return;
         }
 
-        mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 2990, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
+        mod.impl.assert(seq_id >= 0 and @as(usize, @intCast(seq_id)) < self.seq_to_stream.items.len, "llama-kv-cache.cpp", 3005, "seq_id >= 0 && (size_t) seq_id < seq_to_stream.size()");
 
         const strm = self.seq_to_stream.items[@intCast(seq_id)];
         const cl = &self.cells()[strm];
@@ -2256,7 +2277,7 @@ pub const KvCache = struct {
     }
 
     /// Ports `llama_kv_cache`'s `state_clear` over a slot info
-    /// (llama-kv-cache.cpp:3013 @171527522): forget the sequence, and zero
+    /// (llama-kv-cache.cpp:3028 @1579b0254): forget the sequence, and zero
     /// the K and V of the cells a failed restore wrote -- attention can
     /// still read the data of free cells. The ranges cleared mirror
     /// `stateReadData`'s writes.
@@ -2316,7 +2337,7 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `state_write_meta` (llama-kv-cache.cpp:2502 @171527522).
+    /// Ports `llama_kv_cache`'s `state_write_meta` (llama-kv-cache.cpp:2517 @1579b0254).
     fn stateWriteMeta(self: *const KvCache, w: mod.io.Writer, cr: *const CellRanges, seq_id: i32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         const cl = &self.cells()[cr.strm];
         var seq_ids: std.ArrayList(i32) = .empty;
@@ -2341,8 +2362,8 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `state_write_data` (llama-kv-cache.cpp:2535
-    /// @171527522). Since v0.6.0 the rotation sizes follow the layer count.
+    /// Ports `llama_kv_cache`'s `state_write_data` (llama-kv-cache.cpp:2550
+    /// @1579b0254). Since v0.6.0 the rotation sizes follow the layer count.
     fn stateWriteData(self: *const KvCache, w: mod.io.Writer, cr: *const CellRanges, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         const cl = &self.cells()[cr.strm];
         const v_trans: u32 = @intFromBool(self.v_trans);
@@ -2401,8 +2422,8 @@ pub const KvCache = struct {
         }
     }
 
-    /// Ports `llama_kv_cache`'s `state_read_meta` (llama-kv-cache.cpp:2636
-    /// @171527522). `sinfo_in`, when set, replaces the `find_slot`: the
+    /// Ports `llama_kv_cache`'s `state_read_meta` (llama-kv-cache.cpp:2651
+    /// @1579b0254). `sinfo_in`, when set, replaces the `find_slot`: the
     /// caller gives the cells.
     ///
     /// Return: false on an inconsistency, which the C++ logs; `error.Thrown`
@@ -2505,12 +2526,12 @@ pub const KvCache = struct {
             mod.impl.logDebug("%s: cell_count = %d, dest_seq_id = %d\n", .{ func, cell_count, dest_seq_id });
 
             // Every cell was allocated with the right sequence and position.
-            mod.impl.assert(sinfo.nStream() == 1, "llama-kv-cache.cpp", 2748, "sinfo.n_stream() == 1");
-            mod.impl.assert(sinfo.idxs.items[0].items.len == cell_count, "llama-kv-cache.cpp", 2749, "sinfo.idxs[0].size() == cell_count");
+            mod.impl.assert(sinfo.nStream() == 1, "llama-kv-cache.cpp", 2763, "sinfo.n_stream() == 1");
+            mod.impl.assert(sinfo.idxs.items[0].items.len == cell_count, "llama-kv-cache.cpp", 2764, "sinfo.idxs[0].size() == cell_count");
             for (0..cell_count) |i| {
                 const idx = sinfo.idxs.items[0].items[i];
-                mod.impl.assert(cl.posGet(idx) == ubatch.pos[i], "llama-kv-cache.cpp", 2752, "cells.pos_get(idx) == ubatch.pos[i]");
-                mod.impl.assert(cl.seqHas(idx, dest_seq_id), "llama-kv-cache.cpp", 2753, "cells.seq_has(idx, dest_seq_id)");
+                mod.impl.assert(cl.posGet(idx) == ubatch.pos[i], "llama-kv-cache.cpp", 2767, "cells.pos_get(idx) == ubatch.pos[i]");
+                mod.impl.assert(cl.seqHas(idx, dest_seq_id), "llama-kv-cache.cpp", 2768, "cells.seq_has(idx, dest_seq_id)");
             }
         } else {
             // The whole cache.
@@ -2555,8 +2576,8 @@ pub const KvCache = struct {
         return true;
     }
 
-    /// Ports `llama_kv_cache`'s `state_read_data` (llama-kv-cache.cpp:2814
-    /// @171527522): the scatter reads are batched per contiguous run of
+    /// Ports `llama_kv_cache`'s `state_read_data` (llama-kv-cache.cpp:2829
+    /// @1579b0254): the scatter reads are batched per contiguous run of
     /// destination cells, `[from, to)` as the cell ranges are.
     fn stateReadData(self: *KvCache, r: mod.io.Reader, strm: u32, cell_count: u32, sinfo: *const SlotInfo, exc: *mod.impl.Exception) mod.impl.Thrown!bool {
         const func = "state_read_data";
@@ -2755,14 +2776,14 @@ fn releaseUbatches(list: *std.ArrayList(mod.batch.Ubatch)) void {
     list.deinit(std.heap.c_allocator);
 }
 
-/// Mirrors `llm_graph_input_k_shift` (llama-kv-cache.cpp:2301 @171527522).
+/// Mirrors `llm_graph_input_k_shift` (llama-kv-cache.cpp:2316 @1579b0254).
 const InpKShift = struct {
     /// I32 `[kv_size*n_stream]`.
     k_shift: ?*mod.impl.llama_c.ggml_tensor = null,
     kv_self: *const KvCache,
 
-    /// Ports `llm_graph_input_k_shift`'s `set_input` (llama-kv-cache.cpp:2313
-    /// @171527522): a shift the scheduler gave no buffer is not set.
+    /// Ports `llm_graph_input_k_shift`'s `set_input` (llama-kv-cache.cpp:2328
+    /// @1579b0254): a shift the scheduler gave no buffer is not set.
     pub fn setInput(self: *InpKShift, _: ?*const mod.batch.Ubatch) void {
         if (self.k_shift) |t| {
             if (t.buffer != null) self.kv_self.setInputKShift(t);
@@ -2770,7 +2791,7 @@ const InpKShift = struct {
     }
 };
 
-/// Ports `get_kv_rows_slices` (llama-kv-cache.cpp:1343 @171527522): per
+/// Ports `get_kv_rows_slices` (llama-kv-cache.cpp:1362 @1579b0254): per
 /// slice, the sequences whose cells form its list, and the smallest
 /// position the SWA does not mask.
 ///
@@ -2819,7 +2840,7 @@ fn freeRowsSlices(list: *std.ArrayList(mod.kv_cells.RowsSlice)) void {
 // -----------------------------------------------------------------------------
 // The KQ mask
 
-/// Mirrors `args_set_input_attn_mask` (llama-kv-cache.cpp:1680 @171527522).
+/// Mirrors `args_set_input_attn_mask` (llama-kv-cache.cpp:1695 @1579b0254).
 const MaskArgs = struct {
     hparams: *const mod.hparams.Hparams,
     ubatch: *const mod.batch.Ubatch,
@@ -2857,7 +2878,7 @@ fn maskCast(comptime T: type, v: f32) T {
     return v;
 }
 
-/// Ports `set_input_attn_mask_impl` (llama-kv-cache.cpp:1702 @171527522).
+/// Ports `set_input_attn_mask_impl` (llama-kv-cache.cpp:1717 @1579b0254).
 ///
 /// For tokens of the same sequence the mask is mostly the same, so the row
 /// of the first token of each sequence is copied and only the cells near
@@ -2982,7 +3003,7 @@ fn setInputAttnMaskImpl(comptime T: type, comptime causal: bool, comptime swa: b
 // -----------------------------------------------------------------------------
 // The per-batch context
 
-/// Ports `llama_kv_cache_context` (llama-kv-cache.h:387 @171527522).
+/// Ports `llama_kv_cache_context` (llama-kv-cache.h:387 @1579b0254).
 pub const KvCacheContext = struct {
     status: mod.memory.Status,
     kv: ?*KvCache = null,
@@ -2997,7 +3018,7 @@ pub const KvCacheContext = struct {
     n_kv_rows: u32 = 0,
 
     /// Ports the status constructor of `llama_kv_cache_context`
-    /// (llama-kv-cache.cpp:3094 @171527522).
+    /// (llama-kv-cache.cpp:3109 @1579b0254).
     pub fn createStatus(status: mod.memory.Status) *KvCacheContext {
         const self = std.heap.c_allocator.create(KvCacheContext) catch oom();
         self.* = .{ .status = status };
@@ -3005,7 +3026,7 @@ pub const KvCacheContext = struct {
     }
 
     /// Ports the full-cache constructor of `llama_kv_cache_context`
-    /// (llama-kv-cache.cpp:3096 @171527522): a dummy slot, enough to build
+    /// (llama-kv-cache.cpp:3111 @1579b0254): a dummy slot, enough to build
     /// the worst-case graph.
     pub fn createFull(kv: *KvCache) *KvCacheContext {
         const self = std.heap.c_allocator.create(KvCacheContext) catch oom();
@@ -3028,7 +3049,7 @@ pub const KvCacheContext = struct {
     }
 
     /// Ports the update constructor of `llama_kv_cache_context`
-    /// (llama-kv-cache.cpp:3116 @171527522).
+    /// (llama-kv-cache.cpp:3131 @1579b0254).
     pub fn createUpdate(kv: *KvCache, lctx: *anyopaque, do_shift: bool, sc_info: StreamCopyInfo) *KvCacheContext {
         const self = std.heap.c_allocator.create(KvCacheContext) catch oom();
         self.* = .{ .status = .success, .kv = kv, .lctx = lctx, .do_shift = do_shift, .sc_info = sc_info };
@@ -3037,7 +3058,7 @@ pub const KvCacheContext = struct {
     }
 
     /// Ports the batch constructor of `llama_kv_cache_context`
-    /// (llama-kv-cache.cpp:3126 @171527522): takes both lists.
+    /// (llama-kv-cache.cpp:3141 @1579b0254): takes both lists.
     pub fn createBatch(kv: *KvCache, sinfos: std.ArrayList(SlotInfo), ubatches: std.ArrayList(mod.batch.Ubatch)) *KvCacheContext {
         const self = std.heap.c_allocator.create(KvCacheContext) catch oom();
         self.* = .{ .status = .success, .kv = kv, .sinfos = sinfos, .ubatches = ubatches };
@@ -3053,14 +3074,14 @@ pub const KvCacheContext = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache_context`'s `next` (llama-kv-cache.cpp:3134 @171527522).
+    /// Ports `llama_kv_cache_context`'s `next` (llama-kv-cache.cpp:3149 @1579b0254).
     pub fn next(self: *KvCacheContext) bool {
         std.debug.assert(self.status == .success);
         self.i_cur += 1;
         return self.i_cur < self.ubatches.items.len;
     }
 
-    /// Ports `llama_kv_cache_context`'s `apply` (llama-kv-cache.cpp:3144 @171527522).
+    /// Ports `llama_kv_cache_context`'s `apply` (llama-kv-cache.cpp:3159 @1579b0254).
     pub fn apply(self: *KvCacheContext) bool {
         std.debug.assert(!mod.memory.statusIsFail(self.status));
         // No ubatches: a cache update.
@@ -3074,23 +3095,23 @@ pub const KvCacheContext = struct {
         return true;
     }
 
-    /// Ports `llama_kv_cache_context`'s `get_status` (llama-kv-cache.cpp:3161 @171527522).
+    /// Ports `llama_kv_cache_context`'s `get_status` (llama-kv-cache.cpp:3176 @1579b0254).
     pub fn getStatus(self: *const KvCacheContext) mod.memory.Status {
         return self.status;
     }
 
-    /// Ports `llama_kv_cache_context`'s `get_ubatch` (llama-kv-cache.cpp:3165 @171527522).
+    /// Ports `llama_kv_cache_context`'s `get_ubatch` (llama-kv-cache.cpp:3180 @1579b0254).
     pub fn getUbatch(self: *const KvCacheContext) *const mod.batch.Ubatch {
         std.debug.assert(self.status == .success);
         return &self.ubatches.items[self.i_cur];
     }
 
-    /// Ports `llama_kv_cache_context`'s `get_n_kv` (llama-kv-cache.cpp:3171 @171527522).
+    /// Ports `llama_kv_cache_context`'s `get_n_kv` (llama-kv-cache.cpp:3186 @1579b0254).
     pub fn getNKv(self: *const KvCacheContext) u32 {
         return self.n_kv;
     }
 
-    /// Ports `llama_kv_cache_context`'s `get_n_kv_rows` (llama-kv-cache.cpp:3175 @171527522).
+    /// Ports `llama_kv_cache_context`'s `get_n_kv_rows` (llama-kv-cache.cpp:3190 @1579b0254).
     pub fn getNKvRows(self: *const KvCacheContext) u32 {
         return self.n_kv_rows;
     }
@@ -3112,11 +3133,11 @@ pub const KvCacheContext = struct {
     pub fn getV(self: *const KvCacheContext, ctx: *mod.impl.llama_c.ggml_context, il: i32) *mod.impl.llama_c.ggml_tensor {
         return self.kv.?.getV(ctx, il, self.n_kv, self.sinfo());
     }
-    /// Ports `llama_kv_cache_context`'s `get_k_scale` (llama-kv-cache.cpp:3195 @171527522).
+    /// Ports `llama_kv_cache_context`'s `get_k_scale` (llama-kv-cache.cpp:3210 @1579b0254).
     pub fn getKScale(self: *const KvCacheContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
         return self.kv.?.getKScale(il);
     }
-    /// Ports `llama_kv_cache_context`'s `get_v_scale` (llama-kv-cache.cpp:3199 @171527522).
+    /// Ports `llama_kv_cache_context`'s `get_v_scale` (llama-kv-cache.cpp:3214 @1579b0254).
     pub fn getVScale(self: *const KvCacheContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
         return self.kv.?.getVScale(il);
     }
@@ -3132,11 +3153,11 @@ pub const KvCacheContext = struct {
     pub fn buildInputVIdxs(self: *const KvCacheContext, ctx: *mod.impl.llama_c.ggml_context, ubatch: *const mod.batch.Ubatch) *mod.impl.llama_c.ggml_tensor {
         return self.kv.?.buildInputVIdxs(ctx, ubatch);
     }
-    /// Ports `llama_kv_cache_context`'s `get_k_rot` (llama-kv-cache.cpp:3219 @171527522).
+    /// Ports `llama_kv_cache_context`'s `get_k_rot` (llama-kv-cache.cpp:3234 @1579b0254).
     pub fn getKRot(self: *const KvCacheContext) []const ?*mod.impl.llama_c.ggml_tensor {
         return self.kv.?.getKRot();
     }
-    /// Ports `llama_kv_cache_context`'s `get_v_rot` (llama-kv-cache.cpp:3223 @171527522).
+    /// Ports `llama_kv_cache_context`'s `get_v_rot` (llama-kv-cache.cpp:3238 @1579b0254).
     pub fn getVRot(self: *const KvCacheContext) []const ?*mod.impl.llama_c.ggml_tensor {
         return self.kv.?.getVRot();
     }
@@ -3149,7 +3170,7 @@ pub const KvCacheContext = struct {
     pub fn setInputVIdxs(self: *const KvCacheContext, dst: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch) void {
         self.kv.?.setInputVIdxs(dst, ubatch, self.sinfo());
     }
-    /// Ports `llama_kv_cache_context`'s `set_input_attn_mask` (llama-kv-cache.cpp:3239 @171527522).
+    /// Ports `llama_kv_cache_context`'s `set_input_attn_mask` (llama-kv-cache.cpp:3254 @1579b0254).
     pub fn setInputAttnMask(self: *const KvCacheContext, attn_mask: *const mod.graph.AttnMask, ubatch: *const mod.batch.Ubatch, causal_attn: bool) void {
         self.kv.?.setInputAttnMask(attn_mask, ubatch, causal_attn);
     }
@@ -3157,18 +3178,18 @@ pub const KvCacheContext = struct {
         self.kv.?.setInputPosBucket(dst, ubatch);
     }
     /// Ports `llama_kv_cache_context`'s `set_input_kpool`
-    /// (llama-kv-cache.cpp:3247 @171527522); see `KvCache.setInputKpool`.
+    /// (llama-kv-cache.cpp:3262 @1579b0254); see `KvCache.setInputKpool`.
     pub fn setInputKpool(self: *const KvCacheContext, pool_idxs: *mod.impl.llama_c.ggml_tensor, pool_pos: *mod.impl.llama_c.ggml_tensor, pool_mask: *mod.impl.llama_c.ggml_tensor, tail_idxs: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch, kpool: u32) void {
         self.kv.?.setInputKpool(pool_idxs, pool_pos, pool_mask, tail_idxs, ubatch, self.sinfo(), kpool, self.n_kv);
     }
     /// Ports `llama_kv_cache_context`'s `set_input_relative_pos`
-    /// (llama-kv-cache.cpp:3252 @171527522); see `KvCache.setInputRelativePos`.
+    /// (llama-kv-cache.cpp:3267 @1579b0254); see `KvCache.setInputRelativePos`.
     pub fn setInputRelativePos(self: *const KvCacheContext, dst: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch, extent: u32) void {
         self.kv.?.setInputRelativePos(dst, ubatch, extent);
     }
 
     /// Ports `llama_kv_cache_context`'s `get_prev_tokens`
-    /// (llama-kv-cache.cpp:3256 @171527522); see `KvCache.getPrevTokens`.
+    /// (llama-kv-cache.cpp:3271 @1579b0254); see `KvCache.getPrevTokens`.
     pub fn getPrevTokens(self: *const KvCacheContext, ubatch: *const mod.batch.Ubatch, n: u32, res: *std.ArrayList(i32)) void {
         self.kv.?.getPrevTokens(ubatch, n, res);
     }

@@ -11,7 +11,7 @@
 //! - `llama.cpp/ggml/src/ggml-cpu/ops.h`           — `CACHE_LINE_SIZE`
 //! - `llama.cpp/ggml/include/ggml.h`               — the tensor-locals macros
 //!
-//! all at v1.1.0 (`171527522`). Each declaration names the C it came from and
+//! all at v1.1.1 (`1579b0254`). Each declaration names the C it came from and
 //! the line it began at, using the bare filename.
 //!
 //! # Why these are hand-written
@@ -28,24 +28,24 @@ const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 
-/// Ports `CACHE_LINE_SIZE` (ops.h:17 @171527522), the non-POWER, non-s390x arm.
+/// Ports `CACHE_LINE_SIZE` (ops.h:17 @1579b0254), the non-POWER, non-s390x arm.
 pub const cache_line_size = 64;
 
-/// Ports `CACHE_LINE_SIZE_F32` (ops.h:20 @171527522).
+/// Ports `CACHE_LINE_SIZE_F32` (ops.h:20 @1579b0254).
 pub const cache_line_size_f32 = cache_line_size / @sizeOf(f32);
 
-/// Ports `GGML_CACHE_LINE` (ggml-cpu.c:61 @171527522). The C hardcodes 64 with a note
+/// Ports `GGML_CACHE_LINE` (ggml-cpu.c:61 @1579b0254). The C hardcodes 64 with a note
 /// that it wants `std::hardware_destructive_interference_size`; `ops.h` picks
 /// the same number for this architecture, so the two agree here.
 pub const cache_align = 64;
 
-/// Ports `GGML_THREADPOOL_N_THREADS_MASK` (ggml-cpu.c:209 @171527522).
+/// Ports `GGML_THREADPOOL_N_THREADS_MASK` (ggml-cpu.c:209 @1579b0254).
 pub const n_threads_mask: c_int = 0xffff;
 
-/// Ports `GGML_THREADPOOL_N_THREADS_BITS` (ggml-cpu.c:210 @171527522).
+/// Ports `GGML_THREADPOOL_N_THREADS_BITS` (ggml-cpu.c:210 @1579b0254).
 pub const n_threads_bits = 16;
 
-/// Ports `struct ggml_compute_params` (ggml-cpu-impl.h:18 @171527522).
+/// Ports `struct ggml_compute_params` (ggml-cpu-impl.h:18 @1579b0254).
 ///
 /// Passed by pointer to every `ggml_compute_forward_*` in the still-C++
 /// `ops.cpp`, so this layout is a hard ABI contract, not an internal choice.
@@ -99,7 +99,7 @@ pub const Threadpool = struct {
     ec: ggml.impl.ggml_c.enum_ggml_status,
 };
 
-/// Ports `struct ggml_compute_state` (ggml-cpu.c:517 @171527522), the per-thread half of
+/// Ports `struct ggml_compute_state` (ggml-cpu.c:517 @1579b0254), the per-thread half of
 /// the threadpool.
 pub const ComputeState = struct {
     thrd: std.Thread,
@@ -111,7 +111,7 @@ pub const ComputeState = struct {
     ith: c_int,
 };
 
-/// Ports `ggml_thread_cpu_relax`, `ggml_thread_cpu_relax` (ggml-cpu.c:530, 534 @171527522): the
+/// Ports `ggml_thread_cpu_relax`, `ggml_thread_cpu_relax` (ggml-cpu.c:530, 534 @1579b0254): the
 /// aarch64 arm's `yield`, and the x86_64 arm's `_mm_pause()`.
 ///
 /// `std.atomic.spinLoopHint` emits the same instructions, but not the
@@ -127,7 +127,7 @@ pub inline fn cpuRelax() void {
     }
 }
 
-/// The locals `GGML_TENSOR_UNARY_OP_LOCALS` (ggml.h:141 @171527522) declares.
+/// The locals `GGML_TENSOR_UNARY_OP_LOCALS` (ggml.h:141 @1579b0254) declares.
 ///
 /// The one-input counterpart of `BinaryLocals`: sixteen names rather than
 /// twenty-four. `ops.cpp` opens most of its kernels with this macro.
@@ -178,7 +178,7 @@ pub const UnaryLocals = struct {
     }
 };
 
-/// The locals `GGML_TENSOR_TERNARY_OP_LOCALS` (ggml.h:155 @171527522)
+/// The locals `GGML_TENSOR_TERNARY_OP_LOCALS` (ggml.h:155 @1579b0254)
 /// declares: thirty-two names, for three inputs and a result.
 pub const TernaryLocals = struct {
     ne00: i64,
@@ -263,7 +263,7 @@ pub const TernaryLocals = struct {
     }
 };
 
-/// The locals `GGML_TENSOR_BINARY_OP_LOCALS` (ggml.h:147 @171527522) declares.
+/// The locals `GGML_TENSOR_BINARY_OP_LOCALS` (ggml.h:147 @1579b0254) declares.
 ///
 /// The macro drops twenty-four names into the enclosing scope. Zig has no
 /// equivalent, and spelling them out at each of the four call sites invites a

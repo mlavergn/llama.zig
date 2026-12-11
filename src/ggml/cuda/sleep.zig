@@ -3,13 +3,13 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/sleep.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/sleep.cuh` at v1.1.0 (`171527522`), the
+//! `llama.cpp/ggml/src/ggml-cuda/sleep.cuh` at v1.1.1 (`1579b0254`), the
 //! `!defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)` arm. The kernel,
 //! `sleep_ns`, stays CUDA: it spins on `%globaltimer`.
 
 const ggml = @import("../module.zig");
 
-/// Ports `ggml_cuda_op_sleep` (sleep.cu:19 @171527522), which launches
+/// Ports `ggml_cuda_op_sleep` (sleep.cu:19 @1579b0254), which launches
 /// one thread with `<<<>>>`: the next kernel on the stream cannot start
 /// before it retires.
 ///

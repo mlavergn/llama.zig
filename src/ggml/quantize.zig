@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.1.0, `171527522`), lines
+//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.1.1, `1579b0254`), lines
 //! 7911-8030. Each function names the C function it replaces and the line it
 //! began at.
 //!
@@ -34,7 +34,7 @@ const QuantizeFn = *const fn (
     imatrix: [*c]const f32,
 ) callconv(.c) usize;
 
-/// The `switch` in `ggml_quantize_chunk` (ggml.c:8146 @171527522), as a table.
+/// The `switch` in `ggml_quantize_chunk` (ggml.c:8322 @1579b0254), as a table.
 ///
 /// The C spells out one `case` per type, each an identical call differing only
 /// in the routine's name. Listing the pairs instead keeps the mapping readable
@@ -80,7 +80,7 @@ fn quantizerFor(t: mod.impl.ggml_c.enum_ggml_type) ?QuantizeFn {
     return null;
 }
 
-/// Ports `ggml_quantize_init` (ggml.c:8106 @171527522).
+/// Ports `ggml_quantize_init` (ggml.c:8282 @1579b0254).
 ///
 /// Builds the shared codebook the i-quants index into. Idempotent, and a
 /// no-op for every other format.
@@ -102,7 +102,7 @@ pub fn ggml_quantize_init(t: mod.impl.ggml_c.enum_ggml_type) callconv(.c) void {
     mod.threading.ggml_critical_section_end();
 }
 
-/// Ports `ggml_quantize_free` (ggml.c:8124 @171527522).
+/// Ports `ggml_quantize_free` (ggml.c:8300 @1579b0254).
 ///
 /// Releases every codebook unconditionally rather than tracking which were
 /// built; the free routines tolerate a table that was never allocated.
@@ -120,7 +120,7 @@ pub fn ggml_quantize_free() callconv(.c) void {
     mod.threading.ggml_critical_section_end();
 }
 
-/// Ports `ggml_quantize_requires_imatrix` (ggml.c:8138 @171527522).
+/// Ports `ggml_quantize_requires_imatrix` (ggml.c:8314 @1579b0254).
 ///
 /// Note `IQ1_M` is absent: the C lists it commented out, and leaving it out is
 /// deliberate rather than an oversight, so it is left out here too.
@@ -130,7 +130,7 @@ pub fn ggml_quantize_requires_imatrix(t: mod.impl.ggml_c.enum_ggml_type) callcon
         t == mod.impl.ggml_c.GGML_TYPE_IQ1_S;
 }
 
-/// Ports `ggml_quantize_chunk` (ggml.c:8146 @171527522).
+/// Ports `ggml_quantize_chunk` (ggml.c:8322 @1579b0254).
 ///
 /// Quantizes `nrows` rows starting at element `start`, which must fall on both
 /// a block boundary and a row boundary.

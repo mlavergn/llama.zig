@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/cogvlm.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/cogvlm.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_cogvlm`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_cogvlm`'s `load_arch_hparams` (src/models/cogvlm.cpp:3 @171527522).
+/// Ports `llama_model_cogvlm`'s `load_arch_hparams` (src/models/cogvlm.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     hp.f_norm_rms_eps = (try ml.meta.getKey(f32, .attention_layernorm_rms_eps, true, exc)).?;
@@ -23,7 +23,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_cogvlm`'s `load_arch_tensors` (src/models/cogvlm.cpp:12 @171527522).
+/// Ports `llama_model_cogvlm`'s `load_arch_tensors` (src/models/cogvlm.cpp:12 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nr = llama.loader.tensor_not_required;
@@ -63,7 +63,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_cogvlm`'s `get_rope_params` (src/models/cogvlm.cpp:49 @171527522).
+/// Ports `llama_model_cogvlm`'s `get_rope_params` (src/models/cogvlm.cpp:49 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -87,13 +87,13 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_cogvlm`'s `build_arch_graph` (src/models/cogvlm.cpp:65 @171527522).
+/// Ports `llama_model_cogvlm`'s `build_arch_graph` (src/models/cogvlm.cpp:65 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_cogvlm`'s `graph` (src/models/cogvlm.cpp:69
-/// @171527522).
+/// @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -120,7 +120,6 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         // The text weights, or the image's.
         var wqkv: *llama.impl.llama_c.ggml_tensor = undefined;
         var wo: *llama.impl.llama_c.ggml_tensor = undefined;
-        var wo_s: ?*llama.impl.llama_c.ggml_tensor = undefined;
         var ffn_gate: *llama.impl.llama_c.ggml_tensor = undefined;
         var ffn_down: *llama.impl.llama_c.ggml_tensor = undefined;
         var ffn_up: *llama.impl.llama_c.ggml_tensor = undefined;
@@ -128,14 +127,12 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         if (is_text) {
             wqkv = layer.wqkv.?;
             wo = layer.wo.?;
-            wo_s = layer.wo_s;
             ffn_gate = layer.ffn_gate.?;
             ffn_down = layer.ffn_down.?;
             ffn_up = layer.ffn_up.?;
         } else {
             wqkv = layer.visexp_attn_wqkv.?;
             wo = layer.visexp_attn_wo.?;
-            wo_s = null;
             ffn_gate = layer.visexp_ffn_gate.?;
             ffn_down = layer.visexp_ffn_down.?;
             ffn_up = layer.visexp_ffn_up.?;
@@ -146,7 +143,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
         // Self-attention.
         {
-            const qkv = b.buildLoraMm(wqkv, cur, null);
+            const qkv = b.buildLoraMm(wqkv, cur);
 
             // Q, K and V, split from the first dimension.
             var Qcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, qkv, n_embd_head, b.n_head, b.n_tokens, @as(usize, @intCast(n_embd_head)) * @sizeOf(f32), qkv.nb[1], 0);
@@ -156,7 +153,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             Qcur = b.buildRope(Qcur, inp_pos, il);
             Kcur = b.buildRope(Kcur, inp_pos, il);
 
-            cur = b.buildAttn(inp_attn, wo, null, wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, wo, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
         }
 
@@ -166,7 +163,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, ffn_up, null, null, ffn_gate, null, null, ffn_down, null, null, null, .silu, .par, il);
+        cur = b.buildFfn(cur, ffn_up, null, ffn_gate, null, ffn_down, null, null, .silu, .par, il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
         b.cb(cur, "ffn_out", il);
@@ -184,7 +181,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }

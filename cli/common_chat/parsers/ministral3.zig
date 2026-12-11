@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/ministral3.cpp` (llama.cpp v1.1.0,
-//! `171527522`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/ministral3.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -132,7 +132,7 @@ fn adjustMessages(a: std.mem.Allocator, messages: *const json.Value) common_chat
     return adjusted_messages;
 }
 
-/// Ports `common_chat_params_init_ministral_3` (parsers/ministral3.cpp:3 @171527522).
+/// Ports `common_chat_params_init_ministral_3` (parsers/ministral3.cpp:3 @1579b0254).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {

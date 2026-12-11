@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/talkie.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/talkie.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_talkie`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_talkie`'s `load_arch_hparams` (models/talkie.cpp:3 @171527522).
+/// Ports `llama_model_talkie`'s `load_arch_hparams` (models/talkie.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     hp.f_norm_rms_eps = (try ml.meta.getKey(f32, .attention_layernorm_rms_eps, true, exc)).?;
@@ -25,7 +25,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_talkie`'s `load_arch_tensors` (models/talkie.cpp:13 @171527522).
+/// Ports `llama_model_talkie`'s `load_arch_tensors` (models/talkie.cpp:13 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
 
@@ -51,8 +51,8 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_talkie`'s `build_arch_graph` (models/talkie.cpp:36
-/// @171527522) and the constructor of its `graph` (models/talkie.cpp:40
-/// @171527522).
+/// @1579b0254) and the constructor of its `graph` (models/talkie.cpp:40
+/// @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -104,7 +104,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
         }
 
@@ -120,7 +120,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         cur = b.buildNorm(ffn_inp, null, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, layer.ffn_down_s, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
@@ -144,7 +144,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, null);
+    cur = b.buildLoraMm(model.output.?, cur);
     cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);
     b.cb(cur, "result_output", -1);
 

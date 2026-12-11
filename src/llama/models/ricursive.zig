@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/ricursive.cpp` at v1.1.0
-//! (`171527522`): `llama_model_ricursive`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/ricursive.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_ricursive`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
@@ -23,7 +23,7 @@ fn throwC(exc: *llama.impl.Exception, comptime fmt: [:0]const u8, args: anytype)
     return exc.throw(.runtime_error, "{s}", .{buf[0..len]});
 }
 
-/// Ports `llama_model_ricursive`'s `load_arch_hparams` (models/ricursive.cpp:3 @171527522).
+/// Ports `llama_model_ricursive`'s `load_arch_hparams` (models/ricursive.cpp:3 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -97,7 +97,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_ricursive`'s `load_arch_tensors` (models/ricursive.cpp:60 @171527522).
+/// Ports `llama_model_ricursive`'s `load_arch_tensors` (models/ricursive.cpp:60 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -162,8 +162,8 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 // The graph
 
 /// Ports `llama_model_ricursive`'s `build_arch_graph`
-/// (models/ricursive.cpp:109 @171527522) and the constructor of its `graph`
-/// (models/ricursive.cpp:113 @171527522).
+/// (models/ricursive.cpp:109 @1579b0254) and the constructor of its `graph`
+/// (models/ricursive.cpp:113 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -204,8 +204,8 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         const attn_in = cur;
 
         {
-            var Qcur = b.buildLoraMm(layer.wq.?, attn_in, layer.wq_s);
-            var Kcur = b.buildLoraMm(layer.wk.?, attn_in, layer.wk_s);
+            var Qcur = b.buildLoraMm(layer.wq.?, attn_in);
+            var Kcur = b.buildLoraMm(layer.wk.?, attn_in);
 
             // v_in = lerp(x0, attn_norm(x), sigmoid(lambda)), lambda learned
             // per layer.
@@ -215,7 +215,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
                 v_in = llama.impl.llama_c.ggml_add(ctx, inp_vres, llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_sub(ctx, attn_in, inp_vres), mix));
                 b.cb(v_in, "vres_in", il);
             }
-            var Vcur = b.buildLoraMm(layer.wv.?, v_in, layer.wv_s);
+            var Vcur = b.buildLoraMm(layer.wv.?, v_in);
 
             Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
             Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, b.n_tokens);
@@ -234,18 +234,18 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, null, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
 
             if (layer.wqkv_gate) |wg| {
-                var gate = b.buildLoraMm(wg, attn_in, layer.wqkv_gate_s);
+                var gate = b.buildLoraMm(wg, attn_in);
                 gate = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
                 b.cb(gate, "attn_gate", il);
                 cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
                 b.cb(cur, "attn_gated", il);
             }
 
-            cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+            cur = b.buildLoraMm(layer.wo.?, cur);
         }
 
         // `inp_out_ids` is never null here.
@@ -264,14 +264,14 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         b.cb(cur, "ffn_norm", il);
 
         {
-            const gate = b.buildLoraMm(layer.ffn_gate.?, cur, layer.ffn_gate_s);
-            const up = b.buildLoraMm(layer.ffn_up.?, cur, layer.ffn_up_s);
+            const gate = b.buildLoraMm(layer.ffn_gate.?, cur);
+            const up = b.buildLoraMm(layer.ffn_up.?, cur);
             cur = if (hp.swiglu_clamp[ilu] > 0.0)
                 llama.impl.llama_c.ggml_swiglu_clamp(ctx, gate, up, hp.swiglu_clamp[ilu])
             else
                 llama.impl.llama_c.ggml_swiglu_split(ctx, gate, up);
             b.cb(cur, "ffn_swiglu", il);
-            cur = b.buildLoraMm(layer.ffn_down.?, cur, layer.ffn_down_s);
+            cur = b.buildLoraMm(layer.ffn_down.?, cur);
             b.cb(cur, "ffn_out", il);
         }
 
@@ -289,7 +289,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }

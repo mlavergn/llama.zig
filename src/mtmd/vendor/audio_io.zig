@@ -3,8 +3,8 @@
 //! # Provenance
 //!
 //! Ports the memory read, seek and tell callbacks of
-//! `llama.cpp/vendor/miniaudio/miniaudio.h` (miniaudio v0.11.26) at v1.1.0
-//! (`171527522`): `ma_dr_wav__on_read_memory` and friends, the dr_flac and
+//! `llama.cpp/vendor/miniaudio/miniaudio.h` (miniaudio v0.11.26) at v1.1.1
+//! (`1579b0254`): `ma_dr_wav__on_read_memory` and friends, the dr_flac and
 //! dr_mp3 equivalents, and `ma_decoder__on_read_memory` and friends.
 //!
 //! They are not interchangeable, which is why this is one type with a mode:
@@ -26,20 +26,20 @@ pub const Io = struct {
     mode: Mode,
 
     pub const Mode = enum {
-        /// `ma_dr_wav__on_seek_memory` (miniaudio.h:82927 @171527522):
+        /// `ma_dr_wav__on_seek_memory` (miniaudio.h:82927 @1579b0254):
         /// fails outside `[0, size]`.
         dr_wav,
         /// `ma_dr_flac__on_seek_memory`: fails past the end.
         dr_flac,
         /// `ma_dr_mp3__on_seek_memory`: fails past the end.
         dr_mp3,
-        /// `ma_decoder__on_seek_memory` (miniaudio.h:66628 @171527522):
+        /// `ma_decoder__on_seek_memory` (miniaudio.h:66628 @1579b0254):
         /// clamps to `[0, size]` and always succeeds.
         decoder,
     };
 
-    /// Ports `ma_dr_wav__on_read_memory` (miniaudio.h:82911 @171527522)
-    /// and `ma_decoder__on_read_memory` (miniaudio.h:66597 @171527522),
+    /// Ports `ma_dr_wav__on_read_memory` (miniaudio.h:82911 @1579b0254)
+    /// and `ma_decoder__on_read_memory` (miniaudio.h:66597 @1579b0254),
     /// which agree on the bytes delivered.
     ///
     /// Return: the bytes copied into `buf`, fewer at the end.
@@ -93,7 +93,7 @@ pub const Io = struct {
         }
     }
 
-    /// Ports `ma_dr_wav__seek_forward` (miniaudio.h:80668 @171527522):
+    /// Ports `ma_dr_wav__seek_forward` (miniaudio.h:80668 @1579b0254):
     /// forward in steps of at most 0x7FFFFFFF.
     ///
     /// A clamping stream reaches its end on the first step and stays, so
@@ -110,15 +110,15 @@ pub const Io = struct {
         return true;
     }
 
-    /// Ports `ma_dr_wav__seek_from_start` (miniaudio.h:80686 @171527522).
+    /// Ports `ma_dr_wav__seek_from_start` (miniaudio.h:80686 @1579b0254).
     pub fn seekFromStart(self: *Io, offset: u64) bool {
         if (offset <= 0x7FFFFFFF) return self.seek(@intCast(offset), .set);
         if (!self.seek(0x7FFFFFFF, .set)) return false;
         return self.seekForward(offset - 0x7FFFFFFF);
     }
 
-    /// Ports `ma_dr_wav__on_tell_memory` (miniaudio.h:83005 @171527522)
-    /// and `ma_decoder__on_tell_memory` (miniaudio.h:66671 @171527522).
+    /// Ports `ma_dr_wav__on_tell_memory` (miniaudio.h:83005 @1579b0254)
+    /// and `ma_decoder__on_tell_memory` (miniaudio.h:66671 @1579b0254).
     pub fn tell(self: *const Io) i64 {
         return @intCast(self.pos);
     }

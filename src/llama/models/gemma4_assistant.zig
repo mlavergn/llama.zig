@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/gemma4-assistant.cpp` at v1.1.0
-//! (`171527522`): `llama_model_gemma4_assistant`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/gemma4-assistant.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_gemma4_assistant`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
@@ -15,7 +15,7 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `llama_model_gemma4_assistant`'s `load_arch_hparams`
-/// (models/gemma4-assistant.cpp:3 @171527522).
+/// (models/gemma4-assistant.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -38,7 +38,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_gemma4_assistant`'s `load_arch_tensors`
-/// (models/gemma4-assistant.cpp:21 @171527522).
+/// (models/gemma4-assistant.cpp:21 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -103,13 +103,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_gemma4_assistant`'s `build_arch_graph`
-/// (models/gemma4-assistant.cpp:80 @171527522).
+/// (models/gemma4-assistant.cpp:80 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_gemma4_assistant`'s `graph`
-/// (models/gemma4-assistant.cpp:84 @171527522).
+/// (models/gemma4-assistant.cpp:84 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -153,7 +153,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const xh: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, x, inp_h, 0);
     b.cb(xh, "inp_xh", -1);
 
-    var cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, model.nextn_proj_pre, xh);
+    var cur: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(model.nextn_proj_pre.?, xh);
     b.cb(cur, "pre_proj", -1);
 
     const inp_attn = b.buildAttnInpKvIswa();
@@ -173,7 +173,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         const cur_norm = b.buildNorm(inpL, layer.attn_norm, null, .rms, il);
         b.cb(cur_norm, "attn_norm", il);
 
-        var Qcur = b.buildLoraMm(layer.wq.?, cur_norm, null);
+        var Qcur = b.buildLoraMm(layer.wq.?, cur_norm);
         Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, n_head, b.n_tokens);
         Qcur = b.buildNorm(Qcur, layer.attn_q_norm, null, .rms, il);
         b.cb(Qcur, "Qcur_normed", il);
@@ -181,7 +181,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         Qcur = b.buildRope(Qcur, inp_pos, il);
         b.cb(Qcur, "Qcur_pos", il);
 
-        cur = b.buildAttn(inp_attn, layer.wo, null, null, Qcur, null, null, null, null, null, hp.f_attention_scale, il);
+        cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, null, null, null, null, null, hp.f_attention_scale, il);
 
         if (il == b.n_layer_nextn - 1) {
             cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
@@ -197,7 +197,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(attn_out, layer.ffn_norm, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .gelu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .gelu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, -1);
@@ -215,11 +215,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     cur = b.buildNorm(cur, model.output_norm, null, .rms, -1);
     b.cb(cur, "result_norm", -1);
 
-    const logits = b.buildLoraMm(model.output.?, cur, null);
+    const logits = b.buildLoraMm(model.output.?, cur);
     b.cb(logits, "result_output", -1);
     b.res.t_logits = logits;
 
-    const h_next: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, model.nextn_proj_post, cur);
+    const h_next: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(model.nextn_proj_post.?, cur);
     b.cb(h_next, "h_nextn", -1);
     b.res.t_h_nextn = h_next;
 

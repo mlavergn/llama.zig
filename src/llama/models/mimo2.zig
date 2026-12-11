@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/mimo2.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/mimo2.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_mimo2`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph` and its `graph_mtp`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_mimo2`'s `load_arch_hparams` (models/mimo2.cpp:3 @171527522).
+/// Ports `llama_model_mimo2`'s `load_arch_hparams` (models/mimo2.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -38,7 +38,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_mimo2`'s `load_arch_tensors` (models/mimo2.cpp:25 @171527522).
+/// Ports `llama_model_mimo2`'s `load_arch_tensors` (models/mimo2.cpp:25 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -97,7 +97,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
     }
 }
 
-/// Ports `llama_model_mimo2`'s `build_arch_graph` (models/mimo2.cpp:80 @171527522):
+/// Ports `llama_model_mimo2`'s `build_arch_graph` (models/mimo2.cpp:80 @1579b0254):
 /// the MTP draft head for that graph type, the main model otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -105,7 +105,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_mimo2`'s `graph`
-/// (models/mimo2.cpp:87 @171527522).
+/// (models/mimo2.cpp:87 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -145,7 +145,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             if (layer.wqkv) |wqkv| {
                 // The fused qkv_proj: Q and K share head_dim_k, V has
                 // head_dim_v.
-                const qkv = b.buildLoraMm(wqkv, cur, null);
+                const qkv = b.buildLoraMm(wqkv, cur);
                 b.cb(qkv, "wqkv", il);
 
                 const row_k = llama.impl.llama_c.ggml_row_size(qkv.type, b.n_embd_head_k);
@@ -159,13 +159,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 Vcur = llama.impl.llama_c.ggml_view_3d(ctx, qkv, b.n_embd_head_v, n_head_kv_l, b.n_tokens, row_v, row_full, v_off);
             } else {
                 // The split path.
-                Qcur = b.buildLoraMm(layer.wq.?, cur, null);
+                Qcur = b.buildLoraMm(layer.wq.?, cur);
                 b.cb(Qcur, "Qcur", il);
 
-                Kcur = b.buildLoraMm(layer.wk.?, cur, null);
+                Kcur = b.buildLoraMm(layer.wk.?, cur);
                 b.cb(Kcur, "Kcur", il);
 
-                Vcur = b.buildLoraMm(layer.wv.?, cur, null);
+                Vcur = b.buildLoraMm(layer.wv.?, cur);
                 b.cb(Vcur, "Vcur", il);
 
                 Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, b.n_embd_head_k, n_head_l, b.n_tokens);
@@ -182,7 +182,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
             const sinks = layer.attn_sinks;
 
-            cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, sinks, null, 1.0 / stdlib.libm.sqrtfInt(b.n_embd_head_k), il);
+            cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, sinks, null, 1.0 / stdlib.libm.sqrtfInt(b.n_embd_head_k), il);
             b.cb(cur, "attn_out", il);
 
             if (v_scale != 0.0) {
@@ -205,7 +205,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         // The feed-forward network.
         if (layer.ffn_gate_inp == null) {
             // The dense branch.
-            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, layer.ffn_gate, layer.ffn_gate_b, null, layer.ffn_down, layer.ffn_down_b, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_down, layer.ffn_down_b, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             // The mixture-of-experts branch.
@@ -256,14 +256,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
 /// Ports the constructor of `llama_model_mimo2`'s `graph_mtp`
-/// (models/mimo2.cpp:250 @171527522).
+/// (models/mimo2.cpp:250 @1579b0254).
 ///
 /// Mirrors MiMo's appended NextN block: normalize and fuse the token and
 /// hidden inputs, run the decoder block, expose its state before the head
@@ -320,7 +320,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const concat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0);
     b.cb(concat, "mtp_concat", il);
 
-    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat, layer.nextn.eh_proj_s);
+    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat);
     b.cb(cur, "mtp_eh_proj", il);
 
     const inpSA = cur;
@@ -328,7 +328,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     cur = b.buildNorm(cur, layer.attn_norm, null, .rms, il);
     b.cb(cur, "mtp_attn_norm", il);
 
-    const qkv = b.buildLoraMm(layer.wqkv.?, cur, layer.wqkv_s);
+    const qkv = b.buildLoraMm(layer.wqkv.?, cur);
     b.cb(qkv, "mtp_wqkv", il);
 
     const row_k = llama.impl.llama_c.ggml_row_size(qkv.type, b.n_embd_head_k);
@@ -348,7 +348,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(Kcur, "mtp_Kcur", il);
     b.cb(Vcur, "mtp_Vcur", il);
 
-    cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, layer.attn_sinks, null, 1.0 / stdlib.libm.sqrtfInt(b.n_embd_head_k), il);
+    cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, layer.attn_sinks, null, 1.0 / stdlib.libm.sqrtfInt(b.n_embd_head_k), il);
     b.cb(cur, "mtp_attn_out", il);
 
     if (v_scale != 0.0) {
@@ -363,7 +363,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_ffn_norm", il);
 
     llama.impl.assert(layer.ffn_gate != null and layer.ffn_down != null and layer.ffn_up != null, "models/mimo2.cpp", 345, "layer.ffn_gate && layer.ffn_down && layer.ffn_up && \"MIMO2 MTP requires dense FFN tensors\"");
-    cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, layer.ffn_gate, layer.ffn_gate_b, null, layer.ffn_down, layer.ffn_down_b, null, null, .silu, .par, il);
+    cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_down, layer.ffn_down_b, null, .silu, .par, il);
     b.cb(cur, "mtp_ffn_out", il);
 
     cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
@@ -380,9 +380,8 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_shared_head_norm", -1);
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
-    const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
-    llama.impl.assert(head_w != null, "models/mimo2.cpp", 371, "head_w && \"MIMO2 MTP missing LM head fallback\"");
-    cur = b.buildLoraMm(head_w.?, cur, head_s);
+    llama.impl.assert(head_w != null, "models/mimo2.cpp", 370, "head_w && \"MIMO2 MTP missing LM head fallback\"");
+    cur = b.buildLoraMm(head_w.?, cur);
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;

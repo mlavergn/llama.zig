@@ -4,13 +4,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/inkling2v.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/inkling2v.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `build` (inkling2v.cpp:4 @171527522), a member of `mtmd_graph_inkling2v`.
+/// Ports `build` (inkling2v.cpp:4 @1579b0254), a member of `mtmd_graph_inkling2v`.
 ///
 /// Parameters: `g` the graph builder over one image; `params` unused.
 /// Return: the graph, owned by `g`'s context.

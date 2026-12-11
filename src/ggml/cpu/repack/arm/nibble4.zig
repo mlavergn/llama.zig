@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.0
-//! (`171527522`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # The codebook is a table-lookup instruction
@@ -63,7 +63,7 @@ inline fn colScales(comptime fmt: Fmt, bl: anytype) ggml.cpu.quants.arch.neon.f3
 }
 
 /// Ports `ggml_gemv_iq4_nl_4x4_q8_0` and `ggml_gemv_mxfp4_4x4_q8_0`
-/// (arch/arm/repack.cpp:553, 623 @171527522).
+/// (arch/arm/repack.cpp:571, 641 @1579b0254).
 /// The `__ARM_FEATURE_SVE` arm of the mxfp4 one is not ported:
 /// no Apple core has SVE.
 fn gemv(comptime fmt: Fmt, comptime BlockX: type, n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) void {
@@ -112,7 +112,7 @@ fn gemv(comptime fmt: Fmt, comptime BlockX: type, n: c_int, s: [*]f32, bs: usize
 }
 
 /// Ports `ggml_gemm_iq4_nl_4x4_q8_0` and `ggml_gemm_mxfp4_4x4_q8_0`
-/// (arch/arm/repack.cpp:3628, 3704 @171527522).
+/// (arch/arm/repack.cpp:4088, 4164 @1579b0254).
 fn gemm(comptime fmt: Fmt, comptime BlockX: type, n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) void {
     const nb = @divTrunc(n, 32);
     const ncols_interleaved: c_int = 4;

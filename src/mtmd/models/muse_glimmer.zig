@@ -4,13 +4,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/muse-glimmer.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/muse-glimmer.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// The `inp_i32` lambda (mtmd/models/muse-glimmer.cpp:21 @171527522): a named I32 input.
+/// The `inp_i32` lambda (mtmd/models/muse-glimmer.cpp:21 @1579b0254): a named I32 input.
 fn inpI32(g: *mtmd.graph.Graph, name: [*:0]const u8, n: i64) mtmd.graph.T {
     const t = llama.impl.llama_c.ggml_new_tensor_1d(g.ctx0, llama.impl.llama_c.GGML_TYPE_I32, n);
     _ = llama.impl.llama_c.ggml_set_name(t, name);
@@ -18,7 +18,7 @@ fn inpI32(g: *mtmd.graph.Graph, name: [*:0]const u8, n: i64) mtmd.graph.T {
     return t;
 }
 
-/// Ports `build` (mtmd/models/muse-glimmer.cpp:14 @171527522), a member of `mtmd_graph_muse_glimmer`.
+/// Ports `build` (mtmd/models/muse-glimmer.cpp:14 @1579b0254), a member of `mtmd_graph_muse_glimmer`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

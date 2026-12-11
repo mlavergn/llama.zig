@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.1.0,
-//! `171527522`), the `__AVX2__` arms. Each function names the C it replaces
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.1.1,
+//! `1579b0254`), the `__AVX2__` arms. Each function names the C it replaces
 //! and the line it began at.
 //!
 //! # The grids are gathered with `set`, not loaded
@@ -31,7 +31,7 @@
 const std = @import("std");
 const ggml = @import("../../../module.zig");
 
-/// Ports `keven_signs_q2xs` (arch/x86/quants.c:2706 @171527522), read as
+/// Ports `keven_signs_q2xs` (arch/x86/quants.c:2706 @1579b0254), read as
 /// `uint64_t *`.
 ///
 /// Entry `i` has `-1` in byte `j` where bit `j` of `i` is set, for `j` in
@@ -76,7 +76,7 @@ inline fn oddScale(ls: u32) ggml.cpu.quants.arch.avx2.m256i {
     return ggml.cpu.quants.arch.avx2.mm256_set1_epi16(@intCast(2 * ls + 1));
 }
 
-/// Ports `ggml_vec_dot_iq2_xxs_q8_K` (arch/x86/quants.c:2742 @171527522),
+/// Ports `ggml_vec_dot_iq2_xxs_q8_K` (arch/x86/quants.c:2742 @1579b0254),
 /// the `__AVX2__` arm.
 pub fn ggml_vec_dot_iq2_xxs_q8_K(
     n: c_int,
@@ -140,7 +140,7 @@ pub fn ggml_vec_dot_iq2_xxs_q8_K(
     s[0] = 0.125 * ggml.cpu.quants.arch.common.hsum_float_8(accumf);
 }
 
-/// Ports `ggml_vec_dot_iq2_xs_q8_K` (arch/x86/quants.c:2860 @171527522), the
+/// Ports `ggml_vec_dot_iq2_xs_q8_K` (arch/x86/quants.c:2860 @1579b0254), the
 /// `__AVX2__` arm.
 ///
 /// Nine-bit grid indices and seven sign bits per `u16`; the eighth sign is
@@ -282,7 +282,7 @@ pub fn ggml_vec_dot_iq2_xs_q8_K(
 
 /// The two masks `ggml_vec_dot_iq2_s_q8_K` and `ggml_vec_dot_iq3_s_q8_K`
 /// spread sixteen sign bits to bytes with (arch/x86/quants.c:3157, 3466
-/// @171527522): the first picks the byte holding each weight's bit, the
+/// @1579b0254): the first picks the byte holding each weight's bit, the
 /// second the bit within it.
 const k_mask1 = [32]u8{
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
@@ -302,7 +302,7 @@ inline fn applySigns(q8: ggml.cpu.quants.arch.avx2.m256i, bits: u32, mask1: ggml
     return ggml.cpu.quants.arch.avx2.mm256_sub_epi8(ggml.cpu.quants.arch.avx2.mm256_xor_si256(s2, q8), s2);
 }
 
-/// Ports `ggml_vec_dot_iq2_s_q8_K` (arch/x86/quants.c:3157 @171527522), the
+/// Ports `ggml_vec_dot_iq2_s_q8_K` (arch/x86/quants.c:3157 @1579b0254), the
 /// `__AVX2__` arm.
 pub fn ggml_vec_dot_iq2_s_q8_K(
     n: c_int,
@@ -387,7 +387,7 @@ pub fn ggml_vec_dot_iq2_s_q8_K(
     s[0] = 0.125 * ggml.cpu.quants.arch.common.hsum_float_8(accumf);
 }
 
-/// Ports `ggml_vec_dot_iq3_xxs_q8_K` (arch/x86/quants.c:3342 @171527522),
+/// Ports `ggml_vec_dot_iq3_xxs_q8_K` (arch/x86/quants.c:3342 @1579b0254),
 /// the `__AVX2__` arm.
 pub fn ggml_vec_dot_iq3_xxs_q8_K(
     n: c_int,
@@ -453,7 +453,7 @@ pub fn ggml_vec_dot_iq3_xxs_q8_K(
     s[0] = 0.25 * ggml.cpu.quants.arch.common.hsum_float_8(accumf);
 }
 
-/// Ports `ggml_vec_dot_iq3_s_q8_K` (arch/x86/quants.c:3466 @171527522), the
+/// Ports `ggml_vec_dot_iq3_s_q8_K` (arch/x86/quants.c:3466 @1579b0254), the
 /// `__AVX2__` arm.
 ///
 /// Nine-bit indices: eight from `qs` and the ninth from `qh`, moved into
@@ -536,7 +536,7 @@ pub fn ggml_vec_dot_iq3_s_q8_K(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(accumf);
 }
 
-/// Ports `ggml_vec_dot_iq1_s_q8_K` (arch/x86/quants.c:3676 @171527522), the
+/// Ports `ggml_vec_dot_iq1_s_q8_K` (arch/x86/quants.c:3676 @1579b0254), the
 /// `__AVX2__` arm with its `__BMI2__` index assembly.
 ///
 /// The grid holds signed bytes, so `mul_add_epi8`'s sign trick takes them.
@@ -608,7 +608,7 @@ pub fn ggml_vec_dot_iq1_s_q8_K(
     s[0] = @mulAdd(f32, ggml.impl.ggml_c.IQ1S_DELTA, accum1, ggml.cpu.quants.arch.common.hsum_float_8(accum));
 }
 
-/// Ports `ggml_vec_dot_iq1_m_q8_K` (arch/x86/quants.c:3795 @171527522), the
+/// Ports `ggml_vec_dot_iq1_m_q8_K` (arch/x86/quants.c:3795 @1579b0254), the
 /// `__AVX2__` arm with its `__BMI2__` index and delta assembly.
 ///
 /// The super-block's fp16 scale is spread across the top nibbles of the four
@@ -716,7 +716,7 @@ pub fn ggml_vec_dot_iq1_m_q8_K(
     s[0] = @mulAdd(f32, ggml.impl.ggml_c.IQ1M_DELTA, ggml.cpu.quants.arch.common.hsum_float_8(accum2), ggml.cpu.quants.arch.common.hsum_float_8(accum1));
 }
 
-/// Ports `ggml_vec_dot_iq4_xs_q8_K` (arch/x86/quants.c:4086 @171527522), the
+/// Ports `ggml_vec_dot_iq4_xs_q8_K` (arch/x86/quants.c:4086 @1579b0254), the
 /// `__AVX2__` arm.
 ///
 /// `iq4_nl`'s codebook in super-blocks, with 6-bit signed group scales split

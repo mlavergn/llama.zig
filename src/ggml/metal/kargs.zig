@@ -3,8 +3,8 @@
 //! # Provenance
 //!
 //! Mirrors the `ggml_metal_kargs_*` structs of
-//! `llama.cpp/ggml/src/ggml-metal/ggml-metal-impl.h` at v1.1.0
-//! (`171527522`).
+//! `llama.cpp/ggml/src/ggml-metal/ggml-metal-impl.h` at v1.1.1
+//! (`1579b0254`).
 //!
 //! # Generated, not written
 //!
@@ -26,7 +26,7 @@
 
 const std = @import("std");
 
-/// Mirrors `ggml_metal_kargs_concat` (ggml-metal-impl.h:201 @171527522).
+/// Mirrors `ggml_metal_kargs_concat` (ggml-metal-impl.h:202 @1579b0254).
 pub const concat = extern struct {
     ne00: i32,
     ne01: i32,
@@ -56,7 +56,7 @@ pub const concat = extern struct {
     nc0: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_unary` (ggml-metal-impl.h:230 @171527522).
+/// Mirrors `ggml_metal_kargs_unary` (ggml-metal-impl.h:231 @1579b0254).
 pub const unary = extern struct {
     ne00: i32,
     ne01: i32,
@@ -82,7 +82,7 @@ pub const unary = extern struct {
     max: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_bin` (ggml-metal-impl.h:255 @171527522).
+/// Mirrors `ggml_metal_kargs_bin` (ggml-metal-impl.h:256 @1579b0254).
 pub const bin = extern struct {
     ne00: i32,
     ne01: i32,
@@ -112,7 +112,7 @@ pub const bin = extern struct {
     o1: [8]u64,
 };
 
-/// Mirrors `ggml_metal_kargs_add_id` (ggml-metal-impl.h:284 @171527522).
+/// Mirrors `ggml_metal_kargs_add_id` (ggml-metal-impl.h:285 @1579b0254).
 pub const add_id = extern struct {
     ne0: i64,
     ne1: i64,
@@ -122,7 +122,22 @@ pub const add_id = extern struct {
     nb21: usize,
 };
 
-/// Mirrors `ggml_metal_kargs_repeat` (ggml-metal-impl.h:293 @171527522).
+/// Mirrors `ggml_metal_kargs_mul_mat_scale` (ggml-metal-impl.h:294 @1579b0254).
+pub const mul_mat_scale = extern struct {
+    ne0: i64,
+    ne2: i64,
+    nb1: u64,
+    nb2: u64,
+    nb3: u64,
+    s_nb0: u64,
+    s_nb1: u64,
+    ids_nb0: u64,
+    ids_nb1: u64,
+    use_ids: i32,
+    has_ids: i32,
+};
+
+/// Mirrors `ggml_metal_kargs_repeat` (ggml-metal-impl.h:308 @1579b0254).
 pub const repeat = extern struct {
     ne00: i32,
     ne01: i32,
@@ -142,7 +157,7 @@ pub const repeat = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_cpy` (ggml-metal-impl.h:312 @171527522).
+/// Mirrors `ggml_metal_kargs_cpy` (ggml-metal-impl.h:327 @1579b0254).
 pub const cpy = extern struct {
     nk0: i64,
     ne00: i64,
@@ -163,7 +178,7 @@ pub const cpy = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_set` (ggml-metal-impl.h:332 @171527522).
+/// Mirrors `ggml_metal_kargs_set` (ggml-metal-impl.h:347 @1579b0254).
 pub const set = extern struct {
     ne10: i64,
     ne11: i64,
@@ -179,7 +194,7 @@ pub const set = extern struct {
     inplace: bool,
 };
 
-/// Mirrors `ggml_metal_kargs_rope` (ggml-metal-impl.h:347 @171527522).
+/// Mirrors `ggml_metal_kargs_rope` (ggml-metal-impl.h:362 @1579b0254).
 pub const rope = extern struct {
     ne00: i32,
     ne01: i32,
@@ -215,7 +230,7 @@ pub const rope = extern struct {
     inplace: bool,
 };
 
-/// Mirrors `ggml_metal_kargs_flash_attn_ext_kv_f16` (ggml-metal-impl.h:382 @171527522).
+/// Mirrors `ggml_metal_kargs_flash_attn_ext_kv_f16` (ggml-metal-impl.h:397 @1579b0254).
 pub const flash_attn_ext_kv_f16 = extern struct {
     ne0: i32,
     ne1: i32,
@@ -228,7 +243,7 @@ pub const flash_attn_ext_kv_f16 = extern struct {
     nblocks: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_flash_attn_ext_rows` (ggml-metal-impl.h:395 @171527522).
+/// Mirrors `ggml_metal_kargs_flash_attn_ext_rows` (ggml-metal-impl.h:410 @1579b0254).
 pub const flash_attn_ext_rows = extern struct {
     ne11: i32,
     ne_12_2: i32,
@@ -241,7 +256,7 @@ pub const flash_attn_ext_rows = extern struct {
     nb22: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_flash_attn_ext_pad` (ggml-metal-impl.h:407 @171527522).
+/// Mirrors `ggml_metal_kargs_flash_attn_ext_pad` (ggml-metal-impl.h:422 @1579b0254).
 pub const flash_attn_ext_pad = extern struct {
     ne11: i32,
     ne_12_2: i32,
@@ -260,7 +275,7 @@ pub const flash_attn_ext_pad = extern struct {
     nb33: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_flash_attn_ext_blk` (ggml-metal-impl.h:425 @171527522).
+/// Mirrors `ggml_metal_kargs_flash_attn_ext_blk` (ggml-metal-impl.h:440 @1579b0254).
 pub const flash_attn_ext_blk = extern struct {
     ne01: i32,
     ne30: i32,
@@ -272,7 +287,7 @@ pub const flash_attn_ext_blk = extern struct {
     nb33: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_flash_attn_ext` (ggml-metal-impl.h:436 @171527522).
+/// Mirrors `ggml_metal_kargs_flash_attn_ext` (ggml-metal-impl.h:451 @1579b0254).
 pub const flash_attn_ext = extern struct {
     ne01: i32,
     ne02: i32,
@@ -308,7 +323,7 @@ pub const flash_attn_ext = extern struct {
     logit_softcap: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_flash_attn_ext_vec` (ggml-metal-impl.h:471 @171527522).
+/// Mirrors `ggml_metal_kargs_flash_attn_ext_vec` (ggml-metal-impl.h:486 @1579b0254).
 pub const flash_attn_ext_vec = extern struct {
     ne01: i32,
     ne02: i32,
@@ -345,7 +360,7 @@ pub const flash_attn_ext_vec = extern struct {
     n_kv_max_padded: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_flash_attn_ext_vec_idx` (ggml-metal-impl.h:507 @171527522).
+/// Mirrors `ggml_metal_kargs_flash_attn_ext_vec_idx` (ggml-metal-impl.h:522 @1579b0254).
 pub const flash_attn_ext_vec_idx = extern struct {
     ne30: i32,
     ne31: i32,
@@ -358,12 +373,12 @@ pub const flash_attn_ext_vec_idx = extern struct {
     n_kv_max_padded: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_flash_attn_ext_vec_reduce` (ggml-metal-impl.h:519 @171527522).
+/// Mirrors `ggml_metal_kargs_flash_attn_ext_vec_reduce` (ggml-metal-impl.h:534 @1579b0254).
 pub const flash_attn_ext_vec_reduce = extern struct {
     nrows: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_mul_mm` (ggml-metal-impl.h:523 @171527522).
+/// Mirrors `ggml_metal_kargs_mul_mm` (ggml-metal-impl.h:538 @1579b0254).
 pub const mul_mm = extern struct {
     ne00: i32,
     ne02: i32,
@@ -381,7 +396,7 @@ pub const mul_mm = extern struct {
     r3: i16,
 };
 
-/// Mirrors `ggml_metal_kargs_mul_mv` (ggml-metal-impl.h:540 @171527522).
+/// Mirrors `ggml_metal_kargs_mul_mv` (ggml-metal-impl.h:555 @1579b0254).
 pub const mul_mv = extern struct {
     ne00: i32,
     ne01: i32,
@@ -404,7 +419,7 @@ pub const mul_mv = extern struct {
     r3: i16,
 };
 
-/// Mirrors `ggml_metal_kargs_mul_mv_ext` (ggml-metal-impl.h:562 @171527522).
+/// Mirrors `ggml_metal_kargs_mul_mv_ext` (ggml-metal-impl.h:577 @1579b0254).
 pub const mul_mv_ext = extern struct {
     ne00: i32,
     ne01: i32,
@@ -426,7 +441,7 @@ pub const mul_mv_ext = extern struct {
     r3: i16,
 };
 
-/// Mirrors `ggml_metal_kargs_mul_mm_id_map0` (ggml-metal-impl.h:583 @171527522).
+/// Mirrors `ggml_metal_kargs_mul_mm_id_map0` (ggml-metal-impl.h:598 @1579b0254).
 pub const mul_mm_id_map0 = extern struct {
     ne10: i32,
     ne11: i32,
@@ -437,7 +452,7 @@ pub const mul_mm_id_map0 = extern struct {
     nb21: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_mul_mm_id_zero` (ggml-metal-impl.h:593 @171527522).
+/// Mirrors `ggml_metal_kargs_mul_mm_id_zero` (ggml-metal-impl.h:608 @1579b0254).
 pub const mul_mm_id_zero = extern struct {
     ne0: i32,
     nb1: u64,
@@ -445,7 +460,7 @@ pub const mul_mm_id_zero = extern struct {
     nb21: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_mul_mm_id` (ggml-metal-impl.h:600 @171527522).
+/// Mirrors `ggml_metal_kargs_mul_mm_id` (ggml-metal-impl.h:615 @1579b0254).
 pub const mul_mm_id = extern struct {
     ne00: i32,
     ne02: i32,
@@ -464,7 +479,7 @@ pub const mul_mm_id = extern struct {
     r3: i16,
 };
 
-/// Mirrors `ggml_metal_kargs_mul_mv_id` (ggml-metal-impl.h:618 @171527522).
+/// Mirrors `ggml_metal_kargs_mul_mv_id` (ggml-metal-impl.h:633 @1579b0254).
 pub const mul_mv_id = extern struct {
     nei0: i32,
     nei1: i32,
@@ -488,7 +503,7 @@ pub const mul_mv_id = extern struct {
     nr0: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_norm` (ggml-metal-impl.h:643 @171527522).
+/// Mirrors `ggml_metal_kargs_norm` (ggml-metal-impl.h:658 @1579b0254).
 pub const norm = extern struct {
     ne00: i32,
     ne00_t: i32,
@@ -505,7 +520,7 @@ pub const norm = extern struct {
     scale: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_l2_norm` (ggml-metal-impl.h:659 @171527522).
+/// Mirrors `ggml_metal_kargs_l2_norm` (ggml-metal-impl.h:674 @1579b0254).
 pub const l2_norm = extern struct {
     ne00: i32,
     ne01: i32,
@@ -526,7 +541,7 @@ pub const l2_norm = extern struct {
     eps: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_group_norm` (ggml-metal-impl.h:679 @171527522).
+/// Mirrors `ggml_metal_kargs_group_norm` (ggml-metal-impl.h:694 @1579b0254).
 pub const group_norm = extern struct {
     ne00: i64,
     ne01: i64,
@@ -542,7 +557,7 @@ pub const group_norm = extern struct {
     eps: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_conv_transpose_1d` (ggml-metal-impl.h:694 @171527522).
+/// Mirrors `ggml_metal_kargs_conv_transpose_1d` (ggml-metal-impl.h:709 @1579b0254).
 pub const conv_transpose_1d = extern struct {
     IC: i32,
     IL: i32,
@@ -552,7 +567,7 @@ pub const conv_transpose_1d = extern struct {
     nb1: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_col2im_1d` (ggml-metal-impl.h:703 @171527522).
+/// Mirrors `ggml_metal_kargs_col2im_1d` (ggml-metal-impl.h:718 @1579b0254).
 pub const col2im_1d = extern struct {
     T_in: i32,
     T_out: i32,
@@ -563,13 +578,13 @@ pub const col2im_1d = extern struct {
     p0: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_snake` (ggml-metal-impl.h:713 @171527522).
+/// Mirrors `ggml_metal_kargs_snake` (ggml-metal-impl.h:728 @1579b0254).
 pub const snake = extern struct {
     T: i32,
     C: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_conv_transpose_2d` (ggml-metal-impl.h:718 @171527522).
+/// Mirrors `ggml_metal_kargs_conv_transpose_2d` (ggml-metal-impl.h:733 @1579b0254).
 pub const conv_transpose_2d = extern struct {
     IC: i32,
     IH: i32,
@@ -584,7 +599,7 @@ pub const conv_transpose_2d = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_conv_2d` (ggml-metal-impl.h:732 @171527522).
+/// Mirrors `ggml_metal_kargs_conv_2d` (ggml-metal-impl.h:747 @1579b0254).
 pub const conv_2d = extern struct {
     nb00: u64,
     nb01: u64,
@@ -616,13 +631,13 @@ pub const conv_2d = extern struct {
     nk: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_conv_2d_reduce` (ggml-metal-impl.h:763 @171527522).
+/// Mirrors `ggml_metal_kargs_conv_2d_reduce` (ggml-metal-impl.h:778 @1579b0254).
 pub const conv_2d_reduce = extern struct {
     ne: i32,
     nsplit: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_conv_2d_dw` (ggml-metal-impl.h:768 @171527522).
+/// Mirrors `ggml_metal_kargs_conv_2d_dw` (ggml-metal-impl.h:783 @1579b0254).
 pub const conv_2d_dw = extern struct {
     nb00: u64,
     nb01: u64,
@@ -651,7 +666,7 @@ pub const conv_2d_dw = extern struct {
     d1: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_im2col` (ggml-metal-impl.h:796 @171527522).
+/// Mirrors `ggml_metal_kargs_im2col` (ggml-metal-impl.h:811 @1579b0254).
 pub const im2col = extern struct {
     ofs0: u64,
     ofs1: u64,
@@ -670,7 +685,7 @@ pub const im2col = extern struct {
     KHW: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_conv_3d` (ggml-metal-impl.h:814 @171527522).
+/// Mirrors `ggml_metal_kargs_conv_3d` (ggml-metal-impl.h:829 @1579b0254).
 pub const conv_3d = extern struct {
     IW: i32,
     IH: i32,
@@ -707,7 +722,7 @@ pub const conv_3d = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_glu` (ggml-metal-impl.h:850 @171527522).
+/// Mirrors `ggml_metal_kargs_glu` (ggml-metal-impl.h:865 @1579b0254).
 pub const glu = extern struct {
     ne00: i32,
     nb01: u64,
@@ -721,12 +736,12 @@ pub const glu = extern struct {
     limit: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_sum` (ggml-metal-impl.h:863 @171527522).
+/// Mirrors `ggml_metal_kargs_sum` (ggml-metal-impl.h:878 @1579b0254).
 pub const sum = extern struct {
     np: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_sum_rows` (ggml-metal-impl.h:867 @171527522).
+/// Mirrors `ggml_metal_kargs_sum_rows` (ggml-metal-impl.h:882 @1579b0254).
 pub const sum_rows = extern struct {
     ne00: i64,
     ne01: i64,
@@ -746,7 +761,7 @@ pub const sum_rows = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_cumsum_blk` (ggml-metal-impl.h:886 @171527522).
+/// Mirrors `ggml_metal_kargs_cumsum_blk` (ggml-metal-impl.h:901 @1579b0254).
 pub const cumsum_blk = extern struct {
     ne00: i64,
     ne01: i64,
@@ -767,7 +782,7 @@ pub const cumsum_blk = extern struct {
     outb: bool,
 };
 
-/// Mirrors `ggml_metal_kargs_cumsum_add` (ggml-metal-impl.h:906 @171527522).
+/// Mirrors `ggml_metal_kargs_cumsum_add` (ggml-metal-impl.h:921 @1579b0254).
 pub const cumsum_add = extern struct {
     ne00: i64,
     ne01: i64,
@@ -787,7 +802,7 @@ pub const cumsum_add = extern struct {
     nbt3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_soft_max` (ggml-metal-impl.h:925 @171527522).
+/// Mirrors `ggml_metal_kargs_soft_max` (ggml-metal-impl.h:940 @1579b0254).
 pub const soft_max = extern struct {
     ne00: i32,
     ne01: i32,
@@ -811,7 +826,7 @@ pub const soft_max = extern struct {
     n_head_log2: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_ssm_conv` (ggml-metal-impl.h:948 @171527522).
+/// Mirrors `ggml_metal_kargs_ssm_conv` (ggml-metal-impl.h:963 @1579b0254).
 pub const ssm_conv = extern struct {
     ne00: i64,
     ne01: i64,
@@ -830,7 +845,7 @@ pub const ssm_conv = extern struct {
     nb2: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_ssm_scan` (ggml-metal-impl.h:966 @171527522).
+/// Mirrors `ggml_metal_kargs_ssm_scan` (ggml-metal-impl.h:981 @1579b0254).
 pub const ssm_scan = extern struct {
     d_state: i64,
     d_inner: i64,
@@ -868,7 +883,7 @@ pub const ssm_scan = extern struct {
     nb0: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_gated_delta_net` (ggml-metal-impl.h:1003 @171527522).
+/// Mirrors `ggml_metal_kargs_gated_delta_net` (ggml-metal-impl.h:1018 @1579b0254).
 pub const gated_delta_net = extern struct {
     ne00: i32,
     ne01: i32,
@@ -919,7 +934,7 @@ pub const gated_delta_net = extern struct {
     nb83: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_solve_tri` (ggml-metal-impl.h:1053 @171527522).
+/// Mirrors `ggml_metal_kargs_solve_tri` (ggml-metal-impl.h:1068 @1579b0254).
 pub const solve_tri = extern struct {
     ne00: i32,
     ne01: i32,
@@ -947,7 +962,7 @@ pub const solve_tri = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_get_rows` (ggml-metal-impl.h:1080 @171527522).
+/// Mirrors `ggml_metal_kargs_get_rows` (ggml-metal-impl.h:1095 @1579b0254).
 pub const get_rows = extern struct {
     ne00t: i32,
     ne00: i32,
@@ -963,7 +978,7 @@ pub const get_rows = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_set_rows` (ggml-metal-impl.h:1095 @171527522).
+/// Mirrors `ggml_metal_kargs_set_rows` (ggml-metal-impl.h:1110 @1579b0254).
 pub const set_rows = extern struct {
     nk0: i32,
     ne01: i32,
@@ -980,7 +995,7 @@ pub const set_rows = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_diag` (ggml-metal-impl.h:1111 @171527522).
+/// Mirrors `ggml_metal_kargs_diag` (ggml-metal-impl.h:1126 @1579b0254).
 pub const diag = extern struct {
     ne00: i32,
     ne01: i32,
@@ -1000,7 +1015,7 @@ pub const diag = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_upscale` (ggml-metal-impl.h:1130 @171527522).
+/// Mirrors `ggml_metal_kargs_upscale` (ggml-metal-impl.h:1145 @1579b0254).
 pub const upscale = extern struct {
     ne00: i64,
     ne01: i64,
@@ -1025,7 +1040,7 @@ pub const upscale = extern struct {
     poffs: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_pad` (ggml-metal-impl.h:1154 @171527522).
+/// Mirrors `ggml_metal_kargs_pad` (ggml-metal-impl.h:1169 @1579b0254).
 pub const pad = extern struct {
     ne00: i64,
     ne01: i64,
@@ -1049,7 +1064,7 @@ pub const pad = extern struct {
     lp3: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_pad_reflect_1d` (ggml-metal-impl.h:1177 @171527522).
+/// Mirrors `ggml_metal_kargs_pad_reflect_1d` (ggml-metal-impl.h:1192 @1579b0254).
 pub const pad_reflect_1d = extern struct {
     ne00: i64,
     ne01: i64,
@@ -1071,7 +1086,7 @@ pub const pad_reflect_1d = extern struct {
     p1: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_roll` (ggml-metal-impl.h:1198 @171527522).
+/// Mirrors `ggml_metal_kargs_roll` (ggml-metal-impl.h:1213 @1579b0254).
 pub const roll = extern struct {
     ne00: i64,
     ne01: i64,
@@ -1095,14 +1110,14 @@ pub const roll = extern struct {
     s3: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_timestep_embedding` (ggml-metal-impl.h:1221 @171527522).
+/// Mirrors `ggml_metal_kargs_timestep_embedding` (ggml-metal-impl.h:1236 @1579b0254).
 pub const timestep_embedding = extern struct {
     nb1: u64,
     dim: c_int,
     max_period: c_int,
 };
 
-/// Mirrors `ggml_metal_kargs_tri` (ggml-metal-impl.h:1227 @171527522).
+/// Mirrors `ggml_metal_kargs_tri` (ggml-metal-impl.h:1242 @1579b0254).
 pub const tri = extern struct {
     ne00: i32,
     ne01: i32,
@@ -1122,7 +1137,7 @@ pub const tri = extern struct {
     nb3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_argsort` (ggml-metal-impl.h:1246 @171527522).
+/// Mirrors `ggml_metal_kargs_argsort` (ggml-metal-impl.h:1261 @1579b0254).
 pub const argsort = extern struct {
     ne00: i32,
     ne01: i32,
@@ -1139,7 +1154,7 @@ pub const argsort = extern struct {
     top_k: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_argsort_merge` (ggml-metal-impl.h:1262 @171527522).
+/// Mirrors `ggml_metal_kargs_argsort_merge` (ggml-metal-impl.h:1277 @1579b0254).
 pub const argsort_merge = extern struct {
     ne00: i64,
     ne01: i64,
@@ -1157,7 +1172,7 @@ pub const argsort_merge = extern struct {
     len: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_top_k` (ggml-metal-impl.h:1279 @171527522).
+/// Mirrors `ggml_metal_kargs_top_k` (ggml-metal-impl.h:1294 @1579b0254).
 pub const top_k = extern struct {
     ne00: i32,
     ne01: i32,
@@ -1169,7 +1184,7 @@ pub const top_k = extern struct {
     top_k: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_topk_moe` (ggml-metal-impl.h:1295 @171527522).
+/// Mirrors `ggml_metal_kargs_topk_moe` (ggml-metal-impl.h:1310 @1579b0254).
 pub const topk_moe = extern struct {
     ne01: i32,
     nb01: u64,
@@ -1179,30 +1194,30 @@ pub const topk_moe = extern struct {
     scale: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_moe_reduce` (ggml-metal-impl.h:1304 @171527522).
+/// Mirrors `ggml_metal_kargs_moe_reduce` (ggml-metal-impl.h:1319 @1579b0254).
 pub const moe_reduce = extern struct {
     ne00: i32,
     ne02: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_fwht` (ggml-metal-impl.h:1309 @171527522).
+/// Mirrors `ggml_metal_kargs_fwht` (ggml-metal-impl.h:1324 @1579b0254).
 pub const fwht = extern struct {
     nrows: i32,
 };
 
-/// Mirrors `ggml_metal_kargs_arange` (ggml-metal-impl.h:1313 @171527522).
+/// Mirrors `ggml_metal_kargs_arange` (ggml-metal-impl.h:1328 @1579b0254).
 pub const arange = extern struct {
     ne0: i64,
     start: f32,
     step: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_memset` (ggml-metal-impl.h:1319 @171527522).
+/// Mirrors `ggml_metal_kargs_memset` (ggml-metal-impl.h:1334 @1579b0254).
 pub const memset = extern struct {
     val: i64,
 };
 
-/// Mirrors `ggml_metal_kargs_lightning_indexer` (ggml-metal-impl.h:1323 @171527522).
+/// Mirrors `ggml_metal_kargs_lightning_indexer` (ggml-metal-impl.h:1338 @1579b0254).
 pub const lightning_indexer = extern struct {
     n_kv: i32,
     n_batch: i32,
@@ -1220,7 +1235,7 @@ pub const lightning_indexer = extern struct {
     nbm3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_top_k_mask` (ggml-metal-impl.h:1340 @171527522).
+/// Mirrors `ggml_metal_kargs_top_k_mask` (ggml-metal-impl.h:1355 @1579b0254).
 pub const top_k_mask = extern struct {
     n_kv: i32,
     m1: i32,
@@ -1253,7 +1268,7 @@ pub const top_k_mask = extern struct {
     nbe3: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_dsv4_hc_comb` (ggml-metal-impl.h:1372 @171527522).
+/// Mirrors `ggml_metal_kargs_dsv4_hc_comb` (ggml-metal-impl.h:1387 @1579b0254).
 pub const dsv4_hc_comb = extern struct {
     n_tokens: i32,
     n_iter: i32,
@@ -1267,7 +1282,7 @@ pub const dsv4_hc_comb = extern struct {
     eps: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_dsv4_hc_pre` (ggml-metal-impl.h:1385 @171527522).
+/// Mirrors `ggml_metal_kargs_dsv4_hc_pre` (ggml-metal-impl.h:1400 @1579b0254).
 pub const dsv4_hc_pre = extern struct {
     n_embd: i32,
     n_tokens: i32,
@@ -1282,7 +1297,7 @@ pub const dsv4_hc_pre = extern struct {
     scale: f32,
 };
 
-/// Mirrors `ggml_metal_kargs_dsv4_hc_post` (ggml-metal-impl.h:1399 @171527522).
+/// Mirrors `ggml_metal_kargs_dsv4_hc_post` (ggml-metal-impl.h:1414 @1579b0254).
 pub const dsv4_hc_post = extern struct {
     n_embd: i32,
     n_tokens: i32,
@@ -1301,7 +1316,7 @@ pub const dsv4_hc_post = extern struct {
     nb_d2: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_count_equal` (ggml-metal-impl.h:1417 @171527522).
+/// Mirrors `ggml_metal_kargs_count_equal` (ggml-metal-impl.h:1432 @1579b0254).
 pub const count_equal = extern struct {
     ne00: i32,
     ne01: i32,
@@ -1317,7 +1332,7 @@ pub const count_equal = extern struct {
     nb13: u64,
 };
 
-/// Mirrors `ggml_metal_kargs_pool_2d` (ggml-metal-impl.h:1432 @171527522).
+/// Mirrors `ggml_metal_kargs_pool_2d` (ggml-metal-impl.h:1447 @1579b0254).
 pub const pool_2d = extern struct {
     k0: i32,
     k1: i32,
@@ -1332,7 +1347,7 @@ pub const pool_2d = extern struct {
     np: i64,
 };
 
-/// Mirrors `ggml_metal_kargs_pool_1d` (ggml-metal-impl.h:1446 @171527522).
+/// Mirrors `ggml_metal_kargs_pool_1d` (ggml-metal-impl.h:1461 @1579b0254).
 pub const pool_1d = extern struct {
     k0: i32,
     s0: i32,
@@ -1342,7 +1357,7 @@ pub const pool_1d = extern struct {
     np: i64,
 };
 
-/// Mirrors `ggml_metal_kargs_argmax` (ggml-metal-impl.h:1455 @171527522).
+/// Mirrors `ggml_metal_kargs_argmax` (ggml-metal-impl.h:1470 @1579b0254).
 pub const argmax = extern struct {
     ne00: i64,
     nb01: u64,
@@ -1350,17 +1365,17 @@ pub const argmax = extern struct {
     ne01: i64,
 };
 
-/// Mirrors `ggml_metal_kargs_opt_step_adamw` (ggml-metal-impl.h:1462 @171527522).
+/// Mirrors `ggml_metal_kargs_opt_step_adamw` (ggml-metal-impl.h:1477 @1579b0254).
 pub const opt_step_adamw = extern struct {
     np: i64,
 };
 
-/// Mirrors `ggml_metal_kargs_opt_step_sgd` (ggml-metal-impl.h:1466 @171527522).
+/// Mirrors `ggml_metal_kargs_opt_step_sgd` (ggml-metal-impl.h:1481 @1579b0254).
 pub const opt_step_sgd = extern struct {
     np: i64,
 };
 
-/// Mirrors `ggml_metal_kargs_silu_back` (ggml-metal-impl.h:1470 @171527522).
+/// Mirrors `ggml_metal_kargs_silu_back` (ggml-metal-impl.h:1485 @1579b0254).
 pub const silu_back = extern struct {
     ne: i64,
 };
@@ -1377,6 +1392,7 @@ const all = .{
     unary,
     bin,
     add_id,
+    mul_mat_scale,
     repeat,
     cpy,
     set,

@@ -36,19 +36,20 @@
 -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "hello world" -n 8 --seed 43 -o other.wav
 !fail -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "bonjour tout le monde" -n 20 --seed 1 --tts-lang fr
 !fail -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "x" -n 4 --seed 1 --tts-lang klingon
-!fail -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "a longer prompt that runs for a while" -n 90 --seed 5 --top-k 5 --top-p 0.9
-# a strong repeat penalty, so the sampler's accepted history decides tokens;
-# since v1.1.0 upstream's gen_code encode fails at frame 13 on this fixture,
-# so both sides walk the penalised history that far and exit 1
-!fail -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "penalised" -n 40 --seed 4 --repeat-penalty 4 --repeat-last-n 64 --temp 1.5 -o penalised.wav
+-m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "a longer prompt that runs for a while" -n 90 --seed 5 --top-k 5 --top-p 0.9
+# a strong repeat penalty, so the sampler's accepted history decides tokens,
+# for all 40 frames (v1.1.1's fixture, its codec heads 16 bytes wide; v1.1.0's
+# stopped at frame 13 when upstream's gen_code encode failed)
+-m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "penalised" -n 40 --seed 4 --repeat-penalty 4 --repeat-last-n 64 --temp 1.5 -o penalised.wav
 # no -n: the tool's own cap of 512 frames, unless end-of-speech comes first
 !fail -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "uncapped" --seed 9 -o uncapped.wav -c 1024
-# a speaker reference: v1.1.0's Qwen3-TTS reference (ICL) mode takes it
--m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "speaker" -n 6 --seed 2 --tts-speaker-file $DATA/tone16k.wav
+# a speaker reference: v1.1.0's Qwen3-TTS reference (ICL) mode takes it; seed
+# 3, as on v1.1.1's fixture seed 2's gen_code encode fails at frame 3 upstream
+-m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "speaker" -n 6 --seed 3 --tts-speaker-file $DATA/tone16k.wav
 # a code predictor that shares the talker's hidden size has no proj_in
 -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts_shared.gguf -p "shared width" -n 8 --seed 6 -o shared.wav
 -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts_shared.gguf -p "speaker" -n 6 --seed 2 --tts-speaker-file $DATA/tone16k.wav -o shared-spk.wav
--m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "speaker" -n 6 --seed 2 --tts-speaker-file $DATA/tone44k.wav
+-m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "speaker" -n 6 --seed 3 --tts-speaker-file $DATA/tone44k.wav
 !fail -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "speaker" -n 6 --seed 2 --tts-speaker-file /nonexistent.wav
 # the talker or the codec on the CPU: both run since v1.1.0
 -m $MM/text-qwen3tts.gguf -mm $MM/qwen3tts.gguf -p "cpu" -n 6 --seed 3 --no-mmproj-offload

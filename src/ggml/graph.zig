@@ -11,7 +11,7 @@
 //!                                      which no caller can link against and
 //!                                      which every reader of a graph needs
 //!
-//! both at v1.1.0 (`171527522`). Each declaration names the C function it
+//! both at v1.1.1 (`1579b0254`). Each declaration names the C function it
 //! replaces and the line it began at.
 //!
 //! # A graph is one allocation
@@ -46,7 +46,7 @@ const stdlib = @import("stdlib");
 // `impl.zig`, because they are `static inline` in `ggml-impl.h` and callers
 // outside this file need them; only the lifecycle is here.
 
-/// Ports `ggml_hash_size` (ggml.c:6740 @171527522).
+/// Ports `ggml_hash_size` (ggml.c:6899 @1579b0254).
 ///
 /// Rounds up to the next prime past a power of two. Primes matter because the
 /// hash is just the tensor's address shifted right by four -- allocations are
@@ -81,7 +81,7 @@ pub fn ggml_hash_size(min_sz: usize) callconv(.c) usize {
     return if (l < primes.len) primes[l] else min_sz | 1;
 }
 
-/// Ports `ggml_hash_set_new` (ggml.c:6722 @171527522).
+/// Ports `ggml_hash_set_new` (ggml.c:6881 @1579b0254).
 ///
 /// Return: a set sized to the next prime at or above `size`, owning two heap
 /// allocations. The caller frees it with `ggml_hash_set_free`.
@@ -94,7 +94,7 @@ pub fn ggml_hash_set_new(size: usize) callconv(.c) mod.impl.HashSet {
     };
 }
 
-/// Ports `ggml_hash_set_reset` (ggml.c:6731 @171527522).
+/// Ports `ggml_hash_set_reset` (ggml.c:6890 @1579b0254).
 ///
 /// Clears only the used bits. The keys are left as they are: a slot is
 /// unreadable until its bit is set again, so there is nothing to scrub.
@@ -102,7 +102,7 @@ pub fn ggml_hash_set_reset(hash_set: *mod.impl.HashSet) callconv(.c) void {
     @memset(hash_set.used[0..mod.impl.bitsetSize(hash_set.size)], 0);
 }
 
-/// Ports `ggml_hash_set_free` (ggml.c:6735 @171527522).
+/// Ports `ggml_hash_set_free` (ggml.c:6894 @1579b0254).
 pub fn ggml_hash_set_free(hash_set: *mod.impl.HashSet) callconv(.c) void {
     std.c.free(@ptrCast(hash_set.used));
     std.c.free(@ptrCast(hash_set.keys));
@@ -111,7 +111,7 @@ pub fn ggml_hash_set_free(hash_set: *mod.impl.HashSet) callconv(.c) void {
 // -----------------------------------------------------------------------------
 // Allocating a graph
 
-/// Ports `incr_ptr_aligned` (ggml.c:7532 @171527522).
+/// Ports `incr_ptr_aligned` (ggml.c:7708 @1579b0254).
 ///
 /// Bump allocation over an address rather than a pointer, which lets the
 /// sizing pass and the allocation pass share one routine: the C starts the
@@ -130,7 +130,7 @@ fn incrPtrAligned(p: *usize, size: usize, alignment: usize) usize {
     return ptr;
 }
 
-/// Ports `ggml_graph_nbytes` (ggml.c:7539 @171527522).
+/// Ports `ggml_graph_nbytes` (ggml.c:7715 @1579b0254).
 ///
 /// Must walk the same fields in the same order as `ggml_new_graph_custom`.
 fn graphNbytes(size: usize, grads: bool) usize {
@@ -153,17 +153,17 @@ fn graphNbytes(size: usize, grads: bool) usize {
     return p - 1024;
 }
 
-/// Ports `ggml_graph_overhead_custom` (ggml.c:7557 @171527522).
+/// Ports `ggml_graph_overhead_custom` (ggml.c:7733 @1579b0254).
 pub fn ggml_graph_overhead_custom(size: usize, grads: bool) callconv(.c) usize {
     return mod.types.object_size + stdlib.num.pad(usize, graphNbytes(size, grads), mod.impl.ggml_c.GGML_MEM_ALIGN);
 }
 
-/// Ports `ggml_graph_overhead` (ggml.c:7561 @171527522).
+/// Ports `ggml_graph_overhead` (ggml.c:7737 @1579b0254).
 pub fn ggml_graph_overhead() callconv(.c) usize {
     return ggml_graph_overhead_custom(mod.impl.ggml_c.GGML_DEFAULT_GRAPH_SIZE, false);
 }
 
-/// Ports `ggml_new_graph_custom` (ggml.c:7565 @171527522).
+/// Ports `ggml_new_graph_custom` (ggml.c:7741 @1579b0254).
 ///
 /// Parameters:
 /// - `ctx`: context the graph is carved out of.
@@ -222,12 +222,12 @@ pub fn ggml_new_graph_custom(ctx: *mod.context.Context, size: usize, grads: bool
     return cgraph;
 }
 
-/// Ports `ggml_new_graph` (ggml.c:7610 @171527522).
+/// Ports `ggml_new_graph` (ggml.c:7786 @1579b0254).
 pub fn ggml_new_graph(ctx: *mod.context.Context) callconv(.c) *mod.impl.CGraph {
     return ggml_new_graph_custom(ctx, mod.impl.ggml_c.GGML_DEFAULT_GRAPH_SIZE, false);
 }
 
-/// Ports `ggml_graph_view` (ggml.c:7614 @171527522).
+/// Ports `ggml_graph_view` (ggml.c:7790 @1579b0254).
 ///
 /// A window onto `cgraph0`'s nodes, returned by value and owning nothing. Its
 /// `size` is zero, which marks it as unable to accept new nodes; gradients are
@@ -249,7 +249,7 @@ pub fn ggml_graph_view(cgraph0: *mod.impl.CGraph, first: c_int, last: c_int) cal
     };
 }
 
-/// Ports `ggml_graph_cpy` (ggml.c:7632 @171527522).
+/// Ports `ggml_graph_cpy` (ggml.c:7808 @1579b0254).
 ///
 /// Copies node and leaf pointers, then rebuilds `dst`'s hash set by inserting
 /// every key `src` had in use. The slots will not line up between the two
@@ -302,14 +302,14 @@ pub fn ggml_graph_cpy(src: *mod.impl.CGraph, dst: *mod.impl.CGraph) callconv(.c)
     }
 }
 
-/// Ports `ggml_graph_dup` (ggml.c:7679 @171527522).
+/// Ports `ggml_graph_dup` (ggml.c:7855 @1579b0254).
 pub fn ggml_graph_dup(ctx: *mod.context.Context, cgraph: *mod.impl.CGraph, force_grads: bool) callconv(.c) *mod.impl.CGraph {
     const result = ggml_new_graph_custom(ctx, @intCast(cgraph.size), cgraph.grads != null or force_grads);
     ggml_graph_cpy(cgraph, result);
     return result;
 }
 
-/// Ports `ggml_graph_reset` (ggml.c:7698 @171527522).
+/// Ports `ggml_graph_reset` (ggml.c:7874 @1579b0254).
 ///
 /// Zeroes the gradient accumulators for another backward pass, except a loss
 /// tensor's, which is seeded to one -- differentiating a loss with respect to
@@ -349,7 +349,7 @@ pub fn ggml_graph_reset(cgraph: ?*mod.impl.CGraph) callconv(.c) void {
     }
 }
 
-/// Ports `ggml_graph_clear` (ggml.c:7734 @171527522).
+/// Ports `ggml_graph_clear` (ggml.c:7910 @1579b0254).
 pub fn ggml_graph_clear(cgraph: *mod.impl.CGraph) callconv(.c) void {
     cgraph.n_leafs = 0;
     cgraph.n_nodes = 0;
@@ -359,12 +359,12 @@ pub fn ggml_graph_clear(cgraph: *mod.impl.CGraph) callconv(.c) void {
 // -----------------------------------------------------------------------------
 // Reading a graph
 
-/// Ports `ggml_graph_size` (ggml.c:7740 @171527522).
+/// Ports `ggml_graph_size` (ggml.c:7916 @1579b0254).
 pub fn ggml_graph_size(cgraph: *mod.impl.CGraph) callconv(.c) c_int {
     return cgraph.size;
 }
 
-/// Ports `ggml_graph_node` (ggml.c:7744 @171527522).
+/// Ports `ggml_graph_node` (ggml.c:7920 @1579b0254).
 ///
 /// A negative `i` counts back from the end, so `-1` is the last node.
 pub fn ggml_graph_node(cgraph: *mod.impl.CGraph, i: c_int) callconv(.c) *mod.impl.ggml_c.ggml_tensor {
@@ -377,17 +377,17 @@ pub fn ggml_graph_node(cgraph: *mod.impl.CGraph, i: c_int) callconv(.c) *mod.imp
     return cgraph.nodes[@intCast(i)].?;
 }
 
-/// Ports `ggml_graph_nodes` (ggml.c:7754 @171527522).
+/// Ports `ggml_graph_nodes` (ggml.c:7930 @1579b0254).
 pub fn ggml_graph_nodes(cgraph: *mod.impl.CGraph) callconv(.c) [*c]?*mod.impl.ggml_c.ggml_tensor {
     return cgraph.nodes;
 }
 
-/// Ports `ggml_graph_n_nodes` (ggml.c:7758 @171527522).
+/// Ports `ggml_graph_n_nodes` (ggml.c:7934 @1579b0254).
 pub fn ggml_graph_n_nodes(cgraph: *mod.impl.CGraph) callconv(.c) c_int {
     return cgraph.n_nodes;
 }
 
-/// Ports `ggml_graph_add_node` (ggml.c:7762 @171527522).
+/// Ports `ggml_graph_add_node` (ggml.c:7938 @1579b0254).
 ///
 /// Appends without visiting parents, so the caller is asserting the sources
 /// are already in the graph.
@@ -397,7 +397,7 @@ pub fn ggml_graph_add_node(cgraph: *mod.impl.CGraph, tensor: *mod.impl.ggml_c.gg
     cgraph.n_nodes += 1;
 }
 
-/// Ports `ggml_graph_get_tensor` (ggml.c:7768 @171527522).
+/// Ports `ggml_graph_get_tensor` (ggml.c:7944 @1579b0254).
 ///
 /// Linear scan of leafs then nodes.
 ///
@@ -417,7 +417,7 @@ pub fn ggml_graph_get_tensor(cgraph: *const mod.impl.CGraph, name: [*:0]const u8
     return null;
 }
 
-/// Ports `ggml_graph_get_grad` (ggml.c:7788 @171527522).
+/// Ports `ggml_graph_get_grad` (ggml.c:7964 @1579b0254).
 ///
 /// Three conditions, all required: the key was found, its slot is in use, and
 /// the graph has gradients at all.
@@ -428,7 +428,7 @@ pub fn ggml_graph_get_grad(cgraph: *const mod.impl.CGraph, node: *const mod.impl
         cgraph.grads != null) cgraph.grads[igrad] else null;
 }
 
-/// Ports `ggml_graph_get_grad_acc` (ggml.c:7793 @171527522).
+/// Ports `ggml_graph_get_grad_acc` (ggml.c:7969 @1579b0254).
 pub fn ggml_graph_get_grad_acc(cgraph: *const mod.impl.CGraph, node: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) ?*mod.impl.ggml_c.ggml_tensor {
     const igrad = mod.impl.hashFind(&cgraph.visited_hash_set, node);
     return if (igrad != mod.impl.hashset_full and
@@ -443,7 +443,7 @@ pub fn ggml_graph_get_grad_acc(cgraph: *const mod.impl.CGraph, node: *const mod.
 // tensor once. Tensors with no op become leafs; everything else becomes a
 // node, and the topological order falls out of the post-order traversal.
 
-/// Ports `ggml_visit_parents_graph` (ggml.c:7324 @171527522).
+/// Ports `ggml_visit_parents_graph` (ggml.c:7500 @1579b0254).
 ///
 /// Parameters:
 /// - `cgraph`: graph being built.
@@ -525,7 +525,7 @@ fn visitParents(cgraph: *mod.impl.CGraph, node: *mod.impl.ggml_c.ggml_tensor, co
     return node_hash_pos;
 }
 
-/// Ports `ggml_build_forward_impl` (ggml.c:7392 @171527522).
+/// Ports `ggml_build_forward_impl` (ggml.c:7568 @1579b0254).
 fn buildForwardImpl(cgraph: *mod.impl.CGraph, tensor: *mod.impl.ggml_c.ggml_tensor, expand: bool, compute: bool) void {
     if (!expand) {
         ggml_graph_clear(cgraph);
@@ -544,7 +544,7 @@ fn buildForwardImpl(cgraph: *mod.impl.CGraph, tensor: *mod.impl.ggml_c.ggml_tens
     }
 }
 
-/// Ports `ggml_build_forward_select` (ggml.c:7411 @171527522).
+/// Ports `ggml_build_forward_select` (ggml.c:7587 @1579b0254).
 ///
 /// Records every tensor in `tensors` but marks only `tensors[idx]` for
 /// computation, so alternative branches share the graph's node numbering
@@ -566,14 +566,14 @@ pub fn ggml_build_forward_select(
     return tensors[@intCast(idx)].?;
 }
 
-/// Ports `ggml_build_forward_expand` (ggml.c:7425 @171527522).
+/// Ports `ggml_build_forward_expand` (ggml.c:7601 @1579b0254).
 ///
 /// The normal entry point: add `tensor` and everything it depends on.
 pub fn ggml_build_forward_expand(cgraph: *mod.impl.CGraph, tensor: *mod.impl.ggml_c.ggml_tensor) callconv(.c) void {
     buildForwardImpl(cgraph, tensor, true, true);
 }
 
-/// Ports `ggml_build_forward_order` (ggml.c:7429 @171527522).
+/// Ports `ggml_build_forward_order` (ggml.c:7605 @1579b0254).
 ///
 /// Records the subtree without marking it for computation, fixing its place in
 /// the evaluation order for a later `ggml_build_forward_expand`.
@@ -591,7 +591,7 @@ pub fn ggml_build_forward_order(cgraph: *mod.impl.CGraph, tensor: *mod.impl.ggml
 // `*OrSet` helpers below all take an `isrc` and all end by expanding the graph
 // to include whatever they just built.
 
-/// Ports `ggml_add_or_set` (ggml.c:6791 @171527522).
+/// Ports `ggml_add_or_set` (ggml.c:6950 @1579b0254).
 fn addOrSet(ctx: *mod.context.Context, cgraph: *mod.impl.CGraph, isrc: usize, tensor: *mod.impl.ggml_c.ggml_tensor) void {
     const src = cgraph.visited_hash_set.keys[isrc].?;
     if (cgraph.grads[isrc]) |g| {
@@ -603,7 +603,7 @@ fn addOrSet(ctx: *mod.context.Context, cgraph: *mod.impl.CGraph, isrc: usize, te
     ggml_build_forward_expand(cgraph, cgraph.grads[isrc].?);
 }
 
-/// Ports `ggml_acc_or_set` (ggml.c:6807 @171527522).
+/// Ports `ggml_acc_or_set` (ggml.c:6966 @1579b0254).
 fn accOrSet(
     ctx: *mod.context.Context,
     cgraph: *mod.impl.CGraph,
@@ -627,7 +627,7 @@ fn accOrSet(
     ggml_build_forward_expand(cgraph, cgraph.grads[isrc].?);
 }
 
-/// Ports `ggml_sub_or_set` (ggml.c:6828 @171527522).
+/// Ports `ggml_sub_or_set` (ggml.c:6987 @1579b0254).
 fn subOrSet(ctx: *mod.context.Context, cgraph: *mod.impl.CGraph, isrc: usize, tensor: *mod.impl.ggml_c.ggml_tensor) void {
     const src = cgraph.visited_hash_set.keys[isrc].?;
     if (cgraph.grads[isrc]) |g| {
@@ -639,7 +639,7 @@ fn subOrSet(ctx: *mod.context.Context, cgraph: *mod.impl.CGraph, isrc: usize, te
     ggml_build_forward_expand(cgraph, cgraph.grads[isrc].?);
 }
 
-/// Ports `ggml_compute_backward` (ggml.c:6844 @171527522).
+/// Ports `ggml_compute_backward` (ggml.c:7003 @1579b0254).
 ///
 /// Adds the nodes computing the gradients of `cgraph.nodes[i]`'s sources.
 /// One `switch` over every differentiable op -- ggml's entire autodiff.
@@ -1040,6 +1040,19 @@ fn computeBackward(ctx: *mod.context.Context, cgraph: *mod.impl.CGraph, i: c_int
                 else => mod.impl.abort("unsupported glu op for backward pass"),
             }
         },
+        mod.impl.ggml_c.GGML_OP_CONCAT => {
+            const dim: usize = @intCast(mod.impl.getOpParamsI32(tensor, 0));
+            if (src0_needs_grads) {
+                const offset: usize = 0;
+                const grad_a = mod.ops.ggml_view_4d(ctx, grad, src0.?.ne[0], src0.?.ne[1], src0.?.ne[2], src0.?.ne[3], grad.nb[1], grad.nb[2], grad.nb[3], offset);
+                addOrSet(ctx, cgraph, isrc0, mod.ops.ggml_cont(ctx, grad_a));
+            }
+            if (src1_needs_grads) {
+                const offset: usize = @as(usize, @bitCast(src0.?.ne[dim])) *% grad.nb[dim];
+                const grad_b = mod.ops.ggml_view_4d(ctx, grad, src1.?.ne[0], src1.?.ne[1], src1.?.ne[2], src1.?.ne[3], grad.nb[1], grad.nb[2], grad.nb[3], offset);
+                addOrSet(ctx, cgraph, isrc1, mod.ops.ggml_cont(ctx, grad_b));
+            }
+        },
         mod.impl.ggml_c.GGML_OP_NONE => {}, // no-op
         else => {
             mod.impl.logError("%s: unsupported ggml op for backward pass: %s\n", .{
@@ -1055,7 +1068,7 @@ fn computeBackward(ctx: *mod.context.Context, cgraph: *mod.impl.CGraph, i: c_int
     mod.impl.assert(!src2_needs_grads or mod.types.ggml_are_same_shape(src2.?, cgraph.grads[isrc2].?), "ggml_are_same_shape(src2, cgraph->grads[isrc2])");
 }
 
-/// Ports `ggml_build_backward_expand` (ggml.c:7433 @171527522).
+/// Ports `ggml_build_backward_expand` (ggml.c:7609 @1579b0254).
 ///
 /// Appends the backward pass to a graph that already holds the forward one.
 ///
@@ -1162,7 +1175,7 @@ pub fn ggml_build_backward_expand(ctx: *mod.context.Context, cgraph: *mod.impl.C
 // answer is no if any intermediate result is needed outside the run, which is
 // what the use-count and view-source checks below establish.
 
-/// Ports `ggml_node_list_find_tensor` (ggml.c:7826 @171527522).
+/// Ports `ggml_node_list_find_tensor` (ggml.c:8002 @1579b0254).
 ///
 /// Return: the position of `tensor` within `idxs`, or -1. A node index past
 /// the end of the graph also yields -1, which is how a caller's stale index
@@ -1178,7 +1191,7 @@ fn nodeListFindTensor(cgraph: *const mod.impl.CGraph, idxs: [*c]const c_int, cou
     return -1;
 }
 
-/// Ports `ggml_is_constant` (ggml.c:7844 @171527522).
+/// Ports `ggml_is_constant` (ggml.c:8020 @1579b0254).
 ///
 /// A weight: it lives in a buffer marked as weights and is not a trainable
 /// parameter, so it cannot change during this graph's execution.
@@ -1188,7 +1201,7 @@ fn isConstant(tensor: *const mod.impl.ggml_c.ggml_tensor) bool {
         (tensor.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_PARAM) == 0;
 }
 
-/// Ports `ggml_can_fuse_subgraph_ext` (ggml.c:7848 @171527522).
+/// Ports `ggml_can_fuse_subgraph_ext` (ggml.c:8024 @1579b0254).
 ///
 /// Parameters:
 /// - `cgraph`: the graph.
@@ -1249,7 +1262,7 @@ pub fn ggml_can_fuse_subgraph_ext(
     return true;
 }
 
-/// Ports `ggml_node_get_use_count` (ggml-impl.h:708 @171527522).
+/// Ports `ggml_node_get_use_count` (ggml-impl.h:744 @1579b0254).
 ///
 /// `static inline` in the header, so it has to be reproduced rather than
 /// called. Lives here rather than in `impl.zig` because it reads a graph.
@@ -1261,7 +1274,7 @@ pub fn nodeGetUseCount(cgraph: *const mod.impl.CGraph, node_idx: c_int) i32 {
     return cgraph.use_counts[hash_pos];
 }
 
-/// Ports `ggml_node_has_n_uses` (ggml-impl.h:720 @171527522).
+/// Ports `ggml_node_has_n_uses` (ggml-impl.h:756 @1579b0254).
 ///
 /// Parameters:
 /// - `cgraph`: the graph.
@@ -1284,7 +1297,7 @@ pub fn nodeHasNUses(cgraph: *const mod.impl.CGraph, node_idx: c_int, n_uses: i32
     return true;
 }
 
-/// Ports `ggml_can_fuse_ext` (ggml-impl.h:748 @171527522).
+/// Ports `ggml_can_fuse_ext` (ggml-impl.h:784 @1579b0254).
 ///
 /// Parameters:
 /// - `cgraph`: the graph.
@@ -1318,7 +1331,7 @@ pub fn canFuseExt(
     return true;
 }
 
-/// Ports `ggml_can_fuse` (ggml-impl.h:778 @171527522).
+/// Ports `ggml_can_fuse` (ggml-impl.h:814 @1579b0254).
 ///
 /// The same test as `canFuseExt` for a run of consecutive nodes.
 ///
@@ -1339,9 +1352,9 @@ pub fn canFuse(cgraph: *const mod.impl.CGraph, node_idx: c_int, ops_wanted: []co
     return canFuseExt(cgraph, &idxs, ops_wanted, ops_wanted.len);
 }
 
-/// Ports the C++ overload of `ggml_can_fuse_subgraph` (ggml-impl.h:837
-/// @171527522) and the static inline `ggml_can_fuse_subgraph` it calls
-/// (ggml-impl.h:803 @171527522). Shared by the CUDA and Vulkan host layers.
+/// Ports the C++ overload of `ggml_can_fuse_subgraph` (ggml-impl.h:873
+/// @1579b0254) and the static inline `ggml_can_fuse_subgraph` it calls
+/// (ggml-impl.h:839 @1579b0254). Shared by the CUDA and Vulkan host layers.
 ///
 /// Parameters:
 /// - `cgraph`: the graph.
@@ -1360,7 +1373,7 @@ pub fn canFuseSubgraph(cgraph: *const mod.impl.CGraph, node_idx: c_int, ops_want
     return ggml_can_fuse_subgraph_ext(cgraph, &idxs, @intCast(ops_wanted.len), ops_wanted.ptr, outputs.ptr, @intCast(outputs.len));
 }
 
-/// Ports `ggml_check_edges` (ggml-impl.h:845 @171527522): each edge is
+/// Ports `ggml_check_edges` (ggml-impl.h:881 @1579b0254): each edge is
 /// `{dst_node, src_idx, src_node}`, relative to `start_idx`.
 ///
 /// Return: true when every edge is present.
@@ -1375,7 +1388,7 @@ pub fn checkEdges(cgraph: *const mod.impl.CGraph, start_idx: c_int, edges: []con
 // -----------------------------------------------------------------------------
 // Printing
 
-/// Ports `ggml_graph_print` (ggml.c:7798 @171527522).
+/// Ports `ggml_graph_print` (ggml.c:7974 @1579b0254).
 pub fn ggml_graph_print(cgraph: *const mod.impl.CGraph) callconv(.c) void {
     mod.impl.logInfo("=== GRAPH ===\n", .{});
 
@@ -1411,7 +1424,7 @@ pub fn ggml_graph_print(cgraph: *const mod.impl.CGraph) callconv(.c) void {
     mod.impl.logInfo("========================================\n", .{});
 }
 
-/// Ports `ggml_graph_find` (ggml.c:7908 @171527522).
+/// Ports `ggml_graph_find` (ggml.c:8084 @1579b0254).
 ///
 /// A null graph returns true, which is what makes the colour choice in
 /// `ggml_graph_dump_dot` treat "no forward graph supplied" as "everything is
@@ -1426,7 +1439,7 @@ fn graphFind(cgraph: ?*const mod.impl.CGraph, node: *const mod.impl.ggml_c.ggml_
     return false;
 }
 
-/// Ports `ggml_graph_get_parent` (ggml.c:7922 @171527522).
+/// Ports `ggml_graph_get_parent` (ggml.c:8098 @1579b0254).
 fn graphGetParent(cgraph: *const mod.impl.CGraph, node: *const mod.impl.ggml_c.ggml_tensor) ?*mod.impl.ggml_c.ggml_tensor {
     for (0..@intCast(cgraph.n_nodes)) |i| {
         const parent = cgraph.nodes[i].?;
@@ -1436,19 +1449,19 @@ fn graphGetParent(cgraph: *const mod.impl.CGraph, node: *const mod.impl.ggml_c.g
     return null;
 }
 
-/// Ports `ggml_graph_dump_dot_node_edge` (ggml.c:7935 @171527522).
+/// Ports `ggml_graph_dump_dot_node_edge` (ggml.c:8111 @1579b0254).
 fn dumpDotNodeEdge(fp: *std.c.FILE, gb: *const mod.impl.CGraph, node: *mod.impl.ggml_c.ggml_tensor, parent: *mod.impl.ggml_c.ggml_tensor, label: [*:0]const u8) void {
     const gparent = graphGetParent(gb, node);
     const gparent0 = graphGetParent(gb, parent);
     _ = stdlib.libc.fprintf(fp, "  \"%p\" -> \"%p\" [ arrowhead = %s; style = %s; label = \"%s\"; ]\n", if (gparent0) |g| g else parent, if (gparent) |g| g else node, if (gparent != null) @as([*:0]const u8, "empty") else "vee", if (gparent != null) @as([*:0]const u8, "dashed") else "solid", label);
 }
 
-/// Ports `ggml_graph_dump_dot_leaf_edge` (ggml.c:7946 @171527522).
+/// Ports `ggml_graph_dump_dot_leaf_edge` (ggml.c:8122 @1579b0254).
 fn dumpDotLeafEdge(fp: *std.c.FILE, node: *mod.impl.ggml_c.ggml_tensor, parent: *mod.impl.ggml_c.ggml_tensor, label: [*:0]const u8) void {
     _ = stdlib.libc.fprintf(fp, "  \"%p\" -> \"%p\" [ label = \"%s\"; ]\n", parent, node, label);
 }
 
-/// Ports `ggml_graph_dump_dot` (ggml.c:7953 @171527522).
+/// Ports `ggml_graph_dump_dot` (ggml.c:8129 @1579b0254).
 ///
 /// Writes the graph as Graphviz DOT. Nodes are coloured by role: yellow for
 /// parameters, green for tensors in the forward graph that have gradients,

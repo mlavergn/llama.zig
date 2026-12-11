@@ -907,6 +907,11 @@ def corslist_cases():
     c.append(simple("fetch-cross", hreq("GET /echo HTTP/1.1", "localhost", "Sec-Fetch-Site: cross-site")))
     c.append(simple("fetch-cross-ui", hreq("GET / HTTP/1.1", "localhost", "Sec-Fetch-Site: cross-site", "Sec-Fetch-Mode: navigate")))
     c.append(simple("options", hreq("OPTIONS /echo HTTP/1.1", "x", "Origin: http://evil.example")))
+    # server-http.cpp v1.1.1: the header names the request's own origin when it
+    # is in the list, with Vary: Origin, and is left out otherwise
+    c.append(simple("options-good", hreq("OPTIONS /echo HTTP/1.1", "localhost", "Origin: http://good.example:8080")))
+    c.append(simple("options-bad", hreq("OPTIONS /echo HTTP/1.1", "localhost", "Origin: bad")))
+    c.append(simple("origin-empty", hreq("GET /echo HTTP/1.1", "localhost", "Origin:")))
     return c
 
 
@@ -920,6 +925,39 @@ def v066_cases():
                              "BYTES=1-2,4-5", "bytes=x"]):
         c.append(simple("range-%d" % i, req("GET /health HTTP/1.1", "Range: " + rng)))
     c.append(("range-head-items", [("send", req("HEAD /health HTTP/1.1", "Range: items=9-1")), ("head",)]))
+    return c
+
+
+# server-http.cpp v1.1.1: "*" without credentials answers "*", with an
+# Origin or without. cpp-httplib 0.68/0.69: multipart parameter names
+# ignore case; a WebSocket peer's protocol error is answered with a Close
+# (1002), a frame past the limit with 1009; a frame is read however it is
+# cut up
+def v069_cases():
+    c = []
+    c.append(simple("star-origin", req("GET /echo HTTP/1.1", "Origin: http://evil.example")))
+    c.append(simple("star-none", req("GET /echo HTTP/1.1")))
+    c.append(simple("star-options", req("OPTIONS /echo HTTP/1.1", "Origin: http://evil.example")))
+    c.append(simple("multipart-param-case", post("/echo", mp(b"BB", [([b'Content-Disposition: form-data; NAME="a"; FileName="f.txt"'], b"1"),
+                                                                    ([b'Content-Disposition: form-data; Name=b'], b"2")]),
+                                                 ct="multipart/form-data; boundary=BB")))
+    c.append(simple("ws-cont-first", ws_upgrade("/ws/a"), ("wsframe",), ("send", ws_frame(0, b"x")), ("wsframe",)))
+    c.append(simple("ws-cont-fin-first", ws_upgrade("/ws/a"), ("wsframe",), ("send", ws_frame(0, b"x", fin=False)), ("wsframe",)))
+    c.append(simple("ws-frag-new-text", ws_upgrade("/ws/a"), ("wsframe",), ("send", ws_frame(1, b"ab", fin=False)),
+                    ("send", ws_frame(2, b"cd")), ("wsframe",)))
+    # the mask key too, so the header is whole and its length is checked
+    c.append(simple("ws-too-long-msg", ws_upgrade("/ws/a"), ("wsframe",), ("send", b"\x82\xff\x00\x00\x00\x00\x01\x00\x00\x01\x11\x22\x33\x44"), ("wsframe",)))
+    # a message past the limit in its continuation: 16 MiB, then one byte more
+    big = ws_frame(2, b"m" * (16 * 1024 * 1024), fin=False)
+    c.append(simple("ws-too-long-frags", ws_upgrade("/ws/a"), ("wsframe",), ("send", big), ("send", ws_frame(0, b"x")), ("wsframe",)))
+    c.append(simple("ws-bad-opcode-reply", ws_upgrade("/ws/a"), ("wsframe",), ("send", ws_frame(3, b"x")), ("wsframe",)))
+    c.append(simple("ws-rsv-reply", ws_upgrade("/ws/a"), ("wsframe",), ("send", b"\xc1\x80\x00\x00\x00\x00"), ("wsframe",)))
+    split = ws_frame(1, b"split" * 30)
+    steps = [("wsframe",)]
+    for i in range(0, 12):
+        steps += [("send", split[i:i + 1]), ("sleep", 5)]
+    steps += [("send", split[12:]), ("wsframe",), ("send", ws_frame(8, b"\x03\xe8")), ("wsframe",)]
+    c.append(simple("ws-split-header", ws_upgrade("/ws/a"), *steps))
     return c
 
 
@@ -982,6 +1020,7 @@ CONFIGS = [
     ("v066", {}, v066_cases),
     ("corslocal", {}, corslocal_cases),
     ("corslist", {}, corslist_cases),
+    ("v069", {}, v069_cases),
     ("child", {"LLAMA_SERVER_ROUTER_PORT": "1"}, child_cases),
     ("lan", {"HTTP_DIFF_PORT": "FREE"}, lan_cases),
 ]

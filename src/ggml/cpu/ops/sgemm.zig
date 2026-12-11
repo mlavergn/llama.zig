@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/llamafile/sgemm.cpp` at v1.1.0
-//! (`171527522`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/llamafile/sgemm.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # Only a tenth of the file compiles here
@@ -40,7 +40,7 @@
 //! Every accumulation here is an explicit FMA intrinsic in the C:
 //! `vfmaq_f32`, `vfmaq_f16`, `vmlaq_n_f32`. They are named with `@mulAdd`
 //! rather than written as `a*b + c`, which would round twice. The generic
-//! `madd` (sgemm.cpp:134 @171527522) *is* two roundings, but both live element types
+//! `madd` (sgemm.cpp:134 @1579b0254) *is* two roundings, but both live element types
 //! have an FMA specialisation, so it is never instantiated here.
 //!
 //! `hsum` is `vaddvq_f32`, which is **pairwise**, not the ordered
@@ -71,7 +71,7 @@ const is_x86 = builtin.cpu.arch == .x86_64;
 /// `tinyBLAS<16, __m512>` and `VECTOR_REGISTERS` is 32.
 const is_avx512 = is_x86 and std.Target.x86.featureSetHas(builtin.cpu.features, .avx512f);
 
-/// Ports `VECTOR_REGISTERS`, `VECTOR_REGISTERS` (sgemm.cpp:67, 69 @171527522): 32 with NEON or
+/// Ports `VECTOR_REGISTERS`, `VECTOR_REGISTERS` (sgemm.cpp:67, 69 @1579b0254): 32 with NEON or
 /// AVX-512, 16 otherwise. It sets `tinyBLAS::matmul`'s tile constants and
 /// `tinyBLAS_Q0_AVX::mnpack`'s cases.
 const vector_registers = if (is_x86 and !is_avx512) 16 else 32;
@@ -79,7 +79,7 @@ const vector_registers = if (is_x86 and !is_avx512) 16 else 32;
 /// `__m512`.
 const f32x16 = @Vector(16, f32);
 
-/// Ports `unhalf` (sgemm.cpp:80 @171527522).
+/// Ports `unhalf` (sgemm.cpp:80 @1579b0254).
 ///
 /// `GGML_CPU_FP16_TO_FP32`, which on NEON is the hardware conversion the
 /// other ported ARM kernels reach through `convert.cpuFp16ToFp32`.
@@ -87,19 +87,19 @@ inline fn unhalf(d: ggml.impl.ggml_c.ggml_fp16_t) f32 {
     return ggml.cpu.convert.cpuFp16ToFp32(d);
 }
 
-/// Ports `hsum` (sgemm.cpp:232 @171527522): `vaddvq_f32`, a
+/// Ports `hsum` (sgemm.cpp:232 @1579b0254): `vaddvq_f32`, a
 /// **pairwise** reduce, not the ordered one `@reduce(.Add, ...)` gives.
 inline fn hsum4(x: ggml.cpu.simd.neon.f32x4) f32 {
     return ggml.cpu.simd.neon.addvq_f32(x);
 }
 
-/// Ports `hsum` (sgemm.cpp:238 @171527522): widen both halves
+/// Ports `hsum` (sgemm.cpp:238 @1579b0254): widen both halves
 /// to `f32x4`, add, then the pairwise reduce.
 inline fn hsum8(x: ggml.cpu.simd.neon.f16x8) f32 {
     return ggml.cpu.simd.neon.addvq_f32(ggml.cpu.simd.neon.cvt_f32_f16_half(x, false) + ggml.cpu.simd.neon.cvt_f32_f16_half(x, true));
 }
 
-/// Ports `hsum`, `hsum` (sgemm.cpp:268, 252 @171527522), the `__m256` one and the
+/// Ports `hsum`, `hsum` (sgemm.cpp:268, 252 @1579b0254), the `__m256` one and the
 /// `__m128` one it calls: fold the upper 128 bits onto the lower, then
 /// `_mm_movehl_ps` and `_mm_movehdup_ps`, `(h0+h2)+(h1+h3)`.
 inline fn hsumAvx(x: f32x8) f32 {
@@ -109,13 +109,13 @@ inline fn hsumAvx(x: f32x8) f32 {
     return (h[0] + h[2]) + (h[1] + h[3]);
 }
 
-/// Ports `hsum` (sgemm.cpp:275 @171527522), the `__m512` one:
+/// Ports `hsum` (sgemm.cpp:275 @1579b0254), the `__m512` one:
 /// `_mm512_reduce_add_ps`, in `simd.reduceAdd512`'s tree.
 inline fn hsumAvx512(x: f32x16) f32 {
     return ggml.cpu.simd.reduceAdd512(x);
 }
 
-/// Ports `load`, `load`, `load` (sgemm.cpp:366, 369, 372 @171527522), the
+/// Ports `load`, `load`, `load` (sgemm.cpp:366, 369, 372 @1579b0254), the
 /// `__m512` ones: `_mm512_loadu_ps`; with `_mm512_cvtph_ps`, exact; and bf16
 /// widened by a 16-bit shift, exactly.
 inline fn loadAvx512(comptime T: type, p: [*]const T) f32x16 {
@@ -129,7 +129,7 @@ inline fn loadAvx512(comptime T: type, p: [*]const T) f32x16 {
     return @floatCast(h);
 }
 
-/// Ports `load`, `load`, `load` (sgemm.cpp:347, 353, 360 @171527522), the
+/// Ports `load`, `load`, `load` (sgemm.cpp:347, 353, 360 @1579b0254), the
 /// `__m256` ones: `_mm256_loadu_ps`; bf16 widened by a 16-bit shift, exactly;
 /// and with F16C `_mm256_cvtph_ps`, also exact.
 inline fn loadAvx(comptime T: type, p: [*]const T) f32x8 {
@@ -143,11 +143,11 @@ inline fn loadAvx(comptime T: type, p: [*]const T) f32x8 {
     return @floatCast(h);
 }
 
-/// Ports `load_partial` (sgemm.cpp:394 @171527522) and its
+/// Ports `load_partial` (sgemm.cpp:394 @1579b0254) and its
 /// specialisations, `load_partial`, `load_partial`, `load_partial`,
 /// `load_partial`, `load_partial`, `load_partial`
-/// (sgemm.cpp:413, 419, 425, 447, 451, 455 @171527522), with the pair
-/// `load_partial_u16`, `load_partial_u16` (sgemm.cpp:397, 431 @171527522)
+/// (sgemm.cpp:413, 419, 425, 447, 451, 455 @1579b0254), with the pair
+/// `load_partial_u16`, `load_partial_u16` (sgemm.cpp:397, 431 @1579b0254)
 /// they read halves through: the first `n` elements of a vector's worth, widened as `load`
 /// widens them, and **zero** in every lane past `n` -- what
 /// `_mm256_maskload_ps`, `_mm512_maskz_loadu_ps` and the masked 16-bit loads
@@ -160,18 +160,18 @@ inline fn loadPartial(comptime V: type, comptime T: type, p: [*]const T, n: i64)
     return if (lanes == 16) loadAvx512(T, &buf) else loadAvx(T, &buf);
 }
 
-/// Ports `BLOCK_SIZE` (sgemm.cpp:555 @171527522).
+/// Ports `BLOCK_SIZE` (sgemm.cpp:555 @1579b0254).
 inline fn blockSize(comptime M: i64, m: i64) i64 {
     const nb_bloc_m = @divTrunc(m + M - 1, M);
     return if (@rem(m, nb_bloc_m) == 0) @divTrunc(m, nb_bloc_m) else @divTrunc(m, nb_bloc_m) + 1;
 }
 
-/// Ports `BLOC_POS` (sgemm.cpp:560 @171527522).
+/// Ports `BLOC_POS` (sgemm.cpp:560 @1579b0254).
 inline fn blocPos(ib: i64, ibN: i64, bloc_size: i64) i64 {
     return if (ib < ibN) ib * bloc_size else ibN * bloc_size + (ib - ibN) * (bloc_size - 1);
 }
 
-/// Ports `tinyBLAS` (sgemm.cpp:565 @171527522), the float path.
+/// Ports `tinyBLAS` (sgemm.cpp:565 @1579b0254), the float path.
 ///
 /// `KN` is the element count of one vector load, `V` the vector type, and
 /// `TA` and `TB` the scalars `A` and `B` are loaded from. The C's six
@@ -190,7 +190,7 @@ fn TinyBLAS(comptime KN: i64, comptime V: type, comptime TA: type, comptime TB: 
         ldb: i64,
         ldc: i64,
 
-        /// Ports `load`, `load`, `load` (sgemm.cpp:305, 310, 313 @171527522):
+        /// Ports `load`, `load`, `load` (sgemm.cpp:305, 310, 313 @1579b0254):
         /// `vld1q_f32`, `vld1q_f16`, and `vcvt_f32_f16(vld1_f16(p))`. The
         /// second reinterprets rather than converts -- `ggml_fp16_t` is a
         /// `u16` after the import; the third widens four halves, exactly.
@@ -203,7 +203,7 @@ fn TinyBLAS(comptime KN: i64, comptime V: type, comptime TA: type, comptime TB: 
         }
 
         /// Ports `madd`, `madd`, `madd`, `madd` (sgemm.cpp:165, 170, 141, 147
-        /// @171527522): `vfmaq_f32(c, b, a)`, `vfmaq_f16(c, b, a)`,
+        /// @1579b0254): `vfmaq_f32(c, b, a)`, `vfmaq_f16(c, b, a)`,
         /// `_mm256_fmadd_ps(a, b, c)` and `_mm512_fmadd_ps(a, b, c)`, all
         /// **fused**, and all the same product.
         inline fn madd(a: V, b: V, acc: V) V {
@@ -216,7 +216,7 @@ fn TinyBLAS(comptime KN: i64, comptime V: type, comptime TA: type, comptime TB: 
             return if (V == ggml.cpu.simd.neon.f32x4) hsum4(x) else hsum8(x);
         }
 
-        /// Ports `matmul` (sgemm.cpp:574 @171527522): `RN` 6 and `bn` 12 with
+        /// Ports `matmul` (sgemm.cpp:574 @1579b0254): `RN` 6 and `bn` 12 with
         /// 32 vector registers, `RN` 3 and `bn` 24 with 16. x86
         /// takes a `k` that is not a whole number of vectors, finishing it in
         /// `gemmBloc`'s masked tail; elsewhere such a `k` is still refused.
@@ -241,7 +241,7 @@ fn TinyBLAS(comptime KN: i64, comptime V: type, comptime TA: type, comptime TB: 
             return false;
         }
 
-        /// Ports `mnpack` (sgemm.cpp:618 @171527522).
+        /// Ports `mnpack` (sgemm.cpp:618 @1579b0254).
         ///
         /// The C recurses on the template parameter `RN` down to 1, picking
         /// the arm where `RN == SIZE_N`. Here the recursion is an `inline
@@ -265,7 +265,7 @@ fn TinyBLAS(comptime KN: i64, comptime V: type, comptime TA: type, comptime TB: 
             ggml.impl.abort("false");
         }
 
-        /// Ports `gemm_bloc` (sgemm.cpp:631 @171527522).
+        /// Ports `gemm_bloc` (sgemm.cpp:631 @1579b0254).
         ///
         /// The `if constexpr (RM <= RN)` arms differ in which operand is
         /// held in registers; both are reproduced because the multiply
@@ -326,7 +326,7 @@ fn TinyBLAS(comptime KN: i64, comptime V: type, comptime TA: type, comptime TB: 
             }
         }
 
-        /// Ports `gemm` (sgemm.cpp:680 @171527522).
+        /// Ports `gemm` (sgemm.cpp:680 @1579b0254).
         ///
         /// The work is handed out through the threadpool's chunk counter,
         /// not a static split, so the row range a thread gets depends on how
@@ -386,7 +386,7 @@ fn TinyBLAS(comptime KN: i64, comptime V: type, comptime TA: type, comptime TB: 
     };
 }
 
-/// Ports `tinyBLAS_Q0_ARM` (sgemm.cpp:1757 @171527522), the quantized
+/// Ports `tinyBLAS_Q0_ARM` (sgemm.cpp:1755 @1579b0254), the quantized
 /// path. `TA` is `block_q8_0` or `block_q4_0`; `B` is always `block_q8_0`.
 ///
 /// Unlike `tinyBLAS` this one splits its work statically and takes no
@@ -406,7 +406,7 @@ fn TinyBlasQ0Arm(comptime TA: type) type {
         nth: i64,
 
         /// For `block_q8_0`, ports `load_lo` and `load_hi`
-        /// (sgemm.cpp:1861, 1865 @171527522): the two halves of a 32-byte
+        /// (sgemm.cpp:1859, 1863 @1579b0254): the two halves of a 32-byte
         /// `qs`, loaded as-is.
         inline fn loadLoQ8(b: *const ggml.impl.ggml_c.block_q8_0) ggml.cpu.simd.neon.i8x16 {
             return @bitCast(@as(@Vector(16, i8), b.qs[0..16].*));
@@ -416,7 +416,7 @@ fn TinyBlasQ0Arm(comptime TA: type) type {
         }
 
         /// For `block_q4_0`, ports `load_lo` and `load_hi`
-        /// (sgemm.cpp:1869, 1875 @171527522): one 16-byte load, masked low
+        /// (sgemm.cpp:1867, 1873 @1579b0254): one 16-byte load, masked low
         /// or shifted high, then the `-8` bias both nibbles carry.
         ///
         /// **NEON integer arithmetic wraps**, so the subtraction is `-%`.
@@ -438,12 +438,12 @@ fn TinyBlasQ0Arm(comptime TA: type) type {
             return if (TA == ggml.impl.ggml_c.block_q8_0) loadHiQ8(b) else loadHiQ4(b);
         }
 
-        /// Ports `matmul` (sgemm.cpp:1767 @171527522).
+        /// Ports `matmul` (sgemm.cpp:1765 @1579b0254).
         fn matmul(self: *const Self, m: i64, n: i64) void {
             self.mnpack(0, m, 0, n);
         }
 
-        /// Ports `mnpack` (sgemm.cpp:1772 @171527522).
+        /// Ports `mnpack` (sgemm.cpp:1770 @1579b0254).
         ///
         /// The C switches on `min(m-m0,3) << 4 | min(n-n0,3)` to pick a tile
         /// shape, then recurses over the two leftover strips. The switch is
@@ -498,7 +498,7 @@ fn TinyBlasQ0Arm(comptime TA: type) type {
             self.mnpack(m0, m, np, n);
         }
 
-        /// Ports `gemm` (sgemm.cpp:1830 @171527522).
+        /// Ports `gemm` (sgemm.cpp:1828 @1579b0254).
         ///
         /// The accumulation is `vmlaq_n_f32`, which is **fused**: one
         /// rounding of `Cv + scale * dot`, not a separate multiply and add.
@@ -548,7 +548,7 @@ fn TinyBlasQ0Arm(comptime TA: type) type {
     };
 }
 
-/// Ports `tinyBLAS_Q0_AVX` (sgemm.cpp:1894 @171527522), the x86 quantized
+/// Ports `tinyBLAS_Q0_AVX` (sgemm.cpp:1892 @1579b0254), the x86 quantized
 /// path: `__AVX2__` and `__F16C__`, with `VECTOR_REGISTERS` 16 at x86-64-v3
 /// and 32 at v4.
 /// `TA` is `block_q8_0`, `block_q4_0`, `block_q5_0` or `block_iq4_nl`; `B`
@@ -575,14 +575,14 @@ fn TinyBlasQ0Avx(comptime TA: type) type {
         ith: i64,
         nth: i64,
 
-        /// Ports `denibble` (sgemm.cpp:2307 @171527522): sixteen bytes to
+        /// Ports `denibble` (sgemm.cpp:2305 @1579b0254): sixteen bytes to
         /// 32 nibbles, low first.
         inline fn denibble(p: *const [16]u8) ggml.cpu.quants.arch.avx2.m256i {
             const x = ggml.cpu.quants.arch.avx2.mm_loadu_si128(p);
             return ggml.cpu.quants.arch.avx2.mm256_and_si256(ggml.cpu.quants.arch.avx2.mm256_set1_epi8(15), ggml.cpu.quants.arch.avx2.mm256_set_m128i(ggml.cpu.quants.arch.avx2.mm_srli_epi16(x, 4), x));
         }
 
-        /// Ports `bittobyte` (sgemm.cpp:2314 @171527522): `q5_0`'s fifth
+        /// Ports `bittobyte` (sgemm.cpp:2312 @1579b0254): `q5_0`'s fifth
         /// bits as `0xF0` where the bit is clear, so OR-ing them in makes the
         /// nibble minus 16, signed.
         inline fn bittobyte(p: *const [4]u8) ggml.cpu.quants.arch.avx2.m256i {
@@ -597,7 +597,7 @@ fn TinyBlasQ0Avx(comptime TA: type) type {
             return ggml.cpu.quants.arch.avx2.mm256_andnot_si256(bytes, ggml.cpu.quants.arch.avx2.mm256_set1_epi8(@bitCast(@as(u8, 0xF0))));
         }
 
-        /// Ports `load`, `load`, `load`, `load` (sgemm.cpp:2225, 2237, 2251, 2281 @171527522):
+        /// Ports `load`, `load`, `load`, `load` (sgemm.cpp:2223, 2235, 2249, 2279 @1579b0254):
         /// a block's 32 weights as signed bytes. `iq4_nl`'s is `load1` over
         /// `load0`, each a `pshufb` through the codebook, which the
         /// constructor copies into `iq4nlt`.
@@ -613,7 +613,7 @@ fn TinyBlasQ0Avx(comptime TA: type) type {
             return ggml.cpu.quants.arch.avx2.mm256_set_m128i(hi, lo);
         }
 
-        /// Ports `updot` (sgemm.cpp:2295 @171527522): unsigned by signed
+        /// Ports `updot` (sgemm.cpp:2293 @1579b0254): unsigned by signed
         /// bytes, summed in fours, as floats -- `vpdpbusd` with
         /// `__AVX512VNNI__ && __AVX512VL__`, otherwise summed in pairs
         /// twice.
@@ -638,12 +638,12 @@ fn TinyBlasQ0Avx(comptime TA: type) type {
             return &self.B[@intCast(self.ldb * col + l)];
         }
 
-        /// Ports `matmul` (sgemm.cpp:1912 @171527522).
+        /// Ports `matmul` (sgemm.cpp:1910 @1579b0254).
         fn matmul(self: *const Self, m: i64, n: i64) void {
             self.mnpack(0, m, 0, n);
         }
 
-        /// Ports `mnpack` (sgemm.cpp:1917 @171527522) with its `__AVX2__ &&
+        /// Ports `mnpack` (sgemm.cpp:1915 @1579b0254) with its `__AVX2__ &&
         /// __F16C__` tile kernels. With `VECTOR_REGISTERS == 32` (AVX-512)
         /// `0x44`, `0x43` and `0x42` are 4x4, 4x3 and 4x2, `0x34` and `0x24`
         /// 3x4 and 2x4, and `0x33` is 3x3; with 16, the first three are 4x2,
@@ -752,7 +752,7 @@ fn TinyBlasQ0Avx(comptime TA: type) type {
             return @floatCast(h);
         }
 
-        /// Ports `gemm4xN` (sgemm.cpp:2065 @171527522): four rows of `A`,
+        /// Ports `gemm4xN` (sgemm.cpp:2063 @1579b0254): four rows of `A`,
         /// their deltas converted together, against `RN` columns.
         fn gemm4xN(self: *const Self, comptime RN: i64, m0: i64, m: i64, n0: i64, n: i64) void {
             const ytiles = @divTrunc(m - m0, 4);
@@ -788,7 +788,7 @@ fn TinyBlasQ0Avx(comptime TA: type) type {
             }
         }
 
-        /// Ports `gemmMx4` (sgemm.cpp:2119 @171527522): `RM` rows against
+        /// Ports `gemmMx4` (sgemm.cpp:2117 @1579b0254): `RM` rows against
         /// four columns of `B`, the columns' deltas converted together.
         fn gemmMx4(self: *const Self, comptime RM: i64, m0: i64, m: i64, n0: i64, n: i64) void {
             const ytiles = @divTrunc(m - m0, RM);
@@ -822,7 +822,7 @@ fn TinyBlasQ0Avx(comptime TA: type) type {
             }
         }
 
-        /// Ports `gemm` (sgemm.cpp:2176 @171527522), its `__AVX2__` arm.
+        /// Ports `gemm` (sgemm.cpp:2174 @1579b0254), its `__AVX2__` arm.
         fn gemm(self: *const Self, comptime RM: i64, comptime RN: i64, m0: i64, m: i64, n0: i64, n: i64) void {
             const ytiles = @divTrunc(m - m0, RM);
             const xtiles = @divTrunc(n - n0, RN);
@@ -853,7 +853,7 @@ fn TinyBlasQ0Avx(comptime TA: type) type {
     };
 }
 
-/// Ports `llamafile_sgemm` (sgemm.cpp:4344 @171527522).
+/// Ports `llamafile_sgemm` (sgemm.cpp:4342 @1579b0254).
 ///
 /// Returns **false** when there is no kernel for this shape or type pair,
 /// and `cpu/mulmat.zig` then computes the product itself. On this target
@@ -903,7 +903,7 @@ pub fn llamafile_sgemm(
             return tb.matmul(m, n);
         },
         // The `__ARM_FEATURE_FP16_VECTOR_ARITHMETIC` arm, then the plain
-        // `__ARM_NEON` one (sgemm.cpp:4535, 4545 @171527522).
+        // `__ARM_NEON` one (sgemm.cpp:4533, 4543 @1579b0254).
         ggml.impl.ggml_c.GGML_TYPE_F16 => if (comptime ggml.cpu.simd.neon.has_fp16_va) {
             if (n < 8) return false;
             if (Btype != ggml.impl.ggml_c.GGML_TYPE_F16) return false;
@@ -933,7 +933,7 @@ pub fn llamafile_sgemm(
             return tb.matmul(m, n);
         },
         // Both quantized arms run `tinyBLAS_Q0_ARM` only behind
-        // `__ARM_FEATURE_DOTPROD` (sgemm.cpp:4613 @171527522); without it
+        // `__ARM_FEATURE_DOTPROD` (sgemm.cpp:4611 @1579b0254); without it
         // each is the `#else`, which returns false.
         ggml.impl.ggml_c.GGML_TYPE_Q8_0 => {
             if (comptime !ggml.cpu.simd.neon.has_dotprod) return false;
@@ -970,13 +970,13 @@ pub fn llamafile_sgemm(
             return true;
         },
         // The `GGML_TYPE_BF16`, `GGML_TYPE_Q5_0` and `GGML_TYPE_IQ4_NL` arms
-        // (sgemm.cpp:4432, 4698, 4850 @171527522) all reach a
+        // (sgemm.cpp:4430, 4696, 4848 @1579b0254) all reach a
         // `return false` on this target: their arms are behind x86 or SVE
         // feature macros this build does not define. So do the s390x-only
         // `GGML_TYPE_Q4_1`, `GGML_TYPE_Q5_1`, `GGML_TYPE_Q2_K`,
         // `GGML_TYPE_Q3_K`, `GGML_TYPE_Q4_K`, `GGML_TYPE_Q5_K` and
-        // `GGML_TYPE_Q6_K` arms (sgemm.cpp:4725, 4745, 4765, 4782, 4799, 4816,
-        // 4833 @171527522).
+        // `GGML_TYPE_Q6_K` arms (sgemm.cpp:4723, 4743, 4763, 4780, 4797, 4814,
+        // 4831 @1579b0254).
         else => return false,
     }
 }
@@ -1000,7 +1000,7 @@ fn q0(comptime TA: type, params: *const ggml.cpu.defs.ComputeParams, m: i64, n: 
 }
 
 /// `llamafile_sgemm`'s switch on x86: the `__AVX512F__` f32, bf16 and f16
-/// arms -- lines 4011, 4081 and 4145 of `sgemm.cpp` at `171527522` -- at v4,
+/// arms -- lines 4009, 4079 and 4143 of `sgemm.cpp` at `1579b0254` -- at v4,
 /// at v3 the `__AVX__ || __AVX2__` f32 arm, the `__AVX2__` bf16 arm and the
 /// F16C f16 arm -- the `#elif`s after each -- then the four
 /// `tinyBLAS_Q0_AVX` rows. Both f16 arms (#31854) also take an
@@ -1057,12 +1057,12 @@ fn sgemmAvx(
             if (Btype == ggml.impl.ggml_c.GGML_TYPE_F32) return float(ggml.impl.ggml_c.ggml_fp16_t, f32, params, m, n, k, A, lda, B, ldb, C, ldc);
             return false;
         },
-        // sgemm.cpp:4602, 4650, 4698, 4850 @171527522: each `__AVX2__` arm
+        // sgemm.cpp:4600, 4648, 4696, 4848 @1579b0254: each `__AVX2__` arm
         // takes `tinyBLAS_Q0_AVX` against `q8_0`, with no minimum `n`. The
         // s390x-only `GGML_TYPE_Q4_1`, `GGML_TYPE_Q5_1`, `GGML_TYPE_Q2_K`,
         // `GGML_TYPE_Q3_K`, `GGML_TYPE_Q4_K`, `GGML_TYPE_Q5_K` and
-        // `GGML_TYPE_Q6_K` arms (sgemm.cpp:4725, 4745, 4765, 4782, 4799, 4816,
-        // 4833 @171527522) return false here.
+        // `GGML_TYPE_Q6_K` arms (sgemm.cpp:4723, 4743, 4763, 4780, 4797, 4814,
+        // 4831 @1579b0254) return false here.
         ggml.impl.ggml_c.GGML_TYPE_Q8_0 => return q0(ggml.quants.blocks.Q8_0, params, m, n, k, A, lda, B, ldb, C, ldc, Btype),
         ggml.impl.ggml_c.GGML_TYPE_Q4_0 => return q0(ggml.quants.blocks.Q4_0, params, m, n, k, A, lda, B, ldb, C, ldc, Btype),
         ggml.impl.ggml_c.GGML_TYPE_Q5_0 => return q0(ggml.quants.blocks.Q5_0, params, m, n, k, A, lda, B, ldb, C, ldc, Btype),

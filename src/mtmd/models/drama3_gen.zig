@@ -7,8 +7,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/drama3-gen.cpp` at v1.1.0
-//! (`171527522`), new in 5851a8e50, the `mtmd_graph_drama3_gen` declaration
+//! Ports `llama.cpp/tools/mtmd/models/drama3-gen.cpp` at v1.1.1
+//! (`1579b0254`), new in 5851a8e50, the `mtmd_graph_drama3_gen` declaration
 //! in `llama.cpp/tools/mtmd/models/models.h`, and the
 //! `PROJECTOR_TYPE_DRAMA3_GEN` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it
@@ -23,18 +23,18 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// `DRAMA3_N_ROT` (drama3-gen.cpp:7 @171527522): tower RoPE, interleaved,
+/// `DRAMA3_N_ROT` (drama3-gen.cpp:7 @1579b0254): tower RoPE, interleaved,
 /// first 64 dims of each head.
 const drama3_n_rot: c_int = 64;
-/// `DRAMA3_ROPE_THETA` (drama3-gen.cpp:8 @171527522).
+/// `DRAMA3_ROPE_THETA` (drama3-gen.cpp:8 @1579b0254).
 const drama3_rope_theta: f32 = 1e7;
 
-/// `n_pos_max` (mtmd/models/models.h:688 @171527522), a static member of
+/// `n_pos_max` (mtmd/models/models.h:688 @1579b0254), a static member of
 /// `mtmd_graph_drama3_gen`: tower KV rows, shared by the prompt and the
 /// generated frames.
 pub const n_pos_max: c_int = 4096;
 
-/// Ports `list_drama3_state_slots` (drama3-gen.cpp:10 @171527522): the tower
+/// Ports `list_drama3_state_slots` (drama3-gen.cpp:10 @1579b0254): the tower
 /// KV slots, written in place by the graph, then `list_c2w_state_slots`. The
 /// caller frees the slice with `module.freeSlots`.
 pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.model.Model) mtmd.clip.Error![]mtmd.models.dispatch.StateSlot {
@@ -68,7 +68,7 @@ pub const Builder = struct {
     temp: f32,
     arena: std.mem.Allocator,
 
-    /// Ports `tower_layer` (drama3-gen.cpp:25 @171527522), a member of
+    /// Ports `tower_layer` (drama3-gen.cpp:25 @1579b0254), a member of
     /// `mtmd_graph_drama3_gen`:
     /// h_out = out_norm(Block(eh_proj([enorm(mask * E[code] + extra); hnorm(h_in)]))).
     fn towerLayer(self: *const Builder, x: mtmd.graph.T, il: c_int, code: mtmd.graph.T, mask: mtmd.graph.T, extra: mtmd.graph.T, inp_pos: mtmd.graph.T, k_slot: mtmd.graph.T, v_slot: mtmd.graph.T, pos: c_int) mtmd.graph.T {
@@ -137,7 +137,7 @@ pub const Builder = struct {
         return cur;
     }
 
-    /// Ports `build_tower` (drama3-gen.cpp:83 @171527522), a member of
+    /// Ports `build_tower` (drama3-gen.cpp:83 @1579b0254), a member of
     /// `mtmd_graph_drama3_gen`: one row, backbone hidden + next main code to
     /// the other codes of that frame + the next backbone input.
     fn buildTower(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
@@ -263,7 +263,7 @@ pub const Builder = struct {
         return g.gf;
     }
 
-    /// Ports `build_codec` (drama3-gen.cpp:201 @171527522), a member of
+    /// Ports `build_codec` (drama3-gen.cpp:201 @1579b0254), a member of
     /// `mtmd_graph_drama3_gen`: frames to PCM, qwen3tts code2wav blocks
     /// without pre_conv and tfm projections.
     pub fn buildCodec(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
@@ -346,10 +346,10 @@ pub const Builder = struct {
     }
 };
 
-/// Ports `build` (drama3-gen.cpp:269 @171527522), a member of
+/// Ports `build` (drama3-gen.cpp:269 @1579b0254), a member of
 /// `mtmd_graph_drama3_gen`, with the builder's parameters derived as
 /// `mtmd_get_graph_builder`'s `PROJECTOR_TYPE_DRAMA3_GEN` arm does
-/// (mtmd-graph.cpp:1117 @171527522).
+/// (mtmd-graph.cpp:1117 @1579b0254).
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     const gen_process: mtmd.impl.GenProcessType = if (params) |p| p.gen_process else .gen_code;
     const n_cb = mtmd.graph.ne(g.model.gen_code_embd_w, 2);

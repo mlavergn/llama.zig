@@ -3,13 +3,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/hy-v4.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/hy-v4.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `build` (mtmd/models/hy-v4.cpp:3 @171527522), a member of `mtmd_graph_hy_v4`.
+/// Ports `build` (mtmd/models/hy-v4.cpp:3 @1579b0254), a member of `mtmd_graph_hy_v4`.
 ///
 /// Parameters: `g` the graph builder over one image; `params` unused.
 /// Return: the graph, owned by `g`'s context.

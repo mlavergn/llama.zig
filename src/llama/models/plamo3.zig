@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/plamo3.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/plamo3.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_plamo3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph<iswa>`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_plamo3`'s `load_arch_hparams` (models/plamo3.cpp:3 @171527522).
+/// Ports `llama_model_plamo3`'s `load_arch_hparams` (models/plamo3.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -38,7 +38,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_plamo3`'s `load_arch_tensors` (models/plamo3.cpp:20 @171527522).
+/// Ports `llama_model_plamo3`'s `load_arch_tensors` (models/plamo3.cpp:20 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -80,7 +80,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_plamo3`'s `build_arch_graph` (models/plamo3.cpp:60 @171527522).
+/// Ports `llama_model_plamo3`'s `build_arch_graph` (models/plamo3.cpp:60 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     if (b.hparams.swa_type != @backingInt(llama.hparams.SwaType.none)) {
         buildGraph(true, model, b);
@@ -90,7 +90,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_plamo3`'s `graph<iswa>`
-/// (models/plamo3.cpp:69 @171527522).
+/// (models/plamo3.cpp:69 @1579b0254).
 fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -112,7 +112,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
         var cur = b.buildNorm(inpL, layer.attn_norm, null, .rms, il);
         b.cb(cur, "attn_norm", il);
 
-        const qkv = b.buildLoraMm(layer.wqkv.?, cur, null);
+        const qkv = b.buildLoraMm(layer.wqkv.?, cur);
         // The C++ names `cur` here, not `qkv`.
         b.cb(cur, "wqkv", il);
 
@@ -142,7 +142,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
 
         const attn_scale: f32 = 1.0 / stdlib.libm.sqrtfInt(head_dim_q);
 
-        cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, attn_scale, il);
+        cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, attn_scale, il);
         b.cb(cur, "attn_out", il);
 
         if (il == b.n_layer - 1) {
@@ -161,7 +161,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
         cur = b.buildNorm(cur, layer.ffn_norm, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, null, null, null, layer.ffn_down, null, null, null, .swiglu, .seq, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, null, null, layer.ffn_down, null, null, .swiglu, .seq, il);
         b.cb(cur, "ffn_out", il);
 
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, il);
@@ -182,7 +182,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
     cur = b.buildNorm(cur, model.output_norm, null, .rms, -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.res.t_logits = cur;
 }
 

@@ -5,7 +5,7 @@
 //!
 //! Ports `llama.cpp/ggml/src/ggml-metal/ggml-metal-fusion.cpp`, with the
 //! types and constants of `llama.cpp/ggml/src/ggml-metal/ggml-metal-fusion.h`,
-//! at v1.1.0 (`171527522`). Each declaration below names the C++ it
+//! at v1.1.1 (`1579b0254`). Each declaration below names the C++ it
 //! replaces and the line it began at.
 //!
 //! # Why one table
@@ -38,11 +38,11 @@ const std = @import("std");
 const ggml = @import("../module.zig");
 
 /// The allocator ported ggml uses — libc's, as in the rest of `metal/`.
-/// Ports `GGML_METAL_FUSION_MAX` (ggml-metal-fusion.h:23 @171527522): the
+/// Ports `GGML_METAL_FUSION_MAX` (ggml-metal-fusion.h:23 @1579b0254): the
 /// most nodes one kernel fuses, and the longest run the optimizer packs.
 pub const max = 16;
 
-/// Ports `ggml_metal_fusion_mode` (ggml-metal-fusion.h:25 @171527522).
+/// Ports `ggml_metal_fusion_mode` (ggml-metal-fusion.h:25 @1579b0254).
 pub const Mode = enum(c_uint) {
     /// structural checks for the graph optimizer, which runs before the
     /// graph tensors are allocated (weights already are); a check may skip
@@ -53,7 +53,7 @@ pub const Mode = enum(c_uint) {
     full = 1,
 };
 
-/// Ports `ggml_metal_fusion_id` (ggml-metal-fusion.h:34 @171527522): which
+/// Ports `ggml_metal_fusion_id` (ggml-metal-fusion.h:34 @1579b0254): which
 /// kernel an encoder uses for a matched pattern.
 pub const Id = enum(c_uint) {
     none = 0,
@@ -90,7 +90,7 @@ pub const CheckFn = *const fn (
     mode: Mode,
 ) bool;
 
-/// Ports `struct ggml_metal_fusion` (ggml-metal-fusion.cpp:28 @171527522).
+/// Ports `struct ggml_metal_fusion` (ggml-metal-fusion.cpp:29 @1579b0254).
 ///
 /// The header declares it opaque, so the layout is ours. Its
 /// address is still what identifies an entry: `count_fusion` takes the
@@ -115,8 +115,8 @@ pub const Fusion = struct {
     check: ?CheckFn,
 };
 
-/// Ports `ggml_metal_fusion_filter_ops` (ggml-metal-fusion.cpp:16
-/// @171527522): the non-empty op sequence of a raw one. The table is a
+/// Ports `ggml_metal_fusion_filter_ops` (ggml-metal-fusion.cpp:17
+/// @1579b0254): the non-empty op sequence of a raw one. The table is a
 /// constant, so this runs at compile time.
 fn filterOps(comptime ops_all: []const ggml.impl.ggml_c.enum_ggml_op) []const ggml.impl.ggml_c.enum_ggml_op {
     comptime {
@@ -133,7 +133,7 @@ fn filterOps(comptime ops_all: []const ggml.impl.ggml_c.enum_ggml_op) []const gg
     }
 }
 
-/// Ports `ggml_metal_fusion_get_id` (ggml-metal-fusion.cpp:69 @171527522):
+/// Ports `ggml_metal_fusion_get_id` (ggml-metal-fusion.cpp:70 @1579b0254):
 /// the pattern's identifier, for callers that see the struct as opaque.
 pub fn ggml_metal_fusion_get_id(fusion: *const Fusion) callconv(.c) Id {
     return fusion.id;
@@ -153,14 +153,29 @@ inline fn gnode(gf: *const ggml.impl.CGraph, i: c_int) *const ggml.impl.ggml_c.g
     return gf.nodes[@intCast(i)].?;
 }
 
-/// Ports `ggml_metal_fusion_same_buffer` (ggml-metal-fusion.cpp:76
-/// @171527522): true if two tensors live in the same Metal buffer.
-fn sameBuffer(a_opt: ?*const ggml.impl.ggml_c.ggml_tensor, b_opt: ?*const ggml.impl.ggml_c.ggml_tensor) bool {
+/// Ports `ggml_metal_fusion_same_buffer` (ggml-metal-fusion.cpp:77
+/// @1579b0254): true if two tensors live in the same Metal buffer (in
+/// `STRUCTURAL` mode, only checks the backend buffer).
+fn sameBuffer(a_opt: ?*const ggml.impl.ggml_c.ggml_tensor, b_opt: ?*const ggml.impl.ggml_c.ggml_tensor, mode: Mode) bool {
     const a = a_opt orelse return false;
     const b = b_opt orelse return false;
 
-    const ba = ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, if (a.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, a.view_src).buffer else a.buffer);
-    const bb = ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, if (b.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, b.view_src).buffer else b.buffer);
+    // Compared before narrowing: in `STRUCTURAL` mode an intermediate is
+    // not allocated yet and both buffers may be null, which the C counts
+    // as the same buffer.
+    const ba_c = if (a.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, a.view_src).buffer else a.buffer;
+    const bb_c = if (b.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, b.view_src).buffer else b.buffer;
+
+    if (ba_c != bb_c) {
+        return false;
+    }
+
+    if (mode == .structural) {
+        return true;
+    }
+
+    const ba = ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, ba_c);
+    const bb = ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, bb_c);
 
     const ca: *ggml.metal.device_c.Buffer = @ptrCast(@alignCast(ba.context.?));
     const cb: *ggml.metal.device_c.Buffer = @ptrCast(@alignCast(bb.context.?));
@@ -168,8 +183,8 @@ fn sameBuffer(a_opt: ?*const ggml.impl.ggml_c.ggml_tensor, b_opt: ?*const ggml.i
     return ggml.metal.device_c.ggml_metal_buffer_get_id(ca, a).metal == ggml.metal.device_c.ggml_metal_buffer_get_id(cb, b).metal;
 }
 
-/// Ports `ggml_metal_fusion_overlap` (ggml-metal-fusion.cpp:91
-/// @171527522): true if the memory of two tensors overlaps in the same
+/// Ports `ggml_metal_fusion_overlap` (ggml-metal-fusion.cpp:100
+/// @1579b0254): true if the memory of two tensors overlaps in the same
 /// Metal buffer.
 fn overlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.ggml_tensor) bool {
     const ba = ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, if (a.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, a.view_src).buffer else a.buffer);
@@ -191,8 +206,8 @@ fn overlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.gg
 // -----------------------------------------------------------------------------
 // Pattern checks
 
-/// Ports `ggml_metal_fusion_check_norm` (ggml-metal-fusion.cpp:111
-/// @171527522).
+/// Ports `ggml_metal_fusion_check_norm` (ggml-metal-fusion.cpp:120
+/// @1579b0254).
 ///
 /// NORM/RMS_NORM + MUL + ADD: the weight/bias of each fused step must match
 /// the norm input width, be contiguous rows, and the fused outputs must
@@ -240,8 +255,8 @@ fn checkNorm(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml
     return true;
 }
 
-/// Ports `ggml_metal_fusion_check_ssm_conv_silu` (ggml-metal-fusion.cpp:159
-/// @171527522): SSM_CONV + UNARY (silu).
+/// Ports `ggml_metal_fusion_check_ssm_conv_silu` (ggml-metal-fusion.cpp:168
+/// @1579b0254): SSM_CONV + UNARY (silu).
 fn checkSsmConvSilu(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = fusion;
     _ = gf;
@@ -267,11 +282,11 @@ fn checkSsmConvSilu(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml
     return true;
 }
 
-/// Ports `ggml_metal_fusion_check_add_chain` (ggml-metal-fusion.cpp:192
-/// @171527522).
+/// Ports `ggml_metal_fusion_check_add_chain` (ggml-metal-fusion.cpp:200
+/// @1579b0254).
 ///
 /// ADD x N: each ADD reads the previous ADD as src0, and all addends must
-/// share layout (and, in FULL mode, live in the same Metal buffer).
+/// share layout and buffer.
 fn checkAddChain(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = gf;
     _ = node_idxs;
@@ -288,18 +303,16 @@ fn checkAddChain(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.
             return false;
         }
 
-        if (mode == .full) {
-            if (!sameBuffer(src(nodes[j], 1), src(nodes[0], 1))) {
-                return false;
-            }
+        if (!sameBuffer(src(nodes[j], 1), src(nodes[0], 1), mode)) {
+            return false;
         }
     }
 
     return true;
 }
 
-/// Ports `ggml_metal_fusion_check_gdn_cache` (ggml-metal-fusion.cpp:228
-/// @171527522).
+/// Ports `ggml_metal_fusion_check_gdn_cache` (ggml-metal-fusion.cpp:234
+/// @1579b0254).
 ///
 /// GATED_DELTA_NET + CPY: the trailing cpy scatters the gdn state
 /// snapshots into the recurrent cache, so the gdn kernel writes them
@@ -365,8 +378,8 @@ fn checkGdnCache(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.
     return true;
 }
 
-/// Ports `ggml_metal_fusion_check_snake` (ggml-metal-fusion.cpp:290
-/// @171527522): MUL + SIN + SQR + MUL + ADD (snake activation).
+/// Ports `ggml_metal_fusion_check_snake` (ggml-metal-fusion.cpp:296
+/// @1579b0254): MUL + SIN + SQR + MUL + ADD (snake activation).
 fn checkSnake(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = fusion;
     _ = mode;
@@ -415,14 +428,14 @@ fn checkSnake(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggm
     return types_ok and shape_ok and dim_ok and contig_ok and x_in_add == x;
 }
 
-/// Ports `GGML_METAL_TOPK_MOE_MAX_EXPERTS` (ggml-metal-fusion.cpp:344
-/// @171527522).
+/// Ports `GGML_METAL_TOPK_MOE_MAX_EXPERTS` (ggml-metal-fusion.cpp:350
+/// @1579b0254).
 const topk_moe_max_experts = 1024;
 
 // Ports `ops_topk_moe`, `ops_topk_moe_scale`, `ops_topk_moe_norm`,
 // `ops_topk_moe_norm_scale`, `ops_topk_moe_norm_bias` and
-// `ops_topk_moe_norm_scale_bias` (ggml-metal-fusion.cpp:346, 349, 352, 356,
-// 360, 364 @171527522): SOFT_MAX + ARGSORT + GET_ROWS (plus optional
+// `ops_topk_moe_norm_scale_bias` (ggml-metal-fusion.cpp:352, 355, 358, 362,
+// 366, 370 @1579b0254): SOFT_MAX + ARGSORT + GET_ROWS (plus optional
 // norm/scale) for MoE routing. A multi-output elision chain: the fused
 // kernel writes both the selected expert ids and the gathered/normalized
 // routing weights. The `_bias` norms adjust the sum with a
@@ -448,8 +461,8 @@ const ops_topk_moe_norm_scale_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl
 
 // Ports `ops_topk_moe_sp`, `ops_topk_moe_sp_scale`, `ops_topk_moe_sp_norm`,
 // `ops_topk_moe_sp_norm_scale`, `ops_topk_moe_sp_norm_bias` and
-// `ops_topk_moe_sp_norm_scale_bias` (ggml-metal-fusion.cpp:369, 372, 375,
-// 379, 383, 387 @171527522) (#31615): DeepSeek-V4's
+// `ops_topk_moe_sp_norm_scale_bias` (ggml-metal-fusion.cpp:375, 378, 381,
+// 385, 389, 393 @1579b0254) (#31615): DeepSeek-V4's
 // `sqrt(softplus)` gating, ranked with an added selection bias.
 const ops_topk_moe_sp = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS };
 const ops_topk_moe_sp_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE };
@@ -460,8 +473,8 @@ const ops_topk_moe_sp_norm_scale_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.i
 
 // Ports `ops_topk_moe_sig`, `ops_topk_moe_sig_scale`, `ops_topk_moe_sig_norm`,
 // `ops_topk_moe_sig_norm_scale`, `ops_topk_moe_sig_norm_bias` and
-// `ops_topk_moe_sig_norm_scale_bias` (ggml-metal-fusion.cpp:392, 395, 398,
-// 402, 406, 410 @171527522): GLM's sigmoid gating, ranked
+// `ops_topk_moe_sig_norm_scale_bias` (ggml-metal-fusion.cpp:398, 401, 404,
+// 408, 412, 416 @1579b0254): GLM's sigmoid gating, ranked
 // with an added selection bias.
 const ops_topk_moe_sig = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS };
 const ops_topk_moe_sig_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE };
@@ -470,8 +483,8 @@ const ops_topk_moe_sig_norm_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.
 const ops_topk_moe_sig_norm_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
 const ops_topk_moe_sig_norm_scale_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SCALE };
 
-/// Ports `ggml_metal_fusion_check_topk_moe` (ggml-metal-fusion.cpp:415
-/// @171527522).
+/// Ports `ggml_metal_fusion_check_topk_moe` (ggml-metal-fusion.cpp:421
+/// @1579b0254).
 ///
 /// The table matches on the non-empty node sequence; this check walks the
 /// raw graph, RESHAPE and VIEW nodes included, and holds it to `ops_all`.
@@ -669,12 +682,12 @@ fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.g
     return true;
 }
 
-/// Ports `GGML_METAL_MOE_REDUCE_MAX_EXPERTS` (ggml-metal-fusion.cpp:603
-/// @171527522).
+/// Ports `GGML_METAL_MOE_REDUCE_MAX_EXPERTS` (ggml-metal-fusion.cpp:609
+/// @1579b0254).
 const moe_reduce_max_experts = 8;
 
-/// Ports `struct ggml_metal_moe_reduce_match` (ggml-metal-fusion.cpp:605
-/// @171527522).
+/// Ports `struct ggml_metal_moe_reduce_match` (ggml-metal-fusion.cpp:611
+/// @1579b0254).
 const MoeReduceMatch = struct {
     experts: *const ggml.impl.ggml_c.ggml_tensor,
     weights: *const ggml.impl.ggml_c.ggml_tensor,
@@ -682,8 +695,8 @@ const MoeReduceMatch = struct {
     node_count: c_int,
 };
 
-/// Ports `ggml_metal_fusion_match_moe_reduce` (ggml-metal-fusion.cpp:612
-/// @171527522): a MUL by the routing weights, one VIEW per expert, then
+/// Ports `ggml_metal_fusion_match_moe_reduce` (ggml-metal-fusion.cpp:618
+/// @1579b0254): a MUL by the routing weights, one VIEW per expert, then
 /// one ADD per additional expert summing the views in order.
 ///
 /// Return: the match, or null.
@@ -794,8 +807,8 @@ fn matchMoeReduce(gf: *const ggml.impl.CGraph, node_idx: c_int, ops_all: []const
     };
 }
 
-/// Ports `ggml_metal_fusion_check_moe_reduce` (ggml-metal-fusion.cpp:712
-/// @171527522).
+/// Ports `ggml_metal_fusion_check_moe_reduce` (ggml-metal-fusion.cpp:718
+/// @1579b0254).
 fn checkMoeReduce(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = nodes;
 
@@ -827,8 +840,8 @@ fn checkMoeReduce(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c
 // -----------------------------------------------------------------------------
 // Patterns
 
-/// Ports `ggml_metal_tensor_is_weight` (ggml-metal-fusion.cpp:751
-/// @171527522): true if `t` is or views a tensor in a buffer marked as
+/// Ports `ggml_metal_tensor_is_weight` (ggml-metal-fusion.cpp:757
+/// @1579b0254): true if `t` is or views a tensor in a buffer marked as
 /// weights, such as a bias. The model loader marks its buffers before any
 /// graph is optimized, and tensors in unmarked or not yet allocated
 /// buffers count as non-weights in both phases.
@@ -838,8 +851,8 @@ fn tensorIsWeight(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return base.buffer != null and ggml.backend.ggml_backend_buffer_get_usage(base.buffer) == ggml.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS;
 }
 
-/// Ports `ggml_metal_mul_mat_add_operand` (ggml-metal-fusion.cpp:757
-/// @171527522): the `ADD`'s other operand when exactly one of its sources
+/// Ports `ggml_metal_mul_mat_add_operand` (ggml-metal-fusion.cpp:763
+/// @1579b0254): the `ADD`'s other operand when exactly one of its sources
 /// is `mm`, and that operand is an F32 non-weight into an F32 sum.
 fn mulMatAddOperand(mm: *const ggml.impl.ggml_c.ggml_tensor, add: *const ggml.impl.ggml_c.ggml_tensor) ?*const ggml.impl.ggml_c.ggml_tensor {
     if (add.op != ggml.impl.ggml_c.GGML_OP_ADD or ((add.src[0] == mm) == (add.src[1] == mm))) {
@@ -853,8 +866,8 @@ fn mulMatAddOperand(mm: *const ggml.impl.ggml_c.ggml_tensor, add: *const ggml.im
     return if (ok) other else null;
 }
 
-/// Ports `ggml_metal_mul_mat_add_residual` (ggml-metal-fusion.cpp:769
-/// @171527522): the operand, when it is a same-shape contiguous residual
+/// Ports `ggml_metal_mul_mat_add_residual` (ggml-metal-fusion.cpp:775
+/// @1579b0254): the operand, when it is a same-shape contiguous residual
 /// the MMA store can add.
 fn mulMatAddResidual(mm: *const ggml.impl.ggml_c.ggml_tensor, add: *const ggml.impl.ggml_c.ggml_tensor) ?*const ggml.impl.ggml_c.ggml_tensor {
     const res = mulMatAddOperand(mm, add);
@@ -865,8 +878,8 @@ fn mulMatAddResidual(mm: *const ggml.impl.ggml_c.ggml_tensor, add: *const ggml.i
     return if (ok) res else null;
 }
 
-/// Ports `ggml_metal_fusion_check_mul_mat_add` (ggml-metal-fusion.cpp:780
-/// @171527522).
+/// Ports `ggml_metal_fusion_check_mul_mat_add` (ggml-metal-fusion.cpp:786
+/// @1579b0254).
 ///
 /// `MUL_MAT + ADD` of an F32 non-weight. The reorder packs it without
 /// reading row counts (`STRUCTURAL` stops after the operand and type
@@ -881,6 +894,10 @@ fn checkMulMatAdd(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c
 
     const mm = nodes[0];
     const add = nodes[1];
+
+    if (ggml.impl.getSrcScale(mm, 0) != null) {
+        return false;
+    }
 
     if (mulMatAddOperand(mm, add) == null or
         !ggml.metal.common.ggml_metal_op_mul_mat_may_use_mma(mm))
@@ -904,12 +921,12 @@ fn checkMulMatAdd(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c
 
 // Ports `ops_norm_mul`, `ops_norm_mul_add`, `ops_norm_scale`,
 // `ops_rms_norm_mul`, `ops_rms_norm_mul_add`, `ops_rms_norm_scale`
-// (ggml-metal-fusion.cpp:816, 817, 818, 819, 820, 821 @171527522),
+// (ggml-metal-fusion.cpp:826, 827, 828, 829, 830, 831 @1579b0254),
 // `ops_add_2`, `ops_add_3`, `ops_add_4`, `ops_add_5`, `ops_add_6`,
-// `ops_add_7` (ggml-metal-fusion.cpp:823, 824, 825, 826, 827, 828
-// @171527522), `ops_snake` (ggml-metal-fusion.cpp:829 @171527522),
-// `ops_gdn_cache` (ggml-metal-fusion.cpp:831 @171527522) and
-// `ops_ssm_conv_silu` (ggml-metal-fusion.cpp:833 @171527522).
+// `ops_add_7` (ggml-metal-fusion.cpp:833, 834, 835, 836, 837, 838
+// @1579b0254), `ops_snake` (ggml-metal-fusion.cpp:839 @1579b0254),
+// `ops_gdn_cache` (ggml-metal-fusion.cpp:841 @1579b0254) and
+// `ops_ssm_conv_silu` (ggml-metal-fusion.cpp:843 @1579b0254).
 const ops_norm_mul = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_MUL };
 const ops_norm_mul_add = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
 const ops_norm_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_SCALE };
@@ -931,8 +948,8 @@ const ops_ssm_conv_silu = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGM
 
 /// Ports `ops_moe_reduce_2`, `ops_moe_reduce_3`, `ops_moe_reduce_4`,
 /// `ops_moe_reduce_5`, `ops_moe_reduce_6`, `ops_moe_reduce_7` and
-/// `ops_moe_reduce_8` (ggml-metal-fusion.cpp:835, 838, 841, 845, 849, 853,
-/// 857 @171527522): MUL, `n` VIEWs, `n - 1` ADDs. The C spells each out; they are one
+/// `ops_moe_reduce_8` (ggml-metal-fusion.cpp:845, 848, 851, 855, 859, 863,
+/// 867 @1579b0254): MUL, `n` VIEWs, `n - 1` ADDs. The C spells each out; they are one
 /// shape, so one comptime function writes them.
 fn opsMoeReduce(comptime n: usize) [2 * n]ggml.impl.ggml_c.enum_ggml_op {
     var ops: [2 * n]ggml.impl.ggml_c.enum_ggml_op = undefined;
@@ -949,7 +966,7 @@ const ops_moe_reduce_6 = opsMoeReduce(6);
 const ops_moe_reduce_7 = opsMoeReduce(7);
 const ops_moe_reduce_8 = opsMoeReduce(8);
 
-/// Ports `ops_mul_mat_add` (ggml-metal-fusion.cpp:863 @171527522).
+/// Ports `ops_mul_mat_add` (ggml-metal-fusion.cpp:873 @1579b0254).
 const ops_mul_mat_add = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_MUL_MAT, ggml.impl.ggml_c.GGML_OP_ADD };
 
 const out_1 = [_]c_int{1};
@@ -967,7 +984,7 @@ fn entry(id: Id, comptime ops_all: []const ggml.impl.ggml_c.enum_ggml_op, outs: 
     };
 }
 
-/// Ports `ggml_metal_fusions` (ggml-metal-fusion.cpp:865 @171527522): the
+/// Ports `ggml_metal_fusions` (ggml-metal-fusion.cpp:875 @1579b0254): the
 /// single table of all fusions the Metal backend supports, in the C's
 /// order — `ggml_metal_fusion_next` keeps the *first* longest match, and
 /// the stats labels are indexed by position.
@@ -1025,8 +1042,8 @@ comptime {
 // -----------------------------------------------------------------------------
 // Alloc deps
 
-/// Ports `ggml_metal_fusion_match_raw_pattern` (ggml-metal-fusion.cpp:918
-/// @171527522): whether the raw nodes from `node_idx` have exactly `ops`.
+/// Ports `ggml_metal_fusion_match_raw_pattern` (ggml-metal-fusion.cpp:928
+/// @1579b0254): whether the raw nodes from `node_idx` have exactly `ops`.
 fn matchRawPattern(gf: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.impl.ggml_c.enum_ggml_op) bool {
     if (node_idx < 0 or node_idx + @as(c_int, @intCast(ops.len)) > gf.n_nodes) {
         return false;
@@ -1045,7 +1062,7 @@ fn matchRawPattern(gf: *const ggml.impl.CGraph, node_idx: c_int, ops: []const gg
 pub const AddAllocDepFn = *const fn (?*anyopaque, ?*ggml.impl.ggml_c.ggml_tensor, ?*ggml.impl.ggml_c.ggml_tensor) callconv(.c) void;
 
 /// Ports `ggml_metal_fusion_add_pattern_alloc_deps`
-/// (ggml-metal-fusion.cpp:933 @171527522): keep every external input of
+/// (ggml-metal-fusion.cpp:943 @1579b0254): keep every external input of
 /// the run alive until its last node.
 ///
 /// The C's `std::set` is a membership test and nothing reads its order,
@@ -1078,8 +1095,8 @@ fn addPatternAllocDeps(user_data: ?*anyopaque, add_alloc_dep: AddAllocDepFn, gf:
     }
 }
 
-/// Ports `ggml_metal_fusion_add_alloc_deps` (ggml-metal-fusion.cpp:955
-/// @171527522).
+/// Ports `ggml_metal_fusion_add_alloc_deps` (ggml-metal-fusion.cpp:965
+/// @1579b0254).
 ///
 /// Called from `graph_optimize`: at each raw position, the table entry
 /// whose raw op sequence (`ops_all`) is the longest exact match there --
@@ -1117,8 +1134,8 @@ pub fn ggml_metal_fusion_add_alloc_deps(
 // -----------------------------------------------------------------------------
 // Shared fusion info
 
-/// Ports `struct ggml_metal_fusion_info` (ggml-metal-fusion.cpp:995
-/// @171527522).
+/// Ports `struct ggml_metal_fusion_info` (ggml-metal-fusion.cpp:1005
+/// @1579b0254).
 ///
 /// The device owns one and every backend context on that device shares it,
 /// so the counters accumulate across contexts. Opaque to the C callers.
@@ -1134,7 +1151,7 @@ pub const Info = struct {
     debug: c_int,
 };
 
-/// Ports `ggml_metal_fusion_label` (ggml-metal-fusion.cpp:982 @171527522):
+/// Ports `ggml_metal_fusion_label` (ggml-metal-fusion.cpp:992 @1579b0254):
 /// the pattern's non-empty op names joined with `+`.
 fn label(fusion: *const Fusion) [:0]u8 {
     var buf: std.ArrayList(u8) = .empty;
@@ -1149,8 +1166,8 @@ fn label(fusion: *const Fusion) [:0]u8 {
     return buf.toOwnedSliceSentinel(std.heap.c_allocator, 0) catch ggml.impl.abort("metal: out of memory building a fusion label");
 }
 
-/// Ports `ggml_metal_fusion_info_init` (ggml-metal-fusion.cpp:1004
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_init` (ggml-metal-fusion.cpp:1014
+/// @1579b0254).
 ///
 /// Parameters:
 /// - `enabled`: whether the encoders try to fuse at all.
@@ -1174,8 +1191,8 @@ pub fn ggml_metal_fusion_info_init(enabled: bool, debug: c_int) callconv(.c) *In
     return finfo;
 }
 
-/// Ports `ggml_metal_fusion_info_free` (ggml-metal-fusion.cpp:1018
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_free` (ggml-metal-fusion.cpp:1028
+/// @1579b0254).
 pub fn ggml_metal_fusion_info_free(finfo: ?*Info) callconv(.c) void {
     const self = finfo orelse return; // `delete nullptr` is a no-op
     freeLabels(self);
@@ -1190,32 +1207,32 @@ fn freeLabels(finfo: *Info) void {
     finfo.counts = &.{};
 }
 
-/// Ports `ggml_metal_fusion_info_enabled` (ggml-metal-fusion.cpp:1022
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_enabled` (ggml-metal-fusion.cpp:1032
+/// @1579b0254).
 pub fn ggml_metal_fusion_info_enabled(finfo: *const Info) callconv(.c) bool {
     return finfo.enabled;
 }
 
-/// Ports `ggml_metal_fusion_info_stats` (ggml-metal-fusion.cpp:1026
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_stats` (ggml-metal-fusion.cpp:1036
+/// @1579b0254).
 pub fn ggml_metal_fusion_info_stats(finfo: *const Info) callconv(.c) bool {
     return finfo.stats;
 }
 
-/// Ports `ggml_metal_fusion_info_debug` (ggml-metal-fusion.cpp:1030
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_debug` (ggml-metal-fusion.cpp:1040
+/// @1579b0254).
 pub fn ggml_metal_fusion_info_debug(finfo: *const Info) callconv(.c) c_int {
     return finfo.debug;
 }
 
-/// Ports `ggml_metal_fusion_info_n_fusions` (ggml-metal-fusion.cpp:1034
-/// @171527522). Zero until the labels are built.
+/// Ports `ggml_metal_fusion_info_n_fusions` (ggml-metal-fusion.cpp:1044
+/// @1579b0254). Zero until the labels are built.
 pub fn ggml_metal_fusion_info_n_fusions(finfo: *const Info) callconv(.c) c_int {
     return @intCast(finfo.labels.len);
 }
 
-/// Ports `ggml_metal_fusion_info_label` (ggml-metal-fusion.cpp:1038
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_label` (ggml-metal-fusion.cpp:1048
+/// @1579b0254).
 ///
 /// Return: the label of table entry `idx`, borrowed from `finfo`.
 pub fn ggml_metal_fusion_info_label(finfo: *const Info, idx: c_int) callconv(.c) [*:0]const u8 {
@@ -1223,15 +1240,15 @@ pub fn ggml_metal_fusion_info_label(finfo: *const Info, idx: c_int) callconv(.c)
     return finfo.labels[@intCast(idx)].ptr;
 }
 
-/// Ports `ggml_metal_fusion_info_count` (ggml-metal-fusion.cpp:1043
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_count` (ggml-metal-fusion.cpp:1053
+/// @1579b0254).
 pub fn ggml_metal_fusion_info_count(finfo: *const Info, idx: c_int) callconv(.c) u64 {
     ggml.impl.assert(idx >= 0 and idx < @as(c_int, @intCast(finfo.counts.len)), "idx >= 0 && idx < (int) finfo->counts.size()");
     return finfo.counts[@intCast(idx)];
 }
 
-/// Ports `ggml_metal_fusion_info_count_fusion` (ggml-metal-fusion.cpp:1048
-/// @171527522): one more firing of `fusion`, its table index being its
+/// Ports `ggml_metal_fusion_info_count_fusion` (ggml-metal-fusion.cpp:1058
+/// @1579b0254): one more firing of `fusion`, its table index being its
 /// offset from the table's start. Single-threaded by construction: the
 /// context encodes on one thread whenever stats are on.
 ///
@@ -1253,14 +1270,14 @@ pub fn ggml_metal_fusion_info_count_fusion(finfo: *Info, fusion: ?*const Fusion)
     }
 }
 
-/// Ports `ggml_metal_fusion_info_set_enabled` (ggml-metal-fusion.cpp:1059
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_set_enabled` (ggml-metal-fusion.cpp:1069
+/// @1579b0254).
 pub fn ggml_metal_fusion_info_set_enabled(finfo: *Info, enabled: bool) callconv(.c) void {
     finfo.enabled = enabled;
 }
 
-/// Ports `ggml_metal_fusion_info_labels_init` (ggml-metal-fusion.cpp:1063
-/// @171527522): one label and one zeroed counter per table entry, once.
+/// Ports `ggml_metal_fusion_info_labels_init` (ggml-metal-fusion.cpp:1073
+/// @1579b0254): one label and one zeroed counter per table entry, once.
 pub fn ggml_metal_fusion_info_labels_init(finfo: *Info) callconv(.c) void {
     if (finfo.labels_set) {
         return;
@@ -1281,21 +1298,21 @@ pub fn ggml_metal_fusion_info_labels_init(finfo: *Info) callconv(.c) void {
     finfo.labels_set = true;
 }
 
-/// Ports `ggml_metal_fusion_info_stats_init` (ggml-metal-fusion.cpp:1079
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_stats_init` (ggml-metal-fusion.cpp:1089
+/// @1579b0254).
 pub fn ggml_metal_fusion_info_stats_init(finfo: *Info) callconv(.c) void {
     finfo.stats = true;
     ggml_metal_fusion_info_labels_init(finfo);
 }
 
-/// Ports `ggml_metal_fusion_info_stats_reset` (ggml-metal-fusion.cpp:1084
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_stats_reset` (ggml-metal-fusion.cpp:1094
+/// @1579b0254).
 pub fn ggml_metal_fusion_info_stats_reset(finfo: *Info) callconv(.c) void {
     @memset(finfo.counts, 0);
 }
 
-/// Ports `ggml_metal_fusion_info_stats_get` (ggml-metal-fusion.cpp:1088
-/// @171527522).
+/// Ports `ggml_metal_fusion_info_stats_get` (ggml-metal-fusion.cpp:1098
+/// @1579b0254).
 ///
 /// Parameters:
 /// - `labels`: receives up to `n` labels, borrowed from `finfo`; null asks
@@ -1327,7 +1344,7 @@ pub fn ggml_metal_fusion_info_stats_get(finfo: *const Info, labels: ?[*][*:0]con
 // Memory-range checks
 
 /// The `same_memory` lambda of `ggml_metal_fusion_check_memory_ranges`
-/// (ggml-metal-fusion.cpp:1111 @171527522): one tensor's data is the
+/// (ggml-metal-fusion.cpp:1121 @1579b0254): one tensor's data is the
 /// other's, or either is a view (at any depth) of the other.
 fn sameMemory(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.ggml_tensor) bool {
     if (a.data != null and b.data != null and a.data == b.data) {
@@ -1400,8 +1417,8 @@ fn checkDst(nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, node_count: usi
     return true;
 }
 
-/// Ports `ggml_metal_fusion_check_memory_ranges` (ggml-metal-fusion.cpp:1111
-/// @171527522).
+/// Ports `ggml_metal_fusion_check_memory_ranges` (ggml-metal-fusion.cpp:1121
+/// @1579b0254).
 ///
 /// Reject fusions where an external source overlaps any fused output. The
 /// fused kernels elide intermediate nodes, so only sources that are not
@@ -1428,7 +1445,7 @@ fn checkMemoryRanges(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggm
 // -----------------------------------------------------------------------------
 // Queries
 
-/// Ports `ggml_metal_fusion_next` (ggml-metal-fusion.cpp:1201 @171527522).
+/// Ports `ggml_metal_fusion_next` (ggml-metal-fusion.cpp:1211 @1579b0254).
 ///
 /// Parameters:
 /// - `gf`: the graph.
@@ -1532,7 +1549,7 @@ pub fn ggml_metal_fusion_next(
     return res;
 }
 
-/// Ports `ggml_metal_fusion_max` (ggml-metal-fusion.cpp:1296 @171527522).
+/// Ports `ggml_metal_fusion_max` (ggml-metal-fusion.cpp:1306 @1579b0254).
 ///
 /// The optimize phase's question: how many nodes from `idx` (a raw graph
 /// index) could be fused, chaining patterns back to back. Matching runs on

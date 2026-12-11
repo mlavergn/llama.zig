@@ -10,7 +10,7 @@
 // what `testing/scripts/arch-model-diff` loads through the C++ and the port.
 //
 // `common_batch`'s four members the test links against are copied from
-// `llama.cpp/common/common.cpp` at v1.1.0 (`171527522`); the logging is
+// `llama.cpp/common/common.cpp` at v1.1.1 (`1579b0254`); the logging is
 // reduced to stderr, which is all the test needs: it only ever logs progress
 // and errors.
 
@@ -22,7 +22,7 @@
 #include <cstdio>
 
 // The threshold the LOG_* macros compare against, as `common/log.cpp` keeps
-// it (log.cpp:17, 19, 23 @171527522): since v0.4.0 the test raises it to
+// it (log.cpp:17, 19, 23 @1579b0254): since v0.4.0 the test raises it to
 // LOG_LEVEL_DEBUG at start-up and filters libllama's log by
 // `common_log_get_verbosity` itself.
 int common_log_verbosity_thold = LOG_DEFAULT_LLAMA;
@@ -35,7 +35,7 @@ void common_log_set_verbosity_thold(int verbosity) {
     common_log_verbosity_thold = verbosity;
 }
 
-// Copied from `common/log.cpp` (log.cpp:548 @171527522).
+// Copied from `common/log.cpp` (log.cpp:548 @1579b0254).
 int common_log_get_verbosity(enum ggml_log_level level) {
     switch (level) {
         case GGML_LOG_LEVEL_DEBUG: return LOG_LEVEL_DEBUG;
@@ -72,7 +72,7 @@ void common_init() {
     }, nullptr);
 }
 
-// Copied from `common/common.cpp` (common.cpp:2207, 2212, 2216, 2290 @171527522).
+// Copied from `common/common.cpp` (common.cpp:2209, 2214, 2218, 2292 @1579b0254).
 // Only `test_backends` reaches them, never the `-o` path the fixtures use.
 common_batch::common_batch(llama_context * ctx) : batch(llama_batch_ext_init(ctx)) {
     const auto rope_type = llama_model_rope_type(llama_get_model(ctx));
@@ -137,11 +137,11 @@ llama_batch_ext * common_batch::get_sub_batch(int32_t off, int32_t n) {
         if (t.state_row >= 0 && !llama_batch_ext_set_embd_state_row(res, idx, t.state_row)) {
             GGML_ABORT("%s: failed to set the state row of the entry at index %d\n", __func__, i);
         }
-        if (t.decision_order != 0) {
-            llama_batch_ext_set_decision_order(res, idx, (llama_decision_order) t.decision_order);
+        if (t.span != 0 && !(llama_batch_ext_set_pool_span(res, idx, t.span) && llama_batch_ext_set_pool_span_type(res, t.span, (llama_pool_span_type) t.span_type))) {
+            GGML_ABORT("%s: failed to set the span of the entry at index %d\n", __func__, i);
         }
-        if (t.decision_group != 0 && !llama_batch_ext_set_decision_group(res, idx, t.decision_group)) {
-            GGML_ABORT("%s: failed to set the decision group of the entry at index %d\n", __func__, i);
+        if (t.attn_scope != 0 && !llama_batch_ext_set_attn_scope(res, idx, t.attn_scope)) {
+            GGML_ABORT("%s: failed to set the attention scope of the entry at index %d\n", __func__, i);
         }
     }
 

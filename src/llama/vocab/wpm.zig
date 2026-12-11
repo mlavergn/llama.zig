@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("../module.zig");
@@ -14,7 +14,7 @@ fn oom() noreturn {
 }
 
 /// Ports `llm_tokenizer_wpm_session`'s `tokenize` (llama-vocab.cpp:887
-/// @171527522).
+/// @1579b0254).
 ///
 /// Parameters:
 /// - `vocab`: the vocabulary.
@@ -73,7 +73,7 @@ pub fn tokenize(vocab: *const llama.vocab.Vocab, text: []const u8, output: *std.
 }
 
 /// Ports `llm_tokenizer_wpm_session`'s `preprocess` (llama-vocab.cpp:934
-/// @171527522): NFD and accent stripping if asked, lowercasing if asked,
+/// @1579b0254): NFD and accent stripping if asked, lowercasing if asked,
 /// whitespace dropped, controls dropped, and punctuation, ASCII symbols and
 /// Chinese characters each a word of their own.
 ///
@@ -133,7 +133,7 @@ fn last(words: *std.ArrayList(std.ArrayList(u8))) *std.ArrayList(u8) {
 }
 
 /// Ports `llm_tokenizer_wpm_session`'s `is_chinese_char` (llama-vocab.cpp:979
-/// @171527522). Extension E starts at 0x2B920 here, as in the HF Rust code
+/// @1579b0254). Extension E starts at 0x2B920 here, as in the HF Rust code
 /// it follows, not at 0x2B820.
 pub fn isChineseChar(cpt: u32) bool {
     return (cpt >= 0x04E00 and cpt <= 0x09FFF) or

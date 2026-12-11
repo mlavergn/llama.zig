@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/hy-v3.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/hy-v3.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_hy_v3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` and `graph_mtp`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_hy_v3`'s `load_arch_hparams` (models/hy-v3.cpp:3 @171527522).
+/// Ports `llama_model_hy_v3`'s `load_arch_hparams` (models/hy-v3.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -36,7 +36,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_hy_v3`'s `load_arch_tensors` (models/hy-v3.cpp:22 @171527522).
+/// Ports `llama_model_hy_v3`'s `load_arch_tensors` (models/hy-v3.cpp:22 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nr = llama.loader.tensor_not_required;
@@ -76,7 +76,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// `load_block`, a lambda of `load_arch_tensors` (models/hy-v3.cpp:22
-/// @171527522).
+/// @1579b0254).
 fn loadBlock(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i32, flags: u32, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const layer = &self.layers[@intCast(i)];
@@ -115,7 +115,7 @@ fn loadBlock(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i3
 // The graph
 
 /// Ports `llama_model_hy_v3`'s `build_arch_graph` (models/hy-v3.cpp:90
-/// @171527522): the MTP draft head for that graph type, the main model
+/// @1579b0254): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -131,7 +131,7 @@ fn buildFfnBlock(b: *const llama.graph.Builder, layer: *const llama.model.Layer,
     var cur = cur_;
     if (layer.ffn_gate_inp == null) {
         // The dense FFN of the leading dense blocks.
-        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_up_s, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_gate_s, layer.ffn_down, layer.ffn_down_b, layer.ffn_down_s, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_down, layer.ffn_down_b, null, .silu, .par, il);
         b.cb(cur, p ++ "ffn_dense_out", il);
     } else {
         // The routed experts: sigmoid gating with an expert-selection bias.
@@ -152,7 +152,7 @@ fn buildFfnBlock(b: *const llama.graph.Builder, layer: *const llama.model.Layer,
         b.cb(moe_out, p ++ "ffn_moe_out", il);
 
         // The shared expert: always active, without a gate.
-        const sh_out = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .silu, .par, il);
+        const sh_out = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
         b.cb(sh_out, p ++ "ffn_shared_out", il);
 
         cur = llama.impl.llama_c.ggml_add(b.ctx0, moe_out, sh_out);
@@ -162,7 +162,7 @@ fn buildFfnBlock(b: *const llama.graph.Builder, layer: *const llama.model.Layer,
 }
 
 /// Ports the constructor of `llama_model_hy_v3`'s `graph`
-/// (models/hy-v3.cpp:97 @171527522).
+/// (models/hy-v3.cpp:97 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -201,7 +201,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             Qcur = b.buildRope(Qcur, inp_pos, il);
             Kcur = b.buildRope(Kcur, inp_pos, il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
         }
 
@@ -239,13 +239,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
 /// Ports the constructor of `llama_model_hy_v3`'s `graph_mtp`
-/// (models/hy-v3.cpp:220 @171527522): the MoE draft head. As vLLM's
+/// (models/hy-v3.cpp:220 @1579b0254): the MoE draft head. As vLLM's
 /// HYV3MultiTokenPredictorLayer: enorm(embed) and hnorm(prev_hidden),
 /// concatenated, through eh_proj, a hy_v3 decoder block, the final
 /// layernorm (stored as `nextn.shared_head_norm`), and the main model's LM
@@ -299,7 +299,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const concat = llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0);
     b.cb(concat, "mtp_concat", il);
 
-    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat, null);
+    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat);
     b.cb(cur, "mtp_eh_proj", il);
 
     const inpSA = cur;
@@ -322,7 +322,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 
         const kq_scale: f32 = 1.0 / stdlib.libm.sqrtfInt(n_embd_head);
 
-        cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+        cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
         b.cb(cur, "mtp_attn_out", il);
     }
 
@@ -351,9 +351,8 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_shared_head_norm", -1);
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
-    const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
-    llama.impl.assert(head_w != null, "models/hy-v3.cpp", 358, "head_w && \"HY_V3 MTP: missing LM head (nextn.shared_head_head or model.output)\"");
-    cur = b.buildLoraMm(head_w.?, cur, head_s);
+    llama.impl.assert(head_w != null, "models/hy-v3.cpp", 357, "head_w && \"HY_V3 MTP: missing LM head (nextn.shared_head_head or model.output)\"");
+    cur = b.buildLoraMm(head_w.?, cur);
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;

@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Single-threaded, and `std::max` is not `@max`
@@ -34,7 +34,7 @@ inline fn loadF32(is_f32: bool, row: [*]const u8, j: i64) f32 {
     return ggml.impl.fp16ToFp32(@as([*]const ggml.impl.ggml_c.ggml_fp16_t, @ptrCast(@alignCast(row)))[i]);
 }
 
-/// Ports `ggml_compute_forward_pool_1d_ksp` (ops.cpp:8032 @171527522).
+/// Ports `ggml_compute_forward_pool_1d_ksp` (ops.cpp:8032 @1579b0254).
 ///
 /// Parameters:
 /// - `op`: `GGML_OP_POOL_AVG` or `GGML_OP_POOL_MAX`.
@@ -102,7 +102,7 @@ fn pool1dKsp(params: *const ggml.cpu.defs.ComputeParams, op: ggml.impl.ggml_c.en
     }
 }
 
-/// Ports `ggml_compute_forward_pool_1d` (ops.cpp:8103 @171527522).
+/// Ports `ggml_compute_forward_pool_1d` (ops.cpp:8103 @1579b0254).
 pub fn ggml_compute_forward_pool_1d(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const opts = dst.op_params;
     const op: ggml.impl.ggml_c.enum_ggml_op_pool = @bitCast(opts[0]);
@@ -113,7 +113,7 @@ pub fn ggml_compute_forward_pool_1d(params: *const ggml.cpu.defs.ComputeParams, 
     pool1dKsp(params, op, k0, s0, p0, dst);
 }
 
-/// Ports `ggml_compute_forward_pool_2d` (ops.cpp:8118 @171527522).
+/// Ports `ggml_compute_forward_pool_2d` (ops.cpp:8118 @1579b0254).
 ///
 /// Walks `src` one `nb[2]` plane at a time until its bytes run out, so the
 /// third and fourth dimensions are flattened together.
@@ -202,7 +202,7 @@ pub fn ggml_compute_forward_pool_2d(params: *const ggml.cpu.defs.ComputeParams, 
     }
 }
 
-/// Ports `ggml_compute_forward_pool_2d_back` (ops.cpp:8205 @171527522).
+/// Ports `ggml_compute_forward_pool_2d_back` (ops.cpp:8205 @1579b0254).
 ///
 /// `src` is the gradient of the pooled output and `src[1]` the forward input.
 /// Note the forward tensor is read through `dst`'s type and row stride, as in

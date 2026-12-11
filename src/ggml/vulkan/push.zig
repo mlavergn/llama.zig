@@ -3,8 +3,8 @@
 //! # Provenance
 //!
 //! Mirrors the `vk_*_push_constants` structs of
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h` at v1.1.0
-//! (`171527522`).
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h` at v1.1.1
+//! (`1579b0254`).
 //!
 //! # Generated, not written
 //!
@@ -16,7 +16,7 @@
 
 const std = @import("std");
 
-/// Mirrors `vk_mat_mat_push_constants` (ggml-vulkan-push-constants.h:8 @171527522).
+/// Mirrors `vk_mat_mat_push_constants` (ggml-vulkan-push-constants.h:8 @1579b0254).
 pub const MatMat = extern struct {
     M: u32 = std.mem.zeroes(u32),
     N: u32 = std.mem.zeroes(u32),
@@ -79,7 +79,7 @@ comptime {
     std.debug.assert(@offsetOf(MatMat, "div_Ls1") == 108);
 }
 
-/// Mirrors `vk_mat_mat_stream_k_fixup_push_constants` (ggml-vulkan-push-constants.h:29 @171527522).
+/// Mirrors `vk_mat_mat_stream_k_fixup_push_constants` (ggml-vulkan-push-constants.h:29 @1579b0254).
 pub const MatMatStreamKFixup = extern struct {
     M: u32 = std.mem.zeroes(u32),
     N: u32 = std.mem.zeroes(u32),
@@ -118,7 +118,60 @@ comptime {
     std.debug.assert(@offsetOf(MatMatStreamKFixup, "div_Ls1") == 60);
 }
 
-/// Mirrors `vk_mat_vec_push_constants` (ggml-vulkan-push-constants.h:48 @171527522).
+/// Mirrors `vk_op_mul_mat_scale_push_constants` (ggml-vulkan-push-constants.h:48 @1579b0254).
+pub const MulMatScale = extern struct {
+    ne0: u32 = std.mem.zeroes(u32),
+    ne1: u32 = std.mem.zeroes(u32),
+    ne2: u32 = std.mem.zeroes(u32),
+    ne3: u32 = std.mem.zeroes(u32),
+    sne0: u32 = std.mem.zeroes(u32),
+    sne1: u32 = std.mem.zeroes(u32),
+    sne2: u32 = std.mem.zeroes(u32),
+    sne3: u32 = std.mem.zeroes(u32),
+    snb0: u32 = std.mem.zeroes(u32),
+    snb1: u32 = std.mem.zeroes(u32),
+    snb2: u32 = std.mem.zeroes(u32),
+    snb3: u32 = std.mem.zeroes(u32),
+    per_expert: u32 = std.mem.zeroes(u32),
+    has_ids: u32 = std.mem.zeroes(u32),
+    ids_s0: u32 = std.mem.zeroes(u32),
+    ids_s1: u32 = std.mem.zeroes(u32),
+    ids_offset: u32 = std.mem.zeroes(u32),
+    ne_012mp: u32 = std.mem.zeroes(u32),
+    ne_012L: u32 = std.mem.zeroes(u32),
+    ne_01mp: u32 = std.mem.zeroes(u32),
+    ne_01L: u32 = std.mem.zeroes(u32),
+    ne_0mp: u32 = std.mem.zeroes(u32),
+    ne_0L: u32 = std.mem.zeroes(u32),
+};
+comptime {
+    std.debug.assert(@sizeOf(MulMatScale) == 92);
+    std.debug.assert(@offsetOf(MulMatScale, "ne0") == 0);
+    std.debug.assert(@offsetOf(MulMatScale, "ne1") == 4);
+    std.debug.assert(@offsetOf(MulMatScale, "ne2") == 8);
+    std.debug.assert(@offsetOf(MulMatScale, "ne3") == 12);
+    std.debug.assert(@offsetOf(MulMatScale, "sne0") == 16);
+    std.debug.assert(@offsetOf(MulMatScale, "sne1") == 20);
+    std.debug.assert(@offsetOf(MulMatScale, "sne2") == 24);
+    std.debug.assert(@offsetOf(MulMatScale, "sne3") == 28);
+    std.debug.assert(@offsetOf(MulMatScale, "snb0") == 32);
+    std.debug.assert(@offsetOf(MulMatScale, "snb1") == 36);
+    std.debug.assert(@offsetOf(MulMatScale, "snb2") == 40);
+    std.debug.assert(@offsetOf(MulMatScale, "snb3") == 44);
+    std.debug.assert(@offsetOf(MulMatScale, "per_expert") == 48);
+    std.debug.assert(@offsetOf(MulMatScale, "has_ids") == 52);
+    std.debug.assert(@offsetOf(MulMatScale, "ids_s0") == 56);
+    std.debug.assert(@offsetOf(MulMatScale, "ids_s1") == 60);
+    std.debug.assert(@offsetOf(MulMatScale, "ids_offset") == 64);
+    std.debug.assert(@offsetOf(MulMatScale, "ne_012mp") == 68);
+    std.debug.assert(@offsetOf(MulMatScale, "ne_012L") == 72);
+    std.debug.assert(@offsetOf(MulMatScale, "ne_01mp") == 76);
+    std.debug.assert(@offsetOf(MulMatScale, "ne_01L") == 80);
+    std.debug.assert(@offsetOf(MulMatScale, "ne_0mp") == 84);
+    std.debug.assert(@offsetOf(MulMatScale, "ne_0L") == 88);
+}
+
+/// Mirrors `vk_mat_vec_push_constants` (ggml-vulkan-push-constants.h:60 @1579b0254).
 pub const MatVec = extern struct {
     ncols: u32 = std.mem.zeroes(u32),
     stride_a: u32 = std.mem.zeroes(u32),
@@ -151,7 +204,7 @@ comptime {
     std.debug.assert(@offsetOf(MatVec, "broadcast3") == 48);
 }
 
-/// Mirrors `vk_mat_vec_p021_push_constants` (ggml-vulkan-push-constants.h:64 @171527522).
+/// Mirrors `vk_mat_vec_p021_push_constants` (ggml-vulkan-push-constants.h:76 @1579b0254).
 pub const MatVecP021 = extern struct {
     ncols_x: u32 = std.mem.zeroes(u32),
     nrows_x: u32 = std.mem.zeroes(u32),
@@ -172,7 +225,7 @@ comptime {
     std.debug.assert(@offsetOf(MatVecP021, "fusion_flags") == 24);
 }
 
-/// Mirrors `vk_mat_vec_nc_push_constants` (ggml-vulkan-push-constants.h:74 @171527522).
+/// Mirrors `vk_mat_vec_nc_push_constants` (ggml-vulkan-push-constants.h:86 @1579b0254).
 pub const MatVecNc = extern struct {
     ncols_x: u32 = std.mem.zeroes(u32),
     nrows_x: u32 = std.mem.zeroes(u32),
@@ -205,7 +258,7 @@ comptime {
     std.debug.assert(@offsetOf(MatVecNc, "fusion_flags") == 48);
 }
 
-/// Mirrors `vk_mat_mat_id_push_constants` (ggml-vulkan-push-constants.h:90 @171527522).
+/// Mirrors `vk_mat_mat_id_push_constants` (ggml-vulkan-push-constants.h:102 @1579b0254).
 pub const MatMatId = extern struct {
     M: u32 = std.mem.zeroes(u32),
     N: u32 = std.mem.zeroes(u32),
@@ -242,7 +295,7 @@ comptime {
     std.debug.assert(@offsetOf(MatMatId, "row_ids_offset") == 56);
 }
 
-/// Mirrors `vk_mat_vec_id_push_constants` (ggml-vulkan-push-constants.h:99 @171527522).
+/// Mirrors `vk_mat_vec_id_push_constants` (ggml-vulkan-push-constants.h:111 @1579b0254).
 pub const MatVecId = extern struct {
     ncols: u32 = std.mem.zeroes(u32),
     stride_a: u32 = std.mem.zeroes(u32),
@@ -273,7 +326,7 @@ comptime {
     std.debug.assert(@offsetOf(MatVecId, "nbi1") == 44);
 }
 
-/// Mirrors `vk_flash_attn_push_constants` (ggml-vulkan-push-constants.h:114 @171527522).
+/// Mirrors `vk_flash_attn_push_constants` (ggml-vulkan-push-constants.h:126 @1579b0254).
 pub const FlashAttn = extern struct {
     N: u32 = std.mem.zeroes(u32),
     KV: u32 = std.mem.zeroes(u32),
@@ -281,7 +334,7 @@ pub const FlashAttn = extern struct {
     ne2: u32 = std.mem.zeroes(u32),
     ne3: u32 = std.mem.zeroes(u32),
     neq2: u32 = std.mem.zeroes(u32),
-    neq3: u32 = std.mem.zeroes(u32),
+    n_kv_cache: u32 = std.mem.zeroes(u32),
     nek2: u32 = std.mem.zeroes(u32),
     nek3: u32 = std.mem.zeroes(u32),
     nev2: u32 = std.mem.zeroes(u32),
@@ -316,7 +369,7 @@ comptime {
     std.debug.assert(@offsetOf(FlashAttn, "ne2") == 12);
     std.debug.assert(@offsetOf(FlashAttn, "ne3") == 16);
     std.debug.assert(@offsetOf(FlashAttn, "neq2") == 20);
-    std.debug.assert(@offsetOf(FlashAttn, "neq3") == 24);
+    std.debug.assert(@offsetOf(FlashAttn, "n_kv_cache") == 24);
     std.debug.assert(@offsetOf(FlashAttn, "nek2") == 28);
     std.debug.assert(@offsetOf(FlashAttn, "nek3") == 32);
     std.debug.assert(@offsetOf(FlashAttn, "nev2") == 36);
@@ -344,7 +397,7 @@ comptime {
     std.debug.assert(@offsetOf(FlashAttn, "k_num") == 124);
 }
 
-/// Mirrors `vk_xe_fa_push_constants` (ggml-vulkan-push-constants.h:157 @171527522).
+/// Mirrors `vk_xe_fa_push_constants` (ggml-vulkan-push-constants.h:169 @1579b0254).
 pub const XeFa = extern struct {
     neq1: u32 = std.mem.zeroes(u32),
     neq2: u32 = std.mem.zeroes(u32),
@@ -397,7 +450,7 @@ comptime {
     std.debug.assert(@offsetOf(XeFa, "scale") == 88);
 }
 
-/// Mirrors `vk_op_push_constants` (ggml-vulkan-push-constants.h:183 @171527522).
+/// Mirrors `vk_op_push_constants` (ggml-vulkan-push-constants.h:195 @1579b0254).
 pub const Op = extern struct {
     KX: u32 = std.mem.zeroes(u32),
     KY: u32 = std.mem.zeroes(u32),
@@ -416,7 +469,7 @@ comptime {
     std.debug.assert(@offsetOf(Op, "param4") == 20);
 }
 
-/// Mirrors `vk_op_sleep_push_constants` (ggml-vulkan-push-constants.h:192 @171527522).
+/// Mirrors `vk_op_sleep_push_constants` (ggml-vulkan-push-constants.h:204 @1579b0254).
 pub const Sleep = extern struct {
     ticks: u32 = std.mem.zeroes(u32),
 };
@@ -425,7 +478,7 @@ comptime {
     std.debug.assert(@offsetOf(Sleep, "ticks") == 0);
 }
 
-/// Mirrors `vk_op_fwht_push_constants` (ggml-vulkan-push-constants.h:196 @171527522).
+/// Mirrors `vk_op_fwht_push_constants` (ggml-vulkan-push-constants.h:208 @1579b0254).
 pub const Fwht = extern struct {
     n_rows: u32 = std.mem.zeroes(u32),
     src_offset: u32 = std.mem.zeroes(u32),
@@ -440,7 +493,7 @@ comptime {
     std.debug.assert(@offsetOf(Fwht, "scale") == 12);
 }
 
-/// Mirrors `vk_op_dsv4_hc_comb_push_constants` (ggml-vulkan-push-constants.h:203 @171527522).
+/// Mirrors `vk_op_dsv4_hc_comb_push_constants` (ggml-vulkan-push-constants.h:215 @1579b0254).
 pub const Dsv4HcComb = extern struct {
     n_tokens: u32 = std.mem.zeroes(u32),
     nbm0: u32 = std.mem.zeroes(u32),
@@ -475,7 +528,7 @@ comptime {
     std.debug.assert(@offsetOf(Dsv4HcComb, "n_iter") == 52);
 }
 
-/// Mirrors `vk_op_dsv4_hc_pre_push_constants` (ggml-vulkan-push-constants.h:220 @171527522).
+/// Mirrors `vk_op_dsv4_hc_pre_push_constants` (ggml-vulkan-push-constants.h:232 @1579b0254).
 pub const Dsv4HcPre = extern struct {
     n_embd: u32 = std.mem.zeroes(u32),
     n_tokens: u32 = std.mem.zeroes(u32),
@@ -510,7 +563,7 @@ comptime {
     std.debug.assert(@offsetOf(Dsv4HcPre, "scale") == 52);
 }
 
-/// Mirrors `vk_op_dsv4_hc_post_push_constants` (ggml-vulkan-push-constants.h:235 @171527522).
+/// Mirrors `vk_op_dsv4_hc_post_push_constants` (ggml-vulkan-push-constants.h:247 @1579b0254).
 pub const Dsv4HcPost = extern struct {
     n_embd: u32 = std.mem.zeroes(u32),
     n_tokens: u32 = std.mem.zeroes(u32),
@@ -563,7 +616,7 @@ comptime {
     std.debug.assert(@offsetOf(Dsv4HcPost, "gate_scale_out") == 88);
 }
 
-/// Mirrors `vk_op_top_k_mask_push_constants` (ggml-vulkan-push-constants.h:256 @171527522).
+/// Mirrors `vk_op_top_k_mask_push_constants` (ggml-vulkan-push-constants.h:268 @1579b0254).
 pub const TopKMask = extern struct {
     n_kv: u32 = std.mem.zeroes(u32),
     n_top: u32 = std.mem.zeroes(u32),
@@ -618,7 +671,7 @@ comptime {
     std.debug.assert(@offsetOf(TopKMask, "d_offset") == 92);
 }
 
-/// Mirrors `vk_op_count_experts_push_constants` (ggml-vulkan-push-constants.h:279 @171527522).
+/// Mirrors `vk_op_count_experts_push_constants` (ggml-vulkan-push-constants.h:291 @1579b0254).
 pub const CountExperts = extern struct {
     ne00: u32 = std.mem.zeroes(u32),
     ne01: u32 = std.mem.zeroes(u32),
@@ -651,7 +704,7 @@ comptime {
     std.debug.assert(@offsetOf(CountExperts, "batch_stride_dst") == 48);
 }
 
-/// Mirrors `vk_op_glu_push_constants` (ggml-vulkan-push-constants.h:295 @171527522).
+/// Mirrors `vk_op_glu_push_constants` (ggml-vulkan-push-constants.h:307 @1579b0254).
 pub const Glu = extern struct {
     N: u32 = std.mem.zeroes(u32),
     ne00: u32 = std.mem.zeroes(u32),
@@ -712,7 +765,7 @@ comptime {
     std.debug.assert(@offsetOf(Glu, "ne2_0L") == 104);
 }
 
-/// Mirrors `vk_op_unary_push_constants` (ggml-vulkan-push-constants.h:324 @171527522).
+/// Mirrors `vk_op_unary_push_constants` (ggml-vulkan-push-constants.h:336 @1579b0254).
 pub const Unary = extern struct {
     ne: u32 = std.mem.zeroes(u32),
     ne00: u32 = std.mem.zeroes(u32),
@@ -779,7 +832,7 @@ comptime {
     std.debug.assert(@offsetOf(Unary, "ne1_Ls") == 116);
 }
 
-/// Mirrors `vk_op_pad_push_constants` (ggml-vulkan-push-constants.h:367 @171527522).
+/// Mirrors `vk_op_pad_push_constants` (ggml-vulkan-push-constants.h:379 @1579b0254).
 pub const Pad = extern struct {
     ne: u32 = std.mem.zeroes(u32),
     ne00: u32 = std.mem.zeroes(u32),
@@ -840,7 +893,7 @@ comptime {
     std.debug.assert(@offsetOf(Pad, "rp3") == 104);
 }
 
-/// Mirrors `vk_op_binary_push_constants` (ggml-vulkan-push-constants.h:499 @171527522).
+/// Mirrors `vk_op_binary_push_constants` (ggml-vulkan-push-constants.h:511 @1579b0254).
 pub const Binary = extern struct {
     ne: u32 = std.mem.zeroes(u32),
     ne00: u32 = std.mem.zeroes(u32),
@@ -905,7 +958,7 @@ comptime {
     std.debug.assert(@offsetOf(Binary, "param3") == 112);
 }
 
-/// Mirrors `vk_op_concat_push_constants` (ggml-vulkan-push-constants.h:508 @171527522).
+/// Mirrors `vk_op_concat_push_constants` (ggml-vulkan-push-constants.h:520 @1579b0254).
 pub const Concat = extern struct {
     ne: u32 = std.mem.zeroes(u32),
     ne00: u32 = std.mem.zeroes(u32),
@@ -970,7 +1023,7 @@ comptime {
     std.debug.assert(@offsetOf(Concat, "param3") == 112);
 }
 
-/// Mirrors `vk_op_multi_add_push_constants` (ggml-vulkan-push-constants.h:514 @171527522).
+/// Mirrors `vk_op_multi_add_push_constants` (ggml-vulkan-push-constants.h:526 @1579b0254).
 pub const MultiAdd = extern struct {
     ne20: u32 = std.mem.zeroes(u32),
     ne21: u32 = std.mem.zeroes(u32),
@@ -989,13 +1042,14 @@ comptime {
     std.debug.assert(@offsetOf(MultiAdd, "rms_partials") == 208);
 }
 
-/// Mirrors `vk_op_topk_moe_push_constants` (ggml-vulkan-push-constants.h:528 @171527522).
+/// Mirrors `vk_op_topk_moe_push_constants` (ggml-vulkan-push-constants.h:540 @1579b0254).
 pub const TopkMoe = extern struct {
     n_rows: u32 = std.mem.zeroes(u32),
     n_experts_push: u32 = std.mem.zeroes(u32),
     n_expert_used: u32 = std.mem.zeroes(u32),
     clamp_min: f32 = std.mem.zeroes(f32),
     clamp_max: f32 = std.mem.zeroes(f32),
+    norm_bias: f32 = std.mem.zeroes(f32),
     gating_func: u32 = std.mem.zeroes(u32),
     has_bias: u32 = std.mem.zeroes(u32),
     with_norm: u32 = std.mem.zeroes(u32),
@@ -1003,39 +1057,42 @@ pub const TopkMoe = extern struct {
     output_bias: f32 = std.mem.zeroes(f32),
 };
 comptime {
-    std.debug.assert(@sizeOf(TopkMoe) == 40);
+    std.debug.assert(@sizeOf(TopkMoe) == 44);
     std.debug.assert(@offsetOf(TopkMoe, "n_rows") == 0);
     std.debug.assert(@offsetOf(TopkMoe, "n_experts_push") == 4);
     std.debug.assert(@offsetOf(TopkMoe, "n_expert_used") == 8);
     std.debug.assert(@offsetOf(TopkMoe, "clamp_min") == 12);
     std.debug.assert(@offsetOf(TopkMoe, "clamp_max") == 16);
-    std.debug.assert(@offsetOf(TopkMoe, "gating_func") == 20);
-    std.debug.assert(@offsetOf(TopkMoe, "has_bias") == 24);
-    std.debug.assert(@offsetOf(TopkMoe, "with_norm") == 28);
-    std.debug.assert(@offsetOf(TopkMoe, "output_scale") == 32);
-    std.debug.assert(@offsetOf(TopkMoe, "output_bias") == 36);
+    std.debug.assert(@offsetOf(TopkMoe, "norm_bias") == 20);
+    std.debug.assert(@offsetOf(TopkMoe, "gating_func") == 24);
+    std.debug.assert(@offsetOf(TopkMoe, "has_bias") == 28);
+    std.debug.assert(@offsetOf(TopkMoe, "with_norm") == 32);
+    std.debug.assert(@offsetOf(TopkMoe, "output_scale") == 36);
+    std.debug.assert(@offsetOf(TopkMoe, "output_bias") == 40);
 }
 
-/// Mirrors `vk_op_add_id_push_constants` (ggml-vulkan-push-constants.h:541 @171527522).
+/// Mirrors `vk_op_add_id_push_constants` (ggml-vulkan-push-constants.h:554 @1579b0254).
 pub const AddId = extern struct {
     ne0: u32 = std.mem.zeroes(u32),
     ne1: u32 = std.mem.zeroes(u32),
+    ne2: u32 = std.mem.zeroes(u32),
     s01: u32 = std.mem.zeroes(u32),
     s02: u32 = std.mem.zeroes(u32),
     s11: u32 = std.mem.zeroes(u32),
     s21: u32 = std.mem.zeroes(u32),
 };
 comptime {
-    std.debug.assert(@sizeOf(AddId) == 24);
+    std.debug.assert(@sizeOf(AddId) == 28);
     std.debug.assert(@offsetOf(AddId, "ne0") == 0);
     std.debug.assert(@offsetOf(AddId, "ne1") == 4);
-    std.debug.assert(@offsetOf(AddId, "s01") == 8);
-    std.debug.assert(@offsetOf(AddId, "s02") == 12);
-    std.debug.assert(@offsetOf(AddId, "s11") == 16);
-    std.debug.assert(@offsetOf(AddId, "s21") == 20);
+    std.debug.assert(@offsetOf(AddId, "ne2") == 8);
+    std.debug.assert(@offsetOf(AddId, "s01") == 12);
+    std.debug.assert(@offsetOf(AddId, "s02") == 16);
+    std.debug.assert(@offsetOf(AddId, "s11") == 20);
+    std.debug.assert(@offsetOf(AddId, "s21") == 24);
 }
 
-/// Mirrors `vk_op_rope_push_constants` (ggml-vulkan-push-constants.h:550 @171527522).
+/// Mirrors `vk_op_rope_push_constants` (ggml-vulkan-push-constants.h:564 @1579b0254).
 pub const Rope = extern struct {
     rope_mode: u32 = std.mem.zeroes(u32),
     nrows: u32 = std.mem.zeroes(u32),
@@ -1094,7 +1151,7 @@ comptime {
     std.debug.assert(@offsetOf(Rope, "d_offset") == 116);
 }
 
-/// Mirrors `vk_op_rms_norm_mul_rope_push_constants` (ggml-vulkan-push-constants.h:581 @171527522).
+/// Mirrors `vk_op_rms_norm_mul_rope_push_constants` (ggml-vulkan-push-constants.h:595 @1579b0254).
 pub const RmsNormMulRope = extern struct {
     bin: Binary = std.mem.zeroes(Binary),
     rope: Rope = std.mem.zeroes(Rope),
@@ -1105,7 +1162,7 @@ comptime {
     std.debug.assert(@offsetOf(RmsNormMulRope, "rope") == 116);
 }
 
-/// Mirrors `vk_op_soft_max_push_constants` (ggml-vulkan-push-constants.h:586 @171527522).
+/// Mirrors `vk_op_soft_max_push_constants` (ggml-vulkan-push-constants.h:600 @1579b0254).
 pub const SoftMax = extern struct {
     KX: u32 = std.mem.zeroes(u32),
     KY: u32 = std.mem.zeroes(u32),
@@ -1124,9 +1181,13 @@ pub const SoftMax = extern struct {
     n_head_log2: u32 = std.mem.zeroes(u32),
     nrows_x: u32 = std.mem.zeroes(u32),
     has_sinks: u32 = std.mem.zeroes(u32),
+    ne0_1mp: u32 = std.mem.zeroes(u32),
+    ne0_1L: u32 = std.mem.zeroes(u32),
+    ne0_12mp: u32 = std.mem.zeroes(u32),
+    ne0_12L: u32 = std.mem.zeroes(u32),
 };
 comptime {
-    std.debug.assert(@sizeOf(SoftMax) == 68);
+    std.debug.assert(@sizeOf(SoftMax) == 84);
     std.debug.assert(@offsetOf(SoftMax, "KX") == 0);
     std.debug.assert(@offsetOf(SoftMax, "KY") == 4);
     std.debug.assert(@offsetOf(SoftMax, "ne00") == 8);
@@ -1144,9 +1205,13 @@ comptime {
     std.debug.assert(@offsetOf(SoftMax, "n_head_log2") == 56);
     std.debug.assert(@offsetOf(SoftMax, "nrows_x") == 60);
     std.debug.assert(@offsetOf(SoftMax, "has_sinks") == 64);
+    std.debug.assert(@offsetOf(SoftMax, "ne0_1mp") == 68);
+    std.debug.assert(@offsetOf(SoftMax, "ne0_1L") == 72);
+    std.debug.assert(@offsetOf(SoftMax, "ne0_12mp") == 76);
+    std.debug.assert(@offsetOf(SoftMax, "ne0_12L") == 80);
 }
 
-/// Mirrors `vk_op_argsort_push_constants` (ggml-vulkan-push-constants.h:606 @171527522).
+/// Mirrors `vk_op_argsort_push_constants` (ggml-vulkan-push-constants.h:627 @1579b0254).
 pub const Argsort = extern struct {
     ncols: u32 = std.mem.zeroes(u32),
     ncols_padded: u32 = std.mem.zeroes(u32),
@@ -1171,7 +1236,7 @@ comptime {
     std.debug.assert(@offsetOf(Argsort, "inner_end") == 32);
 }
 
-/// Mirrors `vk_op_topk_push_constants` (ggml-vulkan-push-constants.h:618 @171527522).
+/// Mirrors `vk_op_topk_push_constants` (ggml-vulkan-push-constants.h:639 @1579b0254).
 pub const Topk = extern struct {
     orig_ncols: u32 = std.mem.zeroes(u32),
     ncols_input: u32 = std.mem.zeroes(u32),
@@ -1192,7 +1257,7 @@ comptime {
     std.debug.assert(@offsetOf(Topk, "last_pass") == 24);
 }
 
-/// Mirrors `vk_op_topk_radix_push_constants` (ggml-vulkan-push-constants.h:628 @171527522).
+/// Mirrors `vk_op_topk_radix_push_constants` (ggml-vulkan-push-constants.h:649 @1579b0254).
 pub const TopkRadix = extern struct {
     ncols: u32 = std.mem.zeroes(u32),
     k: u32 = std.mem.zeroes(u32),
@@ -1211,7 +1276,7 @@ comptime {
     std.debug.assert(@offsetOf(TopkRadix, "n_stream") == 20);
 }
 
-/// Mirrors `vk_op_im2col_push_constants` (ggml-vulkan-push-constants.h:637 @171527522).
+/// Mirrors `vk_op_im2col_push_constants` (ggml-vulkan-push-constants.h:658 @1579b0254).
 pub const Im2col = extern struct {
     dst_addr: u64 = std.mem.zeroes(u64),
     batch_offset: u32 = std.mem.zeroes(u32),
@@ -1256,7 +1321,7 @@ comptime {
     std.debug.assert(@offsetOf(Im2col, "batch_IC") == 76);
 }
 
-/// Mirrors `vk_op_im2col_3d_push_constants` (ggml-vulkan-push-constants.h:652 @171527522).
+/// Mirrors `vk_op_im2col_3d_push_constants` (ggml-vulkan-push-constants.h:673 @1579b0254).
 pub const Im2col3d = extern struct {
     dst_addr: u64 = std.mem.zeroes(u64),
     nb10: u32 = std.mem.zeroes(u32),
@@ -1321,7 +1386,7 @@ comptime {
     std.debug.assert(@offsetOf(Im2col3d, "misalign_offsets") == 116);
 }
 
-/// Mirrors `vk_op_timestep_embedding_push_constants` (ggml-vulkan-push-constants.h:684 @171527522).
+/// Mirrors `vk_op_timestep_embedding_push_constants` (ggml-vulkan-push-constants.h:705 @1579b0254).
 pub const TimestepEmbedding = extern struct {
     nb1: u32 = std.mem.zeroes(u32),
     dim: u32 = std.mem.zeroes(u32),
@@ -1334,7 +1399,7 @@ comptime {
     std.debug.assert(@offsetOf(TimestepEmbedding, "max_period") == 8);
 }
 
-/// Mirrors `vk_op_col2im_1d_push_constants` (ggml-vulkan-push-constants.h:690 @171527522).
+/// Mirrors `vk_op_col2im_1d_push_constants` (ggml-vulkan-push-constants.h:711 @1579b0254).
 pub const Col2im1d = extern struct {
     T_out: u32 = std.mem.zeroes(u32),
     OC: u32 = std.mem.zeroes(u32),
@@ -1357,7 +1422,7 @@ comptime {
     std.debug.assert(@offsetOf(Col2im1d, "src_offset") == 28);
 }
 
-/// Mirrors `vk_op_conv_transpose_1d_push_constants` (ggml-vulkan-push-constants.h:701 @171527522).
+/// Mirrors `vk_op_conv_transpose_1d_push_constants` (ggml-vulkan-push-constants.h:722 @1579b0254).
 pub const ConvTranspose1d = extern struct {
     Cout: u32 = std.mem.zeroes(u32),
     Cin: u32 = std.mem.zeroes(u32),
@@ -1384,7 +1449,7 @@ comptime {
     std.debug.assert(@offsetOf(ConvTranspose1d, "s0") == 36);
 }
 
-/// Mirrors `vk_op_snake_push_constants` (ggml-vulkan-push-constants.h:716 @171527522).
+/// Mirrors `vk_op_snake_push_constants` (ggml-vulkan-push-constants.h:737 @1579b0254).
 pub const Snake = extern struct {
     ne0: u32 = std.mem.zeroes(u32),
     ne1: u32 = std.mem.zeroes(u32),
@@ -1395,7 +1460,7 @@ comptime {
     std.debug.assert(@offsetOf(Snake, "ne1") == 4);
 }
 
-/// Mirrors `vk_op_pool1d_push_constants` (ggml-vulkan-push-constants.h:721 @171527522).
+/// Mirrors `vk_op_pool1d_push_constants` (ggml-vulkan-push-constants.h:742 @1579b0254).
 pub const Pool1d = extern struct {
     IL: u32 = std.mem.zeroes(u32),
     OL: u32 = std.mem.zeroes(u32),
@@ -1418,7 +1483,7 @@ comptime {
     std.debug.assert(@offsetOf(Pool1d, "p0") == 28);
 }
 
-/// Mirrors `vk_op_pool2d_push_constants` (ggml-vulkan-push-constants.h:732 @171527522).
+/// Mirrors `vk_op_pool2d_push_constants` (ggml-vulkan-push-constants.h:753 @1579b0254).
 pub const Pool2d = extern struct {
     IW: u32 = std.mem.zeroes(u32),
     IH: u32 = std.mem.zeroes(u32),
@@ -1451,7 +1516,7 @@ comptime {
     std.debug.assert(@offsetOf(Pool2d, "p1") == 48);
 }
 
-/// Mirrors `vk_op_rwkv_wkv6_push_constants` (ggml-vulkan-push-constants.h:743 @171527522).
+/// Mirrors `vk_op_rwkv_wkv6_push_constants` (ggml-vulkan-push-constants.h:764 @1579b0254).
 pub const RwkvWkv6 = extern struct {
     B: u32 = std.mem.zeroes(u32),
     T: u32 = std.mem.zeroes(u32),
@@ -1466,7 +1531,7 @@ comptime {
     std.debug.assert(@offsetOf(RwkvWkv6, "H") == 12);
 }
 
-/// Mirrors `vk_op_rwkv_wkv7_push_constants` (ggml-vulkan-push-constants.h:750 @171527522).
+/// Mirrors `vk_op_rwkv_wkv7_push_constants` (ggml-vulkan-push-constants.h:771 @1579b0254).
 pub const RwkvWkv7 = extern struct {
     B: u32 = std.mem.zeroes(u32),
     T: u32 = std.mem.zeroes(u32),
@@ -1481,7 +1546,7 @@ comptime {
     std.debug.assert(@offsetOf(RwkvWkv7, "H") == 12);
 }
 
-/// Mirrors `vk_op_gated_linear_attn_push_constants` (ggml-vulkan-push-constants.h:757 @171527522).
+/// Mirrors `vk_op_gated_linear_attn_push_constants` (ggml-vulkan-push-constants.h:778 @1579b0254).
 pub const GatedLinearAttn = extern struct {
     B: u32 = std.mem.zeroes(u32),
     T: u32 = std.mem.zeroes(u32),
@@ -1498,7 +1563,7 @@ comptime {
     std.debug.assert(@offsetOf(GatedLinearAttn, "scale") == 16);
 }
 
-/// Mirrors `vk_op_lightning_indexer_push_constants` (ggml-vulkan-push-constants.h:765 @171527522).
+/// Mirrors `vk_op_lightning_indexer_push_constants` (ggml-vulkan-push-constants.h:786 @1579b0254).
 pub const LightningIndexer = extern struct {
     n_kv: u32 = std.mem.zeroes(u32),
     n_heads: u32 = std.mem.zeroes(u32),
@@ -1535,7 +1600,7 @@ comptime {
     std.debug.assert(@offsetOf(LightningIndexer, "d_nb3") == 56);
 }
 
-/// Mirrors `vk_op_gated_delta_net_push_constants` (ggml-vulkan-push-constants.h:785 @171527522).
+/// Mirrors `vk_op_gated_delta_net_push_constants` (ggml-vulkan-push-constants.h:806 @1579b0254).
 pub const GatedDeltaNet = extern struct {
     H: u32 = std.mem.zeroes(u32),
     n_tokens: u32 = std.mem.zeroes(u32),
@@ -1604,7 +1669,7 @@ comptime {
     std.debug.assert(@offsetOf(GatedDeltaNet, "spg3") == 120);
 }
 
-/// Mirrors `vk_op_ssm_scan_push_constants` (ggml-vulkan-push-constants.h:803 @171527522).
+/// Mirrors `vk_op_ssm_scan_push_constants` (ggml-vulkan-push-constants.h:824 @1579b0254).
 pub const SsmScan = extern struct {
     nb02: u32 = std.mem.zeroes(u32),
     nb03: u32 = std.mem.zeroes(u32),
@@ -1617,6 +1682,13 @@ pub const SsmScan = extern struct {
     nb43: u32 = std.mem.zeroes(u32),
     nb52: u32 = std.mem.zeroes(u32),
     nb53: u32 = std.mem.zeroes(u32),
+    off0: u32 = std.mem.zeroes(u32),
+    off1: u32 = std.mem.zeroes(u32),
+    off2: u32 = std.mem.zeroes(u32),
+    off3: u32 = std.mem.zeroes(u32),
+    off4: u32 = std.mem.zeroes(u32),
+    off5: u32 = std.mem.zeroes(u32),
+    off6: u32 = std.mem.zeroes(u32),
     s_off: u32 = std.mem.zeroes(u32),
     n_head: u32 = std.mem.zeroes(u32),
     d_head: u32 = std.mem.zeroes(u32),
@@ -1626,7 +1698,7 @@ pub const SsmScan = extern struct {
     K: u32 = std.mem.zeroes(u32),
 };
 comptime {
-    std.debug.assert(@sizeOf(SsmScan) == 72);
+    std.debug.assert(@sizeOf(SsmScan) == 100);
     std.debug.assert(@offsetOf(SsmScan, "nb02") == 0);
     std.debug.assert(@offsetOf(SsmScan, "nb03") == 4);
     std.debug.assert(@offsetOf(SsmScan, "nb12") == 8);
@@ -1638,16 +1710,23 @@ comptime {
     std.debug.assert(@offsetOf(SsmScan, "nb43") == 32);
     std.debug.assert(@offsetOf(SsmScan, "nb52") == 36);
     std.debug.assert(@offsetOf(SsmScan, "nb53") == 40);
-    std.debug.assert(@offsetOf(SsmScan, "s_off") == 44);
-    std.debug.assert(@offsetOf(SsmScan, "n_head") == 48);
-    std.debug.assert(@offsetOf(SsmScan, "d_head") == 52);
-    std.debug.assert(@offsetOf(SsmScan, "n_group") == 56);
-    std.debug.assert(@offsetOf(SsmScan, "n_tok") == 60);
-    std.debug.assert(@offsetOf(SsmScan, "n_seq") == 64);
-    std.debug.assert(@offsetOf(SsmScan, "K") == 68);
+    std.debug.assert(@offsetOf(SsmScan, "off0") == 44);
+    std.debug.assert(@offsetOf(SsmScan, "off1") == 48);
+    std.debug.assert(@offsetOf(SsmScan, "off2") == 52);
+    std.debug.assert(@offsetOf(SsmScan, "off3") == 56);
+    std.debug.assert(@offsetOf(SsmScan, "off4") == 60);
+    std.debug.assert(@offsetOf(SsmScan, "off5") == 64);
+    std.debug.assert(@offsetOf(SsmScan, "off6") == 68);
+    std.debug.assert(@offsetOf(SsmScan, "s_off") == 72);
+    std.debug.assert(@offsetOf(SsmScan, "n_head") == 76);
+    std.debug.assert(@offsetOf(SsmScan, "d_head") == 80);
+    std.debug.assert(@offsetOf(SsmScan, "n_group") == 84);
+    std.debug.assert(@offsetOf(SsmScan, "n_tok") == 88);
+    std.debug.assert(@offsetOf(SsmScan, "n_seq") == 92);
+    std.debug.assert(@offsetOf(SsmScan, "K") == 96);
 }
 
-/// Mirrors `vk_op_ssm_conv_push_constants` (ggml-vulkan-push-constants.h:812 @171527522).
+/// Mirrors `vk_op_ssm_conv_push_constants` (ggml-vulkan-push-constants.h:834 @1579b0254).
 pub const SsmConv = extern struct {
     nb01: u32 = std.mem.zeroes(u32),
     nb02: u32 = std.mem.zeroes(u32),
@@ -1676,7 +1755,7 @@ comptime {
     std.debug.assert(@offsetOf(SsmConv, "n_s") == 40);
 }
 
-/// Mirrors `vk_op_conv2d_push_constants` (ggml-vulkan-push-constants.h:819 @171527522).
+/// Mirrors `vk_op_conv2d_push_constants` (ggml-vulkan-push-constants.h:841 @1579b0254).
 pub const Conv2d = extern struct {
     Cout: u32 = std.mem.zeroes(u32),
     Cin: u32 = std.mem.zeroes(u32),
@@ -1729,7 +1808,7 @@ comptime {
     std.debug.assert(@offsetOf(Conv2d, "dst_offset") == 88);
 }
 
-/// Mirrors `vk_op_conv3d_push_constants` (ggml-vulkan-push-constants.h:856 @171527522).
+/// Mirrors `vk_op_conv3d_push_constants` (ggml-vulkan-push-constants.h:878 @1579b0254).
 pub const Conv3d = extern struct {
     OC: u32 = std.mem.zeroes(u32),
     IC: u32 = std.mem.zeroes(u32),
@@ -1790,7 +1869,7 @@ comptime {
     std.debug.assert(@offsetOf(Conv3d, "dst_offset") == 104);
 }
 
-/// Mirrors `vk_op_conv2d_dw_push_constants` (ggml-vulkan-push-constants.h:895 @171527522).
+/// Mirrors `vk_op_conv2d_dw_push_constants` (ggml-vulkan-push-constants.h:917 @1579b0254).
 pub const Conv2dDw = extern struct {
     ne: u32 = std.mem.zeroes(u32),
     batches: u32 = std.mem.zeroes(u32),
@@ -1827,7 +1906,7 @@ comptime {
     std.debug.assert(@offsetOf(Conv2dDw, "dilation_y") == 56);
 }
 
-/// Mirrors `vk_op_upscale_push_constants` (ggml-vulkan-push-constants.h:913 @171527522).
+/// Mirrors `vk_op_upscale_push_constants` (ggml-vulkan-push-constants.h:935 @1579b0254).
 pub const Upscale = extern struct {
     ne: u32 = std.mem.zeroes(u32),
     a_offset: u32 = std.mem.zeroes(u32),
@@ -1870,7 +1949,7 @@ comptime {
     std.debug.assert(@offsetOf(Upscale, "pixel_offset") == 68);
 }
 
-/// Mirrors `vk_op_sum_rows_push_constants` (ggml-vulkan-push-constants.h:922 @171527522).
+/// Mirrors `vk_op_sum_rows_push_constants` (ggml-vulkan-push-constants.h:944 @1579b0254).
 pub const SumRows = extern struct {
     n_cols: u32 = std.mem.zeroes(u32),
     ne01: u32 = std.mem.zeroes(u32),
@@ -1909,7 +1988,7 @@ comptime {
     std.debug.assert(@offsetOf(SumRows, "ne0_1L") == 60);
 }
 
-/// Mirrors `vk_quantize_q8_1_push_constants` (ggml-vulkan-push-constants.h:956 @171527522).
+/// Mirrors `vk_quantize_q8_1_push_constants` (ggml-vulkan-push-constants.h:978 @1579b0254).
 pub const QuantizeQ81 = extern struct {
     ne: u32 = std.mem.zeroes(u32),
     num_blocks: u32 = std.mem.zeroes(u32),
@@ -1920,7 +1999,7 @@ comptime {
     std.debug.assert(@offsetOf(QuantizeQ81, "num_blocks") == 4);
 }
 
-/// Mirrors `vk_op_flash_attn_split_k_reduce_push_constants` (ggml-vulkan-push-constants.h:961 @171527522).
+/// Mirrors `vk_op_flash_attn_split_k_reduce_push_constants` (ggml-vulkan-push-constants.h:983 @1579b0254).
 pub const FlashAttnSplitKReduce = extern struct {
     D: u32 = std.mem.zeroes(u32),
     ne1: u32 = std.mem.zeroes(u32),
@@ -1939,7 +2018,7 @@ comptime {
     std.debug.assert(@offsetOf(FlashAttnSplitKReduce, "sinks") == 20);
 }
 
-/// Mirrors `vk_op_flash_attn_mask_opt_push_constants` (ggml-vulkan-push-constants.h:970 @171527522).
+/// Mirrors `vk_op_flash_attn_mask_opt_push_constants` (ggml-vulkan-push-constants.h:992 @1579b0254).
 pub const FlashAttnMaskOpt = extern struct {
     nem0: u32 = std.mem.zeroes(u32),
     nem1: u32 = std.mem.zeroes(u32),
@@ -1964,7 +2043,7 @@ comptime {
     std.debug.assert(@offsetOf(FlashAttnMaskOpt, "nbd3") == 32);
 }
 
-/// Mirrors `vk_op_flash_attn_sparse_compact_push_constants` (ggml-vulkan-push-constants.h:982 @171527522).
+/// Mirrors `vk_op_flash_attn_sparse_compact_push_constants` (ggml-vulkan-push-constants.h:1004 @1579b0254).
 pub const FlashAttnSparseCompact = extern struct {
     KV: u32 = std.mem.zeroes(u32),
     nem1: u32 = std.mem.zeroes(u32),

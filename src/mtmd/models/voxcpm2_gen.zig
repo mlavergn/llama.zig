@@ -11,8 +11,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/voxcpm2-gen.cpp` at v1.1.0
-//! (`171527522`), the `mtmd_graph_voxcpm2_gen` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/voxcpm2-gen.cpp` at v1.1.1
+//! (`1579b0254`), the `mtmd_graph_voxcpm2_gen` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`, and the
 //! `PROJECTOR_TYPE_VOXCPM2_GEN` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it
@@ -23,32 +23,32 @@ const llama = @import("llama");
 const stdlib = @import("stdlib");
 const mtmd = @import("../module.zig");
 
-/// `n_latent` (mtmd/models/models.h:860 @171527522), a member of `mtmd_graph_voxcpm2_gen`: feat_dim.
+/// `n_latent` (mtmd/models/models.h:860 @1579b0254), a member of `mtmd_graph_voxcpm2_gen`: feat_dim.
 pub const n_latent = 64;
-/// `n_patch` (mtmd/models/models.h:861 @171527522): latents per backbone row.
+/// `n_patch` (mtmd/models/models.h:861 @1579b0254): latents per backbone row.
 pub const n_patch = 4;
-/// `n_dit_tok` (mtmd/models/models.h:862 @171527522): lm, res, time, cond patch, noisy patch.
+/// `n_dit_tok` (mtmd/models/models.h:862 @1579b0254): lm, res, time, cond patch, noisy patch.
 pub const n_dit_tok = 3 + 2 * n_patch;
-/// `head_dim` (mtmd/models/models.h:863 @171527522): kv_channels.
+/// `head_dim` (mtmd/models/models.h:863 @1579b0254): kv_channels.
 pub const head_dim = 128;
-/// `rope_theta` (mtmd/models/models.h:864 @171527522).
+/// `rope_theta` (mtmd/models/models.h:864 @1579b0254).
 pub const rope_theta: f32 = 10000.0;
-/// `rope_n_ctx_orig` (mtmd/models/models.h:865 @171527522).
+/// `rope_n_ctx_orig` (mtmd/models/models.h:865 @1579b0254).
 pub const rope_n_ctx_orig = 32768;
-/// `fsq_scale` (mtmd/models/models.h:866 @171527522).
+/// `fsq_scale` (mtmd/models/models.h:866 @1579b0254).
 pub const fsq_scale: f32 = 9.0;
-/// `n_steps_default` (mtmd/models/models.h:867 @171527522): inference_timesteps.
+/// `n_steps_default` (mtmd/models/models.h:867 @1579b0254): inference_timesteps.
 pub const n_steps_default = 10;
-/// `n_steps_max` (mtmd/models/models.h:868 @171527522).
+/// `n_steps_max` (mtmd/models/models.h:868 @1579b0254).
 pub const n_steps_max = 32;
-/// `cfg_default` (mtmd/models/models.h:869 @171527522): cfg_value.
+/// `cfg_default` (mtmd/models/models.h:869 @1579b0254): cfg_value.
 pub const cfg_default: f32 = 2.0;
-/// `n_ctx_res` (mtmd/models/models.h:870 @171527522): residual LM positions
+/// `n_ctx_res` (mtmd/models/models.h:870 @1579b0254): residual LM positions
 /// of one sequence, max_length of the reference.
 pub const n_ctx_res = 8192;
-/// `dec_ratio` (mtmd/models/models.h:871 @171527522): decoder samples per latent.
+/// `dec_ratio` (mtmd/models/models.h:871 @1579b0254): decoder samples per latent.
 pub const dec_ratio = 1920;
-/// `res_dilations` (mtmd/models/models.h:872 @171527522).
+/// `res_dilations` (mtmd/models/models.h:872 @1579b0254).
 pub const res_dilations = [3]c_int{ 1, 3, 9 };
 
 /// `M_PI`.
@@ -58,7 +58,7 @@ fn oom() noreturn {
     mtmd.impl.abort("voxcpm2-gen.cpp", 0, "out of memory");
 }
 
-/// Ports `t_span` (voxcpm2-gen.cpp:6 @171527522), a member of
+/// Ports `t_span` (voxcpm2-gen.cpp:6 @1579b0254), a member of
 /// `mtmd_graph_voxcpm2_gen`: linspace(1, 0) with sway sampling (coef 1), see
 /// UnifiedCFM.forward().
 ///
@@ -74,7 +74,7 @@ pub fn tSpan(gpa: std.mem.Allocator, n_steps: c_int) error{OutOfMemory}![]f32 {
     return t;
 }
 
-/// Ports `time_embd` (voxcpm2-gen.cpp:16 @171527522), a member of
+/// Ports `time_embd` (voxcpm2-gen.cpp:16 @1579b0254), a member of
 /// `mtmd_graph_voxcpm2_gen`: SinusoidalPosEmb with scale 1000, `[sin, cos]`,
 /// the frequency step divides by `half - 1`.
 ///
@@ -98,7 +98,7 @@ pub fn timeEmbd(gpa: std.mem.Allocator, n_steps: c_int, n_embd: c_int) error{Out
     return out;
 }
 
-/// Ports `list_voxcpm2_state_slots` (voxcpm2-gen.cpp:193 @171527522): the
+/// Ports `list_voxcpm2_state_slots` (voxcpm2-gen.cpp:193 @1579b0254): the
 /// left contexts of the causal AudioVAE decoder. The caller frees the slice
 /// with `dispatch.freeSlots`.
 ///
@@ -124,7 +124,7 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
     return slots.toOwnedSlice(a);
 }
 
-/// Ports `mtmd_graph_voxcpm2_gen` (mtmd/models/models.h:854 @171527522):
+/// Ports `mtmd_graph_voxcpm2_gen` (mtmd/models/models.h:854 @1579b0254):
 /// the builder's parameters beside the parent graph.
 const Gen = struct {
     g: *mtmd.graph.Graph,
@@ -135,7 +135,7 @@ const Gen = struct {
     n_steps: c_int,
     cfg_scale: f32,
 
-    /// Ports `inp_pos` (voxcpm2-gen.cpp:30 @171527522), a member of `mtmd_graph_voxcpm2_gen`.
+    /// Ports `inp_pos` (voxcpm2-gen.cpp:30 @1579b0254), a member of `mtmd_graph_voxcpm2_gen`.
     fn inpPos(self: *const Gen, name: [*:0]const u8, n: i64) mtmd.graph.T {
         const pos = llama.impl.llama_c.ggml_new_tensor_1d(self.g.ctx0, llama.impl.llama_c.GGML_TYPE_I32, n);
         _ = llama.impl.llama_c.ggml_set_name(pos, name);
@@ -143,7 +143,7 @@ const Gen = struct {
         return pos;
     }
 
-    /// Ports `tfm` (voxcpm2-gen.cpp:37 @171527522), a member of
+    /// Ports `tfm` (voxcpm2-gen.cpp:37 @1579b0254), a member of
     /// `mtmd_graph_voxcpm2_gen`: bidirectional MiniCPM layers, x `[n_embd,
     /// n_tok, n_seq]`.
     fn tfm(self: *const Gen, x_in: mtmd.graph.T, layers: []const mtmd.model.Layer, norm_w: mtmd.graph.T, pos: mtmd.graph.T) mtmd.graph.T {
@@ -178,7 +178,7 @@ const Gen = struct {
         return g.buildNorm(x, norm_w, null, .rms, hparams.eps, -1);
     }
 
-    /// Ports `loc_enc` (voxcpm2-gen.cpp:66 @171527522), a member of
+    /// Ports `loc_enc` (voxcpm2-gen.cpp:66 @1579b0254), a member of
     /// `mtmd_graph_voxcpm2_gen`: each patch gets the special token in front,
     /// its output is the summary of the patch. `[n_latent, n_patch * n]` to
     /// `[n_text_embd, n]`.
@@ -198,7 +198,7 @@ const Gen = struct {
         return llama.impl.llama_c.ggml_add(ctx0, g.buildMm(m.enc_to_lm_w, x), m.enc_to_lm_b);
     }
 
-    /// Ports `build_res_inp` (voxcpm2-gen.cpp:81 @171527522), a member of `mtmd_graph_voxcpm2_gen`.
+    /// Ports `build_res_inp` (voxcpm2-gen.cpp:81 @1579b0254), a member of `mtmd_graph_voxcpm2_gen`.
     fn buildResInp(self: *const Gen) void {
         const g = self.g;
         const ctx0 = g.ctx0;
@@ -239,7 +239,7 @@ const Gen = struct {
         llama.impl.llama_c.ggml_build_forward_expand(g.gf, out);
     }
 
-    /// Ports `build_flow` (voxcpm2-gen.cpp:120 @171527522), a member of
+    /// Ports `build_flow` (voxcpm2-gen.cpp:120 @1579b0254), a member of
     /// `mtmd_graph_voxcpm2_gen`: Euler solver from noise (t = 1) to the
     /// patch (t = 0), see UnifiedCFM.solve_euler().
     fn buildFlow(self: *const Gen) void {
@@ -311,7 +311,7 @@ const Gen = struct {
         llama.impl.llama_c.ggml_build_forward_expand(g.gf, self.locEnc(x, 1));
     }
 
-    /// Ports `build_latent_in` (voxcpm2-gen.cpp:183 @171527522), a member of `mtmd_graph_voxcpm2_gen`.
+    /// Ports `build_latent_in` (voxcpm2-gen.cpp:183 @1579b0254), a member of `mtmd_graph_voxcpm2_gen`.
     fn buildLatentIn(self: *const Gen) void {
         const g = self.g;
         const inp = llama.impl.llama_c.ggml_new_tensor_2d(g.ctx0, llama.impl.llama_c.GGML_TYPE_F32, n_latent, @as(i64, n_patch) * self.n_rows);
@@ -323,7 +323,7 @@ const Gen = struct {
         llama.impl.llama_c.ggml_build_forward_expand(g.gf, out);
     }
 
-    /// Ports `build_dec` (voxcpm2-gen.cpp:212 @171527522), a member of
+    /// Ports `build_dec` (voxcpm2-gen.cpp:212 @1579b0254), a member of
     /// `mtmd_graph_voxcpm2_gen`: the causal AudioVAE decoder, the conv
     /// states carry the left context between calls.
     fn buildDec(self: *const Gen) mtmd.clip.Error!void {
@@ -383,10 +383,10 @@ const Gen = struct {
     }
 };
 
-/// Ports `build` (voxcpm2-gen.cpp:264 @171527522), a member of
+/// Ports `build` (voxcpm2-gen.cpp:264 @1579b0254), a member of
 /// `mtmd_graph_voxcpm2_gen`, with the builder's parameters derived as
 /// `mtmd_get_graph_builder`'s `PROJECTOR_TYPE_VOXCPM2_GEN` arm does
-/// (mtmd-graph.cpp:1067 @171527522).
+/// (mtmd-graph.cpp:1067 @1579b0254).
 ///
 /// Parameters: `g` the graph builder; `params` the encode params, null on
 /// the reserve pass (one frame of the flow).

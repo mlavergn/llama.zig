@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/fish-s2-spkenc.cpp` at v1.1.0
-//! (`171527522`) and the `mtmd_graph_fish_s2_spkenc` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/fish-s2-spkenc.cpp` at v1.1.1
+//! (`1579b0254`) and the `mtmd_graph_fish_s2_spkenc` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`. Each declaration names what it
 //! ports and the line it began at.
 
@@ -16,17 +16,17 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// `n_enc_tfm_layer` (mtmd/models/models.h:721 @171527522), a static member
+/// `n_enc_tfm_layer` (mtmd/models/models.h:721 @1579b0254), a static member
 /// of `mtmd_graph_fish_s2_spkenc`: the codec encoder's transformer layers,
 /// the rest of `model.layers` is the quantizer pre_module.
 pub const n_enc_tfm_layer: c_int = 4;
-/// `n_tfm_layer` (mtmd/models/models.h:722 @171527522), a static member of `mtmd_graph_fish_s2_spkenc`.
+/// `n_tfm_layer` (mtmd/models/models.h:722 @1579b0254), a static member of `mtmd_graph_fish_s2_spkenc`.
 pub const n_tfm_layer: c_int = 12;
 
-/// `DAC_DILATIONS` (fish-s2-spkenc.cpp:83 @171527522), a static local of `build`.
+/// `DAC_DILATIONS` (fish-s2-spkenc.cpp:83 @1579b0254), a static local of `build`.
 const dac_dilations = [_]c_int{ 1, 3, 9 };
 
-/// Ports `conv` (fish-s2-spkenc.cpp:11 @171527522), a member of
+/// Ports `conv` (fish-s2-spkenc.cpp:11 @1579b0254), a member of
 /// `mtmd_graph_fish_s2_spkenc`: a causal conv, `w` taps-major
 /// `[stride * IC, OC, K / stride]` (see conversion/fish_s2.py).
 fn conv(g: *const mtmd.graph.Graph, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, stride: c_int, dilation: c_int) mtmd.graph.T {
@@ -53,7 +53,7 @@ fn conv(g: *const mtmd.graph.Graph, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd
     return llama.impl.llama_c.ggml_add(ctx0, y, b);
 }
 
-/// Ports `snake` (fish-s2-spkenc.cpp:34 @171527522), a member of
+/// Ports `snake` (fish-s2-spkenc.cpp:34 @1579b0254), a member of
 /// `mtmd_graph_fish_s2_spkenc`: `x + sin(alpha * x)^2 / alpha`, `beta = 1 /
 /// alpha` folded at conversion.
 fn snake(g: *const mtmd.graph.Graph, x: mtmd.graph.T, alpha: mtmd.graph.T, beta: mtmd.graph.T) mtmd.graph.T {
@@ -62,7 +62,7 @@ fn snake(g: *const mtmd.graph.Graph, x: mtmd.graph.T, alpha: mtmd.graph.T, beta:
     return llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_mul(ctx0, s, beta));
 }
 
-/// Ports `convnext` (fish-s2-spkenc.cpp:40 @171527522), a member of
+/// Ports `convnext` (fish-s2-spkenc.cpp:40 @1579b0254), a member of
 /// `mtmd_graph_fish_s2_spkenc`: causal depthwise conv (`w [C, K]`) ->
 /// LayerNorm -> pwconv1 -> GELU -> pwconv2 -> layer scale -> residual.
 fn convnext(g: *const mtmd.graph.Graph, x: mtmd.graph.T, blk: *const mtmd.model.Code2Wav.UpsampleBlock) mtmd.graph.T {
@@ -85,14 +85,14 @@ fn convnext(g: *const mtmd.graph.Graph, x: mtmd.graph.T, blk: *const mtmd.model.
     return llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_mul(ctx0, h, blk.gamma));
 }
 
-/// The `build`'s `zero_state` lambda (fish-s2-spkenc.cpp:67 @171527522).
+/// The `build`'s `zero_state` lambda (fish-s2-spkenc.cpp:67 @1579b0254).
 fn zeroState(dec: *mtmd.models.qwen3tts_gen.Code2Wav, name: []const u8, n0: i64, n1: i64) mtmd.clip.Error!void {
     const ctx0 = dec.g.ctx0;
     const t = llama.impl.llama_c.ggml_fill(ctx0, llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, n0, n1), 0.0);
     try dec.state_in.put(dec.arena, name, t);
 }
 
-/// The `build`'s `transformer` lambda (fish-s2-spkenc.cpp:70 @171527522):
+/// The `build`'s `transformer` lambda (fish-s2-spkenc.cpp:70 @1579b0254):
 /// the windowed causal transformer on a cold start, zero state, positions
 /// from 0.
 fn transformer(g: *const mtmd.graph.Graph, dec: *mtmd.models.qwen3tts_gen.Code2Wav, cur_in: mtmd.graph.T, il0: c_int, il1: c_int, window: i64, norm_w: mtmd.graph.T) mtmd.clip.Error!mtmd.graph.T {
@@ -109,13 +109,13 @@ fn transformer(g: *const mtmd.graph.Graph, dec: *mtmd.models.qwen3tts_gen.Code2W
     return llama.impl.llama_c.ggml_mul(g.ctx0, llama.impl.llama_c.ggml_rms_norm(g.ctx0, cur, g.hparams.wav_tfm_eps), norm_w);
 }
 
-/// The `build`'s `page` lambda (fish-s2-spkenc.cpp:117 @171527522): page
+/// The `build`'s `page` lambda (fish-s2-spkenc.cpp:117 @1579b0254): page
 /// `gi` of a merged 3D table.
 fn page(ctx0: ?*llama.impl.llama_c.ggml_context, t: mtmd.graph.T, gi: i64) mtmd.graph.T {
     return llama.impl.llama_c.ggml_view_2d(ctx0, t, mtmd.graph.ne(t, 0), mtmd.graph.ne(t, 1), mtmd.graph.nb(t, 1), @as(usize, @intCast(gi)) * mtmd.graph.nb(t, 2));
 }
 
-/// The `build`'s `vq` lambda (fish-s2-spkenc.cpp:110 @171527522): the
+/// The `build`'s `vq` lambda (fish-s2-spkenc.cpp:110 @1579b0254): the
 /// nearest entry by cosine similarity, then the entry through out_proj is
 /// removed from the residual.
 fn vq(ctx0: ?*llama.impl.llama_c.ggml_context, z: *mtmd.graph.T, in_w: mtmd.graph.T, in_b: mtmd.graph.T, cb_norm: mtmd.graph.T, table: mtmd.graph.T) mtmd.graph.T {
@@ -126,9 +126,9 @@ fn vq(ctx0: ?*llama.impl.llama_c.ggml_context, z: *mtmd.graph.T, in_w: mtmd.grap
     return idx;
 }
 
-/// Ports `build` (fish-s2-spkenc.cpp:58 @171527522), a member of
+/// Ports `build` (fish-s2-spkenc.cpp:58 @1579b0254), a member of
 /// `mtmd_graph_fish_s2_spkenc`, for `mtmd_get_graph_builder`'s
-/// `PROJECTOR_TYPE_FISH_S2_SPKENC` arm (mtmd-graph.cpp:980 @171527522):
+/// `PROJECTOR_TYPE_FISH_S2_SPKENC` arm (mtmd-graph.cpp:980 @1579b0254):
 /// encoder, quantizer pre_module, RVQ, then the backbone rows.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;

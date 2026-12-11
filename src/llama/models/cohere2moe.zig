@@ -7,8 +7,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/cohere2moe.cpp` at v1.1.0
-//! (`171527522`): `llama_model_cohere2moe`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/cohere2moe.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_cohere2moe`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, its `graph` and its
 //! `graph_mtp`.
 
@@ -16,7 +16,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_cohere2moe`'s `load_arch_hparams` (models/cohere2moe.cpp:3 @171527522).
+/// Ports `llama_model_cohere2moe`'s `load_arch_hparams` (models/cohere2moe.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -71,7 +71,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_cohere2moe`'s `load_arch_tensors` (models/cohere2moe.cpp:45 @171527522).
+/// Ports `llama_model_cohere2moe`'s `load_arch_tensors` (models/cohere2moe.cpp:45 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nr = llama.loader.tensor_not_required;
@@ -110,7 +110,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `load_arch_tensors`'s `load_block_trunk` lambda
-/// (models/cohere2moe.cpp:70 @171527522).
+/// (models/cohere2moe.cpp:70 @1579b0254).
 fn loadBlockTrunk(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i32, flags: u32, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const layer = &self.layers[@intCast(i)];
@@ -141,7 +141,7 @@ fn loadBlockTrunk(self: *llama.model.Model, l: *const llama.model.Model.Locals, 
 }
 
 /// Ports `load_arch_tensors`'s `load_block_mtp` lambda
-/// (models/cohere2moe.cpp:98 @171527522).
+/// (models/cohere2moe.cpp:98 @1579b0254).
 fn loadBlockMtp(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i32, flags: u32, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const nr = llama.loader.tensor_not_required;
@@ -180,7 +180,7 @@ fn loadBlockMtp(self: *llama.model.Model, l: *const llama.model.Model.Locals, i:
 }
 
 /// Ports `llama_model_cohere2moe`'s `get_rope_params`
-/// (models/cohere2moe.cpp:141 @171527522): the SWA layers take the global
+/// (models/cohere2moe.cpp:141 @1579b0254): the SWA layers take the global
 /// base and scale.
 ///
 /// Parameters:
@@ -200,7 +200,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
 }
 
 /// Ports `llama_model_cohere2moe`'s `build_arch_graph` (models/cohere2moe.cpp:151
-/// @171527522): the MTP draft head for that graph type, the main model
+/// @1579b0254): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -208,7 +208,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_cohere2moe`'s `graph`
-/// (models/cohere2moe.cpp:158 @171527522).
+/// (models/cohere2moe.cpp:158 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -249,7 +249,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         }
 
         if (il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids)) {
@@ -263,7 +263,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         const layer = &model.layers[@intCast(il)];
 
         if (layer.ffn_gate_inp == null) {
-            cur = b.buildFfn(ffn_inp, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .silu, .par, il);
+            cur = b.buildFfn(ffn_inp, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             cur = b.buildMoeFfn(ffn_inp, .{
@@ -282,7 +282,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(cur, "ffn_moe_out", il);
 
             if (layer.ffn_up_shexp != null) {
-                const ffn_shexp = b.buildFfn(ffn_inp, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .silu, .par, il);
+                const ffn_shexp = b.buildFfn(ffn_inp, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
                 b.cb(ffn_shexp, "ffn_shexp", il);
 
                 cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_shexp);
@@ -313,7 +313,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, null);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     if (f_logit_scale != 0.0) {
         cur = llama.impl.llama_c.ggml_scale(ctx, cur, f_logit_scale);
@@ -324,7 +324,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports the constructor of `llama_model_cohere2moe`'s `graph_mtp`
-/// (models/cohere2moe.cpp:278 @171527522).
+/// (models/cohere2moe.cpp:278 @1579b0254).
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -385,7 +385,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const concat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0);
     b.cb(concat, "mtp_concat", il);
 
-    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat, layer.nextn.eh_proj_s);
+    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat);
     b.cb(cur, "mtp_eh_proj", il);
 
     const inpL = cur;
@@ -405,7 +405,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(Kcur, "mtp_Kcur", il);
     b.cb(Vcur, "mtp_Vcur", il);
 
-    cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+    cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
     b.cb(cur, "mtp_attn_out", il);
 
     const attn_out = cur;
@@ -426,7 +426,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_ffn_moe_out", il);
 
     if (layer.ffn_up_shexp != null) {
-        const ffn_shexp = b.buildFfn(ffn_inp, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .silu, .par, il);
+        const ffn_shexp = b.buildFfn(ffn_inp, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
         b.cb(ffn_shexp, "mtp_ffn_shexp", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_shexp);
@@ -450,7 +450,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
     llama.impl.assert(head_w != null, "models/cohere2moe.cpp", 404, "head_w && \"COHERE2MOE MTP: missing LM head (nextn.shared_head_head or model.output)\"");
-    cur = b.buildLoraMm(head_w.?, cur, if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else null);
+    cur = b.buildLoraMm(head_w.?, cur);
 
     if (hp.f_logit_scale != 0.0) {
         cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);

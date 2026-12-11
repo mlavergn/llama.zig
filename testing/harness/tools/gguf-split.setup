@@ -10,17 +10,18 @@ cd "$DATA"
 "$ROOT/zig-out/tools-ref/bin/llama-gguf-split" --split-max-tensors 1000 "$ROOT/zig-out/arch-fixtures/mamba-dense.gguf" whole >/dev/null 2>&1
 cut_tail whole-00001-of-00001.gguf trunc-merge-00001-of-00001.gguf
 # The set checks: splits of two layouts of one model, crossed. llama-dense
-# has 68 tensors: lm is 34 + 34, l40 is 40 + 28, l3 is 23 + 23 + 22.
+# has 40 tensors (68 until v1.1.1 moved the per-weight scales out of the
+# layers): lm is 20 + 20, l24 is 24 + 16, l3 is 14 + 14 + 12.
 split() { "$ROOT/zig-out/tools-ref/bin/llama-gguf-split" --split-max-tensors "$1" "$ROOT/zig-out/arch-fixtures/llama-dense.gguf" "$2" >/dev/null 2>&1; }
-split 34 lm
-split 40 l40
-split 23 l3
+split 20 lm
+split 24 l24
+split 14 l3
 # the second file of another count: split.count 3 where 2 is expected
 cp lm-00001-of-00002.gguf cnt-00001-of-00002.gguf
 cp l3-00002-of-00003.gguf cnt-00002-of-00002.gguf
 # the first file again as the second: split.no 0 where 1 is expected
 cp lm-00001-of-00002.gguf no-00001-of-00002.gguf
 cp lm-00001-of-00002.gguf no-00002-of-00002.gguf
-# a set whose numbering agrees and whose tensors do not: 34 + 28 of 68
+# a set whose numbering agrees and whose tensors do not: 20 + 16 of 40
 cp lm-00001-of-00002.gguf tc-00001-of-00002.gguf
-cp l40-00002-of-00002.gguf tc-00002-of-00002.gguf
+cp l24-00002-of-00002.gguf tc-00002-of-00002.gguf

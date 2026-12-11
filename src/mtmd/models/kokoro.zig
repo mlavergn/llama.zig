@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/kokoro.cpp` at v1.1.0 (`171527522`),
+//! Ports `llama.cpp/tools/mtmd/models/kokoro.cpp` at v1.1.1 (`1579b0254`),
 //! `mtmd_graph_kokoro` of `llama.cpp/tools/mtmd/models/models.h`, the
 //! `PROJECTOR_TYPE_KOKORO` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`) and `mtmd_subcontext::encode_kokoro`
@@ -22,17 +22,17 @@ const mtmd = @import("../module.zig");
 
 const T = mtmd.graph.T;
 
-const n_hidden: c_int = 512; // Ports `KOKORO_N_HIDDEN` (mtmd/models/kokoro.cpp:13 @171527522)
-const n_harm: c_int = 9; // Ports `KOKORO_N_HARM` (mtmd/models/kokoro.cpp:14 @171527522): fundamental + 8 overtones
-const ups: c_int = 300; // Ports `KOKORO_UPS` (mtmd/models/kokoro.cpp:15 @171527522): samples per F0 step
-const n_fft: c_int = 20; // Ports `KOKORO_N_FFT` (mtmd/models/kokoro.cpp:16 @171527522)
-const hop_len: c_int = 5; // Ports `KOKORO_HOP` (mtmd/models/kokoro.cpp:17 @171527522)
-const sample_rate: f32 = 24000.0; // Ports `KOKORO_SR` (mtmd/models/kokoro.cpp:18 @171527522)
+const n_hidden: c_int = 512; // Ports `KOKORO_N_HIDDEN` (mtmd/models/kokoro.cpp:13 @1579b0254)
+const n_harm: c_int = 9; // Ports `KOKORO_N_HARM` (mtmd/models/kokoro.cpp:14 @1579b0254): fundamental + 8 overtones
+const ups: c_int = 300; // Ports `KOKORO_UPS` (mtmd/models/kokoro.cpp:15 @1579b0254): samples per F0 step
+const n_fft: c_int = 20; // Ports `KOKORO_N_FFT` (mtmd/models/kokoro.cpp:16 @1579b0254)
+const hop_len: c_int = 5; // Ports `KOKORO_HOP` (mtmd/models/kokoro.cpp:17 @1579b0254)
+const sample_rate: f32 = 24000.0; // Ports `KOKORO_SR` (mtmd/models/kokoro.cpp:18 @1579b0254)
 
 /// `(float) M_PI`.
 const pi_f: f32 = 3.14159265358979323846;
 
-/// Ports `stage_type` (mtmd/models/models.h:262 @171527522), a member of
+/// Ports `stage_type` (mtmd/models/models.h:262 @1579b0254), a member of
 /// `mtmd_graph_kokoro`.
 pub const Stage = enum(c_int) {
     text = 0, // tokens -> text encoder CNN
@@ -41,12 +41,12 @@ pub const Stage = enum(c_int) {
     _,
 };
 
-/// `n_style` (mtmd/models/models.h:267 @171527522), a member of
+/// `n_style` (mtmd/models/models.h:267 @1579b0254), a member of
 /// `mtmd_graph_kokoro`: a voice row is the decoder style, then the predictor
 /// style.
 pub const n_style: c_int = 128;
 
-/// Ports `mtmd_graph_kokoro` (mtmd/models/models.h:261 @171527522): the
+/// Ports `mtmd_graph_kokoro` (mtmd/models/models.h:261 @1579b0254): the
 /// graph of one stage.
 const Builder = struct {
     g: *mtmd.graph.Graph,
@@ -55,7 +55,7 @@ const Builder = struct {
     n_frames: c_int = 0,
     n_har: c_int = 0,
 
-    /// Ports `tensor` (mtmd/models/kokoro.cpp:20 @171527522), a member of `mtmd_graph_kokoro`.
+    /// Ports `tensor` (mtmd/models/kokoro.cpp:20 @1579b0254), a member of `mtmd_graph_kokoro`.
     fn tensor(self: *const Builder, comptime fmt: []const u8, args: anytype) mtmd.clip.Error!T {
         var buf: [256]u8 = undefined;
         const name = std.fmt.bufPrint(&buf, fmt, args) catch return mtmd.clip.throwStr("kokoro: tensor name too long");
@@ -67,14 +67,14 @@ const Builder = struct {
         return t;
     }
 
-    /// Ports `has_tensor` (mtmd/models/kokoro.cpp:28 @171527522), a member of `mtmd_graph_kokoro`.
+    /// Ports `has_tensor` (mtmd/models/kokoro.cpp:28 @1579b0254), a member of `mtmd_graph_kokoro`.
     fn hasTensor(self: *const Builder, comptime fmt: []const u8, args: anytype) bool {
         var buf: [256]u8 = undefined;
         const name = std.fmt.bufPrint(&buf, fmt, args) catch return false;
         return self.g.model.cbx_tensors.contains(name);
     }
 
-    /// Ports `conv` (mtmd/models/kokoro.cpp:33 @171527522), a member of
+    /// Ports `conv` (mtmd/models/kokoro.cpp:33 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: `x [T, IC] -> [T_out, OC]`, with the bias if the
     /// module has one.
     fn conv(self: *const Builder, name: []const u8, x: T, stride: c_int, pad: c_int, dil: c_int) mtmd.clip.Error!T {
@@ -87,7 +87,7 @@ const Builder = struct {
         return y;
     }
 
-    /// Ports `adain` (mtmd/models/kokoro.cpp:43 @171527522), a member of
+    /// Ports `adain` (mtmd/models/kokoro.cpp:43 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: AdaIN1d, instance norm over time, then scale and
     /// shift from the style.
     fn adain(self: *const Builder, name: []const u8, x: T, style: T) mtmd.clip.Error!T {
@@ -100,7 +100,7 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_add(ctx0, xn, llama.impl.llama_c.ggml_mul(ctx0, xn, gamma)), beta);
     }
 
-    /// Ports `snake` (mtmd/models/kokoro.cpp:53 @171527522), a member of
+    /// Ports `snake` (mtmd/models/kokoro.cpp:53 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: `x + sin^2(alpha x) / alpha`, alpha per channel.
     fn snake(self: *const Builder, name: []const u8, x: T) mtmd.clip.Error!T {
         const ctx0 = self.g.ctx0;
@@ -111,7 +111,7 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_add(ctx0, x, sx);
     }
 
-    /// Ports `interleave` (mtmd/models/kokoro.cpp:62 @171527522), a member of
+    /// Ports `interleave` (mtmd/models/kokoro.cpp:62 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: `a [T, C]` and `b [T, C]` -> `[2T, C]` with `a`
     /// on the even steps.
     fn interleave(self: *const Builder, a: T, b: T) T {
@@ -122,7 +122,7 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_reshape_2d(ctx0, llama.impl.llama_c.ggml_cont(ctx0, ab), 2 * n_t, n_ch);
     }
 
-    /// Ports `adain_resblk` (mtmd/models/kokoro.cpp:70 @171527522), a member of
+    /// Ports `adain_resblk` (mtmd/models/kokoro.cpp:70 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: AdainResBlk1d, `upsample` doubles the length.
     fn adainResblk(self: *const Builder, name: []const u8, x: T, style: T, upsample: bool) mtmd.clip.Error!T {
         const ctx0 = self.g.ctx0;
@@ -160,7 +160,7 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_scale(ctx0, llama.impl.llama_c.ggml_add(ctx0, r, sc), @as(f32, @floatCast(std.math.sqrt1_2)));
     }
 
-    /// Ports `gen_resblock` (mtmd/models/kokoro.cpp:102 @171527522), a member of
+    /// Ports `gen_resblock` (mtmd/models/kokoro.cpp:102 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: AdaINResBlock1 of the generator, three units with
     /// dilations 1/3/5 on convs1.
     fn genResblock(self: *const Builder, name: []const u8, x_in: T, style: T) mtmd.clip.Error!T {
@@ -181,7 +181,7 @@ const Builder = struct {
         return x;
     }
 
-    /// Ports `input` (mtmd/models/kokoro.cpp:118 @171527522), a member of `mtmd_graph_kokoro`.
+    /// Ports `input` (mtmd/models/kokoro.cpp:118 @1579b0254), a member of `mtmd_graph_kokoro`.
     fn input(self: *const Builder, name: [*:0]const u8, typ: llama.impl.llama_c.ggml_type, ne0: i64, ne1: i64) T {
         const t = llama.impl.llama_c.ggml_new_tensor_2d(self.g.ctx0, typ, ne0, ne1);
         _ = llama.impl.llama_c.ggml_set_name(t, name);
@@ -189,7 +189,7 @@ const Builder = struct {
         return t;
     }
 
-    /// Ports `output` (mtmd/models/kokoro.cpp:125 @171527522), a member of `mtmd_graph_kokoro`.
+    /// Ports `output` (mtmd/models/kokoro.cpp:125 @1579b0254), a member of `mtmd_graph_kokoro`.
     fn output(self: *const Builder, name: [*:0]const u8, t: T) ?*llama.impl.llama_c.ggml_cgraph {
         _ = llama.impl.llama_c.ggml_set_name(t, name);
         llama.impl.llama_c.ggml_set_output(t);
@@ -197,7 +197,7 @@ const Builder = struct {
         return self.g.gf;
     }
 
-    /// Ports `build_text` (mtmd/models/kokoro.cpp:133 @171527522), a member of
+    /// Ports `build_text` (mtmd/models/kokoro.cpp:133 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: tokens -> text encoder CNN output `[C, n_tok]`.
     fn buildText(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
         const ctx0 = self.g.ctx0;
@@ -220,7 +220,7 @@ const Builder = struct {
         return self.output("out_text", x);
     }
 
-    /// Ports `build_f0n` (mtmd/models/kokoro.cpp:152 @171527522), a member of
+    /// Ports `build_f0n` (mtmd/models/kokoro.cpp:152 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: shared LSTM output `[C, n_frames]` -> F0 and
     /// energy curves, 2 steps per frame.
     fn buildF0n(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
@@ -246,7 +246,7 @@ const Builder = struct {
         return self.g.gf;
     }
 
-    /// Ports `build_dec` (mtmd/models/kokoro.cpp:174 @171527522), a member of
+    /// Ports `build_dec` (mtmd/models/kokoro.cpp:174 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: aligned text features, F0, energy and the source
     /// STFT -> conv_post output `[n_fft + 2, n_har]`.
     fn buildDec(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
@@ -316,7 +316,7 @@ const Builder = struct {
         return self.output("out_spec", llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x)));
     }
 
-    /// Ports `build` (mtmd/models/kokoro.cpp:240 @171527522), a member of `mtmd_graph_kokoro`.
+    /// Ports `build` (mtmd/models/kokoro.cpp:240 @1579b0254), a member of `mtmd_graph_kokoro`.
     fn build(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
         return switch (self.stage) {
             .text => self.buildText(),
@@ -338,7 +338,7 @@ fn catN(buf: []u8, a: []const u8, b: []const u8, j: usize) mtmd.clip.Error![]con
 }
 
 /// The mtmd_get_graph_builder arm `PROJECTOR_TYPE_KOKORO`
-/// (mtmd-graph.cpp:1144 @171527522) and the builder's build(): without a
+/// (mtmd-graph.cpp:1144 @1579b0254) and the builder's build(): without a
 /// stage (warmup), a short decoder graph, 2 frames, 600 samples each, one
 /// STFT row per 5 samples.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
@@ -353,7 +353,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 // -----------------------------------------------------------------------------
 // host side
 
-/// Ports `kokoro_read` (mtmd/models/kokoro.cpp:253 @171527522). The caller frees the slice.
+/// Ports `kokoro_read` (mtmd/models/kokoro.cpp:253 @1579b0254). The caller frees the slice.
 fn read(model: *const mtmd.model.Model, name: []const u8, n_expect: usize) mtmd.clip.Error![]f32 {
     const v = try std.heap.c_allocator.alloc(f32, n_expect);
     @memset(v, 0);
@@ -365,12 +365,12 @@ fn read(model: *const mtmd.model.Model, name: []const u8, n_expect: usize) mtmd.
     return v;
 }
 
-/// Ports `kokoro_sigmoid` (mtmd/models/kokoro.cpp:261 @171527522).
+/// Ports `kokoro_sigmoid` (mtmd/models/kokoro.cpp:261 @1579b0254).
 inline fn sigmoid(x: f32) f32 {
     return 1.0 / (1.0 + stdlib.libm.expf(-x));
 }
 
-/// Ports `kokoro_matvec` (mtmd/models/kokoro.cpp:266 @171527522): `y = W x`, `W`
+/// Ports `kokoro_matvec` (mtmd/models/kokoro.cpp:266 @1579b0254): `y = W x`, `W`
 /// row-major `[n_out, n_in]`, eight partial sums then the tail.
 ///
 /// The eight partial sums are fused, as the reference's `fmla.4s` pair is.
@@ -396,7 +396,7 @@ fn matvec(w: []const f32, x: []const f32, n_out: usize, n_in: usize, y: []f32) v
     }
 }
 
-/// Ports `kokoro_lstm` (mtmd/models/kokoro.cpp:288 @171527522): a bidirectional
+/// Ports `kokoro_lstm` (mtmd/models/kokoro.cpp:288 @1579b0254): a bidirectional
 /// single-layer LSTM (torch layout, gates i f g o), `x [n_t, n_in]` ->
 /// `y [n_t, 2 * n_h]`.
 fn lstm(model: *const mtmd.model.Model, name: []const u8, x: []const f32, n_t: usize, n_in: usize, y: *std.ArrayList(f32)) mtmd.clip.Error!void {
@@ -440,7 +440,7 @@ fn lstm(model: *const mtmd.model.Model, name: []const u8, x: []const f32, n_t: u
     }
 }
 
-/// Ports `kokoro_align` (mtmd/models/kokoro.cpp:319 @171527522): rows of `x` repeated by
+/// Ports `kokoro_align` (mtmd/models/kokoro.cpp:319 @1579b0254): rows of `x` repeated by
 /// their duration, `[n_tok, n_ch]` -> `[n_frames, n_ch]`. The caller owns the
 /// list.
 fn alignRows(x: []const f32, dur: []const i32, n_ch: usize) mtmd.clip.Error!std.ArrayList(f32) {
@@ -453,7 +453,7 @@ fn alignRows(x: []const f32, dur: []const i32, n_ch: usize) mtmd.clip.Error!std.
     return y;
 }
 
-/// Ports `prosody` (mtmd/models/kokoro.cpp:329 @171527522), a member of
+/// Ports `prosody` (mtmd/models/kokoro.cpp:329 @1579b0254), a member of
 /// `mtmd_graph_kokoro`: `bert [n_tok, n_embd]`, `text_cnn [n_tok, 512]`,
 /// `style` the predictor style; fills `shared` and `asr` as `[n_frames,
 /// 512]`.
@@ -558,7 +558,7 @@ pub fn prosody(model: *const mtmd.model.Model, bert: []const f32, n_embd_in: c_i
     return n_frames;
 }
 
-/// Ports `har_source` (mtmd/models/kokoro.cpp:404 @171527522), a member of
+/// Ports `har_source` (mtmd/models/kokoro.cpp:404 @1579b0254), a member of
 /// `mtmd_graph_kokoro`: the hn-nsf source of `f0 [2 * n_frames]`, then its
 /// STFT as `[n_har, 22]` rows of magnitudes and phases.
 ///
@@ -656,7 +656,7 @@ fn fillTables(win: []f32, tab_cos: []f32, tab_sin: []f32) void {
     }
 }
 
-/// Ports `istft` (mtmd/models/kokoro.cpp:477 @171527522), a member of
+/// Ports `istft` (mtmd/models/kokoro.cpp:477 @1579b0254), a member of
 /// `mtmd_graph_kokoro`: conv_post rows `[n_frames, 22]` -> waveform,
 /// magnitude `exp(x)`, phase `sin(x)`, hann overlap-add.
 ///
@@ -712,7 +712,7 @@ pub fn istft(spec: []const f32, audio: *std.ArrayList(f32)) mtmd.clip.Error!void
 // -----------------------------------------------------------------------------
 // mtmd_subcontext
 
-/// Ports `encode_kokoro` (mtmd-subcontext.cpp:528 @171527522), a member of
+/// Ports `encode_kokoro` (mtmd-subcontext.cpp:528 @1579b0254), a member of
 /// `mtmd_subcontext`: GEN_WAV, codes are the phoneme tokens, feats the voice
 /// row followed by the backbone state of each token; the three graphs and
 /// the host stages between them.
@@ -787,7 +787,7 @@ pub fn encode(ctx: *mtmd.clip.Ctx, params: *mtmd.clip.EncodeParams) mtmd.clip.Er
     return true;
 }
 
-/// The lambda of encode_kokoro `run` (mtmd-subcontext.cpp:553 @171527522):
+/// The lambda of encode_kokoro `run` (mtmd-subcontext.cpp:553 @1579b0254):
 /// one stage through `encode`, on a copy of the params.
 fn run(ctx: *mtmd.clip.Ctx, params: *const mtmd.clip.EncodeParams, io: *const mtmd.clip.KokoroIo) mtmd.clip.Error!bool {
     var p = params.*;
@@ -797,7 +797,7 @@ fn run(ctx: *mtmd.clip.Ctx, params: *const mtmd.clip.EncodeParams, io: *const mt
 }
 
 /// The `PROJECTOR_TYPE_KOKORO` arm of `mtmd_subcontext::encode`'s inputs
-/// (mtmd-subcontext.cpp:1645 @171527522).
+/// (mtmd-subcontext.cpp:1645 @1579b0254).
 pub fn setInputs(st: *const mtmd.clip.EncodeState) void {
     const io = st.params.kokoro;
     mtmd.impl.ggmlAssert(io != null, "mtmd-subcontext.cpp", 1648, "io");
@@ -820,7 +820,7 @@ pub fn setInputs(st: *const mtmd.clip.EncodeState) void {
 }
 
 /// The kokoro outputs of mtmd_subcontext::encode, its
-/// `PROJECTOR_TYPE_KOKORO` branch (mtmd-subcontext.cpp:2622 @171527522):
+/// `PROJECTOR_TYPE_KOKORO` branch (mtmd-subcontext.cpp:2622 @1579b0254):
 /// each stage's tensors read into the io's buffers.
 pub fn readOutputs(params: *const mtmd.clip.EncodeParams, gf: ?*llama.impl.llama_c.ggml_cgraph) mtmd.clip.Error!void {
     const io = params.kokoro.?;
@@ -835,7 +835,7 @@ pub fn readOutputs(params: *const mtmd.clip.EncodeParams, gf: ?*llama.impl.llama
     }
 }
 
-/// The `read` lambda of the kokoro outputs (mtmd-subcontext.cpp:2624 @171527522).
+/// The `read` lambda of the kokoro outputs (mtmd-subcontext.cpp:2624 @1579b0254).
 fn readOut(gf: ?*llama.impl.llama_c.ggml_cgraph, name: [*:0]const u8, out: ?*std.ArrayList(f32)) mtmd.clip.Error!void {
     const t = llama.impl.llama_c.ggml_graph_get_tensor(gf, name);
     mtmd.impl.ggmlAssert(t != null and out != null, "mtmd-subcontext.cpp", 2626, "t != nullptr && out != nullptr");

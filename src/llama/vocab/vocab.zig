@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/src/llama-vocab.cpp` and
-//! `llama.cpp/src/llama-vocab.h` at v1.1.0 (`171527522`), with `replace_all`
+//! `llama.cpp/src/llama-vocab.h` at v1.1.1 (`1579b0254`), with `replace_all`
 //! from `llama.cpp/src/llama-impl.cpp`. `struct llama_vocab` and its pimpl
 //! `llama_vocab::impl` are one struct here; the C++'s forwarding layer adds
 //! nothing.
@@ -36,7 +36,7 @@ fn oom() noreturn {
 
 pub const token_null: llama.impl.llama_c.llama_token = llama.impl.llama_c.LLAMA_TOKEN_NULL;
 
-/// Ports `escaped_space` (llama-vocab.cpp:32 @171527522): the escaped space
+/// Ports `escaped_space` (llama-vocab.cpp:32 @1579b0254): the escaped space
 /// symbol, U+2581 (Lower One Eighth Block).
 pub const escaped_space = "\xE2\x96\x81";
 
@@ -60,7 +60,7 @@ pub const type_plamo2: llama.impl.llama_c.enum_llama_vocab_type = llama.impl.lla
 pub const type_test: llama.impl.llama_c.enum_llama_vocab_type = llama.impl.llama_c.LLAMA_VOCAB_TYPE_TEST;
 pub const type_plamo3: llama.impl.llama_c.enum_llama_vocab_type = llama.impl.llama_c.LLAMA_VOCAB_TYPE_PLAMO3;
 
-/// Ports `enum llama_vocab_pre_type` (llama-vocab.h:11 @171527522).
+/// Ports `enum llama_vocab_pre_type` (llama-vocab.h:11 @1579b0254).
 pub const PreType = enum(c_int) {
     default = 0,
     llama3 = 1,
@@ -133,7 +133,7 @@ pub const PreType = enum(c_int) {
     raon = 68,
 };
 
-/// Ports `enum llama_metaspace_prepend_scheme` (llama-vocab.h:84 @171527522):
+/// Ports `enum llama_metaspace_prepend_scheme` (llama-vocab.h:84 @1579b0254):
 /// HF's Metaspace pre-tokenizer `prepend_scheme`.
 pub const MetaspacePrependScheme = enum(c_int) {
     never = 0,
@@ -141,7 +141,7 @@ pub const MetaspacePrependScheme = enum(c_int) {
     always = 2,
 };
 
-/// Ports `llama_vocab`'s `token_data` (llama-vocab.h:94 @171527522). The text
+/// Ports `llama_vocab`'s `token_data` (llama-vocab.h:94 @1579b0254). The text
 /// lives in `Vocab.text_buf`, NUL-terminated, as `c_str()` exposes it.
 pub const TokenData = struct {
     off: u32,
@@ -150,7 +150,7 @@ pub const TokenData = struct {
     attr: llama.impl.llama_c.enum_llama_token_attr,
 };
 
-/// Ports `llama_vocab`'s `normalizer_options` (llama-vocab.h:100 @171527522).
+/// Ports `llama_vocab`'s `normalizer_options` (llama-vocab.h:100 @1579b0254).
 pub const NormalizerOptions = struct {
     /// Unigram text is NFC-normalized first.
     nfc: bool = false,
@@ -249,14 +249,14 @@ pub const Tokenizer = union(enum) {
 
 /// A piece of the text being tokenized: a token already decided, or a
 /// span of the raw text still to tokenize. Ports `fragment_buffer_variant`
-/// (llama-vocab.cpp:2078 @171527522).
+/// (llama-vocab.cpp:2078 @1579b0254).
 pub const Fragment = union(enum) {
     token: llama.impl.llama_c.llama_token,
     raw: struct { offset: usize, length: usize },
 };
 
 /// Ports `llama_vocab` and `llama_vocab`'s `impl` (llama-vocab.cpp:2107
-/// @171527522).
+/// @1579b0254).
 pub const Vocab = struct {
     n_token_types: u32 = 0,
 
@@ -323,7 +323,7 @@ pub const Vocab = struct {
 
     precompiled_charsmap: std.ArrayList(u8) = .empty,
 
-    /// Ports `llama_vocab`'s `llama_vocab` (llama-vocab.cpp:4362 @171527522).
+    /// Ports `llama_vocab`'s `llama_vocab` (llama-vocab.cpp:4367 @1579b0254).
     ///
     /// Return: an empty vocabulary, reserved for the lifecycle convention as
     /// fallible.
@@ -351,12 +351,12 @@ pub const Vocab = struct {
     // -------------------------------------------------------------------------
     // Accessors
 
-    /// Ports `llama_vocab`'s `n_tokens` (llama-vocab.cpp:4387 @171527522).
+    /// Ports `llama_vocab`'s `n_tokens` (llama-vocab.cpp:4392 @1579b0254).
     pub fn nTokens(self: *const Vocab) u32 {
         return @intCast(self.id_to_token.items.len);
     }
 
-    /// Ports `llama_vocab::impl`'s `type_name` (llama-vocab.cpp:3535 @171527522).
+    /// Ports `llama_vocab::impl`'s `type_name` (llama-vocab.cpp:3540 @1579b0254).
     pub fn typeName(self: *const Vocab) [:0]const u8 {
         return switch (self.type) {
             type_none => "no vocab",
@@ -382,52 +382,52 @@ pub const Vocab = struct {
         llama.impl.assert(self.type != type_none, "llama-vocab.cpp", line, "type != LLAMA_VOCAB_TYPE_NONE");
     }
 
-    /// Ports `llama_vocab::impl`'s `is_normal` (llama-vocab.cpp:3550 @171527522).
+    /// Ports `llama_vocab::impl`'s `is_normal` (llama-vocab.cpp:3555 @1579b0254).
     pub fn isNormal(self: *const Vocab, id: llama.impl.llama_c.llama_token) bool {
-        self.assertNotNone(3551);
+        self.assertNotNone(3556);
         return (self.id_to_token.items[@intCast(id)].attr & attr_normal) != 0;
     }
 
-    /// Ports `llama_vocab::impl`'s `is_unknown` (llama-vocab.cpp:3555 @171527522).
+    /// Ports `llama_vocab::impl`'s `is_unknown` (llama-vocab.cpp:3560 @1579b0254).
     pub fn isUnknown(self: *const Vocab, id: llama.impl.llama_c.llama_token) bool {
-        self.assertNotNone(3556);
+        self.assertNotNone(3561);
         return (self.id_to_token.items[@intCast(id)].attr & attr_unknown) != 0;
     }
 
-    /// Ports `llama_vocab::impl`'s `is_control` (llama-vocab.cpp:3560 @171527522).
+    /// Ports `llama_vocab::impl`'s `is_control` (llama-vocab.cpp:3565 @1579b0254).
     pub fn isControl(self: *const Vocab, id: llama.impl.llama_c.llama_token) bool {
-        self.assertNotNone(3561);
+        self.assertNotNone(3566);
         return (self.id_to_token.items[@intCast(id)].attr & attr_control) != 0;
     }
 
-    /// Ports `llama_vocab::impl`'s `is_byte` (llama-vocab.cpp:3565 @171527522).
+    /// Ports `llama_vocab::impl`'s `is_byte` (llama-vocab.cpp:3570 @1579b0254).
     pub fn isByte(self: *const Vocab, id: llama.impl.llama_c.llama_token) bool {
-        self.assertNotNone(3566);
+        self.assertNotNone(3571);
         return (self.id_to_token.items[@intCast(id)].attr & attr_byte) != 0;
     }
 
-    /// Ports `llama_vocab::impl`'s `is_user_defined` (llama-vocab.cpp:3570 @171527522).
+    /// Ports `llama_vocab::impl`'s `is_user_defined` (llama-vocab.cpp:3575 @1579b0254).
     pub fn isUserDefined(self: *const Vocab, id: llama.impl.llama_c.llama_token) bool {
-        self.assertNotNone(3571);
+        self.assertNotNone(3576);
         return (self.id_to_token.items[@intCast(id)].attr & attr_user_defined) != 0;
     }
 
-    /// Ports `llama_vocab::impl`'s `is_unused` (llama-vocab.cpp:3575 @171527522).
+    /// Ports `llama_vocab::impl`'s `is_unused` (llama-vocab.cpp:3580 @1579b0254).
     pub fn isUnused(self: *const Vocab, id: llama.impl.llama_c.llama_token) bool {
-        self.assertNotNone(3576);
+        self.assertNotNone(3581);
         return (self.id_to_token.items[@intCast(id)].attr & attr_unused) != 0;
     }
 
-    /// Ports `llama_vocab::impl`'s `is_eog` (llama-vocab.cpp:3580 @171527522).
+    /// Ports `llama_vocab::impl`'s `is_eog` (llama-vocab.cpp:3585 @1579b0254).
     pub fn isEog(self: *const Vocab, id: llama.impl.llama_c.llama_token) bool {
         return id != token_null and eogIndex(self.special_eog_ids.items, id) != null;
     }
 
-    /// Ports `llama_vocab`'s `text_to_token` (llama-vocab.cpp:4465 @171527522).
+    /// Ports `llama_vocab`'s `text_to_token` (llama-vocab.cpp:4470 @1579b0254).
     ///
     /// Return: the token whose text is `t`, or `token_null`.
     pub fn textToToken(self: *const Vocab, t: []const u8) llama.impl.llama_c.llama_token {
-        llama.impl.assert(self.type != type_none, "llama-vocab.cpp", 4466, "pimpl->type != LLAMA_VOCAB_TYPE_NONE");
+        llama.impl.assert(self.type != type_none, "llama-vocab.cpp", 4471, "pimpl->type != LLAMA_VOCAB_TYPE_NONE");
         return if (self.token_to_id.get(t)) |v| v.* else token_null;
     }
 
@@ -440,24 +440,24 @@ pub const Vocab = struct {
         return self.id_to_token.items[@intCast(id)];
     }
 
-    /// Ports `llama_vocab`'s `get_token_data` (llama-vocab.cpp:4474 @171527522).
+    /// Ports `llama_vocab`'s `get_token_data` (llama-vocab.cpp:4479 @1579b0254).
     pub fn getTokenData(self: *const Vocab, id: llama.impl.llama_c.llama_token, exc: *llama.impl.Exception) llama.impl.Thrown!TokenData {
-        llama.impl.assert(self.type != type_none, "llama-vocab.cpp", 4475, "pimpl->type != LLAMA_VOCAB_TYPE_NONE");
+        llama.impl.assert(self.type != type_none, "llama-vocab.cpp", 4480, "pimpl->type != LLAMA_VOCAB_TYPE_NONE");
         return self.tokenDataAt(id, exc);
     }
 
-    /// Ports `llama_vocab::impl`'s `token_get_attr` (llama-vocab.cpp:3607 @171527522).
+    /// Ports `llama_vocab::impl`'s `token_get_attr` (llama-vocab.cpp:3612 @1579b0254).
     pub fn tokenGetAttr(self: *const Vocab, id: llama.impl.llama_c.llama_token, exc: *llama.impl.Exception) llama.impl.Thrown!llama.impl.llama_c.enum_llama_token_attr {
-        self.assertNotNone(3608);
+        self.assertNotNone(3613);
         return (try self.tokenDataAt(id, exc)).attr;
     }
 
-    /// Ports `llama_vocab`'s `find_bpe_rank` (llama-vocab.cpp:4621 @171527522).
+    /// Ports `llama_vocab`'s `find_bpe_rank` (llama-vocab.cpp:4626 @1579b0254).
     ///
     /// Return: the merge's rank, or -1.
     pub fn findBpeRank(self: *const Vocab, left: []const u8, right: []const u8) i32 {
-        llama.impl.assert(std.mem.findScalar(u8, left, ' ') == null, "llama-vocab.cpp", 4622, "token_left.find(' ')  == std::string_view::npos");
-        llama.impl.assert(std.mem.findScalar(u8, right, ' ') == null, "llama-vocab.cpp", 4623, "token_right.find(' ') == std::string_view::npos");
+        llama.impl.assert(std.mem.findScalar(u8, left, ' ') == null, "llama-vocab.cpp", 4627, "token_left.find(' ')  == std::string_view::npos");
+        llama.impl.assert(std.mem.findScalar(u8, right, ' ') == null, "llama-vocab.cpp", 4628, "token_right.find(' ') == std::string_view::npos");
         return self.bpe_ranks.find(left, right) orelse -1;
     }
 
@@ -466,12 +466,12 @@ pub const Vocab = struct {
         return self.bpe_ranks.count();
     }
 
-    /// Ports `llama_vocab::impl`'s `token_to_byte` (llama-vocab.cpp:3584 @171527522).
+    /// Ports `llama_vocab::impl`'s `token_to_byte` (llama-vocab.cpp:3589 @1579b0254).
     ///
     /// Return: the byte a `<0xXX>` token stands for, or `error.Thrown`.
     pub fn tokenToByte(self: *const Vocab, id: llama.impl.llama_c.llama_token, exc: *llama.impl.Exception) llama.impl.Thrown!u8 {
-        llama.impl.assert(self.type != type_none, "llama-vocab.cpp", 3585, "get_type() != LLAMA_VOCAB_TYPE_NONE");
-        llama.impl.assert(self.isByte(id), "llama-vocab.cpp", 3586, "is_byte(id)");
+        llama.impl.assert(self.type != type_none, "llama-vocab.cpp", 3590, "get_type() != LLAMA_VOCAB_TYPE_NONE");
+        llama.impl.assert(self.isByte(id), "llama-vocab.cpp", 3591, "is_byte(id)");
         const d = try self.tokenDataAt(id, exc);
         switch (self.type) {
             type_spm, type_ugm, type_bpe => {
@@ -480,17 +480,17 @@ pub const Vocab = struct {
                 if (t.len < 3) return exc.throw(.out_of_range, "basic_string", .{});
                 return @truncate(@as(u64, @bitCast(strtolHex(t[3..@min(t.len, 5)]))));
             },
-            type_wpm => llama.impl.abort("llama-vocab.cpp", 3600, "fatal error"),
-            else => llama.impl.abort("llama-vocab.cpp", 3603, "fatal error"),
+            type_wpm => llama.impl.abort("llama-vocab.cpp", 3605, "fatal error"),
+            else => llama.impl.abort("llama-vocab.cpp", 3608, "fatal error"),
         }
     }
 
-    /// Ports `llama_vocab`'s `byte_to_token` (llama-vocab.cpp:4431 @171527522).
+    /// Ports `llama_vocab`'s `byte_to_token` (llama-vocab.cpp:4436 @1579b0254).
     ///
     /// Return: the token for byte `ch`, or `error.Thrown` with
     /// `unordered_map`'s `at`'s `std`'s `out_of_range`.
     pub fn byteToToken(self: *const Vocab, ch: u8, exc: *llama.impl.Exception) llama.impl.Thrown!llama.impl.llama_c.llama_token {
-        llama.impl.assert(self.type != type_none, "llama-vocab.cpp", 4432, "get_type() != LLAMA_VOCAB_TYPE_NONE");
+        llama.impl.assert(self.type != type_none, "llama-vocab.cpp", 4437, "get_type() != LLAMA_VOCAB_TYPE_NONE");
         const hex = "0123456789ABCDEF";
         switch (self.type) {
             type_spm, type_ugm => {
@@ -508,7 +508,7 @@ pub const Vocab = struct {
             },
             // TEST tokens have no byte-level mapping
             type_test => return token_null,
-            else => llama.impl.abort("llama-vocab.cpp", 4461, "fatal error"),
+            else => llama.impl.abort("llama-vocab.cpp", 4466, "fatal error"),
         }
     }
 
@@ -521,7 +521,7 @@ pub const Vocab = struct {
     // -------------------------------------------------------------------------
     // Loading
 
-    /// Ports `llama_vocab::impl`'s `load` (llama-vocab.cpp:2283 @171527522).
+    /// Ports `llama_vocab::impl`'s `load` (llama-vocab.cpp:2283 @1579b0254).
     ///
     /// Parameters:
     /// - `ml`: the metadata, as `llama_model_loader` reads it.
@@ -760,7 +760,7 @@ pub const Vocab = struct {
         } else if (self.type == type_rwkv) {
             var ids = try self.tokenize("\n", false, false, exc);
             defer ids.deinit(std.heap.c_allocator);
-            llama.impl.assert(ids.items.len != 0, "llama-vocab.cpp", 2939, "!ids.empty() && \"model vocab missing newline token\"");
+            llama.impl.assert(ids.items.len != 0, "llama-vocab.cpp", 2944, "!ids.empty() && \"model vocab missing newline token\"");
             self.linefeed_id = ids.items[0];
         } else {
             var ids = try self.tokenize("\n", false, false, exc);
@@ -779,7 +779,7 @@ pub const Vocab = struct {
         try self.setPerTokenAttributes(ml, exc);
     }
 
-    /// Ports `llama_vocab::impl`'s `load_bpe_ranks` (llama-vocab.cpp:2258 @171527522).
+    /// Ports `llama_vocab::impl`'s `load_bpe_ranks` (llama-vocab.cpp:2258 @1579b0254).
     ///
     /// Return: false when the GGUF has no merges, or `error.Thrown` when they
     /// are not an array of strings.
@@ -898,6 +898,10 @@ pub const Vocab = struct {
             self.clean_spaces = false;
         } else if (eql(p, "qwen35")) {
             self.pre_type = .qwen35;
+            self.clean_spaces = false;
+        } else if (eql(p, "qwen4")) {
+            self.pre_type = .qwen35;
+            self.ignore_merges = true;
             self.clean_spaces = false;
         } else if (eql(p, "stablelm2")) {
             self.pre_type = .stablelm2;
@@ -1150,11 +1154,11 @@ pub const Vocab = struct {
             }
             self.id_to_token.append(std.heap.c_allocator, d) catch oom();
         }
-        llama.impl.assert(self.id_to_token.items.len == self.token_to_id.count(), "llama-vocab.cpp", 2900, "id_to_token.size() == token_to_id.size()");
+        llama.impl.assert(self.id_to_token.items.len == self.token_to_id.count(), "llama-vocab.cpp", 2905, "id_to_token.size() == token_to_id.size()");
     }
 
-    /// Ports `llama_vocab::impl`'s `init_tokenizer` (llama-vocab.cpp:3612
-    /// @171527522). PLaMo-3 is PLaMo-2's tokenizer with pre-segmentation on.
+    /// Ports `llama_vocab::impl`'s `init_tokenizer` (llama-vocab.cpp:3617
+    /// @1579b0254). PLaMo-3 is PLaMo-2's tokenizer with pre-segmentation on.
     fn initTokenizer(self: *Vocab, exc: *llama.impl.Exception) llama.impl.Thrown!void {
         llama.impl.logDebug("%s: initializing tokenizer for type %d\n", .{ "init_tokenizer", @as(c_int, @intCast(self.type)) });
         self.tokenizer = switch (self.type) {
@@ -1166,7 +1170,7 @@ pub const Vocab = struct {
             type_plamo2 => .{ .plamo2 = try llama.vocab.plamo2.Tokenizer.init(self, false, exc) },
             type_plamo3 => .{ .plamo2 = try llama.vocab.plamo2.Tokenizer.init(self, true, exc) },
             type_test => .@"test",
-            else => llama.impl.abort("llama-vocab.cpp", 3641, "unsupported vocab type"),
+            else => llama.impl.abort("llama-vocab.cpp", 3646, "unsupported vocab type"),
         };
     }
 
@@ -1517,7 +1521,7 @@ pub const Vocab = struct {
     }
 
     /// The piece cache, from the end of `impl::load`, through
-    /// `token_to_piece_for_cache` (llama-vocab.cpp:3770 @171527522). The C++
+    /// `token_to_piece_for_cache` (llama-vocab.cpp:3775 @1579b0254). The C++
     /// starts with a 22-byte buffer and retries at the size reported; the
     /// piece is the same either way, so here it is written once at full
     /// size.
@@ -1536,7 +1540,7 @@ pub const Vocab = struct {
             if (n < 0) {
                 scratch.resize(std.heap.c_allocator, @intCast(-n)) catch oom();
                 const check = try self.tokenToPiece(@intCast(id), scratch.items, 0, true, exc);
-                llama.impl.assert(check == -n, "llama-vocab.cpp", 3777, "check == -n_chars");
+                llama.impl.assert(check == -n, "llama-vocab.cpp", 3782, "check == -n_chars");
                 n = check;
             }
             piece_buf.appendSlice(std.heap.c_allocator, scratch.items[0..@intCast(n)]) catch oom();
@@ -1596,8 +1600,8 @@ pub const Vocab = struct {
     // -------------------------------------------------------------------------
     // Tokenizing
 
-    /// Ports `llama_vocab::impl`'s `tokenizer_st_partition` (llama-vocab.cpp:3651
-    /// @171527522): every special token, longest first, cut out of every
+    /// Ports `llama_vocab::impl`'s `tokenizer_st_partition` (llama-vocab.cpp:3656
+    /// @1579b0254): every special token, longest first, cut out of every
     /// raw-text fragment.
     ///
     /// The C++ edits a `std`'s `forward_list` in place; the effect is the
@@ -1662,7 +1666,7 @@ pub const Vocab = struct {
         }
     }
 
-    /// Ports `llama_vocab::impl`'s `tokenize` (llama-vocab.cpp:3815 @171527522).
+    /// Ports `llama_vocab::impl`'s `tokenize` (llama-vocab.cpp:3820 @1579b0254).
     ///
     /// Parameters:
     /// - `raw_text`: the text.
@@ -1673,7 +1677,7 @@ pub const Vocab = struct {
     ///
     /// Return: the tokens, owned by the caller, or `error.Thrown`.
     pub fn tokenize(self: *const Vocab, raw_text: []const u8, add_special: bool, parse_special: bool, exc: *llama.impl.Exception) llama.impl.Thrown!std.ArrayList(llama.impl.llama_c.llama_token) {
-        llama.impl.assert(self.tokenizer != .none, "llama-vocab.cpp", 3819, "tokenizer && \"Tokenizer not initialized. Call llama_vocab::init_tokenizer() first.\"");
+        llama.impl.assert(self.tokenizer != .none, "llama-vocab.cpp", 3824, "tokenizer && \"Tokenizer not initialized. Call llama_vocab::init_tokenizer() first.\"");
 
         var output: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
         errdefer output.deinit(std.heap.c_allocator);
@@ -1694,7 +1698,7 @@ pub const Vocab = struct {
                 var prepend_space = self.add_space_prefix;
 
                 if (add_special and self.add_bos) {
-                    llama.impl.assert(self.special_bos_id != token_null, "llama-vocab.cpp", 3841, "special_bos_id != LLAMA_TOKEN_NULL");
+                    llama.impl.assert(self.special_bos_id != token_null, "llama-vocab.cpp", 3846, "special_bos_id != LLAMA_TOKEN_NULL");
                     output.append(std.heap.c_allocator, self.special_bos_id) catch oom();
                 }
 
@@ -1722,7 +1726,7 @@ pub const Vocab = struct {
                 }
 
                 if (add_special and self.add_eos) {
-                    llama.impl.assert(self.special_eos_id != token_null, "llama-vocab.cpp", 3874, "special_eos_id != LLAMA_TOKEN_NULL");
+                    llama.impl.assert(self.special_eos_id != token_null, "llama-vocab.cpp", 3879, "special_eos_id != LLAMA_TOKEN_NULL");
                     output.append(std.heap.c_allocator, self.special_eos_id) catch oom();
                 }
             },
@@ -1755,7 +1759,7 @@ pub const Vocab = struct {
             },
             type_wpm => {
                 if (add_special) {
-                    llama.impl.assert(self.special_bos_id != token_null, "llama-vocab.cpp", 3927, "special_bos_id != LLAMA_TOKEN_NULL");
+                    llama.impl.assert(self.special_bos_id != token_null, "llama-vocab.cpp", 3932, "special_bos_id != LLAMA_TOKEN_NULL");
                     output.append(std.heap.c_allocator, self.special_bos_id) catch oom();
                 }
                 for (fragments.items) |frag| switch (frag) {
@@ -1763,13 +1767,13 @@ pub const Vocab = struct {
                     .token => |tok| output.append(std.heap.c_allocator, tok) catch oom(),
                 };
                 if (add_special) {
-                    llama.impl.assert(self.special_sep_id != token_null, "llama-vocab.cpp", 3947, "special_sep_id != LLAMA_TOKEN_NULL");
+                    llama.impl.assert(self.special_sep_id != token_null, "llama-vocab.cpp", 3952, "special_sep_id != LLAMA_TOKEN_NULL");
                     output.append(std.heap.c_allocator, self.special_sep_id) catch oom();
                 }
             },
             type_ugm => {
                 if (add_special and self.add_bos) {
-                    llama.impl.assert(self.special_bos_id != token_null, "llama-vocab.cpp", 3954, "special_bos_id != LLAMA_TOKEN_NULL");
+                    llama.impl.assert(self.special_bos_id != token_null, "llama-vocab.cpp", 3959, "special_bos_id != LLAMA_TOKEN_NULL");
                     output.append(std.heap.c_allocator, self.special_bos_id) catch oom();
                 }
                 for (fragments.items) |frag| switch (frag) {
@@ -1780,7 +1784,7 @@ pub const Vocab = struct {
                     warnDoubleBos("tokenize");
                 }
                 if (add_special and self.add_eos) {
-                    llama.impl.assert(self.special_eos_id != token_null, "llama-vocab.cpp", 3980, "special_eos_id != LLAMA_TOKEN_NULL");
+                    llama.impl.assert(self.special_eos_id != token_null, "llama-vocab.cpp", 3985, "special_eos_id != LLAMA_TOKEN_NULL");
                     output.append(std.heap.c_allocator, self.special_eos_id) catch oom();
                 }
             },
@@ -1792,7 +1796,7 @@ pub const Vocab = struct {
             },
             type_plamo2, type_plamo3 => {
                 if (add_special and self.add_bos) {
-                    llama.impl.assert(self.special_bos_id != token_null, "llama-vocab.cpp", 4005, "special_bos_id != LLAMA_TOKEN_NULL");
+                    llama.impl.assert(self.special_bos_id != token_null, "llama-vocab.cpp", 4010, "special_bos_id != LLAMA_TOKEN_NULL");
                     output.append(std.heap.c_allocator, self.special_bos_id) catch oom();
                 }
                 for (fragments.items) |frag| switch (frag) {
@@ -1803,7 +1807,7 @@ pub const Vocab = struct {
                     warnDoubleBos("tokenize");
                 }
                 if (add_special and self.add_eos) {
-                    llama.impl.assert(self.special_eos_id != token_null, "llama-vocab.cpp", 4031, "special_eos_id != LLAMA_TOKEN_NULL");
+                    llama.impl.assert(self.special_eos_id != token_null, "llama-vocab.cpp", 4036, "special_eos_id != LLAMA_TOKEN_NULL");
                     output.append(std.heap.c_allocator, self.special_eos_id) catch oom();
                 }
             },
@@ -1838,13 +1842,13 @@ pub const Vocab = struct {
                     .token => |tok| output.append(std.heap.c_allocator, tok) catch oom(),
                 };
             },
-            else => llama.impl.abort("llama-vocab.cpp", 4072, "fatal error"),
+            else => llama.impl.abort("llama-vocab.cpp", 4077, "fatal error"),
         }
 
         return output;
     }
 
-    /// Ports `llama_vocab`'s `tokenize` (llama-vocab.cpp:4651 @171527522), the
+    /// Ports `llama_vocab`'s `tokenize` (llama-vocab.cpp:4656 @1579b0254), the
     /// C-buffer form.
     ///
     /// Return: the number of tokens written; minus the number needed when
@@ -1868,7 +1872,7 @@ pub const Vocab = struct {
     /// spaces.
     fn tryCopy(piece_in: []const u8, buf: []u8, lstrip: i32) i32 {
         var piece = piece_in;
-        if (piece.len >= std.math.maxInt(i32)) llama.impl.abort("llama-vocab.cpp", 4090, "invalid token size: exceeds int32_t limit");
+        if (piece.len >= std.math.maxInt(i32)) llama.impl.abort("llama-vocab.cpp", 4095, "invalid token size: exceeds int32_t limit");
         var i: i32 = 0;
         while (i < lstrip and piece.len != 0 and piece[0] == ' ') : (i += 1) piece = piece[1..];
         if (buf.len < piece.len) return -@as(i32, @intCast(piece.len));
@@ -1876,8 +1880,8 @@ pub const Vocab = struct {
         return @intCast(piece.len);
     }
 
-    /// Ports `llama_vocab::impl`'s `token_to_piece` (llama-vocab.cpp:4078
-    /// @171527522). Writes no NUL.
+    /// Ports `llama_vocab::impl`'s `token_to_piece` (llama-vocab.cpp:4083
+    /// @1579b0254). Writes no NUL.
     ///
     /// Parameters:
     /// - `token`: the token.
@@ -1963,14 +1967,14 @@ pub const Vocab = struct {
                     }
                     return tryCopy(token_text, buf, lstrip);
                 },
-                else => llama.impl.abort("llama-vocab.cpp", 4200, "fatal error"),
+                else => llama.impl.abort("llama-vocab.cpp", 4205, "fatal error"),
             }
         }
         return 0;
     }
 
     /// Ports `llama_vocab::impl`'s one-argument `token_to_piece`
-    /// (llama-vocab.cpp:4207 @171527522): the cached piece.
+    /// (llama-vocab.cpp:4212 @1579b0254): the cached piece.
     ///
     /// Return: the piece, borrowed until `deinit`, or `error.Thrown`.
     pub fn cachedPiece(self: *const Vocab, token: llama.impl.llama_c.llama_token, exc: *llama.impl.Exception) llama.impl.Thrown![]const u8 {
@@ -1979,8 +1983,8 @@ pub const Vocab = struct {
         return self.piece_buf.items[self.piece_off.items[i]..self.piece_off.items[i + 1]];
     }
 
-    /// Ports `llama_vocab::impl`'s `detokenize` (llama-vocab.cpp:4211
-    /// @171527522).
+    /// Ports `llama_vocab::impl`'s `detokenize` (llama-vocab.cpp:4216
+    /// @1579b0254).
     ///
     /// Parameters:
     /// - `tokens_in`: the tokens.
@@ -1993,7 +1997,7 @@ pub const Vocab = struct {
     /// Return: the bytes written, minus the bytes needed, or `error.Thrown`.
     pub fn detokenize(self: *const Vocab, tokens_in: []const llama.impl.llama_c.llama_token, text_out: []u8, remove_special: bool, unparse_special: bool, exc: *llama.impl.Exception) llama.impl.Thrown!i32 {
         if (self.type == type_none) return 0;
-        llama.impl.assert(self.tokenizer != .none, "llama-vocab.cpp", 4222, "tokenizer && \"Tokenizer not initialized. Call llama_vocab::init_tokenizer() first.\"");
+        llama.impl.assert(self.tokenizer != .none, "llama-vocab.cpp", 4227, "tokenizer && \"Tokenizer not initialized. Call llama_vocab::init_tokenizer() first.\"");
 
         const text_len_max: i32 = @intCast(text_out.len);
         var avail: i32 = text_len_max;
@@ -2020,7 +2024,7 @@ pub const Vocab = struct {
 
         var at: usize = 0;
         for (tokens) |tok| {
-            llama.impl.assert(avail >= 0, "llama-vocab.cpp", 4250, "avail >= 0");
+            llama.impl.assert(avail >= 0, "llama-vocab.cpp", 4255, "avail >= 0");
             const n_chars = try self.tokenToPiece(tok, text_out[at..][0..@intCast(avail)], @intFromBool(remove_space or remove_first_space), unparse_special, exc);
             remove_space = false;
             if (unparse_special or ((try self.tokenGetAttr(tok, exc)) & (attr_unknown | attr_control)) == 0) {
@@ -2100,7 +2104,7 @@ pub const Vocab = struct {
         return if (total <= text_len_max) total else -total;
     }
 
-    /// Ports `llama_vocab::impl`'s `print_info` (llama-vocab.cpp:4331 @171527522).
+    /// Ports `llama_vocab::impl`'s `print_info` (llama-vocab.cpp:4336 @1579b0254).
     ///
     /// Return: nothing, or `error.Thrown` with `std::out_of_range("vector")`
     /// for a token the vocabulary does not hold -- Soprano's EOS, out of
@@ -2208,17 +2212,17 @@ fn strtolHex(s: []const u8) i64 {
     return stdlib.num.strtol(s, 16).value;
 }
 
-/// Ports `llama_escape_whitespace` (llama-vocab.cpp:3786 @171527522).
+/// Ports `llama_escape_whitespace` (llama-vocab.cpp:3791 @1579b0254).
 pub fn escapeWhitespace(s: *std.ArrayList(u8)) void {
     llama.impl.replaceAll(s, " ", escaped_space);
 }
 
-/// Ports `llama_unescape_whitespace` (llama-vocab.cpp:3790 @171527522).
+/// Ports `llama_unescape_whitespace` (llama-vocab.cpp:3795 @1579b0254).
 pub fn unescapeWhitespace(s: *std.ArrayList(u8)) void {
     llama.impl.replaceAll(s, escaped_space, " ");
 }
 
-/// Ports `llama_decode_text` (llama-vocab.cpp:3794 @171527522): each code
+/// Ports `llama_decode_text` (llama-vocab.cpp:3799 @1579b0254): each code
 /// point of a byte-encoded token back to its byte, or an `[UNK_BYTE_0x..]`
 /// marker that also repeats the whole text.
 fn decodeText(t: []const u8, out: *std.ArrayList(u8), exc: *llama.impl.Exception) llama.impl.Thrown!void {

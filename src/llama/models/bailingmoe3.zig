@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/bailingmoe3.cpp` at v1.1.0
-//! (`171527522`): `llama_model_bailingmoe3`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/bailingmoe3.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_bailingmoe3`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`,
 //! `bailingmoe3_causal_conv1d`, and its `graph` and `graph_mtp`.
 
@@ -15,7 +15,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_bailingmoe3`'s `load_arch_hparams` (models/bailingmoe3.cpp:6 @171527522).
+/// Ports `llama_model_bailingmoe3`'s `load_arch_hparams` (models/bailingmoe3.cpp:6 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -62,7 +62,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_bailingmoe3`'s `load_arch_tensors` (models/bailingmoe3.cpp:47 @171527522).
+/// Ports `llama_model_bailingmoe3`'s `load_arch_tensors` (models/bailingmoe3.cpp:47 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -144,7 +144,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// The MLA tensors, which `load_arch_tensors` (models/bailingmoe3.cpp:47
-/// @171527522) loads alike for the trunk's attention layers and the MTP
+/// @1579b0254) loads alike for the trunk's attention layers and the MTP
 /// block.
 fn loadMla(self: *llama.model.Model, layer: *llama.model.Layer, il: i32, flags: u32, n_embd: i64, n_head: i64, q_lora_rank: i64, kv_lora_rank: i64, qk_rope_head_dim: i64, qk_head_dim: i64, v_head_dim: i64, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     if (q_lora_rank > 0) {
@@ -163,7 +163,7 @@ fn loadMla(self: *llama.model.Model, layer: *llama.model.Layer, il: i32, flags: 
 }
 
 /// The MoE tensors, routed and shared, which `load_arch_tensors`
-/// (models/bailingmoe3.cpp:47 @171527522) loads alike for the trunk's MoE
+/// (models/bailingmoe3.cpp:47 @1579b0254) loads alike for the trunk's MoE
 /// layers and the MTP block.
 fn loadMoe(self: *llama.model.Model, layer: *llama.model.Layer, il: i32, flags: u32, n_embd: i64, n_expert: i64, n_ff_exp: i64, n_ff_shexp: i64, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     layer.ffn_gate_inp = try self.createTensor(.{ .tensor = .ffn_gate_inp, .suffix = "weight", .bid = il }, &.{ n_embd, n_expert }, flags, exc);
@@ -180,7 +180,7 @@ fn loadMoe(self: *llama.model.Model, layer: *llama.model.Layer, il: i32, flags: 
 // The graph
 
 /// Ports `llama_model_bailingmoe3`'s `build_arch_graph` (models/bailingmoe3.cpp:156
-/// @171527522): the MTP draft head for that graph type, the main model
+/// @1579b0254): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -188,7 +188,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports `llama_model_bailingmoe3::graph`'s `build_causal_conv1d`
-/// (models/bailingmoe3.cpp:163 @171527522): the short convolution of one of
+/// (models/bailingmoe3.cpp:163 @1579b0254): the short convolution of one of
 /// Q (`qkv` 0), K (1) or V (2), its projection in front, its slice of the
 /// conv state in front of the input, and the conv history of the ubatch's
 /// cells stored through `build_conv_state_store`; under `rs_replay`,
@@ -199,7 +199,7 @@ fn buildCausalConv1d(b: *const llama.graph.Builder, inp_rs: *const llama.graph.I
     const conv_state_size = (d_conv - 1) * d_inner;
     const total_state_size = 3 * conv_state_size;
 
-    var x_proj: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, proj_w, x);
+    var x_proj: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(proj_w.?, x);
     x_proj = llama.impl.llama_c.ggml_reshape_3d(ctx, x_proj, d_inner, n_seq_tokens, n_seqs);
 
     var conv_x: *llama.impl.llama_c.ggml_tensor = undefined;
@@ -217,7 +217,8 @@ fn buildCausalConv1d(b: *const llama.graph.Builder, inp_rs: *const llama.graph.I
 
     const conv_weight = llama.impl.llama_c.ggml_reshape_2d(ctx, conv_w, d_conv, d_inner);
     var out = llama.impl.llama_c.ggml_ssm_conv(ctx, conv_x, conv_weight);
-    out = llama.impl.llama_c.ggml_silu(ctx, llama.impl.llama_c.ggml_reshape_2d(ctx, out, d_inner, b.n_tokens));
+    out = llama.impl.llama_c.ggml_silu(ctx, out);
+    out = llama.impl.llama_c.ggml_reshape_2d(ctx, out, d_inner, b.n_tokens);
     return llama.impl.llama_c.ggml_reshape_4d(ctx, out, head_dim, n_head, n_seq_tokens, n_seqs);
 }
 
@@ -247,12 +248,12 @@ const MlaDims = struct {
 };
 
 /// The gated MLA attention of a trunk attention layer in `graph`
-/// (models/bailingmoe3.cpp:196 @171527522) and of the MTP block in
-/// `graph_mtp` (models/bailingmoe3.cpp:386 @171527522), the same lines:
+/// (models/bailingmoe3.cpp:197 @1579b0254) and of the MTP block in
+/// `graph_mtp` (models/bailingmoe3.cpp:387 @1579b0254), the same lines:
 /// Q through the optional low-rank pair, the latent and its RoPE key, Q
 /// absorbing `wk_b`, MQA over the K-only cache with `wv_b` decompressing
 /// its output, then the per-head sigmoid gate and the output projection.
-fn buildMlaAttn(b: *const llama.graph.Builder, layer: *const llama.model.Layer, inp_attn: *llama.graph.InpAttnK, cur: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, d: *const MlaDims, il: c_int) *llama.impl.llama_c.ggml_tensor {
+fn buildMlaAttn(b: *const llama.graph.Builder, layer: *const llama.model.Layer, inp_attn: *llama.graph.InpAttnK, cur: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, d: *const MlaDims, mtp: bool, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const n_tokens = b.n_tokens;
     const n_head = d.n_head;
@@ -260,19 +261,19 @@ fn buildMlaAttn(b: *const llama.graph.Builder, layer: *const llama.model.Layer, 
     const attn_input = cur;
     var q_all: *llama.impl.llama_c.ggml_tensor = undefined;
     if (layer.wq_a != null) {
-        q_all = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
+        q_all = b.buildLoraMm(layer.wq_a.?, cur);
         b.cb(q_all, "q_a", il);
         q_all = b.buildNorm(q_all, layer.attn_q_a_norm, null, .rms, il);
         b.cb(q_all, "q_a_norm", il);
-        q_all = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_b, q_all);
+        q_all = b.buildLoraMm(layer.wq_b.?, q_all);
         b.cb(q_all, "q_b", il);
     } else {
-        q_all = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq, cur);
+        q_all = b.buildLoraMm(layer.wq.?, cur);
     }
     var q_nope: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q_all, d.qk_nope_head_dim, n_head, n_tokens, llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_head_dim), llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_head_dim) * @as(usize, @intCast(n_head)), 0);
     var q_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q_all, d.qk_rope_head_dim, n_head, n_tokens, llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_head_dim), llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_head_dim) * @as(usize, @intCast(n_head)), llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_nope_head_dim));
 
-    const kv_all: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, cur);
+    const kv_all: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
     var kv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, kv_all, d.kv_lora_rank, n_tokens, llama.impl.llama_c.ggml_row_size(kv_all.type, d.kv_lora_rank + d.qk_rope_head_dim), 0);
     var k_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, kv_all, d.qk_rope_head_dim, 1, n_tokens, llama.impl.llama_c.ggml_row_size(kv_all.type, d.kv_lora_rank + d.qk_rope_head_dim), llama.impl.llama_c.ggml_row_size(kv_all.type, d.kv_lora_rank + d.qk_rope_head_dim), llama.impl.llama_c.ggml_row_size(kv_all.type, d.kv_lora_rank));
 
@@ -281,26 +282,28 @@ fn buildMlaAttn(b: *const llama.graph.Builder, layer: *const llama.model.Layer, 
     kv = b.buildNorm(kv, layer.attn_kv_a_norm, null, .rms, il);
 
     q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
-    q_nope = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+    q_nope = b.buildLoraMm(layer.wk_b.?, q_nope);
     q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
 
     const q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, q_nope, q_pe, 0);
     kv = llama.impl.llama_c.ggml_reshape_3d(ctx, kv, d.kv_lora_rank, 1, n_tokens);
     const k: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, kv, k_pe, 0);
 
-    var out = b.buildAttn(inp_attn, null, null, null, q, k, kv, null, null, layer.wv_b, d.kq_scale, il);
+    var out = b.buildAttn(inp_attn, null, null, q, k, kv, null, null, layer.wv_b, d.kq_scale, il);
 
-    var attn_gate: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wqkv_gate, attn_input);
+    var attn_gate: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, attn_input);
     attn_gate = llama.impl.llama_c.ggml_sigmoid(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, attn_gate, 1, n_head, n_tokens));
     out = llama.impl.llama_c.ggml_reshape_3d(ctx, out, d.v_head_dim, n_head, n_tokens);
     out = llama.impl.llama_c.ggml_mul(ctx, out, attn_gate);
-    out = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wo, llama.impl.llama_c.ggml_cont_2d(ctx, out, d.v_head_dim * n_head, n_tokens));
+    // the trunk reshapes the gated output in place, the MTP block still copies it
+    const out_2d = if (mtp) llama.impl.llama_c.ggml_cont_2d(ctx, out, d.v_head_dim * n_head, n_tokens) else llama.impl.llama_c.ggml_reshape_2d(ctx, out, d.v_head_dim * n_head, n_tokens);
+    out = b.buildLoraMm(layer.wo.?, out_2d);
     return out;
 }
 
 /// The routed experts plus the shared experts, of the trunk's MoE layers in
-/// `graph` (models/bailingmoe3.cpp:196 @171527522) and of the MTP block in
-/// `graph_mtp` (models/bailingmoe3.cpp:386 @171527522).
+/// `graph` (models/bailingmoe3.cpp:197 @1579b0254) and of the MTP block in
+/// `graph_mtp` (models/bailingmoe3.cpp:387 @1579b0254).
 fn buildMoe(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const hp = b.hparams;
     const moe = b.buildMoeFfn(cur, .{
@@ -316,11 +319,11 @@ fn buildMoe(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur:
         .w_scale = hp.expert_weights_scale,
         .gating_op = @fromBackingInt(@intCast(hp.expert_gating_func)),
     }, il);
-    const shared = b.buildFfn(cur, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il);
+    const shared = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
     return llama.impl.llama_c.ggml_add(b.ctx0, moe, shared);
 }
 
-/// Ports the constructor of `llama_model_bailingmoe3`'s `graph` (models/bailingmoe3.cpp:196 @171527522).
+/// Ports the constructor of `llama_model_bailingmoe3`'s `graph` (models/bailingmoe3.cpp:197 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -344,9 +347,9 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const n_seq_tokens: i64 = b.ubatch.n_seq_tokens;
     const n_tokens = b.n_tokens;
 
-    llama.impl.assert(n_seqs > 0, "models/bailingmoe3.cpp", 222, "n_seqs > 0");
-    llama.impl.assert(b.ubatch.equalSeqs(), "models/bailingmoe3.cpp", 223, "ubatch.equal_seqs()");
-    llama.impl.assert(b.ubatch.n_tokens == n_seq_tokens * n_seqs, "models/bailingmoe3.cpp", 224, "ubatch.n_tokens == n_seq_tokens * n_seqs");
+    llama.impl.assert(n_seqs > 0, "models/bailingmoe3.cpp", 223, "n_seqs > 0");
+    llama.impl.assert(b.ubatch.equalSeqs(), "models/bailingmoe3.cpp", 224, "ubatch.equal_seqs()");
+    llama.impl.assert(b.ubatch.n_tokens == n_seq_tokens * n_seqs, "models/bailingmoe3.cpp", 225, "ubatch.n_tokens == n_seq_tokens * n_seqs");
 
     var il: c_int = 0;
     while (il < b.n_layer) : (il += 1) {
@@ -366,7 +369,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             var k = buildCausalConv1d(b, inp_rs, conv_states_all, conv_state_all, 1, cur, layer.wk, layer.ssm_k_conv, d_conv, head_dim, n_head, n_seq_tokens, n_seqs, il);
             const v = buildCausalConv1d(b, inp_rs, conv_states_all, conv_state_all, 2, cur, layer.wv, layer.ssm_v_conv, d_conv, head_dim, n_head, n_seq_tokens, n_seqs, il);
 
-            var gate = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ssm_f_a, cur);
+            var gate = b.buildLoraMm(layer.ssm_f_a.?, cur);
             gate = llama.impl.llama_c.ggml_add(ctx, gate, layer.ssm_dt_b);
             gate = llama.impl.llama_c.ggml_reshape_3d(ctx, gate, head_dim, n_head, n_tokens);
             const a = llama.impl.llama_c.ggml_reshape_3d(ctx, layer.ssm_a, 1, n_head, 1);
@@ -374,7 +377,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             gate = llama.impl.llama_c.ggml_reshape_4d(ctx, gate, head_dim, n_head, n_seq_tokens, n_seqs);
             b.cb(gate, "kda_gate", il);
 
-            var beta = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ssm_beta, cur);
+            var beta = b.buildLoraMm(layer.ssm_beta.?, cur);
             beta = llama.impl.llama_c.ggml_sigmoid(ctx, llama.impl.llama_c.ggml_reshape_4d(ctx, beta, 1, n_head, n_seq_tokens, n_seqs));
 
             q = llama.models.delta_net.buildGdnL2Norm(ctx, q, hp.f_norm_rms_eps);
@@ -384,17 +387,17 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             var state = b.buildRs(inp_rs, states_all, @intCast(hp.nEmbdS()), @intCast(n_seqs), null);
             state = llama.impl.llama_c.ggml_reshape_4d(ctx, state, head_dim, head_dim, n_head, n_seqs);
 
-            var out = llama.impl.llama_c.ggml_cont(ctx, llama.models.delta_net.buildRecurrentAttn(b, inp_rs, states_all, q, k, v, gate, beta, state, il));
+            var out = llama.models.delta_net.buildRecurrentAttn(b, inp_rs, states_all, q, k, v, gate, beta, state, il);
 
-            var out_gate = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ssm_g_a, cur);
+            var out_gate = b.buildLoraMm(layer.ssm_g_a.?, cur);
             out_gate = llama.impl.llama_c.ggml_reshape_3d(ctx, out_gate, head_dim, n_head, n_tokens);
             out = llama.impl.llama_c.ggml_reshape_3d(ctx, out, head_dim, n_head, n_tokens);
             out = b.buildNorm(out, layer.ssm_o_norm, null, .rms, il);
             out = llama.impl.llama_c.ggml_mul(ctx, out, llama.impl.llama_c.ggml_sigmoid(ctx, out_gate));
-            cur = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wo, llama.impl.llama_c.ggml_cont_2d(ctx, out, d_inner, n_tokens));
+            cur = b.buildLoraMm(layer.wo.?, llama.impl.llama_c.ggml_reshape_2d(ctx, out, d_inner, n_tokens));
             b.cb(cur, "kda_out", il);
         } else {
-            cur = buildMlaAttn(b, layer, inp_attn, cur, inp_pos, &d, il);
+            cur = buildMlaAttn(b, layer, inp_attn, cur, inp_pos, &d, false, il);
             b.cb(cur, "mla_out", il);
         }
 
@@ -407,7 +410,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
 
         if (@as(u32, @intCast(il)) < hp.n_layer_dense_lead) {
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         } else {
             cur = buildMoe(b, layer, cur, il);
         }
@@ -427,30 +430,30 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = llama.impl.llama_c.ggml_mul_mat(ctx, model.output, cur);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
 /// Ports the constructor of `llama_model_bailingmoe3`'s `graph_mtp`
-/// (models/bailingmoe3.cpp:386 @171527522): the NextN draft head.
+/// (models/bailingmoe3.cpp:387 @1579b0254): the NextN draft head.
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
-    llama.impl.assert(hp.n_layer_nextn == 1, "models/bailingmoe3.cpp", 388, "hparams.n_layer_nextn == 1 && \"BailingMoE3 MTP requires one NextN layer\"");
+    llama.impl.assert(hp.n_layer_nextn == 1, "models/bailingmoe3.cpp", 389, "hparams.n_layer_nextn == 1 && \"BailingMoE3 MTP requires one NextN layer\"");
 
     const il: c_int = @as(c_int, @intCast(hp.nLayer())) + b.cparams.nextn_layer_offset;
-    llama.impl.assert(b.cparams.nextn_layer_offset >= 0 and b.cparams.nextn_layer_offset < @as(c_int, @intCast(hp.n_layer_nextn)), "models/bailingmoe3.cpp", 393, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range\"");
+    llama.impl.assert(b.cparams.nextn_layer_offset >= 0 and b.cparams.nextn_layer_offset < @as(c_int, @intCast(hp.n_layer_nextn)), "models/bailingmoe3.cpp", 394, "cparams.nextn_layer_offset >= 0 && cparams.nextn_layer_offset < (int) hparams.n_layer_nextn && \"nextn_layer_offset out of range\"");
     const layer = &model.layers[@intCast(il)];
 
-    llama.impl.assert(layer.nextn.eh_proj != null, "models/bailingmoe3.cpp", 396, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
-    llama.impl.assert(layer.nextn.enorm != null, "models/bailingmoe3.cpp", 397, "layer.nextn.enorm && \"MTP block missing nextn.enorm\"");
-    llama.impl.assert(layer.nextn.hnorm != null, "models/bailingmoe3.cpp", 398, "layer.nextn.hnorm && \"MTP block missing nextn.hnorm\"");
-    llama.impl.assert(layer.nextn.shared_head_norm != null, "models/bailingmoe3.cpp", 399, "layer.nextn.shared_head_norm && \"MTP block missing final norm\"");
+    llama.impl.assert(layer.nextn.eh_proj != null, "models/bailingmoe3.cpp", 397, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
+    llama.impl.assert(layer.nextn.enorm != null, "models/bailingmoe3.cpp", 398, "layer.nextn.enorm && \"MTP block missing nextn.enorm\"");
+    llama.impl.assert(layer.nextn.hnorm != null, "models/bailingmoe3.cpp", 399, "layer.nextn.hnorm && \"MTP block missing nextn.hnorm\"");
+    llama.impl.assert(layer.nextn.shared_head_norm != null, "models/bailingmoe3.cpp", 400, "layer.nextn.shared_head_norm && \"MTP block missing final norm\"");
 
     const d = MlaDims.of(hp);
 
-    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/bailingmoe3.cpp", 409, "out of memory");
+    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/bailingmoe3.cpp", 410, "out of memory");
     inp.* = .{ .n_embd = hp.nEmbdInp(), .n_embd_state = hp.n_embd };
     inp.tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
     llama.impl.llama_c.ggml_set_input(inp.tokens);
@@ -461,7 +464,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const tok_embd: *llama.impl.llama_c.ggml_tensor = if (b.ubatch.token != null) llama.impl.llama_c.ggml_get_rows(ctx, model.tok_embd, inp.tokens) else inp.embd.?;
     const h_norm = b.buildNorm(inp.h.?, layer.nextn.hnorm, null, .rms, il);
     const e_norm = b.buildNorm(tok_embd, layer.nextn.enorm, null, .rms, il);
-    var cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.nextn.eh_proj, llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0));
+    var cur: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.nextn.eh_proj.?, llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0));
     b.cb(cur, "mtp_eh_proj", il);
 
     _ = b.res.addInput(llama.graph.InpEmbdH, inp);
@@ -473,7 +476,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const inpSA = cur;
     cur = b.buildNorm(cur, layer.attn_norm, null, .rms, il);
 
-    cur = buildMlaAttn(b, layer, inp_attn, cur, inp_pos, &d, il);
+    cur = buildMlaAttn(b, layer, inp_attn, cur, inp_pos, &d, true, il);
 
     const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
     cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
@@ -486,13 +489,13 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.res.t_h_nextn = cur;
 
     cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-    cur = llama.impl.llama_c.ggml_mul_mat(ctx, model.output, cur);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
-/// Ports `llama_model_bailingmoe3`'s `graph_nodes_per_tensor` (src/models/models.h:2248
-/// @171527522): the graph size budget, in nodes per model tensor.
+/// Ports `llama_model_bailingmoe3`'s `graph_nodes_per_tensor` (src/models/models.h:2252
+/// @1579b0254): the graph size budget, in nodes per model tensor.
 ///
 /// Return: 32.
 pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {

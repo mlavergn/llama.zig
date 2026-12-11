@@ -6,7 +6,7 @@
 //!
 //! Ports `Server` from `llama.cpp/vendor/cpp-httplib/httplib.cpp` and its
 //! declaration in `llama.cpp/vendor/cpp-httplib/httplib.h` (cpp-httplib
-//! 0.67.0, vendored at v1.1.0, `171527522`), as far as
+//! 0.69.0, vendored at v1.1.1, `1579b0254`), as far as
 //! `llama.cpp/tools/server/server-http.cpp` reaches it. Each declaration
 //! names what it ports and the line it began at.
 //!
@@ -46,7 +46,7 @@ pub const Handler = struct {
     func: *const fn (ctx: ?*anyopaque, req: *const mod.message.Request, res: *mod.message.Response) anyerror!void,
 };
 
-/// `HandlerResponse` (httplib.h:2266 @171527522).
+/// `HandlerResponse` (httplib.h:2293 @1579b0254).
 pub const HandlerResponse = enum { handled, unhandled };
 
 /// `HandlerWithResponse`: the pre-routing and error handlers.
@@ -68,14 +68,14 @@ pub const TaskQueueFactory = struct {
     func: *const fn (ctx: ?*anyopaque, a: std.mem.Allocator) anyerror!mod.thread_pool.TaskQueue,
 };
 
-/// Ports `PathParamsMatcher` (httplib.h:2170 @171527522): a pattern's
+/// Ports `PathParamsMatcher` (httplib.h:2197 @1579b0254): a pattern's
 /// literal fragments, and the names of the `:param` segments between them.
 const PathParamsMatcher = struct {
     pattern: []const u8,
     static_fragments: std.ArrayList([]const u8) = .empty,
     param_names: std.ArrayList([]const u8) = .empty,
 
-    /// Ports `PathParamsMatcher` (httplib.cpp:8074 @171527522), the
+    /// Ports `PathParamsMatcher` (httplib.cpp:8474 @1579b0254), the
     /// constructor. A repeated name throws `std::invalid_argument` in the
     /// C; this returns `error.InvalidArgument`.
     fn init(a: std.mem.Allocator, pattern: []const u8) !PathParamsMatcher {
@@ -97,7 +97,7 @@ const PathParamsMatcher = struct {
         return self;
     }
 
-    /// Ports `match` (httplib.cpp:8123 @171527522), a member of
+    /// Ports `match` (httplib.cpp:8523 @1579b0254), a member of
     /// `PathParamsMatcher`: fills `path_params` as it goes, so a failed
     /// match can leave some behind, as the C's does.
     fn match(self: *const PathParamsMatcher, req: *mod.message.Request) error{OutOfMemory}!bool {
@@ -120,16 +120,16 @@ const PathParamsMatcher = struct {
     }
 };
 
-/// Ports `RegexMatcher` (httplib.h:2199 @171527522): the whole path
+/// Ports `RegexMatcher` (httplib.h:2226 @1579b0254): the whole path
 /// against a `std::regex` of the pattern.
 const RegexMatcher = struct {
     pattern: []const u8,
     regex: llama.regex.Regex,
 
-    /// `CPPHTTPLIB_REGEX_ROUTE_PATH_MAX_LENGTH` (httplib.h:182 @171527522).
+    /// `CPPHTTPLIB_REGEX_ROUTE_PATH_MAX_LENGTH` (httplib.h:187 @1579b0254).
     const path_max_length = 256;
 
-    /// Ports `match` (httplib.cpp:8170 @171527522), a member of
+    /// Ports `match` (httplib.cpp:8570 @1579b0254), a member of
     /// `RegexMatcher`: an overlong path is a non-match rather than a risk of
     /// overflowing the stack in `std::regex_match`. The C keeps the
     /// sub-matches in `request.matches`, which no handler of the server's
@@ -176,20 +176,24 @@ const Matcher = union(enum) {
 /// One route: its matcher and its handler.
 const Route = struct { matcher: Matcher, handler: Handler };
 
-/// `WebSocketHandler` (httplib.h:2281 @171527522): runs for the life of the
+/// `WebSocketHandler` (httplib.h:2310 @1579b0254): runs for the life of the
 /// connection.
 pub const WebSocketHandler = struct {
     ctx: ?*anyopaque,
     func: *const fn (ctx: ?*anyopaque, req: *const mod.message.Request, ws: *mod.ws.WebSocket) void,
 };
 
-/// Ports `WebSocketHandlerEntry` (httplib.h:2591 @171527522), with no
+/// Ports `WebSocketHandlerEntry` (httplib.h:2647 @1579b0254), with no
 /// subprotocol selector.
 const WebSocketRoute = struct { matcher: Matcher, handler: WebSocketHandler };
 
-/// Ports `Server` (httplib.h:2259 @171527522). `compress_` (0.64.0's
+/// Ports `Server` (httplib.h:2286 @1579b0254). `compress_` (0.64.0's
 /// `set_compress`) is not a member: no content coding is compiled in, so
-/// `encoding_type` answers `None` whatever it says.
+/// `encoding_type` answers `None` whatever it says. Nor are 0.69.0's
+/// keep-alive parking (`set_keep_alive_parking`, off by
+/// `CPPHTTPLIB_KEEPALIVE_PARKING` and never turned on: its poller, event
+/// loop and parked connections), accept handler, or
+/// `websocket_max_message_length_` setter: `server-http.cpp` sets none.
 pub const Server = struct {
     allocator: std.mem.Allocator,
     new_task_queue: ?TaskQueueFactory = null,
@@ -224,7 +228,7 @@ pub const Server = struct {
     socket_options: mod.socket.SocketOptions = .{ .func = mod.socket.defaultSocketOptions },
     default_headers: mod.detail.Headers = .{},
 
-    /// Ports `is_stopping` (httplib.h:2447 @171527522), a member of
+    /// Ports `is_stopping` (httplib.h:2485 @1579b0254), a member of
     /// `Server`: `stop` takes the listening socket away; `listen` then waits
     /// for the handlers.
     pub fn isStopping(self: *const Server) bool {
@@ -238,8 +242,9 @@ pub const Server = struct {
         return self.isStopping();
     }
 
-    /// Ports `Server` (httplib.cpp:8788 @171527522), the constructor:
-    /// ignores `SIGPIPE`, as the C does.
+    /// Ports `Server` (httplib.cpp:9410 @1579b0254), the constructor:
+    /// ignores `SIGPIPE`, as the C does; `set_keep_alive_parking(false)`
+    /// leaves nothing to set.
     ///
     /// Parameters:
     /// - `allocator`: the server's routes and strings; must be thread-safe,
@@ -270,7 +275,7 @@ pub const Server = struct {
         a.destroy(self);
     }
 
-    /// Ports `make_matcher` (httplib.cpp:8801 @171527522), a member of
+    /// Ports `make_matcher` (httplib.cpp:9424 @1579b0254), a member of
     /// `Server`, with `add_handler`: `/:` or no regex metacharacter makes a
     /// `PathParamsMatcher`, anything else a `RegexMatcher`, whose
     /// `std::regex_error` on a malformed pattern is `error.RegexError`.
@@ -288,27 +293,27 @@ pub const Server = struct {
         try list.append(self.allocator, .{ .matcher = try self.makeMatcher(pattern), .handler = handler });
     }
 
-    /// Ports `WebSocket` (httplib.cpp:8918 @171527522), a member of `Server`.
+    /// Ports `WebSocket` (httplib.cpp:9541 @1579b0254), a member of `Server`.
     pub fn webSocket(self: *Server, pattern: []const u8, handler: WebSocketHandler) !void {
         try self.websocket_handlers.append(self.allocator, .{ .matcher = try self.makeMatcher(pattern), .handler = handler });
     }
 
-    /// Ports `Get` (httplib.cpp:8819 @171527522), a member of `Server`.
+    /// Ports `Get` (httplib.cpp:9442 @1579b0254), a member of `Server`.
     pub fn get(self: *Server, pattern: []const u8, handler: Handler) !void {
         try self.addHandler(&self.get_handlers, pattern, handler);
     }
 
-    /// Ports `Post` (httplib.cpp:8823 @171527522), a member of `Server`.
+    /// Ports `Post` (httplib.cpp:9446 @1579b0254), a member of `Server`.
     pub fn post(self: *Server, pattern: []const u8, handler: Handler) !void {
         try self.addHandler(&self.post_handlers, pattern, handler);
     }
 
-    /// Ports `Delete` (httplib.cpp:8853 @171527522), a member of `Server`.
+    /// Ports `Delete` (httplib.cpp:9476 @1579b0254), a member of `Server`.
     pub fn delete(self: *Server, pattern: []const u8, handler: Handler) !void {
         try self.addHandler(&self.delete_handlers, pattern, handler);
     }
 
-    /// Ports `set_error_handler_core` (httplib.cpp:9001 @171527522), a
+    /// Ports `set_error_handler_core` (httplib.cpp:9624 @1579b0254), a
     /// member of `Server`: a handler without an answer, which counts as
     /// `Handled` whatever it does.
     pub fn setErrorHandler(self: *Server, handler: Handler) error{OutOfMemory}!void {
@@ -325,37 +330,37 @@ pub const Server = struct {
         self.error_handler = .{ .ctx = w, .func = Wrap.call };
     }
 
-    /// Ports `set_exception_handler` (httplib.cpp:9010 @171527522), a member
+    /// Ports `set_exception_handler` (httplib.cpp:9633 @1579b0254), a member
     /// of `Server`.
     pub fn setExceptionHandler(self: *Server, handler: ExceptionHandler) void {
         self.exception_handler = handler;
     }
 
-    /// Ports `set_pre_routing_handler` (httplib.cpp:9015 @171527522), a
+    /// Ports `set_pre_routing_handler` (httplib.cpp:9638 @1579b0254), a
     /// member of `Server`.
     pub fn setPreRoutingHandler(self: *Server, handler: HandlerWithResponse) void {
         self.pre_routing_handler = handler;
     }
 
-    /// Ports `set_address_family` (httplib.cpp:9056 @171527522), a member of
+    /// Ports `set_address_family` (httplib.cpp:9684 @1579b0254), a member of
     /// `Server`.
     pub fn setAddressFamily(self: *Server, family: c_int) void {
         self.address_family = family;
     }
 
-    /// Ports `set_ipv6_v6only` (httplib.cpp:9066 @171527522), a member of
+    /// Ports `set_ipv6_v6only` (httplib.cpp:9694 @1579b0254), a member of
     /// `Server`: `IPV6_V6ONLY` on an IPv6 listening socket.
     pub fn setIpv6V6only(self: *Server, on: bool) void {
         self.ipv6_v6only = on;
     }
 
-    /// Ports `set_socket_options` (httplib.cpp:9071 @171527522), a member of
+    /// Ports `set_socket_options` (httplib.cpp:9699 @1579b0254), a member of
     /// `Server`.
     pub fn setSocketOptions(self: *Server, socket_options: mod.socket.SocketOptions) void {
         self.socket_options = socket_options;
     }
 
-    /// Ports `set_default_headers` (httplib.cpp:9076 @171527522), a member
+    /// Ports `set_default_headers` (httplib.cpp:9704 @1579b0254), a member
     /// of `Server`: every response starts with these. The strings are
     /// copied.
     pub fn setDefaultHeaders(self: *Server, headers: []const mod.detail.Headers.Entry) error{OutOfMemory}!void {
@@ -363,21 +368,21 @@ pub const Server = struct {
         for (headers) |h| _ = try self.default_headers.emplace(a, try a.dupe(u8, h.key), try a.dupe(u8, h.value));
     }
 
-    /// Ports `set_read_timeout` (httplib.cpp:9116 @171527522), a member of
+    /// Ports `set_read_timeout` (httplib.cpp:9744 @1579b0254), a member of
     /// `Server`.
     pub fn setReadTimeout(self: *Server, sec: i64, usec: i64) void {
         self.read_timeout_sec = sec;
         self.read_timeout_usec = usec;
     }
 
-    /// Ports `set_write_timeout` (httplib.cpp:9122 @171527522), a member of
+    /// Ports `set_write_timeout` (httplib.cpp:9750 @1579b0254), a member of
     /// `Server`.
     pub fn setWriteTimeout(self: *Server, sec: i64, usec: i64) void {
         self.write_timeout_sec = sec;
         self.write_timeout_usec = usec;
     }
 
-    /// Ports `bind_to_port` (httplib.cpp:9178 @171527522), a member of
+    /// Ports `bind_to_port` (httplib.cpp:9825 @1579b0254), a member of
     /// `Server`.
     pub fn bindToPort(self: *Server, host: [:0]const u8, port: c_int) bool {
         const ret = self.bindInternal(host, port, 0);
@@ -385,7 +390,7 @@ pub const Server = struct {
         return ret >= 0;
     }
 
-    /// Ports `bind_to_any_port` (httplib.cpp:9184 @171527522), a member of
+    /// Ports `bind_to_any_port` (httplib.cpp:9831 @1579b0254), a member of
     /// `Server`.
     ///
     /// Return: the port bound, or -1.
@@ -395,20 +400,21 @@ pub const Server = struct {
         return ret;
     }
 
-    /// Ports `listen_after_bind` (httplib.cpp:9190 @171527522), a member of
+    /// Ports `listen_after_bind` (httplib.cpp:9837 @1579b0254), a member of
     /// `Server`: the accept loop, until `stop`.
     pub fn listenAfterBind(self: *Server) bool {
         return self.listenInternal();
     }
 
-    /// Ports `wait_until_ready` (httplib.cpp:9199 @171527522), a member of
+    /// Ports `wait_until_ready` (httplib.cpp:9846 @1579b0254), a member of
     /// `Server`: polls every millisecond.
     pub fn waitUntilReady(self: *const Server) void {
         while (!self.is_running.load(.seq_cst) and !self.is_decommissioned.load(.seq_cst)) stdlib.clock.sleepUs(1000);
     }
 
-    /// Ports `stop` (httplib.cpp:9205 @171527522), a member of `Server`:
-    /// closes the listening socket, which ends the accept loop.
+    /// Ports `stop` (httplib.cpp:9852 @1579b0254), a member of `Server`:
+    /// closes the listening socket, which ends the accept loop. With no
+    /// parking state, `release_listen` is never asked.
     pub fn stop(self: *Server) void {
         const sock = self.svr_sock.swap(mod.socket.invalid_socket, .seq_cst);
         if (sock != mod.socket.invalid_socket) {
@@ -418,7 +424,7 @@ pub const Server = struct {
         self.is_decommissioned.store(false, .seq_cst);
     }
 
-    /// Ports `create_server_socket` (httplib.cpp:9764 @171527522), a member
+    /// Ports `create_server_socket` (httplib.cpp:10411 @1579b0254), a member
     /// of `Server`.
     fn createServerSocket(self: *Server, host: [:0]const u8, port: c_int, socket_flags: c_int) mod.socket.Socket {
         const S = struct {
@@ -430,7 +436,7 @@ pub const Server = struct {
         return mod.socket.createSocket(host, "", port, self.address_family, socket_flags, self.tcp_nodelay, self.ipv6_v6only, self.socket_options, .{ .ctx = null, .func = S.bindListen });
     }
 
-    /// Ports `bind_internal` (httplib.cpp:9783 @171527522), a member of
+    /// Ports `bind_internal` (httplib.cpp:10430 @1579b0254), a member of
     /// `Server`.
     fn bindInternal(self: *Server, host: [:0]const u8, port: c_int, socket_flags: c_int) c_int {
         if (self.is_decommissioned.load(.seq_cst)) return -1;
@@ -442,10 +448,9 @@ pub const Server = struct {
         return port;
     }
 
-    /// Ports `listen_internal` (httplib.cpp:9813 @171527522), a member of
-    /// `Server`: accepts until the listening socket closes, handing each
-    /// connection to the task queue with the read and write timeouts and
-    /// `TCP_NODELAY` set.
+    /// Ports `listen_internal` (httplib.cpp:10460 @1579b0254), a member of
+    /// `Server`: with parking never turned on, the accept loop. No start
+    /// handler is set.
     fn listenInternal(self: *Server) bool {
         if (self.is_decommissioned.load(.seq_cst) or self.svr_sock.load(.seq_cst) == mod.socket.invalid_socket) {
             self.is_decommissioned.store(true, .seq_cst);
@@ -461,38 +466,64 @@ pub const Server = struct {
                 return false;
             };
             defer queue.destroy();
-            while (self.svr_sock.load(.seq_cst) != mod.socket.invalid_socket) {
-                if (self.idle_interval_sec > 0 or self.idle_interval_usec > 0) {
-                    const val = mod.socket.selectRead(self.svr_sock.load(.seq_cst), self.idle_interval_sec, self.idle_interval_usec);
-                    if (val == 0) continue;
-                }
-                const sock = mod.socket.acceptSocket(self.svr_sock.load(.seq_cst));
-                if (sock == mod.socket.invalid_socket) {
-                    if (mod.socket.isAcceptResourceError()) {
-                        stdlib.clock.sleepUs(1);
-                        continue;
-                    } else if (mod.socket.isAcceptTransientError()) {
-                        continue;
-                    }
-                    const listen_sock = self.svr_sock.swap(mod.socket.invalid_socket, .seq_cst);
-                    if (listen_sock != mod.socket.invalid_socket) {
-                        _ = mod.socket.closeSocket(listen_sock);
-                        ret = false;
-                    }
-                    break;
-                }
-                _ = mod.socket.setSocketOptTime(sock, mod.socket.k.SOL_SOCKET, mod.socket.k.SO_RCVTIMEO, self.read_timeout_sec, self.read_timeout_usec);
-                _ = mod.socket.setSocketOptTime(sock, mod.socket.k.SOL_SOCKET, mod.socket.k.SO_SNDTIMEO, self.write_timeout_sec, self.write_timeout_usec);
-                if (self.tcp_nodelay) _ = mod.socket.setSocketOpt(sock, mod.socket.k.IPPROTO_TCP, mod.socket.k.TCP_NODELAY, 1);
-                if (!queue.enqueue(.{ .ctx = self, .arg = @intCast(sock), .run = processAndCloseSocketTask })) {
-                    _ = mod.socket.shutdownSocket(sock);
-                    _ = mod.socket.closeSocket(sock);
-                }
-            }
+            ret = self.acceptLoop(queue);
             queue.shutdown();
         }
         self.is_decommissioned.store(!ret, .seq_cst);
         return ret;
+    }
+
+    /// Ports `admit_accepted_socket` (httplib.cpp:10490 @1579b0254), a
+    /// member of `Server`: the read and write timeouts and `TCP_NODELAY`
+    /// set. No accept handler is set, so none refuses it.
+    fn admitAcceptedSocket(self: *const Server, sock: mod.socket.Socket) bool {
+        _ = mod.socket.setSocketOptTime(sock, mod.socket.k.SOL_SOCKET, mod.socket.k.SO_RCVTIMEO, self.read_timeout_sec, self.read_timeout_usec);
+        _ = mod.socket.setSocketOptTime(sock, mod.socket.k.SOL_SOCKET, mod.socket.k.SO_SNDTIMEO, self.write_timeout_sec, self.write_timeout_usec);
+        if (self.tcp_nodelay) _ = mod.socket.setSocketOpt(sock, mod.socket.k.IPPROTO_TCP, mod.socket.k.TCP_NODELAY, 1);
+        return true;
+    }
+
+    /// Ports `accept_loop` (httplib.cpp:10508 @1579b0254), a member of
+    /// `Server`: each connection served on one worker thread for its whole
+    /// life, until the listening socket closes.
+    fn acceptLoop(self: *Server, queue: mod.thread_pool.TaskQueue) bool {
+        var ret = true;
+        while (self.svr_sock.load(.seq_cst) != mod.socket.invalid_socket) {
+            if (self.idle_interval_sec > 0 or self.idle_interval_usec > 0) {
+                const val = mod.socket.selectRead(self.svr_sock.load(.seq_cst), self.idle_interval_sec, self.idle_interval_usec);
+                if (val == 0) continue;
+            }
+            const sock = mod.socket.acceptSocket(self.svr_sock.load(.seq_cst));
+            if (sock == mod.socket.invalid_socket) {
+                if (mod.socket.isAcceptResourceError()) {
+                    stdlib.clock.sleepUs(1);
+                    continue;
+                } else if (mod.socket.isAcceptTransientError()) {
+                    continue;
+                }
+                if (self.abandonListenSocket()) ret = false;
+                break;
+            }
+            if (!self.admitAcceptedSocket(sock)) continue;
+            if (!queue.enqueue(.{ .ctx = self, .arg = @intCast(sock), .run = processAndCloseSocketTask })) {
+                _ = mod.socket.shutdownSocket(sock);
+                _ = mod.socket.closeSocket(sock);
+            }
+        }
+        return ret;
+    }
+
+    /// Ports `abandon_listen_socket` (httplib.cpp:11376 @1579b0254), a
+    /// member of `Server`: after `accept` failed for good, the descriptor
+    /// taken out of `svr_sock` before it is closed, which settles the race
+    /// with a concurrent `stop`. No error logger is set.
+    ///
+    /// Return: false when `stop` took it first.
+    fn abandonListenSocket(self: *Server) bool {
+        const sock = self.svr_sock.swap(mod.socket.invalid_socket, .seq_cst);
+        if (sock == mod.socket.invalid_socket) return false;
+        _ = mod.socket.closeSocket(sock);
+        return true;
     }
 
     /// `new_task_queue()`, or the C's default pool:
@@ -509,9 +540,9 @@ pub const Server = struct {
         _ = self.processAndCloseSocket(@intCast(arg));
     }
 
-    /// Ports `process_and_close_socket` (httplib.cpp:10691 @171527522), a
-    /// member of `Server`, with `serve_guarded` (httplib.h:2428
-    /// @171527522): an error escaping a request ends the connection, as an
+    /// Ports `process_and_close_socket` (httplib.cpp:11343 @1579b0254), a
+    /// member of `Server`, with `serve_guarded` (httplib.h:2466
+    /// @1579b0254): an error escaping a request ends the connection, as an
     /// exception escaping one does.
     fn processAndCloseSocket(self: *Server, sock: mod.socket.Socket) bool {
         var addrs = std.heap.ArenaAllocator.init(self.allocator);
@@ -531,8 +562,8 @@ pub const Server = struct {
         return ret;
     }
 
-    /// Ports `process_server_socket` (httplib.cpp:2123 @171527522) and
-    /// `process_server_socket_core` (httplib.cpp:2099 @171527522): up to
+    /// Ports `process_server_socket` (httplib.cpp:2136 @1579b0254) and
+    /// `process_server_socket_core` (httplib.cpp:2116 @1579b0254): up to
     /// `keep_alive_max_count` requests on one `SocketStream`, while the peer
     /// keeps sending; the last is answered with `Connection: close`. A count
     /// of 0 sets no limit. A pipelined request already in the stream's buffer
@@ -548,24 +579,23 @@ pub const Server = struct {
             .write_timeout_sec = self.write_timeout_sec,
             .write_timeout_usec = self.write_timeout_usec,
         };
-        var ret = false;
         var served: usize = 0;
+        var ret = false;
         while (self.keep_alive_max_count == 0 or served < self.keep_alive_max_count) : (served += 1) {
-            var socket_readable = false;
             if (!strm.isReadable()) {
+                // `wait_for_next_request`
                 if (!mod.socket.keepAlive(&self.svr_sock, sock, self.keep_alive_timeout_sec)) break;
-                socket_readable = true;
+                strm.readable_hint = true;
             }
             const close_connection = served + 1 == self.keep_alive_max_count;
             var connection_closed = false;
-            if (socket_readable) strm.readable_hint = true;
             ret = try self.processRequest(&strm, remote_addr, remote_port, local_addr, local_port, close_connection, &connection_closed);
             if (!ret or connection_closed) break;
         }
         return ret;
     }
 
-    /// Ports `builtin_methods` (httplib.cpp:8867 @171527522), a member of
+    /// Ports `builtin_methods` (httplib.cpp:9490 @1579b0254), a member of
     /// `Server`.
     fn isBuiltinMethod(m: []const u8) bool {
         inline for (.{ "GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH", "PRI" }) |b| {
@@ -574,7 +604,7 @@ pub const Server = struct {
         return false;
     }
 
-    /// Ports `parse_request_line` (httplib.cpp:9219 @171527522), a member of
+    /// Ports `parse_request_line` (httplib.cpp:9866 @1579b0254), a member of
     /// `Server`: exactly one SP between three non-empty parts ending in
     /// CRLF, a built-in method, HTTP/1.0 or 1.1, a target of visible
     /// characters with no fragment, the path decoded and the query parsed.
@@ -604,7 +634,7 @@ pub const Server = struct {
         return true;
     }
 
-    /// Ports `process_request` (httplib.cpp:10269 @171527522), a member of
+    /// Ports `process_request` (httplib.cpp:10917 @1579b0254), a member of
     /// `Server`: one request off `strm` and its response back. `100
     /// Continue` is owed here and sent only when the body is read
     /// (`read_content_core`). A response that says `Connection: close`
@@ -778,11 +808,16 @@ pub const Server = struct {
                 if (strm.write(handshake_response) < 0) return false;
 
                 connection_closed.* = true;
+                // the server sets no WebSocket option, so each is its default
+                const options: mod.ws.Options = .{};
+                if (mod.ws.websocket_tcp_nodelay) {
+                    _ = mod.socket.setSocketOpt(strm.sock, mod.socket.k.IPPROTO_TCP, mod.socket.k.TCP_NODELAY, 1);
+                }
 
                 // Use WebSocket-specific read timeout instead of HTTP timeout
                 strm.setReadTimeout(mod.ws.server_read_timeout_second, 0);
                 var ws: mod.ws.WebSocket = undefined;
-                ws.init(self.allocator, strm, true, .{ .ctx = self, .func = stoppingThunk });
+                ws.init(self.allocator, strm, true, options, .{ .ctx = self, .func = stoppingThunk });
                 defer ws.deinit();
                 entry.handler.func(entry.handler.ctx, &req, &ws);
                 return true;
@@ -835,7 +870,7 @@ pub const Server = struct {
     }
 
     /// The `answer_before_upgrade` lambda of `process_request`
-    /// (httplib.cpp:10269 @171527522): the pre-routing handler, then the
+    /// (httplib.cpp:10917 @1579b0254): the pre-routing handler, then the
     /// first WebSocket route that matches. No pre-request handler is set and
     /// no route has a subprotocol selector, so neither runs.
     ///
@@ -855,7 +890,7 @@ pub const Server = struct {
         return false;
     }
 
-    /// Ports `handle_exception` (httplib.cpp:9910 @171527522), a member of
+    /// Ports `handle_exception` (httplib.cpp:10558 @1579b0254), a member of
     /// `Server`, called where the C catches: the response is a 500 unless
     /// the exception handler sets another status.
     ///
@@ -868,7 +903,7 @@ pub const Server = struct {
         return true;
     }
 
-    /// Ports `routing` (httplib.cpp:9918 @171527522), a member of `Server`:
+    /// Ports `routing` (httplib.cpp:10566 @1579b0254), a member of `Server`:
     /// the pre-routing handler, unless the request has been through it, then
     /// the route table for the method.
     fn routing(self: *Server, req: *mod.message.Request, res: *mod.message.Response, strm: *mod.socket.SocketStream, skip_pre_routing: bool) !bool {
@@ -890,7 +925,7 @@ pub const Server = struct {
         return false;
     }
 
-    /// Ports `dispatch_request` (httplib.cpp:10030 @171527522), a member of
+    /// Ports `dispatch_request` (httplib.cpp:10678 @1579b0254), a member of
     /// `Server`: the first route that matches, its body read only then.
     fn dispatchRequest(self: *Server, req: *mod.message.Request, res: *mod.message.Response, handlers: []const Route, strm: *mod.socket.SocketStream) !bool {
         for (handlers) |*x| {
@@ -904,7 +939,7 @@ pub const Server = struct {
         return false;
     }
 
-    /// Ports `read_content` (httplib.cpp:9445 @171527522), a member of
+    /// Ports `read_content` (httplib.cpp:10092 @1579b0254), a member of
     /// `Server`: the body into `req.body` -- or, for `multipart/form-data`,
     /// into `req.form` -- and a form-urlencoded body's pairs into
     /// `req.params`.
@@ -967,7 +1002,7 @@ pub const Server = struct {
         return false;
     }
 
-    /// Ports `read_content_core` (httplib.cpp:9531 @171527522), a member of
+    /// Ports `read_content_core` (httplib.cpp:10178 @1579b0254), a member of
     /// `Server`: a body framed by chunks or `Content-Length`, after the owed
     /// `100 Continue`; with neither, none (RFC 9112 6), whether or not the
     /// connection persists.
@@ -1018,14 +1053,14 @@ pub const Server = struct {
         return true;
     }
 
-    /// Ports `write_response` (httplib.cpp:9274 @171527522), a member of
+    /// Ports `write_response` (httplib.cpp:9921 @1579b0254), a member of
     /// `Server`: a response whose ranges, if any, do not apply.
     fn writeResponse(self: *Server, strm: *mod.socket.SocketStream, close_connection: bool, req: *mod.message.Request, res: *mod.message.Response) !bool {
         req.ranges.clearRetainingCapacity();
         return self.writeResponseCore(strm, close_connection, req, res, false);
     }
 
-    /// Ports `apply_ranges` (httplib.cpp:10128 @171527522), a member of
+    /// Ports `apply_ranges` (httplib.cpp:10776 @1579b0254), a member of
     /// `Server`: a 206's range or ranges cut from the body. No content coding
     /// is compiled in, so none is applied whatever `set_compress` says, and nothing here is a known-length
     /// provider a range can reach (`range_error` drops the ranges of a
@@ -1060,7 +1095,7 @@ pub const Server = struct {
         }
     }
 
-    /// Ports `write_response_core` (httplib.cpp:9289 @171527522), a member
+    /// Ports `write_response_core` (httplib.cpp:9936 @1579b0254), a member
     /// of `Server`: the error handler for a status from 400, the fields
     /// `set_header` would refuse dropped, the ranges, the
     /// connection and framing headers, the head and a body under
@@ -1134,8 +1169,8 @@ pub const Server = struct {
         var ret = true;
         if (send_body) {
             if (res.content_provider) |provider| {
-                // Ports `write_content_with_provider` (httplib.cpp:9405
-                // @171527522), its `is_shutting_down` being `is_stopping`.
+                // Ports `write_content_with_provider` (httplib.cpp:10052
+                // @1579b0254), its `is_shutting_down` being `is_stopping`.
                 // Every provider here is chunked; it has a
                 // length only when the error handler gave the response a
                 // body, which no 206 has, so the ranged arms stay out

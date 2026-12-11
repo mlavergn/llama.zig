@@ -4,8 +4,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
-//! (`171527522`).
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.1
+//! (`1579b0254`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -15,7 +15,7 @@ fn u(x: i64) u64 {
     return @bitCast(x);
 }
 
-/// Ports `ggml_vk_get_node_flops` (ggml-vulkan.cpp:201 @171527522): the
+/// Ports `ggml_vk_get_node_flops` (ggml-vulkan.cpp:210 @1579b0254): the
 /// floating-point operations of a matmul, convolution or attention node,
 /// zero for anything else. Unsigned and wrapping, as the C++'s `uint64_t`.
 pub fn getNodeFlops(node: *const ggml.impl.ggml_c.ggml_tensor) u64 {
@@ -45,12 +45,13 @@ pub fn getNodeFlops(node: *const ggml.impl.ggml_c.ggml_tensor) u64 {
         const q = node.src[0].*;
         const k = node.src[1].*;
         const v = node.src[2].*;
-        return 2 *% u(q.ne[1]) *% u(q.ne[2]) *% u(k.ne[0] +% v.ne[0]) *% u(k.ne[1]) *% u(q.ne[3]);
+        const n_kv: i64 = if (node.src[5]) |kv_rows| kv_rows.*.ne[0] else k.ne[1];
+        return 2 *% u(q.ne[1]) *% u(q.ne[2]) *% u(k.ne[0] +% v.ne[0]) *% u(n_kv) *% u(q.ne[3]);
     }
     return 0;
 }
 
-/// Ports `ggml_vk_print_node_list` (ggml-vulkan.cpp:232 @171527522).
+/// Ports `ggml_vk_print_node_list` (ggml-vulkan.cpp:242 @1579b0254).
 pub fn printNodeList(cgraph: *const ggml.impl.CGraph, start: c_int, end: c_int) void {
     var total_flops: u64 = 0;
     var n_ops: c_int = 0;
@@ -84,34 +85,84 @@ fn srcOf(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *ggml.impl.ggml_c.ggm
 // The fused patterns the graph walk recognises, with the edges that make
 // them one subgraph. Each edge is {node, src index, node it must be}.
 
-/// Ports `topk_moe_early_softmax_norm` (ggml-vulkan-types.h:537 @171527522).
-pub const topk_moe_early_softmax_norm = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-/// Ports `topk_moe_sigmoid_norm_bias` (ggml-vulkan-types.h:542 @171527522).
-pub const topk_moe_sigmoid_norm_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-/// Ports `topk_moe_sqrt_softplus_norm_bias` (ggml-vulkan-types.h:547 @171527522).
-pub const topk_moe_sqrt_softplus_norm_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-/// Ports `topk_moe_early_softmax` (ggml-vulkan-types.h:554 @171527522).
+/// Ports `topk_moe_early_softmax_norm` (ggml-vulkan-types.h:554 @1579b0254):
+/// templated on the op that forms the norm's denominator (CLAMP, or SCALE
+/// with a bias).
+pub fn topk_moe_early_softmax_norm(comptime norm_op: ggml.impl.ggml_c.enum_ggml_op) [10]ggml.impl.ggml_c.enum_ggml_op {
+    return .{ ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, norm_op, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
+}
+/// Ports `topk_moe_sigmoid_norm_bias` (ggml-vulkan-types.h:560 @1579b0254).
+pub fn topk_moe_sigmoid_norm_bias(comptime norm_op: ggml.impl.ggml_c.enum_ggml_op) [11]ggml.impl.ggml_c.enum_ggml_op {
+    return .{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, norm_op, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
+}
+/// Ports `topk_moe_sqrt_softplus_norm_bias` (ggml-vulkan-types.h:566 @1579b0254).
+pub fn topk_moe_sqrt_softplus_norm_bias(comptime norm_op: ggml.impl.ggml_c.enum_ggml_op) [12]ggml.impl.ggml_c.enum_ggml_op {
+    return .{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, norm_op, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
+}
+
+// The instantiations, as the C++'s `topk_moe_*<GGML_OP_CLAMP>`/`<GGML_OP_SCALE>`.
+const topk_moe_early_softmax_norm_clamp = topk_moe_early_softmax_norm(ggml.impl.ggml_c.GGML_OP_CLAMP);
+const topk_moe_early_softmax_norm_scale = topk_moe_early_softmax_norm(ggml.impl.ggml_c.GGML_OP_SCALE);
+const topk_moe_sigmoid_norm_bias_clamp = topk_moe_sigmoid_norm_bias(ggml.impl.ggml_c.GGML_OP_CLAMP);
+const topk_moe_sigmoid_norm_bias_scale = topk_moe_sigmoid_norm_bias(ggml.impl.ggml_c.GGML_OP_SCALE);
+const topk_moe_sqrt_softplus_norm_bias_clamp = topk_moe_sqrt_softplus_norm_bias(ggml.impl.ggml_c.GGML_OP_CLAMP);
+const topk_moe_sqrt_softplus_norm_bias_scale = topk_moe_sqrt_softplus_norm_bias(ggml.impl.ggml_c.GGML_OP_SCALE);
+
+/// Ports `ggml_vk_topk_moe_norm_pattern` (ggml-vulkan.cpp:15938 @1579b0254):
+/// the normalized top-k MoE pattern starting at `node_idx`, with the SCALE
+/// denominator when the node where the CLAMP would be is a SCALE by 1 (a
+/// bias), else the CLAMP one.
+///
+/// Parameters:
+/// - `nodes`: the graph's nodes, `n_nodes` long.
+/// - `node_idx`: where the pattern would start.
+/// - `mode`: one of the three normalized modes.
+///
+/// Return: a static pattern.
+fn topkMoeNormPattern(nodes: []const ?*ggml.impl.ggml_c.ggml_tensor, node_idx: usize, mode: ggml.vulkan.context.TopkMoeMode) []const ggml.impl.ggml_c.enum_ggml_op {
+    const has_norm_bias = struct {
+        fn f(ns: []const ?*ggml.impl.ggml_c.ggml_tensor, idx: usize, pattern_size: usize) bool {
+            const denom_idx = idx + pattern_size - 3;
+            if (denom_idx >= ns.len) return false;
+            const denom = ns[denom_idx].?;
+            return denom.op == ggml.impl.ggml_c.GGML_OP_SCALE and @as(f32, @bitCast(denom.op_params[0])) == 1.0;
+        }
+    }.f;
+
+    return switch (mode) {
+        .early_softmax_norm => if (has_norm_bias(nodes, node_idx, topk_moe_early_softmax_norm_clamp.len)) &topk_moe_early_softmax_norm_scale else &topk_moe_early_softmax_norm_clamp,
+        .sigmoid_norm_bias => if (has_norm_bias(nodes, node_idx, topk_moe_sigmoid_norm_bias_clamp.len)) &topk_moe_sigmoid_norm_bias_scale else &topk_moe_sigmoid_norm_bias_clamp,
+        .sqrt_softplus_norm_bias => if (has_norm_bias(nodes, node_idx, topk_moe_sqrt_softplus_norm_bias_clamp.len)) &topk_moe_sqrt_softplus_norm_bias_scale else &topk_moe_sqrt_softplus_norm_bias_clamp,
+        else => ggml.impl.abort("invalid normalized top-k MoE mode"),
+    };
+}
+
+/// `ggml_vk_topk_moe_norm_pattern` over a `ggml_cgraph`.
+fn topkMoeNormPatternIn(cgraph: *const ggml.impl.CGraph, node_idx: c_int, mode: ggml.vulkan.context.TopkMoeMode) []const ggml.impl.ggml_c.enum_ggml_op {
+    return topkMoeNormPattern(cgraph.nodes[0..@intCast(cgraph.n_nodes)], @intCast(node_idx), mode);
+}
+/// Ports `topk_moe_early_softmax` (ggml-vulkan-types.h:573 @1579b0254).
 pub const topk_moe_early_softmax = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS };
-/// Ports `topk_moe_late_softmax` (ggml-vulkan-types.h:557 @171527522).
+/// Ports `topk_moe_late_softmax` (ggml-vulkan-types.h:576 @1579b0254).
 pub const topk_moe_late_softmax = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-/// Ports `snake_pattern` (ggml-vulkan-types.h:561 @171527522).
+/// Ports `snake_pattern` (ggml-vulkan-types.h:580 @1579b0254).
 pub const snake_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
-/// Ports `rms_norm_mul_add_mul_pattern` (ggml-vulkan-types.h:579 @171527522).
+/// Ports `rms_norm_mul_add_mul_pattern` (ggml-vulkan-types.h:598 @1579b0254).
 pub const rms_norm_mul_add_mul_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_MUL };
-/// Ports `rms_norm_mul_add_pattern` (ggml-vulkan-types.h:581 @171527522).
+/// Ports `rms_norm_mul_add_pattern` (ggml-vulkan-types.h:600 @1579b0254).
 pub const rms_norm_mul_add_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
-/// Ports `rms_norm_mul_rope_view_set_rows_pattern` (ggml-vulkan-types.h:583 @171527522).
+/// Ports `rms_norm_mul_rope_view_set_rows_pattern` (ggml-vulkan-types.h:602 @1579b0254).
 pub const rms_norm_mul_rope_view_set_rows_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
-/// Ports `rms_norm_view_set_rows_pattern` (ggml-vulkan-types.h:585 @171527522).
+/// Ports `rms_norm_view_set_rows_pattern` (ggml-vulkan-types.h:604 @1579b0254).
 pub const rms_norm_view_set_rows_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
-/// Ports `rope_view_set_rows_pattern` (ggml-vulkan-types.h:587 @171527522).
+/// Ports `rope_view_set_rows_pattern` (ggml-vulkan-types.h:606 @1579b0254).
 pub const rope_view_set_rows_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
 
 // scale_out*sigmoid(scale_in*x) as the hc_post weights (qwen4exp hc_combine)
 
-/// Ports `hc_post_gate_pattern` (ggml-vulkan-types.h:590 @171527522).
+/// Ports `hc_post_gate_pattern` (ggml-vulkan-types.h:609 @1579b0254).
 pub const hc_post_gate_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DSV4_HC_POST };
-/// Ports `hc_post_gate_edges` (ggml-vulkan-types.h:592 @171527522).
+/// Ports `hc_post_gate_edges` (ggml-vulkan-types.h:611 @1579b0254).
 const hc_post_gate_edges = [_][3]c_int{
     .{ 1, 0, 0 }, // sigmoid->src[0] == scale
     .{ 2, 0, 1 }, // scale->src[0]   == sigmoid
@@ -121,9 +172,9 @@ const hc_post_gate_edges = [_][3]c_int{
 // qwen4 QSA indexer: gather per-block scores to cells + add f16 mask (cast+reshape) + top-k,
 // fused into one radix-select. The cast/reshape are elided; the raw f16 mask is read in-shader.
 
-/// Ports `topk_qsa_pattern` (ggml-vulkan-types.h:565 @171527522).
+/// Ports `topk_qsa_pattern` (ggml-vulkan-types.h:584 @1579b0254).
 pub const topk_qsa_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_PERMUTE, ggml.impl.ggml_c.GGML_OP_CONT, ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_TOP_K };
-/// Ports `topk_qsa_edges` (ggml-vulkan-types.h:570 @171527522).
+/// Ports `topk_qsa_edges` (ggml-vulkan-types.h:589 @1579b0254).
 const topk_qsa_edges = [_][3]c_int{
     .{ 1, 0, 0 }, // permute->src[0] == get_rows
     .{ 2, 0, 1 }, // cont->src[0]    == permute
@@ -133,27 +184,27 @@ const topk_qsa_edges = [_][3]c_int{
     .{ 6, 0, 5 }, // top_k->src[0]   == add
 };
 
-/// Ports `topk_moe_early_softmax_norm_edges` (ggml-vulkan-types.h:598 @171527522).
+/// Ports `topk_moe_early_softmax_norm_edges` (ggml-vulkan-types.h:617 @1579b0254).
 const topk_moe_early_softmax_norm_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 0 }, .{ 3, 0, 2 }, .{ 4, 0, 1 }, .{ 4, 1, 3 }, .{ 5, 0, 4 }, .{ 6, 0, 5 }, .{ 7, 0, 6 }, .{ 8, 0, 5 }, .{ 8, 1, 7 }, .{ 9, 0, 8 } };
-/// Ports `topk_moe_sigmoid_norm_bias_edges` (ggml-vulkan-types.h:612 @171527522).
+/// Ports `topk_moe_sigmoid_norm_bias_edges` (ggml-vulkan-types.h:631 @1579b0254).
 const topk_moe_sigmoid_norm_bias_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 0 }, .{ 3, 0, 2 }, .{ 4, 0, 3 }, .{ 5, 0, 1 }, .{ 5, 1, 4 }, .{ 6, 0, 5 }, .{ 7, 0, 6 }, .{ 8, 0, 7 }, .{ 9, 0, 6 }, .{ 9, 1, 8 }, .{ 10, 0, 9 } };
-/// Ports `topk_moe_sqrt_softplus_norm_bias_edges` (ggml-vulkan-types.h:627 @171527522).
+/// Ports `topk_moe_sqrt_softplus_norm_bias_edges` (ggml-vulkan-types.h:646 @1579b0254).
 const topk_moe_sqrt_softplus_norm_bias_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 1 }, .{ 3, 0, 1 }, .{ 4, 0, 3 }, .{ 5, 0, 4 }, .{ 6, 0, 2 }, .{ 6, 1, 5 }, .{ 7, 0, 6 }, .{ 8, 0, 7 }, .{ 9, 0, 8 }, .{ 10, 0, 7 }, .{ 10, 1, 9 }, .{ 11, 0, 10 } };
-/// Ports `topk_moe_early_softmax_edges` (ggml-vulkan-types.h:643 @171527522).
+/// Ports `topk_moe_early_softmax_edges` (ggml-vulkan-types.h:662 @1579b0254).
 const topk_moe_early_softmax_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 0 }, .{ 3, 0, 2 }, .{ 4, 0, 1 }, .{ 4, 1, 3 } };
-/// Ports `topk_moe_late_softmax_edges` (ggml-vulkan-types.h:651 @171527522).
+/// Ports `topk_moe_late_softmax_edges` (ggml-vulkan-types.h:670 @1579b0254).
 const topk_moe_late_softmax_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 1, 1 }, .{ 3, 0, 2 }, .{ 4, 0, 3 }, .{ 5, 0, 4 } };
-/// Ports `rope_view_set_rows_edges` (ggml-vulkan-types.h:678 @171527522).
+/// Ports `rope_view_set_rows_edges` (ggml-vulkan-types.h:697 @1579b0254).
 const rope_view_set_rows_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 1 } };
-/// Ports `rms_norm_mul_rope_view_set_rows_edges` (ggml-vulkan-types.h:683 @171527522).
+/// Ports `rms_norm_mul_rope_view_set_rows_edges` (ggml-vulkan-types.h:702 @1579b0254).
 const rms_norm_mul_rope_view_set_rows_edges = [_][3]c_int{ .{ 1, 0, 0 }, .{ 2, 0, 1 }, .{ 3, 0, 2 }, .{ 4, 0, 3 } };
-/// Ports `rms_norm_view_set_rows_edges` (ggml-vulkan-types.h:690 @171527522).
+/// Ports `rms_norm_view_set_rows_edges` (ggml-vulkan-types.h:709 @1579b0254).
 const rms_norm_view_set_rows_edges = [_][3]c_int{
     .{ 1, 0, 0 }, // view->src[0]     == rms_norm
     .{ 2, 0, 1 }, // set_rows->src[0] == view
 };
 
-/// Ports `ggml_vk_is_empty` (ggml-vulkan.cpp:14750 @171527522).
+/// Ports `ggml_vk_is_empty` (ggml-vulkan.cpp:15615 @1579b0254).
 pub fn isEmpty(node: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return ggml.types.ggml_is_empty(node) or node.op == ggml.impl.ggml_c.GGML_OP_NONE or node.op == ggml.impl.ggml_c.GGML_OP_RESHAPE or node.op == ggml.impl.ggml_c.GGML_OP_TRANSPOSE or node.op == ggml.impl.ggml_c.GGML_OP_VIEW or node.op == ggml.impl.ggml_c.GGML_OP_PERMUTE;
 }
@@ -162,7 +213,7 @@ fn opsAre(ops: []const ggml.impl.ggml_c.enum_ggml_op, want: []const ggml.impl.gg
     return std.mem.eql(ggml.impl.ggml_c.enum_ggml_op, ops, want);
 }
 
-/// Ports `ggml_vk_can_fuse_unary_mul` (ggml-vulkan.cpp:14754 @171527522):
+/// Ports `ggml_vk_can_fuse_unary_mul` (ggml-vulkan.cpp:15619 @1579b0254):
 /// whether the MUL at `mul_idx` can take the UNARY at `unary_idx` as one
 /// dispatch.
 pub fn canFuseUnaryMul(cgraph: *const ggml.impl.CGraph, unary_idx: c_int, mul_idx: c_int) bool {
@@ -182,13 +233,13 @@ pub fn canFuseUnaryMul(cgraph: *const ggml.impl.CGraph, unary_idx: c_int, mul_id
     return ggml.types.ggml_can_repeat(unary, mul.src[0]);
 }
 
-/// Ports `ggml_vk_can_fuse_unary_mul_pair` (ggml-vulkan.cpp:14784 @171527522).
+/// Ports `ggml_vk_can_fuse_unary_mul_pair` (ggml-vulkan.cpp:15649 @1579b0254).
 fn canFuseUnaryMulPair(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     return ggml.graph.canFuseSubgraph(cgraph, node_idx, &.{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_MUL }, &.{node_idx + 1}) and
         canFuseUnaryMul(cgraph, node_idx, node_idx + 1);
 }
 
-/// Ports `ggml_vk_can_fuse_hc_post_gate` (ggml-vulkan.cpp:14791 @171527522):
+/// Ports `ggml_vk_can_fuse_hc_post_gate` (ggml-vulkan.cpp:15656 @1579b0254):
 /// the shader folds scale -> sigmoid -> scale; a bias on either scale is not
 /// handled.
 fn canFuseHcPostGate(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
@@ -205,7 +256,7 @@ fn canFuseHcPostGate(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
         ggml.types.ggml_are_same_shape(scale_in.src[0], scale_out);
 }
 
-/// Ports `ggml_vk_can_fuse` (ggml-vulkan.cpp:14804 @171527522): ggml's
+/// Ports `ggml_vk_can_fuse` (ggml-vulkan.cpp:15669 @1579b0254): ggml's
 /// structural test, then each fusion's own conditions.
 pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.impl.ggml_c.enum_ggml_op) bool {
     if (ops.len == 2 and ops[0] == ggml.impl.ggml_c.GGML_OP_UNARY and ops[1] == ggml.impl.ggml_c.GGML_OP_MUL) {
@@ -213,6 +264,13 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
     }
 
     if (!ggml.graph.canFuse(cgraph, node_idx, ops)) return false;
+
+    const base = nodeAt(cgraph, node_idx);
+    if ((base.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT and base.src[2] != null) or
+        (base.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and base.src[3] != null))
+    {
+        return false;
+    }
 
     if ((ops.len == 2 or ops.len == 3 or ops.len == 4) and ops[0] == ggml.impl.ggml_c.GGML_OP_RMS_NORM and ops[1] == ggml.impl.ggml_c.GGML_OP_MUL) {
         const rms_norm = nodeAt(cgraph, node_idx);
@@ -327,7 +385,7 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_ssm_conv` (ggml-vulkan.cpp:15012 @171527522):
+/// Ports `ggml_vk_can_fuse_ssm_conv` (ggml-vulkan.cpp:15883 @1579b0254):
 /// SSM_CONV + UNARY(SILU), or with an ADD between; `num_extra` is 1 or 2.
 fn canFuseSsmConv(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, num_extra: c_int) bool {
     const conv = nodeAt(cgraph, node_idx);
@@ -359,7 +417,7 @@ fn canFuseSsmConv(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_topk_moe` (ggml-vulkan.cpp:15067 @171527522).
+/// Ports `ggml_vk_can_fuse_topk_moe` (ggml-vulkan.cpp:15964 @1579b0254).
 fn canFuseTopkMoe(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, mode: ggml.vulkan.context.TopkMoeMode) bool {
     var softmax: *const ggml.impl.ggml_c.ggml_tensor = undefined;
     var weights: *const ggml.impl.ggml_c.ggml_tensor = undefined;
@@ -435,7 +493,7 @@ fn canFuseTopkMoe(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
     return true;
 }
 
-/// Ports `ggml_vk_match_ops` (ggml-vulkan.cpp:15178 @171527522): a manual
+/// Ports `ggml_vk_match_ops` (ggml-vulkan.cpp:16075 @1579b0254): a manual
 /// op-sequence match, since `ggml_can_fuse_subgraph` rejects the mask's
 /// external reshape/cpy.
 fn matchOps(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.impl.ggml_c.enum_ggml_op) bool {
@@ -452,7 +510,7 @@ fn matchOps(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_topk_qsa` (ggml-vulkan.cpp:15194 @171527522):
+/// Ports `ggml_vk_can_fuse_topk_qsa` (ggml-vulkan.cpp:16091 @1579b0254):
 /// whether the qwen4 QSA indexer top-k can be fused at `node_idx`, the
 /// GET_ROWS.
 fn canFuseTopkQsa(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
@@ -519,7 +577,7 @@ fn canFuseTopkQsa(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_rope_set_rows` (ggml-vulkan.cpp:15262 @171527522).
+/// Ports `ggml_vk_can_fuse_rope_set_rows` (ggml-vulkan.cpp:16159 @1579b0254).
 fn canFuseRopeSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     const rope = nodeAt(cgraph, node_idx + 0);
     const view = nodeAt(cgraph, node_idx + 1);
@@ -542,7 +600,7 @@ fn canFuseRopeSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_rms_norm_set_rows` (ggml-vulkan.cpp:15301 @171527522).
+/// Ports `ggml_vk_can_fuse_rms_norm_set_rows` (ggml-vulkan.cpp:16198 @1579b0254).
 fn canFuseRmsNormSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     const rms = nodeAt(cgraph, node_idx);
     const view = nodeAt(cgraph, node_idx + 1);
@@ -560,7 +618,7 @@ fn canFuseRmsNormSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *co
     return true;
 }
 
-/// Ports `ggml_vk_can_fuse_snake` (ggml-vulkan.cpp:15327 @171527522): the
+/// Ports `ggml_vk_can_fuse_snake` (ggml-vulkan.cpp:16224 @1579b0254): the
 /// five-op chain y = x + sin(a*x)^2 * inv_b with [1, C] operands.
 fn canFuseSnake(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     if (!ggml.graph.canFuse(cgraph, node_idx, &snake_pattern)) return false;
@@ -595,7 +653,7 @@ fn canFuseSnake(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     return true;
 }
 
-/// Ports `ggml_vk_tensors_overlap` (ggml-vulkan.cpp:15383 @171527522):
+/// Ports `ggml_vk_tensors_overlap` (ggml-vulkan.cpp:16280 @1579b0254):
 /// whether two tensors share bytes of one buffer, not counting an exact
 /// alias when the fusion is elementwise.
 fn tensorsOverlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.ggml_tensor, elementwise: bool) bool {
@@ -608,7 +666,7 @@ fn tensorsOverlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.gg
     return (b_base <= a_base and a_base < b_base + b_size) or (a_base <= b_base and b_base < a_base + a_size);
 }
 
-/// Ports `ggml_vk_can_fuse_rms_norm_mul_rope` (ggml-vulkan.cpp:15406 @171527522).
+/// Ports `ggml_vk_can_fuse_rms_norm_mul_rope` (ggml-vulkan.cpp:16303 @1579b0254).
 fn canFuseRmsNormMulRope(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     const rms = nodeAt(cgraph, node_idx + 0);
     const mul = nodeAt(cgraph, node_idx + 1);
@@ -626,7 +684,7 @@ fn canFuseRmsNormMulRope(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *co
     return true;
 }
 
-/// Ports `ggml_vk_fuse_multi_add` (ggml-vulkan.cpp:15443 @171527522): how
+/// Ports `ggml_vk_fuse_multi_add` (ggml-vulkan.cpp:16340 @1579b0254): how
 /// many consecutive ADDs one multi_add dispatch can do, or 0.
 fn fuseMultiAdd(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) u32 {
     const first_node = nodeAt(cgraph, node_idx);
@@ -664,7 +722,7 @@ fn fuseMultiAdd(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.
     return @intCast(num_adds);
 }
 
-/// Ports `find_first_set` (ggml-vulkan.cpp:15495 @171527522).
+/// Ports `find_first_set` (ggml-vulkan.cpp:16392 @1579b0254).
 fn findFirstSet(x_in: u32) i32 {
     if (x_in == 0) return -1;
     return @intCast(@ctz(x_in));
@@ -793,11 +851,11 @@ fn chooseFusion(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.C
         ctx.fused_topk_qsa = true;
         f.name = "TOPK_QSA";
         @memset(ew[0..@intCast(ctx.num_additional_fused_ops + 1)], false);
-    } else if (topkMoe(ctx, cgraph, i, f, &topk_moe_early_softmax_norm, &.{ i + 3, i + 9 }, &topk_moe_early_softmax_norm_edges, .early_softmax_norm, 3, "TOPK_MOE_EARLY_SOFTMAX_NORM")) {
+    } else if (topkMoe(ctx, cgraph, i, f, topkMoeNormPatternIn(cgraph, i, .early_softmax_norm), &.{ i + 3, i + 9 }, &topk_moe_early_softmax_norm_edges, .early_softmax_norm, 3, "TOPK_MOE_EARLY_SOFTMAX_NORM")) {
         //
-    } else if (topkMoe(ctx, cgraph, i, f, &topk_moe_sigmoid_norm_bias, &.{ i + 4, i + 10 }, &topk_moe_sigmoid_norm_bias_edges, .sigmoid_norm_bias, 4, "TOPK_MOE_SIGMOID_NORM_BIAS")) {
+    } else if (topkMoe(ctx, cgraph, i, f, topkMoeNormPatternIn(cgraph, i, .sigmoid_norm_bias), &.{ i + 4, i + 10 }, &topk_moe_sigmoid_norm_bias_edges, .sigmoid_norm_bias, 4, "TOPK_MOE_SIGMOID_NORM_BIAS")) {
         //
-    } else if (topkMoe(ctx, cgraph, i, f, &topk_moe_sqrt_softplus_norm_bias, &.{ i + 5, i + 11 }, &topk_moe_sqrt_softplus_norm_bias_edges, .sqrt_softplus_norm_bias, 5, "TOPK_MOE_SQRT_SOFTPLUS_NORM_BIAS")) {
+    } else if (topkMoe(ctx, cgraph, i, f, topkMoeNormPatternIn(cgraph, i, .sqrt_softplus_norm_bias), &.{ i + 5, i + 11 }, &topk_moe_sqrt_softplus_norm_bias_edges, .sqrt_softplus_norm_bias, 5, "TOPK_MOE_SQRT_SOFTPLUS_NORM_BIAS")) {
         //
     } else if (topkMoe(ctx, cgraph, i, f, &topk_moe_early_softmax, &.{ i + 3, i + 4 }, &topk_moe_early_softmax_edges, .early_softmax, 3, "TOPK_MOE_EARLY_SOFTMAX")) {
         //
@@ -831,7 +889,7 @@ fn topkMoe(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph
     return true;
 }
 
-/// Ports `ggml_backend_vk_graph_compute` (ggml-vulkan.cpp:15507 @171527522):
+/// Ports `ggml_backend_vk_graph_compute` (ggml-vulkan.cpp:16404 @1579b0254):
 /// records the graph node by node, fusing where it can, and submits in
 /// batches sized by node count and estimated flops so the GPU starts while
 /// the rest is recorded.
@@ -1183,7 +1241,7 @@ fn perfEnd(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph
     logger.printTimings(false);
 }
 
-/// Ports `ggml_vk_graph_optimize` (ggml-vulkan.cpp:16023 @171527522):
+/// Ports `ggml_vk_graph_optimize` (ggml-vulkan.cpp:16920 @1579b0254):
 /// reorders the graph so independent nodes run together -- fewer barriers
 /// -- without splitting any fusion pattern. A kept topk_moe or HC_POST_GATE pattern tells
 /// the scheduler, through `params`' `add_alloc_dep`, to keep its external
@@ -1266,9 +1324,9 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
         }
 
         fn anyPattern(self: @This(), start: usize) bool {
-            return self.matchPattern(&topk_moe_early_softmax_norm, start) or
-                self.matchPattern(&topk_moe_sigmoid_norm_bias, start) or
-                self.matchPattern(&topk_moe_sqrt_softplus_norm_bias, start) or
+            return self.matchPattern(topkMoeNormPattern(self.nodes, start, .early_softmax_norm), start) or
+                self.matchPattern(topkMoeNormPattern(self.nodes, start, .sigmoid_norm_bias), start) or
+                self.matchPattern(topkMoeNormPattern(self.nodes, start, .sqrt_softplus_norm_bias), start) or
                 self.matchPattern(&topk_moe_early_softmax, start) or
                 self.matchPattern(&topk_moe_late_softmax, start) or
                 self.matchPattern(&snake_pattern, start) or
@@ -1311,9 +1369,9 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
         // trailing SCALE.
         const Deps = enum { none, topk_moe, last };
         const kept = [_]struct { pattern: []const ggml.impl.ggml_c.enum_ggml_op, deps: Deps }{
-            .{ .pattern = &topk_moe_early_softmax_norm, .deps = .topk_moe },
-            .{ .pattern = &topk_moe_sigmoid_norm_bias, .deps = .topk_moe },
-            .{ .pattern = &topk_moe_sqrt_softplus_norm_bias, .deps = .topk_moe },
+            .{ .pattern = topkMoeNormPattern(nodes, first_unused, .early_softmax_norm), .deps = .topk_moe },
+            .{ .pattern = topkMoeNormPattern(nodes, first_unused, .sigmoid_norm_bias), .deps = .topk_moe },
+            .{ .pattern = topkMoeNormPattern(nodes, first_unused, .sqrt_softplus_norm_bias), .deps = .topk_moe },
             .{ .pattern = &topk_moe_early_softmax, .deps = .topk_moe },
             .{ .pattern = &topk_moe_late_softmax, .deps = .topk_moe },
             .{ .pattern = &snake_pattern, .deps = .none },
@@ -1549,4 +1607,33 @@ fn addPatternAllocDeps(params: *ggml.impl.ggml_c.struct_ggml_backend_graph_optim
 
 test {
     std.testing.refAllDecls(@This());
+}
+
+test "topkMoeNormPattern takes the SCALE denominator only for a SCALE by one where the CLAMP would be" {
+    const C = ggml.impl.ggml_c;
+    var tensors: [12]C.ggml_tensor = @splat(std.mem.zeroes(C.ggml_tensor));
+    var nodes: [12]?*C.ggml_tensor = undefined;
+    for (&nodes, &tensors) |*n, *t| n.* = t;
+    const ops = topk_moe_sqrt_softplus_norm_bias_clamp;
+    for (ops, 0..) |op, i| tensors[i].op = op;
+
+    // The CLAMP form matches as written.
+    try std.testing.expectEqual(@as(usize, ops.len), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias).len);
+    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_CLAMP), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias)[9]);
+
+    // A SCALE by one (a bias) where the CLAMP sits selects the SCALE form.
+    tensors[9].op = C.GGML_OP_SCALE;
+    tensors[9].op_params[0] = @bitCast(@as(f32, 1.0));
+    tensors[9].op_params[1] = @bitCast(@as(f32, 1e-6));
+    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_SCALE), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias)[9]);
+    // Any other scale keeps the CLAMP form, which then does not match.
+    tensors[9].op_params[0] = @bitCast(@as(f32, 2.0));
+    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_CLAMP), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias)[9]);
+
+    // The denominator's index is relative to the start and checked against
+    // the node count.
+    tensors[9].op_params[0] = @bitCast(@as(f32, 1.0));
+    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_CLAMP), topkMoeNormPattern(nodes[0..9], 0, .sqrt_softplus_norm_bias)[9]);
+    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_SCALE), topkMoeNormPattern(&nodes, 1, .sigmoid_norm_bias)[8]);
+    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_SCALE), topkMoeNormPattern(&nodes, 2, .early_softmax_norm)[7]);
 }

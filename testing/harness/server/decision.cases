@@ -140,6 +140,14 @@ POST /v1/systemone {"state": {"b": 2, "a": "<<clef:sep>> is defused"}, "question
 POST /v1/systemone {"state": "s", "questions": {"q": {"type": "choice", "instructions": "an empty option", "criteria": {"": null, "b": null}}}}
 POST /v1/systemone {"state": "s", "questions": {"q": {"type": "noul", "instructions": ""}}}
 POST /v1/systemone {"state": "s", "questions": {"a": {"type": "noul", "instructions": "first"}, "b": {"type": "score", "instructions": "second", "criteria": ["x", "y", "z"]}}}
+# cloudflare-clef-omni (94be107ac): the clef joint path, one score per option span (08dc1cea9), "audio" an alias of "files"
+!server -m $DECCLEFOMNI -c 4096 -np 2 --no-jinja -lv 4
+!fulllog
+
+GET /models
+POST /v1/systemone {"state": "I was charged twice for my order last week and nobody has replied.", "questions": {"route": {"type": "choice", "instructions": "Which team should handle this?", "criteria": {"technical": null, "billing": "payments and refunds", "shipping": null}}, "urgency": {"type": "score", "instructions": "How urgent is this?", "criteria": ["can wait", "this week", "today", "right now"]}, "angry": {"type": "noul", "instructions": "Is the customer angry?"}}}
+POST /v1/systemone {"state": "s", "questions": {"q": {"type": "noul", "instructions": "x"}}, "audio": "not a list"}
+POST /v1/systemone {"state": "s", "questions": {"q": {"type": "noul", "instructions": "x"}}, "audio": [3]}
 # pplx-decider: lev's label codes over openjev's prompt, the score
 # biases of 4 and 5 levels; two slots share the prompt
 !server -m $DECPPLX -c 4096 -np 2 --no-jinja -lv 4
@@ -154,13 +162,24 @@ POST /v1/systemone {"state": "s", "files": ["data:image/png;base64,$PNG1"], "que
 
 # vllm-decision2: one joint prompt per question, which a parent and its
 # children share up to the first option; strict payloads; noul in the
-# criteria's order; canonical legends; entropy confidences; score biases
+# criteria's order; canonical legends; entropy confidences; score biases.
+# One question per request: since v1.1.1 upstream fails every vllm-decision2
+# task ("failed to get embeddings"), and a request's other questions, queued
+# behind the failure, then race its cancels by microseconds (decided by
+# upstream's asynchronous logger against the port's synchronous one)
 !server -m $DECVLLM2 -c 4096 -np 2 --no-jinja -lv 4
 !fulllog
 
-POST /v1/systemone {"state": "I was charged twice for my order last week and nobody has replied.", "questions": {"route": {"type": "choice", "instructions": "Which team should handle this?", "criteria": {"billing": "payments and refunds", "shipping": null, "technical": null}}, "urgency": {"type": "score", "instructions": "How urgent is this?", "criteria": ["can wait", "this week", "today", "right now"]}, "angry": {"type": "noul", "instructions": "Is the customer angry?"}}}
-POST /v1/systemone {"state": {"order": 7, "items": ["a", "b"]}, "questions": {"tf": {"type": "noul", "instructions": "true first", "criteria": {"true": "yes", "false": "no"}}, "ft": {"type": "noul", "instructions": "false first", "criteria": {"false": "no", "true": "yes"}}, "t": {"type": "noul", "instructions": "true alone", "criteria": {"true": "yes"}}, "none": {"type": "noul", "instructions": "no criteria"}}}
-POST /v1/systemone {"state": ["one", {"b": 2, "a": 1}], "questions": {"legend": {"type": "score", "instructions": {"z": "last", "a": "first"}, "criteria": [{"z": 1, "a": {"y": 2, "b": 3}}, ["x", {"d": 1, "c": 2}], "plain text"]}, "two": {"type": "score", "instructions": "two levels", "criteria": ["lo", "hi"]}, "four": {"type": "score", "instructions": "four levels", "criteria": ["a", "b", "c", "d"]}}}
+POST /v1/systemone {"state": "I was charged twice for my order last week and nobody has replied.", "questions": {"route": {"type": "choice", "instructions": "Which team should handle this?", "criteria": {"billing": "payments and refunds", "shipping": null, "technical": null}}}}
+POST /v1/systemone {"state": "I was charged twice for my order last week and nobody has replied.", "questions": {"urgency": {"type": "score", "instructions": "How urgent is this?", "criteria": ["can wait", "this week", "today", "right now"]}}}
+POST /v1/systemone {"state": "I was charged twice for my order last week and nobody has replied.", "questions": {"angry": {"type": "noul", "instructions": "Is the customer angry?"}}}
+POST /v1/systemone {"state": {"order": 7, "items": ["a", "b"]}, "questions": {"tf": {"type": "noul", "instructions": "true first", "criteria": {"true": "yes", "false": "no"}}}}
+POST /v1/systemone {"state": {"order": 7, "items": ["a", "b"]}, "questions": {"ft": {"type": "noul", "instructions": "false first", "criteria": {"false": "no", "true": "yes"}}}}
+POST /v1/systemone {"state": {"order": 7, "items": ["a", "b"]}, "questions": {"t": {"type": "noul", "instructions": "true alone", "criteria": {"true": "yes"}}}}
+POST /v1/systemone {"state": {"order": 7, "items": ["a", "b"]}, "questions": {"none": {"type": "noul", "instructions": "no criteria"}}}
+POST /v1/systemone {"state": ["one", {"b": 2, "a": 1}], "questions": {"legend": {"type": "score", "instructions": {"z": "last", "a": "first"}, "criteria": [{"z": 1, "a": {"y": 2, "b": 3}}, ["x", {"d": 1, "c": 2}], "plain text"]}}}
+POST /v1/systemone {"state": ["one", {"b": 2, "a": 1}], "questions": {"two": {"type": "score", "instructions": "two levels", "criteria": ["lo", "hi"]}}}
+POST /v1/systemone {"state": ["one", {"b": 2, "a": 1}], "questions": {"four": {"type": "score", "instructions": "four levels", "criteria": ["a", "b", "c", "d"]}}}
 POST /v1/systemone {"state": "s", "questions": {"c": {"type": "choice", "instructions": "many", "criteria": {"a": null, "b": "", "c": {"k": [1, 2]}, "d": ["x"], "e": "plain"}}}}
 POST /v1/systemone {"state": 5, "questions": {"q": {"type": "noul", "instructions": "x"}}}
 POST /v1/systemone {"state": true, "questions": {"q": {"type": "noul", "instructions": "x"}}}

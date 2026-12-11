@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/zonos3-gen.cpp` at v1.1.0
-//! (`171527522`), the `mtmd_graph_zonos3_gen` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/zonos3-gen.cpp` at v1.1.1
+//! (`1579b0254`), the `mtmd_graph_zonos3_gen` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`, and the
 //! `PROJECTOR_TYPE_ZONOS3_GEN` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it
@@ -17,34 +17,34 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// `n_codebooks` (mtmd/models/models.h:739 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `n_codebooks` (mtmd/models/models.h:739 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const n_codebooks: c_int = 10;
-/// `n_cb_vocab` (mtmd/models/models.h:740 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `n_cb_vocab` (mtmd/models/models.h:740 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const n_cb_vocab: c_int = 4096;
-/// `softcap` (mtmd/models/models.h:741 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `softcap` (mtmd/models/models.h:741 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const softcap: f32 = 15.0;
 
 // ZAC decoder, fixed by the codec config
-/// `n_stages` (mtmd/models/models.h:744 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `n_stages` (mtmd/models/models.h:744 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const n_stages: c_int = 5;
-/// `stage_ctx` (mtmd/models/models.h:745 @171527522), a static member of
+/// `stage_ctx` (mtmd/models/models.h:745 @1579b0254), a static member of
 /// `mtmd_graph_zonos3_gen`: the attention window of each stage.
 pub const stage_ctx = [_]c_int{ 150, 300, 480, 480, 480 };
-/// `head_dim` (mtmd/models/models.h:746 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `head_dim` (mtmd/models/models.h:746 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const head_dim: c_int = 64;
-/// `ln_eps` (mtmd/models/models.h:747 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `ln_eps` (mtmd/models/models.h:747 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const ln_eps: f32 = 1e-5;
-/// `convnext_eps` (mtmd/models/models.h:748 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `convnext_eps` (mtmd/models/models.h:748 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const convnext_eps: f32 = 1e-6;
-/// `hop` (mtmd/models/models.h:749 @171527522), a static member of `mtmd_graph_zonos3_gen`: at 44160 Hz.
+/// `hop` (mtmd/models/models.h:749 @1579b0254), a static member of `mtmd_graph_zonos3_gen`: at 44160 Hz.
 pub const hop: c_int = 184;
-/// `n_fft` (mtmd/models/models.h:750 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `n_fft` (mtmd/models/models.h:750 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const n_fft = [_]c_int{ 736, 2208 };
-/// `rs_orig` (mtmd/models/models.h:751 @171527522), a static member of `mtmd_graph_zonos3_gen`: 44160 -> 44100 Hz.
+/// `rs_orig` (mtmd/models/models.h:751 @1579b0254), a static member of `mtmd_graph_zonos3_gen`: 44160 -> 44100 Hz.
 pub const rs_orig: c_int = 736;
-/// `rs_new` (mtmd/models/models.h:752 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `rs_new` (mtmd/models/models.h:752 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const rs_new: c_int = 735;
-/// `samples_per_frame` (mtmd/models/models.h:753 @171527522), a static member of `mtmd_graph_zonos3_gen`.
+/// `samples_per_frame` (mtmd/models/models.h:753 @1579b0254), a static member of `mtmd_graph_zonos3_gen`.
 pub const samples_per_frame: c_int = 2940;
 
 fn pushSlot(slots: *std.ArrayList(mtmd.models.dispatch.StateSlot), comptime fmt: [*:0]const u8, args: anytype, ne0: i64, ne1: i64) mtmd.clip.Error!void {
@@ -53,7 +53,7 @@ fn pushSlot(slots: *std.ArrayList(mtmd.models.dispatch.StateSlot), comptime fmt:
     try slots.append(std.heap.c_allocator, .{ .name = name, .ne0 = ne0, .ne1 = ne1 });
 }
 
-/// Ports `list_zonos3_gen_state_slots` (zonos3-gen.cpp:34 @171527522): the
+/// Ports `list_zonos3_gen_state_slots` (zonos3-gen.cpp:34 @1579b0254): the
 /// frame counter, the causal conv histories and the windowed attention K/V
 /// of the ZAC decoder. The caller frees the slice with `dispatch.freeSlots`.
 pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.model.Model) mtmd.clip.Error![]mtmd.models.dispatch.StateSlot {
@@ -81,14 +81,14 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
     return slots.toOwnedSlice(std.heap.c_allocator);
 }
 
-/// Ports `zonos3_layer_norm` (zonos3-gen.cpp:56 @171527522).
+/// Ports `zonos3_layer_norm` (zonos3-gen.cpp:56 @1579b0254).
 fn layerNorm(ctx: ?*llama.impl.llama_c.ggml_context, x: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, eps: f32) mtmd.graph.T {
     return llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_norm(ctx, x, eps), w), b);
 }
 
 const NamedT = struct { name: [:0]const u8, t: mtmd.graph.T };
 
-/// Ports `mtmd_graph_zonos3_gen` (mtmd/models/models.h:734 @171527522): the
+/// Ports `mtmd_graph_zonos3_gen` (mtmd/models/models.h:734 @1579b0254): the
 /// builder's parameters, as `mtmd_get_graph_builder` derives them, and the
 /// GEN_WAV state maps.
 const Builder = struct {
@@ -105,7 +105,7 @@ const Builder = struct {
         return self.state_in.get(name) orelse mtmd.impl.abortUncaught("std::out_of_range", "map::at:  key not found");
     }
 
-    /// Ports `build_gen_code` (zonos3-gen.cpp:4 @171527522), a member of
+    /// Ports `build_gen_code` (zonos3-gen.cpp:4 @1579b0254), a member of
     /// `mtmd_graph_zonos3_gen`: hidden state -> logits of the 10 codebooks
     /// (out_feats), or codes -> backbone row (graph output).
     fn buildGenCode(self: *Builder) ?*llama.impl.llama_c.ggml_cgraph {
@@ -141,7 +141,7 @@ const Builder = struct {
         return g.gf;
     }
 
-    /// Ports `convnext` (zonos3-gen.cpp:61 @171527522), a member of
+    /// Ports `convnext` (zonos3-gen.cpp:61 @1579b0254), a member of
     /// `mtmd_graph_zonos3_gen`: a causal ConvNeXt block, the conv history
     /// kept in the state.
     fn convnext(self: *Builder, x: mtmd.graph.T, b: *const mtmd.model.Zonos3Wav.Convnext, state_name: [:0]const u8) mtmd.clip.Error!mtmd.graph.T {
@@ -167,7 +167,7 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_3d(ctx0, qkv, head_dim, n_head, N, llama.impl.llama_c.ggml_row_size(qkv.?.type, head_dim), mtmd.graph.nb(qkv, 1), llama.impl.llama_c.ggml_row_size(qkv.?.type, i * d)));
     }
 
-    /// Ports `moss_layer` (zonos3-gen.cpp:79 @171527522), a member of
+    /// Ports `moss_layer` (zonos3-gen.cpp:79 @1579b0254), a member of
     /// `mtmd_graph_zonos3_gen`: a windowed causal MOSS layer, adapted from
     /// qwen3tts code2wav `tfm_layer_forward()`.
     fn mossLayer(self: *Builder, x_in: mtmd.graph.T, l: *const mtmd.model.Zonos3Wav.Layer, s: usize, il: usize, base: mtmd.graph.T) mtmd.clip.Error!mtmd.graph.T {
@@ -225,7 +225,7 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_mul(ctx0, h, l.ffn_scale));
     }
 
-    /// Ports `build_gen_wav` (zonos3-gen.cpp:129 @171527522), a member of
+    /// Ports `build_gen_wav` (zonos3-gen.cpp:129 @1579b0254), a member of
     /// `mtmd_graph_zonos3_gen`: codes to the iSTFT spectra of both branches.
     fn buildGenWav(self: *Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
         const g = self.g;
@@ -316,10 +316,10 @@ const Builder = struct {
     }
 };
 
-/// Ports `build` (zonos3-gen.cpp:205 @171527522), a member of
+/// Ports `build` (zonos3-gen.cpp:205 @1579b0254), a member of
 /// `mtmd_graph_zonos3_gen`, with the builder's parameters derived as
 /// `mtmd_get_graph_builder`'s `PROJECTOR_TYPE_ZONOS3_GEN` arm does
-/// (mtmd-graph.cpp:1057 @171527522).
+/// (mtmd-graph.cpp:1057 @1579b0254).
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     const gen_process: mtmd.impl.GenProcessType = if (params) |p| p.gen_process else .gen_code;
     const n_cb: i64 = n_codebooks;

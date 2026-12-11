@@ -5,14 +5,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
-//! (`171527522`).
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.1
+//! (`1579b0254`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
 
 /// Mirror `DMMV_WG_SIZE_SUBGROUP` and `DMMV_WG_SIZE_LARGE`
-/// (ggml-vulkan-types.h:429, 430 @171527522), the indices into the dmmv tables.
+/// (ggml-vulkan-types.h:436, 437 @1579b0254), the indices into the dmmv tables.
 pub const dmmv_wg_size_subgroup = 0;
 pub const dmmv_wg_size_large = 1;
 
@@ -24,7 +24,7 @@ pub fn roundupPow2(x: u64, n: u64) u64 {
     return (x + n - 1) & ~(n - 1);
 }
 
-/// Ports `ggml_vk_align_size` (ggml-vulkan.cpp:6588 @171527522).
+/// Ports `ggml_vk_align_size` (ggml-vulkan.cpp:6902 @1579b0254).
 pub fn alignSize(width: u64, a: u64) u64 {
     return ((width + a - 1) / a) * a;
 }
@@ -63,6 +63,7 @@ fn hasDequant(t: ggml.impl.ggml_c.ggml_type) bool {
         ggml.impl.ggml_c.GGML_TYPE_NVFP4,
         ggml.impl.ggml_c.GGML_TYPE_TQ1_0,
         ggml.impl.ggml_c.GGML_TYPE_TQ2_0,
+        ggml.impl.ggml_c.GGML_TYPE_F8_E4M3,
         => true,
         else => false,
     };
@@ -96,13 +97,13 @@ fn hasDmmvQ81(t: ggml.impl.ggml_c.ggml_type) bool {
     };
 }
 
-/// Ports `ggml_vk_get_to_fp16` (ggml-vulkan.cpp:6223 @171527522).
+/// Ports `ggml_vk_get_to_fp16` (ggml-vulkan.cpp:6534 @1579b0254).
 pub fn getToFp16(ctx: *ggml.vulkan.context.BackendCtx, t: ggml.impl.ggml_c.ggml_type) ?*ggml.vulkan.pipeline.Pipeline {
     if (!hasDequant(t)) return null;
     return ctx.device.pipeline_dequant[@intCast(t)];
 }
 
-/// Ports `ggml_vk_src1_prec_allows_q8` (ggml-vulkan.cpp:6827 @171527522):
+/// Ports `ggml_vk_src1_prec_allows_q8` (ggml-vulkan.cpp:7141 @1579b0254):
 /// whether `dst`'s requested `src1` precision lets the activations go through
 /// q8_1.
 pub fn src1PrecAllowsQ8(dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
@@ -112,7 +113,7 @@ pub fn src1PrecAllowsQ8(dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
     };
 }
 
-/// Ports `ggml_vk_prec_allows_f16acc` (ggml-vulkan.cpp:6841 @171527522):
+/// Ports `ggml_vk_prec_allows_f16acc` (ggml-vulkan.cpp:7155 @1579b0254):
 /// whether an accumulator precision allows accumulating in f16.
 pub fn precAllowsF16acc(prec: ggml.impl.ggml_c.ggml_prec) bool {
     return switch (prec) {
@@ -121,7 +122,7 @@ pub fn precAllowsF16acc(prec: ggml.impl.ggml_c.ggml_prec) bool {
     };
 }
 
-/// Ports `ggml_vk_get_mul_mat_mat_f16acc` (ggml-vulkan.cpp:6855 @171527522):
+/// Ports `ggml_vk_get_mul_mat_mat_f16acc` (ggml-vulkan.cpp:7169 @1579b0254):
 /// whether a matmul of these types and precision prefers the f16
 /// accumulator.
 fn getMulMatMatF16acc(ctx: *const ggml.vulkan.context.BackendCtx, src0_type: ggml.impl.ggml_c.ggml_type, src1_type: ggml.impl.ggml_c.ggml_type, acc_prec: ggml.impl.ggml_c.ggml_prec) bool {
@@ -138,7 +139,7 @@ fn getMulMatMatF16acc(ctx: *const ggml.vulkan.context.BackendCtx, src0_type: ggm
     return dev.fp16 and prec_allows_f16;
 }
 
-/// Ports `ggml_vk_get_mul_mat_mat_pipeline_map` (ggml-vulkan.cpp:6872 @171527522):
+/// Ports `ggml_vk_get_mul_mat_mat_pipeline_map` (ggml-vulkan.cpp:7186 @1579b0254):
 /// the tile configurations of the matmul for these types, falling back to
 /// the f32 accumulator when the f16 one has none.
 ///
@@ -165,7 +166,7 @@ pub fn getMulMatMatPipelineMap(ctx: *const ggml.vulkan.context.BackendCtx, src0_
     return found.?.items;
 }
 
-/// Ports `ggml_vk_guess_matmul_pipeline_map` (ggml-vulkan.cpp:6890 @171527522):
+/// Ports `ggml_vk_guess_matmul_pipeline_map` (ggml-vulkan.cpp:7204 @1579b0254):
 /// the device's tile selector's choice, aligned when asked and available.
 pub fn guessMatmulPipelineMap(ctx: *const ggml.vulkan.context.BackendCtx, configs: []const ggml.vulkan.pipeline.MatmulPipelinePair, mm: u32, n: u32, aligned: bool, mul_mat_id: bool) *ggml.vulkan.pipeline.Pipeline {
     const dev = ctx.device;
@@ -175,7 +176,7 @@ pub fn guessMatmulPipelineMap(ctx: *const ggml.vulkan.context.BackendCtx, config
     return if (aligned and configs[idx].aligned != null) configs[idx].aligned.? else configs[idx].unaligned.?;
 }
 
-/// Ports `ggml_vk_guess_matmul_pipeline_align_map` (ggml-vulkan.cpp:6899 @171527522).
+/// Ports `ggml_vk_guess_matmul_pipeline_align_map` (ggml-vulkan.cpp:7213 @1579b0254).
 pub fn guessMatmulPipelineAlignMap(ctx: *const ggml.vulkan.context.BackendCtx, configs: []const ggml.vulkan.pipeline.MatmulPipelinePair, mm: u32, n: u32, mul_mat_id: bool) u32 {
     const dev = ctx.device;
     const selector = (if (mul_mat_id) dev.matmul_id_tile_selector else dev.matmul_tile_selector).?;
@@ -200,7 +201,7 @@ fn dmmvWg(ctx: *const ggml.vulkan.context.BackendCtx, a_type: ggml.impl.ggml_c.g
     return wg;
 }
 
-/// Ports `ggml_vk_get_dequantize_mul_mat_vec` (ggml-vulkan.cpp:6260 @171527522).
+/// Ports `ggml_vk_get_dequantize_mul_mat_vec` (ggml-vulkan.cpp:6572 @1579b0254).
 pub fn getDequantizeMulMatVec(ctx: *ggml.vulkan.context.BackendCtx, a_type: ggml.impl.ggml_c.ggml_type, b_type: ggml.impl.ggml_c.ggml_type, num_cols: u32, mm: u32, k: u32) ?*ggml.vulkan.pipeline.Pipeline {
     ggml.impl.assert(b_type == ggml.impl.ggml_c.GGML_TYPE_F32 or b_type == ggml.impl.ggml_c.GGML_TYPE_F16 or b_type == ggml.impl.ggml_c.GGML_TYPE_Q8_1, "b_type == GGML_TYPE_F32 || b_type == GGML_TYPE_F16 || b_type == GGML_TYPE_Q8_1");
     ggml.impl.assert(num_cols >= 1 and num_cols <= ggml.vulkan.device.mul_mat_vec_max_cols, "num_cols >= 1 && num_cols <= mul_mat_vec_max_cols");
@@ -217,7 +218,7 @@ pub fn getDequantizeMulMatVec(ctx: *ggml.vulkan.context.BackendCtx, a_type: ggml
     return if (b_type == ggml.impl.ggml_c.GGML_TYPE_F32) dev.pipeline_dequant_mul_mat_vec_f32_f32[wg][t][num_cols - 1] else dev.pipeline_dequant_mul_mat_vec_f16_f32[wg][t][num_cols - 1];
 }
 
-/// Ports `ggml_vk_get_dequantize_mul_mat_vec_id` (ggml-vulkan.cpp:6349 @171527522).
+/// Ports `ggml_vk_get_dequantize_mul_mat_vec_id` (ggml-vulkan.cpp:6662 @1579b0254).
 pub fn getDequantizeMulMatVecId(ctx: *ggml.vulkan.context.BackendCtx, a_type: ggml.impl.ggml_c.ggml_type, b_type: ggml.impl.ggml_c.ggml_type, mm: u32, k: u32) ?*ggml.vulkan.pipeline.Pipeline {
     ggml.impl.assert(b_type == ggml.impl.ggml_c.GGML_TYPE_F32 or b_type == ggml.impl.ggml_c.GGML_TYPE_Q8_1, "b_type == GGML_TYPE_F32 || b_type == GGML_TYPE_Q8_1");
     if (b_type == ggml.impl.ggml_c.GGML_TYPE_Q8_1 and !hasDmmvQ81(a_type)) return null;
@@ -233,7 +234,7 @@ pub fn getDequantizeMulMatVecId(ctx: *ggml.vulkan.context.BackendCtx, a_type: gg
     return dev.pipeline_dequant_mul_mat_vec_id_f32[wg][t];
 }
 
-/// Ports `ggml_vk_guess_split_k` (ggml-vulkan.cpp:6609 @171527522).
+/// Ports `ggml_vk_guess_split_k` (ggml-vulkan.cpp:6923 @1579b0254).
 pub fn guessSplitK(ctx: *const ggml.vulkan.context.BackendCtx, mm: u32, n: u32, k: u32, disable_split_k: bool, pipeline: *const ggml.vulkan.pipeline.Pipeline, narrow_n: bool) u32 {
     if (disable_split_k) return 1;
 
@@ -277,7 +278,7 @@ pub fn guessSplitK(ctx: *const ggml.vulkan.context.BackendCtx, mm: u32, n: u32, 
     return split_k;
 }
 
-/// Ports `ggml_vk_guess_stream_k_groups` (ggml-vulkan.cpp:6655 @171527522):
+/// Ports `ggml_vk_guess_stream_k_groups` (ggml-vulkan.cpp:6969 @1579b0254):
 /// how many persistent workgroups a stream-K matmul spreads its 256-wide K
 /// units over, or 0 for the regular grid.
 pub fn guessStreamKGroups(ctx: *const ggml.vulkan.context.BackendCtx, pipeline: *const ggml.vulkan.pipeline.Pipeline, mm: u32, n: u32, k: u32, stride_d: u32, batch: u32, split_k: u32, disable_split_k: bool) u32 {
@@ -325,7 +326,7 @@ pub fn guessStreamKGroups(ctx: *const ggml.vulkan.context.BackendCtx, pipeline: 
     return stream_k_groups;
 }
 
-/// Ports `ggml_vk_matmul` (ggml-vulkan.cpp:6715 @171527522): batches split
+/// Ports `ggml_vk_matmul` (ggml-vulkan.cpp:7029 @1579b0254): batches split
 /// over the z workgroup limit, columns over the y limit (each chunk shifts
 /// the B and D windows by `b_col_bytes` and `d_col_bytes` a column), with
 /// split_k > 1 a pass into scratch and a reduction, and with
@@ -497,13 +498,13 @@ pub fn matmul(
     ctx.prealloc_split_k_need_sync = true;
 }
 
-/// Ports `ggml_vk_mul_mat_id_max_tiles` (ggml-vulkan.cpp:6908 @171527522).
+/// Ports `ggml_vk_mul_mat_id_max_tiles` (ggml-vulkan.cpp:7222 @1579b0254).
 pub fn mulMatIdMaxTiles(n_experts: u64, n_rows: u64, bn: u32) u64 {
     // Each nonempty expert can add at most one partial tile to the combined grid.
     return @min(n_rows, ggml.vulkan.ops.ceilDiv(n_rows, @as(u64, bn)) +% @min(n_experts, n_rows) -% 1);
 }
 
-/// Ports `ggml_vk_matmul_id` (ggml-vulkan.cpp:6913 @171527522): one
+/// Ports `ggml_vk_matmul_id` (ggml-vulkan.cpp:7227 @1579b0254): one
 /// workgroup row per tile of the prepass's row map, the tiles spread over
 /// y and z when they pass the y limit.
 pub fn matmulId(
@@ -561,7 +562,7 @@ fn cpyElements(ne: u32) [3]u32 {
     return .{ ne, 1, 1 };
 }
 
-/// Ports `ggml_vk_cpy_to_contiguous` (ggml-vulkan.cpp:7077 @171527522).
+/// Ports `ggml_vk_cpy_to_contiguous` (ggml-vulkan.cpp:7401 @1579b0254).
 pub fn cpyToContiguous(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, pipeline: *ggml.vulkan.pipeline.Pipeline, tensor: *const ggml.impl.ggml_c.ggml_tensor, in: ggml.vulkan.buffer.Subbuffer, out: ggml.vulkan.buffer.Subbuffer) void {
     const ne = ggml.vulkan.ops.u32Of(ggml.types.ggml_nelements(tensor));
     var pc = ggml.vulkan.ops.unaryPushConstantsInit(tensor, tensor, ne);
@@ -574,7 +575,7 @@ pub fn cpyToContiguous(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulka
     ggml.vulkan.context.syncBuffers(ctx, subctx);
 }
 
-/// Ports `ggml_vk_cpy_to_strided` (ggml-vulkan.cpp:7102 @171527522): copy
+/// Ports `ggml_vk_cpy_to_strided` (ggml-vulkan.cpp:7426 @1579b0254): copy
 /// into a caller-defined dense layout, strides in output elements.
 pub fn cpyToStrided(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, pipeline: *ggml.vulkan.pipeline.Pipeline, tensor: *const ggml.impl.ggml_c.ggml_tensor, in: ggml.vulkan.buffer.Subbuffer, out: ggml.vulkan.buffer.Subbuffer, nb10: u32, nb11: u32, nb12: u32, nb13: u32) void {
     const ne = ggml.vulkan.ops.u32Of(ggml.types.ggml_nelements(tensor));
@@ -588,14 +589,14 @@ pub fn cpyToStrided(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.s
     ggml.vulkan.context.syncBuffers(ctx, subctx);
 }
 
-/// Ports `ggml_vk_get_quantize_pipeline` (ggml-vulkan.cpp:7130 @171527522).
+/// Ports `ggml_vk_get_quantize_pipeline` (ggml-vulkan.cpp:7454 @1579b0254).
 pub fn getQuantizePipeline(ctx: *ggml.vulkan.context.BackendCtx, t: ggml.impl.ggml_c.ggml_type) *ggml.vulkan.pipeline.Pipeline {
     if (t == ggml.impl.ggml_c.GGML_TYPE_Q8_1) return ctx.device.pipeline_quantize_q8_1_x4.?;
     ggml.impl.fprintfStderr("Missing quantize pipeline for type: %s\n", .{ggml.types.ggml_type_name(t)});
     ggml.impl.abort("fatal error");
 }
 
-/// Ports `ggml_vk_quantize_q8_1` (ggml-vulkan.cpp:7140 @171527522).
+/// Ports `ggml_vk_quantize_q8_1` (ggml-vulkan.cpp:7464 @1579b0254).
 pub fn quantizeQ81(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, in: ggml.vulkan.buffer.Subbuffer, out: ggml.vulkan.buffer.Subbuffer, ne: u32) void {
     const pipeline = getQuantizePipeline(ctx, ggml.impl.ggml_c.GGML_TYPE_Q8_1);
     const num_blocks = ggml.vulkan.ops.ceilDiv(ne, pipeline.wg_denoms[0]);
@@ -607,7 +608,7 @@ pub fn quantizeQ81(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.su
     ggml.vulkan.context.syncBuffers(ctx, subctx);
 }
 
-/// Ports `ggml_vk_get_64b_indexing_pipeline` (ggml-vulkan.cpp:7159 @171527522):
+/// Ports `ggml_vk_get_64b_indexing_pipeline` (ggml-vulkan.cpp:7483 @1579b0254):
 /// the 64-bit-indexing variant along the pipeline's `next` chain, when the
 /// headers have the extension.
 pub fn get64bIndexingPipeline(pipeline: *ggml.vulkan.pipeline.Pipeline) *ggml.vulkan.pipeline.Pipeline {
@@ -651,14 +652,14 @@ fn typeSizeOf(t: ggml.impl.ggml_c.ggml_type) u64 {
     return ggml.types.ggml_type_size(t);
 }
 
-/// Ports `ggml_vk_batch_stride` (ggml-vulkan.cpp:6939 @171527522): the batch
+/// Ports `ggml_vk_batch_stride` (ggml-vulkan.cpp:7253 @1579b0254): the batch
 /// stride, in elements, of a tensor read in place.
 pub fn batchStride(tensor: *const ggml.impl.ggml_c.ggml_tensor) u32 {
     const blck: u64 = @bitCast(ggml.types.ggml_blck_size(tensor.type));
     return @truncate(tensor.nb[2] / ggml.types.ggml_type_size(tensor.type) *% blck);
 }
 
-/// Ports `ggml_vk_mul_mat_b_type` (ggml-vulkan.cpp:7174 @171527522): the B
+/// Ports `ggml_vk_mul_mat_b_type` (ggml-vulkan.cpp:7498 @1579b0254): the B
 /// type a matmul runs with, a performance heuristic over which shaders
 /// exist -- q8_1 when src1 can be quantized, the f16 type when preferred,
 /// src1's own type when it is read in place, F32 for a BF16 src1, else the
@@ -676,13 +677,13 @@ pub fn mulMatBType(ctx: *ggml.vulkan.context.BackendCtx, src0_type: ggml.impl.gg
     return f16_type;
 }
 
-/// Ports `ggml_vk_mul_mat_q_f16` (ggml-vulkan.cpp:7187 @171527522): the
+/// Ports `ggml_vk_mul_mat_q_f16` (ggml-vulkan.cpp:7511 @1579b0254): the
 /// matrix-matrix path. Operands the chosen shader cannot read directly are
 /// converted into `prealloc_x`/`prealloc_y` first -- dequantized to fp16,
 /// made contiguous, or quantized to q8_1 for the integer-dot shaders.
 pub fn mulMatQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, disable_split_k: bool) void {
     const dim01 = ggml.vulkan.op_pipeline.dim01Contiguous;
-    ggml.impl.assert(dim01(src0) or src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "ggml_vk_dim01_contiguous(src0) || src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16");
+    ggml.impl.assert(dim01(src0) or src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, "ggml_vk_dim01_contiguous(src0) || src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16 || src0->type == GGML_TYPE_F8_E4M3");
     ggml.impl.assert(dim01(src1) or src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_F16, "ggml_vk_dim01_contiguous(src1) || src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_F16");
 
     const dev = ctx.device;
@@ -937,11 +938,25 @@ const vendor_id_qualcomm = 0x5143;
 const mat_vec_fusion_flags_bias0: u32 = 0x1;
 const mat_vec_fusion_flags_bias1: u32 = 0x2;
 
+/// Ports `MAT_VEC_FUSION_FLAGS_WEIGHT_SCALE`, `MAT_VEC_FUSION_FLAGS_WEIGHT_SCALE_VEC`
+/// and `MAT_VEC_FUSION_FLAGS_WEIGHT_SCALE_2D` (ggml-vulkan-types.h:1202, 1203, 1204 @1579b0254).
+pub const mat_vec_fusion_flags_weight_scale: u32 = 0x10;
+pub const mat_vec_fusion_flags_weight_scale_vec: u32 = 0x20;
+pub const mat_vec_fusion_flags_weight_scale_2d: u32 = 0x40;
+
+/// Ports `ggml_vk_mat_vec_folds_weight_scale` (ggml-vulkan.cpp:7893 @1579b0254):
+/// whether the matrix-vector shader applies a weight scale itself, through
+/// the F0 slot (free, since scaled matmuls do not fuse). The C++ defaults
+/// `swap_inputs` to false.
+pub fn matVecFoldsWeightScale(scale: ?*const ggml.impl.ggml_c.ggml_tensor, swap_inputs: bool) bool {
+    return scale != null and !swap_inputs and ggml.types.ggml_is_contiguous(scale.?);
+}
+
 fn at(cg: *const ggml.impl.CGraph, i: c_int) *ggml.impl.ggml_c.ggml_tensor {
     return cg.nodes[@intCast(i)].?;
 }
 
-/// Ports `ggml_vk_should_use_mmvq` (ggml-vulkan.cpp:7485 @171527522): whether
+/// Ports `ggml_vk_should_use_mmvq` (ggml-vulkan.cpp:7809 @1579b0254): whether
 /// quantizing B to q8_1 for the integer-dot matrix-vector shader pays.
 pub fn shouldUseMmvq(dev: *const ggml.vulkan.device.Device, mm: u32, n: u32, k: u32, src0_type: ggml.impl.ggml_c.ggml_type) bool {
     _ = mm;
@@ -1019,7 +1034,7 @@ fn fusedBiases(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
     return b;
 }
 
-/// Ports `ggml_vk_mul_mat_vec_q_f16` (ggml-vulkan.cpp:7569 @171527522): the
+/// Ports `ggml_vk_mul_mat_vec_q_f16` (ggml-vulkan.cpp:7897 @1579b0254): the
 /// matrix-vector path, for one column or up to `mul_mat_vec_max_cols`,
 /// with B optionally quantized to q8_1 and one or two biases fused.
 /// `swap_inputs` computes B^T*A for a one-row result, whose flat output
@@ -1029,7 +1044,7 @@ pub fn mulMatVecQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
     const dst = at(cgraph, node_idx);
     const src0: *const ggml.impl.ggml_c.ggml_tensor = dst.src[if (swap_inputs) 1 else 0];
     const src1: *const ggml.impl.ggml_c.ggml_tensor = dst.src[if (swap_inputs) 0 else 1];
-    ggml.impl.assert(dim01(src0) or src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "ggml_vk_dim01_contiguous(src0) || src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16");
+    ggml.impl.assert(dim01(src0) or src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, "ggml_vk_dim01_contiguous(src0) || src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16 || src0->type == GGML_TYPE_F8_E4M3");
     ggml.impl.assert(dim01(src1) or src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_F16, "ggml_vk_dim01_contiguous(src1) || src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_F16");
 
     const dev = ctx.device;
@@ -1176,7 +1191,14 @@ pub fn mulMatVecQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
         groups_x = ggml.vulkan.ops.ceilDiv(groups_x, groups_z);
     }
 
-    const biases = fusedBiases(ctx, cgraph, node_idx, d_D, true);
+    var biases = fusedBiases(ctx, cgraph, node_idx, d_D, true);
+
+    // fold weight scale (src[2]) via the F0 slot, free since scaled matmuls don't fuse
+    if (matVecFoldsWeightScale(dst.src[2], swap_inputs)) {
+        biases.f0 = ggml.vulkan.context.tensorSubbuffer(ctx, dst.src[2], false);
+        biases.flags |= mat_vec_fusion_flags_weight_scale;
+        if (ggml.types.ggml_nelements(dst.src[2]) > 1) biases.flags |= mat_vec_fusion_flags_weight_scale_vec;
+    }
 
     const batches: u32 = @truncate(ne12 *% ne13);
     ggml.vulkan.context.requestDescriptorSets(ctx, pipeline, ggml.vulkan.ops.ceilDiv(batches, limits.maxComputeWorkGroupCount[1]));
@@ -1207,7 +1229,7 @@ pub fn mulMatVecQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
     if (y_non_contig or quantize_y) ctx.prealloc_y_need_sync = true;
 }
 
-/// Ports `ggml_vk_mul_mat_vec_p021_f16_f32` (ggml-vulkan.cpp:7816 @171527522):
+/// Ports `ggml_vk_mul_mat_vec_p021_f16_f32` (ggml-vulkan.cpp:8153 @1579b0254):
 /// f16 x f32 over the 0213-permuted operands attention produces, with
 /// several Q heads per K head under grouped-query attention.
 pub fn mulMatVecP021F16F32(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, cgraph: *const ggml.impl.CGraph, node_idx: c_int) void {
@@ -1259,7 +1281,7 @@ pub fn mulMatVecP021F16F32(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.v
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ d_Qx, d_Qy, d_D, biases.f0, biases.f1 }, &pc, .{ 1, @truncate(ne01), workgroups_z });
 }
 
-/// Ports `ggml_vk_mul_mat_vec_nc_f16_f32` (ggml-vulkan.cpp:7908 @171527522):
+/// Ports `ggml_vk_mul_mat_vec_nc_f16_f32` (ggml-vulkan.cpp:8245 @1579b0254):
 /// f16 x f32 with a non-contiguous, unpermuted A.
 pub fn mulMatVecNcF16F32(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, cgraph: *const ggml.impl.CGraph, node_idx: c_int) void {
     const dst = at(cgraph, node_idx);
@@ -1320,7 +1342,7 @@ pub fn mulMatVecNcF16F32(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vul
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ d_Qx, d_Qy, d_D, biases.f0, biases.f1 }, &pc, .{ @truncate(ne03), @truncate(ne01), @truncate(ne12) });
 }
 
-/// Ports `ggml_vk_fwht_pipeline_idx` (ggml-vulkan.cpp:8002 @171527522).
+/// Ports `ggml_vk_fwht_pipeline_idx` (ggml-vulkan.cpp:8339 @1579b0254).
 fn fwhtPipelineIdx(n: i64) i32 {
     return switch (n) {
         64 => 0,
@@ -1335,7 +1357,7 @@ fn fwhtPipelineIdx(n: i64) i32 {
     };
 }
 
-/// Ports `ggml_vk_can_use_fwht` (ggml-vulkan.cpp:8016 @171527522): a
+/// Ports `ggml_vk_can_use_fwht` (ggml-vulkan.cpp:8353 @1579b0254): a
 /// MUL_MAT whose A is hinted to be a Hadamard matrix runs as a fast
 /// Walsh-Hadamard transform of B instead.
 fn canUseFwht(ctx: *const ggml.vulkan.context.BackendCtx, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
@@ -1353,7 +1375,7 @@ fn canUseFwht(ctx: *const ggml.vulkan.context.BackendCtx, src1: *const ggml.impl
     return true;
 }
 
-/// Ports `ggml_vk_fwht` (ggml-vulkan.cpp:8048 @171527522).
+/// Ports `ggml_vk_fwht` (ggml-vulkan.cpp:8385 @1579b0254).
 fn fwht(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const idx: usize = @intCast(fwhtPipelineIdx(src.ne[0]));
     const pipeline = (if (src.type == ggml.impl.ggml_c.GGML_TYPE_F16) ctx.device.pipeline_fwht_f16[idx] else ctx.device.pipeline_fwht_f32[idx]).?;
@@ -1373,13 +1395,74 @@ fn fwht(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Contex
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ src_buf, dst_buf }, &pc, .{ workgroups_x, 1, 1 });
 }
 
-/// Ports `ggml_vk_nb_elem` (ggml-vulkan.cpp:8075 @171527522): a stride in
+/// Ports `ggml_vk_nb_elem` (ggml-vulkan.cpp:8412 @1579b0254): a stride in
 /// elements.
 fn nbElem(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) u32 {
     return @truncate(t.nb[i] / ggml.types.ggml_type_size(t.type));
 }
 
-/// Ports `ggml_vk_dsv4_hc_comb` (ggml-vulkan.cpp:8079 @171527522): the
+/// Ports `ggml_vk_mul_mat_scale` (ggml-vulkan.cpp:8416 @1579b0254): multiplies
+/// a matmul's f32 result in place by its quantization scale -- `src[2]` of a
+/// MUL_MAT, `src[3]` of a MUL_MAT_ID, where it may be per expert, or per
+/// output channel and expert, selected through the ids.
+pub fn mulMatScale(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+    const is_id = dst.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID;
+    const scale_: ?*const ggml.impl.ggml_c.ggml_tensor = if (is_id) dst.src[3] else dst.src[2];
+    const ids: ?*const ggml.impl.ggml_c.ggml_tensor = if (is_id) dst.src[2] else null;
+
+    ggml.impl.assert(scale_ != null and scale_.?.type == ggml.impl.ggml_c.GGML_TYPE_F32, "scale != nullptr && scale->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(dst), "dst->type == GGML_TYPE_F32 && ggml_is_contiguous(dst)");
+    const scale = scale_.?;
+
+    const per_channel_expert = is_id and scale.ne[0] == dst.ne[0] and scale.ne[1] == dst.src[0].*.ne[2];
+    const per_expert = is_id and (ggml.types.ggml_nelements(scale) == dst.src[0].*.ne[2] or per_channel_expert);
+
+    const pipeline = ctx.device.pipeline_mul_mat_scale_f32.?;
+    ggml.vulkan.context.requestDescriptorSets(ctx, pipeline, 1);
+
+    ggml.vulkan.context.syncBuffers(ctx, subctx);
+
+    const d_D = ggml.vulkan.context.tensorSubbuffer(ctx, dst, false);
+    const d_S = ggml.vulkan.context.tensorSubbuffer(ctx, scale, false);
+    const d_I = if (is_id) ggml.vulkan.context.tensorSubbuffer(ctx, ids.?, true) else d_S;
+
+    var pc: ggml.vulkan.push.MulMatScale = .{
+        .ne0 = ggml.vulkan.ops.u32Of(dst.ne[0]),
+        .ne1 = ggml.vulkan.ops.u32Of(dst.ne[1]),
+        .ne2 = ggml.vulkan.ops.u32Of(dst.ne[2]),
+        .ne3 = ggml.vulkan.ops.u32Of(dst.ne[3]),
+        .sne0 = ggml.vulkan.ops.u32Of(scale.ne[0]),
+        .sne1 = ggml.vulkan.ops.u32Of(scale.ne[1]),
+        .sne2 = ggml.vulkan.ops.u32Of(scale.ne[2]),
+        .sne3 = ggml.vulkan.ops.u32Of(scale.ne[3]),
+        .snb0 = nbElem(scale, 0),
+        .snb1 = nbElem(scale, 1),
+        .snb2 = nbElem(scale, 2),
+        .snb3 = nbElem(scale, 3),
+        .per_expert = if (per_channel_expert) 2 else if (per_expert) 1 else 0,
+        .has_ids = @intFromBool(is_id),
+        .ids_s0 = if (is_id) @truncate(ids.?.nb[0] / @sizeOf(i32)) else 0,
+        .ids_s1 = if (is_id) @truncate(ids.?.nb[1] / @sizeOf(i32)) else 0,
+        .ids_offset = if (is_id) ggml.vulkan.context.getMisalignBytes(ctx, ids.?) / @as(u32, @sizeOf(i32)) else 0,
+        .ne_012mp = 0,
+        .ne_012L = 0,
+        .ne_01mp = 0,
+        .ne_01L = 0,
+        .ne_0mp = 0,
+        .ne_0L = 0,
+    };
+    ggml.vulkan.ops.initFastdivValues(pc.ne0 *% pc.ne1 *% pc.ne2, &pc.ne_012mp, &pc.ne_012L);
+    ggml.vulkan.ops.initFastdivValues(pc.ne0 *% pc.ne1, &pc.ne_01mp, &pc.ne_01L);
+    ggml.vulkan.ops.initFastdivValues(pc.ne0, &pc.ne_0mp, &pc.ne_0L);
+
+    const total: u64 = @bitCast(ggml.types.ggml_nelements(dst));
+    const max_elems: u64 = @as(u64, ctx.device.properties.limits.maxComputeWorkGroupCount[0]) * 256;
+    const elements0: u32 = @truncate(@min(total, max_elems));
+
+    ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ d_D, d_S, d_I }, &pc, .{ elements0, 1, 1 });
+}
+
+/// Ports `ggml_vk_dsv4_hc_comb` (ggml-vulkan.cpp:8458 @1579b0254): the
 /// DeepSeek-V4 hyper-connection combine matrix, one token per 16 lanes.
 pub fn dsv4HcComb(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, mixes: *const ggml.impl.ggml_c.ggml_tensor, scale: *const ggml.impl.ggml_c.ggml_tensor, base: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const pipeline = ctx.device.pipeline_dsv4_hc_comb_f32 orelse ggml.impl.abort("GGML_ASSERT(pipeline != nullptr) failed");
@@ -1413,7 +1496,7 @@ pub fn dsv4HcComb(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.sub
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ mixes_buf, scale_buf, base_buf, dst_buf }, &pc, .{ n_tokens, 1, 1 });
 }
 
-/// Ports `ggml_vk_dsv4_hc_pre` (ggml-vulkan.cpp:8109 @171527522): the
+/// Ports `ggml_vk_dsv4_hc_pre` (ggml-vulkan.cpp:8488 @1579b0254): the
 /// weighted sum of a token's hyper-connection streams.
 pub fn dsv4HcPre(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, x: *const ggml.impl.ggml_c.ggml_tensor, weights: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const scale: f32 = @bitCast(dst.op_params[0]);
@@ -1450,7 +1533,7 @@ pub fn dsv4HcPre(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.subm
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ x_buf, w_buf, d_buf }, &pc, .{ n_embd, n_tokens, 1 });
 }
 
-/// Ports `ggml_vk_dsv4_hc_post` (ggml-vulkan.cpp:8140 @171527522): the
+/// Ports `ggml_vk_dsv4_hc_post` (ggml-vulkan.cpp:8519 @1579b0254): the
 /// streams' update from a layer's output, its post weights and the combine
 /// matrix -- or, with no `comb`, the identity, through the `nocomb`
 /// pipeline, with `x` bound in its slot. With `gate_scale_in`, the fused
@@ -1501,7 +1584,7 @@ pub fn dsv4HcPost(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.sub
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ x_buf, r_buf, p_buf, c_buf, d_buf }, &pc, .{ n_embd, n_tokens, 1 });
 }
 
-/// Ports `ggml_vk_top_k_mask` (ggml-vulkan.cpp:8176 @171527522): a mask
+/// Ports `ggml_vk_top_k_mask` (ggml-vulkan.cpp:8555 @1579b0254): a mask
 /// keeping the positions `top_k` selects -- optionally ranked by `score`,
 /// expanded over `blocks`, plus `extra` -- and -inf elsewhere. Absent
 /// sources bind `top_k` in their slot.
@@ -1548,7 +1631,7 @@ pub fn topKMask(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submi
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ m_buf, k_buf, s_buf, b_buf, e_buf, d_buf }, &pc, .{ ggml.vulkan.ops.u32Of(dst.ne[1]), ggml.vulkan.ops.u32Of(dst.ne[2]), ggml.vulkan.ops.u32Of(dst.ne[3]) });
 }
 
-/// Ports `ggml_vk_mul_mat` (ggml-vulkan.cpp:8216 @171527522): chooses the
+/// Ports `ggml_vk_mul_mat` (ggml-vulkan.cpp:8595 @1579b0254): chooses the
 /// path -- M split for an A past the storage range, FWHT, the two
 /// attention-shaped vector kernels, the vector kernel with the inputs
 /// swapped for a one-row result, the general vector kernel, or the
@@ -1558,6 +1641,8 @@ pub fn mulMat(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.
     const src0: *ggml.impl.ggml_c.ggml_tensor = dst.src[0];
     const src1: *ggml.impl.ggml_c.ggml_tensor = dst.src[1];
     const limits = &ctx.device.properties.limits;
+
+    var folded = false;
 
     // A huge A splits along M -- the convolution case. Split_k does not
     // work with M splitting, and only batch size 1 is supported.
@@ -1617,12 +1702,15 @@ pub fn mulMat(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.
         // mul_mat_vec batches ne12*ne13 when ne11 == 1, or takes ne11 as the
         // batch (up to ggml_vk_mul_mat_vec_max_cols) when ne12 and ne13 are one.
     } else if ((dst.ne[1] == 1 or (dst.ne[1] <= ggml.vulkan.shaders.mulMatVecMaxCols(ctx.device) and src1.ne[2] * src1.ne[3] == 1)) and
-        (src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or ggml.types.ggml_is_quantized(src0.type)))
+        (src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 or ggml.types.ggml_is_quantized(src0.type)))
     {
         mulMatVecQF16(ctx, subctx, cgraph, node_idx, false);
+        folded = matVecFoldsWeightScale(dst.src[2], false);
     } else {
         mulMatQF16(ctx, subctx, src0, src1, dst, false);
     }
+
+    if (dst.src[2] != null and !folded) mulMatScale(ctx, subctx, dst);
 }
 
 // -----------------------------------------------------------------------------

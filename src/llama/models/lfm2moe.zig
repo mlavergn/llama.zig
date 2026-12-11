@@ -4,14 +4,14 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/lfm2moe.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/lfm2moe.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_lfm2moe`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`. Its `graph` is `llama_model_lfm2`'s, in `lfm2.zig`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_lfm2moe`'s `load_arch_hparams` (models/lfm2moe.cpp:5 @171527522).
+/// Ports `llama_model_lfm2moe`'s `load_arch_hparams` (models/lfm2moe.cpp:5 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -34,13 +34,13 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_lfm2moe`'s `load_arch_tensors` (models/lfm2moe.cpp:23
-/// @171527522): LFM2's body.
+/// @1579b0254): LFM2's body.
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     try llama.models.lfm2.loadTensors(self, "models/lfm2moe.cpp", 43, 61, exc);
 }
 
 /// Ports `llama_model_lfm2moe`'s `build_arch_graph` (models/lfm2moe.cpp:78
-/// @171527522): LFM2's graph, with or without the sliding window.
+/// @1579b0254): LFM2's graph, with or without the sliding window.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     llama.models.lfm2.buildArchGraph(model, b, params);
 }

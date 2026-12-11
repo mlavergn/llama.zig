@@ -6,15 +6,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/wavtokenizer-dec.cpp` at v1.1.0
-//! (`171527522`): `llama_model_wavtokenizer_dec`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/wavtokenizer-dec.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_wavtokenizer_dec`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_wavtokenizer_dec`'s `load_arch_hparams` (models/wavtokenizer-dec.cpp:3 @171527522).
+/// Ports `llama_model_wavtokenizer_dec`'s `load_arch_hparams` (models/wavtokenizer-dec.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -24,7 +24,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     hp.n_norm_groups = (try meta.getKey(u32, .attention_groupnorm_groups, true, exc)).?;
 }
 
-/// Ports `llama_model_wavtokenizer_dec`'s `load_arch_tensors` (models/wavtokenizer-dec.cpp:9 @171527522).
+/// Ports `llama_model_wavtokenizer_dec`'s `load_arch_tensors` (models/wavtokenizer-dec.cpp:9 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -129,13 +129,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     self.output_b = try self.createTensor(.{ .tensor = .output, .suffix = "bias" }, &.{hp.nEmbdOut()}, 0, exc);
 }
 
-/// Ports `llama_model_wavtokenizer_dec`'s `build_arch_graph` (models/wavtokenizer-dec.cpp:114 @171527522).
+/// Ports `llama_model_wavtokenizer_dec`'s `build_arch_graph` (models/wavtokenizer-dec.cpp:114 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_wavtokenizer_dec`'s `graph`
-/// (models/wavtokenizer-dec.cpp:118 @171527522).
+/// (models/wavtokenizer-dec.cpp:118 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -225,7 +225,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
         cur = b.buildNorm(cur, layer.norm, layer.norm_b, .norm, -1);
 
-        cur = b.buildFfn(cur, layer.pw1, layer.pw1_b, null, null, null, null, layer.pw2, layer.pw2_b, null, null, .gelu, .seq, @intCast(il));
+        cur = b.buildFfn(cur, layer.pw1, layer.pw1_b, null, null, layer.pw2, layer.pw2_b, null, .gelu, .seq, @intCast(il));
 
         cur = llama.impl.llama_c.ggml_mul(ctx, cur, layer.gamma);
 
@@ -240,7 +240,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     cur = b.buildNorm(cur, model.output_norm, model.output_norm_b, .norm, -1);
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     cur = llama.impl.llama_c.ggml_add(ctx, cur, model.output_b);
 

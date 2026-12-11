@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/mobilenetv5.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/mobilenetv5.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
@@ -15,7 +15,7 @@ fn neInt(t: mtmd.graph.T, i: usize) c_int {
     return @intCast(mtmd.graph.ne(t, i));
 }
 
-/// Ports `rms_norm_2d` (mobilenetv5.cpp:5 @171527522), a member of
+/// Ports `rms_norm_2d` (mobilenetv5.cpp:5 @1579b0254), a member of
 /// `mtmd_graph_mobilenetv5`: normalizes over channels for each spatial
 /// position of a [W, H, C, B] tensor. `eps` defaults to 1e-6 in the C++.
 pub fn rmsNorm2d(g: *mtmd.graph.Graph, inp: mtmd.graph.T, weight: mtmd.graph.T, eps: f32) mtmd.graph.T {
@@ -32,7 +32,7 @@ pub fn rmsNorm2d(g: *mtmd.graph.Graph, inp: mtmd.graph.T, weight: mtmd.graph.T, 
     return cur;
 }
 
-/// Ports `pad_same_2d` (mobilenetv5.cpp:23 @171527522), a member of
+/// Ports `pad_same_2d` (mobilenetv5.cpp:23 @1579b0254), a member of
 /// `mtmd_graph_mobilenetv5`: Conv2dSame's asymmetric SAME padding.
 /// Dilations default to 1 in the C++.
 pub fn padSame2d(g: *mtmd.graph.Graph, inp_in: mtmd.graph.T, kernel_h: c_int, kernel_w: c_int, stride_h: c_int, stride_w: c_int, dilation_h: c_int, dilation_w: c_int) mtmd.graph.T {
@@ -62,7 +62,7 @@ pub fn padSame2d(g: *mtmd.graph.Graph, inp_in: mtmd.graph.T, kernel_h: c_int, ke
     return inp;
 }
 
-/// Ports `build_edge_residual` (mobilenetv5.cpp:57 @171527522), a member
+/// Ports `build_edge_residual` (mobilenetv5.cpp:57 @1579b0254), a member
 /// of `mtmd_graph_mobilenetv5`: the stage-0 block.
 pub fn buildEdgeResidual(g: *mtmd.graph.Graph, inp: mtmd.graph.T, block: *const mtmd.model.MobilenetV5Block, stride: c_int) mtmd.graph.T {
     const ctx0 = g.ctx0;
@@ -94,7 +94,7 @@ pub fn buildEdgeResidual(g: *mtmd.graph.Graph, inp: mtmd.graph.T, block: *const 
     return cur;
 }
 
-/// Ports `build_inverted_residual` (mobilenetv5.cpp:91 @171527522), a
+/// Ports `build_inverted_residual` (mobilenetv5.cpp:91 @1579b0254), a
 /// member of `mtmd_graph_mobilenetv5`: the universal inverted-residual
 /// block of stage 1 onward.
 pub fn buildInvertedResidual(g: *mtmd.graph.Graph, inp: mtmd.graph.T, block: *const mtmd.model.MobilenetV5Block, stride: c_int) mtmd.graph.T {
@@ -151,7 +151,7 @@ pub fn buildInvertedResidual(g: *mtmd.graph.Graph, inp: mtmd.graph.T, block: *co
     return cur;
 }
 
-/// Ports `build_mobilenet_attn` (mobilenetv5.cpp:152 @171527522), a member
+/// Ports `build_mobilenet_attn` (mobilenetv5.cpp:152 @1579b0254), a member
 /// of `mtmd_graph_mobilenetv5`: multi-query attention with downsampled K
 /// and V.
 pub fn buildMobilenetAttn(g: *mtmd.graph.Graph, inp: mtmd.graph.T, block: *const mtmd.model.MobilenetV5Block) mtmd.graph.T {
@@ -243,7 +243,7 @@ pub fn buildMobilenetAttn(g: *mtmd.graph.Graph, inp: mtmd.graph.T, block: *const
     return cur;
 }
 
-/// The `is_stage_start` lambda (mobilenetv5.cpp:266 @171527522).
+/// The `is_stage_start` lambda (mobilenetv5.cpp:266 @1579b0254).
 fn isStageStart(model: *const mtmd.model.Model, i: c_int) bool {
     if (i == 0) return true;
     for (model.mobilenet_stage_ends.items) |end_idx| {
@@ -252,7 +252,7 @@ fn isStageStart(model: *const mtmd.model.Model, i: c_int) bool {
     return false;
 }
 
-/// The `is_fusion_point` lambda (mobilenetv5.cpp:274 @171527522).
+/// The `is_fusion_point` lambda (mobilenetv5.cpp:274 @1579b0254).
 fn isFusionPoint(model: *const mtmd.model.Model, i: c_int, total_blocks: c_int) bool {
     const ends = model.mobilenet_stage_ends.items;
     if (ends.len >= 4) {
@@ -264,7 +264,7 @@ fn isFusionPoint(model: *const mtmd.model.Model, i: c_int, total_blocks: c_int) 
     return false;
 }
 
-/// Ports `build` (mobilenetv5.cpp:248 @171527522), a member of `mtmd_graph_mobilenetv5`.
+/// Ports `build` (mobilenetv5.cpp:248 @1579b0254), a member of `mtmd_graph_mobilenetv5`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

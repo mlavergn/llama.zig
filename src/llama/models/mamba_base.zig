@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/mamba-base.cpp` at v1.1.0
-//! (`171527522`): every member of `llm_build_mamba_base`.
+//! Ported from `llama.cpp/src/models/mamba-base.cpp` at v1.1.1
+//! (`1579b0254`): every member of `llm_build_mamba_base`.
 //!
 //! The C++ makes these members of a subclass of `llm_graph_context`; here
 //! they are functions over the builder.
@@ -49,7 +49,7 @@ pub const SsmRows = struct {
 };
 
 /// Ports `llm_build_mamba_base`'s `build_mamba_layer` (models/mamba-base.cpp:9
-/// @171527522): a Mamba-1 block over the recurrent states.
+/// @1579b0254): a Mamba-1 block over the recurrent states.
 ///
 /// Return: `{n_embd, n_tokens}`.
 pub fn buildMambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, model: *const llama.model.Model, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -90,7 +90,7 @@ pub fn buildMambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.In
     var cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, cur_, cur_.ne[0], n_seq_tokens, n_seqs);
 
     // {n_embd, 2*d_inner} @ {n_embd, n_seq_tokens, n_seqs} => {2*d_inner, n_seq_tokens, n_seqs}
-    const xz = b.buildLoraMm(layer.ssm_in.?, cur, layer.ssm_in_s);
+    const xz = b.buildLoraMm(layer.ssm_in.?, cur);
     // Split in two: => {d_inner, n_seq_tokens, n_seqs}
     var x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, xz, d_inner, xz.ne[1], xz.ne[2], xz.nb[1], xz.nb[2], 0);
     const z: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, xz, d_inner, xz.ne[1], xz.ne[2], xz.nb[1], xz.nb[2], @as(usize, @intCast(d_inner)) * llama.impl.llama_c.ggml_element_size(xz));
@@ -121,7 +121,7 @@ pub fn buildMambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.In
     // The SSM.
     {
         // {d_inner, dt_rank + 2*d_state} @ {d_inner, n_seq_tokens, n_seqs} => {dt_rank + 2*d_state, n_seq_tokens, n_seqs}
-        const x_db = b.buildLoraMm(layer.ssm_x.?, x, null);
+        const x_db = b.buildLoraMm(layer.ssm_x.?, x);
         // Split.
         var dt: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, x_db, dt_rank, n_seq_tokens, n_seqs, x_db.nb[1], x_db.nb[2], 0);
         var B: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, x_db, d_state, 1, n_seq_tokens, n_seqs, @as(usize, @intCast(d_state)) * x_db.nb[0], x_db.nb[1], x_db.nb[2], llama.impl.llama_c.ggml_element_size(x_db) * @as(usize, @intCast(dt_rank)));
@@ -138,7 +138,7 @@ pub fn buildMambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.In
         }
 
         // {dt_rank, d_inner} @ {dt_rank, n_seq_tokens, n_seqs} => {d_inner, n_seq_tokens, n_seqs}
-        dt = b.buildLoraMm(layer.ssm_dt.?, dt, null);
+        dt = b.buildLoraMm(layer.ssm_dt.?, dt);
         dt = llama.impl.llama_c.ggml_add(ctx, dt, layer.ssm_dt_b);
 
         cur = x;
@@ -158,7 +158,7 @@ pub fn buildMambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.In
         y = llama.impl.llama_c.ggml_swiglu_split(ctx, llama.impl.llama_c.ggml_cont(ctx, z), y);
 
         // {d_inner, n_embd} @ {d_inner, n_seq_tokens, n_seqs} => {n_embd, n_seq_tokens, n_seqs}
-        cur = b.buildLoraMm(layer.ssm_out.?, y, layer.ssm_out_s);
+        cur = b.buildLoraMm(layer.ssm_out.?, y);
     }
 
     // {n_embd, n_seq_tokens, n_seqs} => {n_embd, n_tokens}
@@ -168,7 +168,7 @@ pub fn buildMambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.In
 }
 
 /// Ports `llm_build_mamba_base`'s `build_mamba2_layer` (models/mamba-base.cpp:152
-/// @171527522): a Mamba-2 block over the recurrent states, with rollback
+/// @1579b0254): a Mamba-2 block over the recurrent states, with rollback
 /// snapshots when the context keeps them.
 ///
 /// Return: `{n_embd, n_tokens}`.
@@ -211,7 +211,7 @@ pub fn buildMamba2Layer(b: *const llama.graph.Builder, inp: *const llama.graph.I
     // The projection stays 2D: with a {n_embd, 1, n_seqs} batch the CUDA
     // backend dispatches a column-batched GEMV for what is a large dense GEMM.
     // {n_embd, d_in_proj} @ {n_embd, n_tokens} => {d_in_proj, n_tokens}
-    var zxBCdt = b.buildLoraMm(layer.ssm_in.?, cur_, layer.ssm_in_s);
+    var zxBCdt = b.buildLoraMm(layer.ssm_in.?, cur_);
     // {d_in_proj, n_tokens} => {d_in_proj, n_seq_tokens, n_seqs}
     zxBCdt = llama.impl.llama_c.ggml_reshape_3d(ctx, zxBCdt, zxBCdt.ne[0], n_seq_tokens, n_seqs);
 
@@ -288,7 +288,7 @@ pub fn buildMamba2Layer(b: *const llama.graph.Builder, inp: *const llama.graph.I
         y = llama.impl.llama_c.ggml_reshape_2d(ctx, y, d_inner, n_seq_tokens * n_seqs);
 
         // {d_inner, n_embd} @ {d_inner, n_tokens} => {n_embd, n_tokens}
-        cur = b.buildLoraMm(layer.ssm_out.?, y, layer.ssm_out_s);
+        cur = b.buildLoraMm(layer.ssm_out.?, y);
     }
 
     b.cb(cur, "mamba_out", il);

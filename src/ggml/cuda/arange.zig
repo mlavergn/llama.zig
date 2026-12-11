@@ -3,14 +3,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/arange.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/arange.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/arange.cuh` at v1.1.1 (`1579b0254`). The
 //! kernel, `arange_f32`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_ARANGE_BLOCK_SIZE` (arange.cuh:3 @171527522).
+/// Ports `CUDA_ARANGE_BLOCK_SIZE` (arange.cuh:3 @1579b0254).
 const block_size = 256;
 
-/// Ports `arange_f32_cuda` (arange.cu:12 @171527522), which launches with
+/// Ports `arange_f32_cuda` (arange.cu:12 @1579b0254), which launches with
 /// `<<<>>>`.
 fn arangeF32Cuda(dst: ?*anyopaque, ne0: c_int, start: f32, step: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: c_int = @divTrunc(ne0 + block_size - 1, block_size);
@@ -21,7 +21,7 @@ fn arangeF32Cuda(dst: ?*anyopaque, ne0: c_int, start: f32, step: f32, stream: gg
     }, .{ dst, ne0, start, step });
 }
 
-/// Ports `ggml_cuda_op_arange` (arange.cu:17 @171527522).
+/// Ports `ggml_cuda_op_arange` (arange.cu:17 @1579b0254).
 pub fn opArange(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const dst_d: ?*anyopaque = dst.data;
     const stream = ctx.stream();

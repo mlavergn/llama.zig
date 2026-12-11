@@ -9,7 +9,7 @@ make perf-cpu             # the CPU device alone -- the ported CPU kernels
 make -C metrics report    # summarise the newest results file again
 make -C metrics RUNS=9 NPRED=1024 PROMPT="..."
 make -C metrics SUDO=     # no root; CPU, DRAM and ANE power read `na`
-make perf PORT_REV=f3d52b7  # the port at a revision, not the working tree
+make perf PORT_REV=aa5177b  # the port at a revision, not the working tree
 ```
 
 **Measure a revision, not the working tree.** This tree is shared with other

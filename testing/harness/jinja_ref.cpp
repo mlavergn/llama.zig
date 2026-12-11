@@ -4,14 +4,14 @@
 // `llama.cpp/common/jinja` is the Jinja engine upstream's `llama-cli` renders
 // chat templates with; ours renders them through `zigjinja`. This compiles the unmodified engine and renders a
 // template the way `common_chat_template` and
-// `common_chat_template_direct_apply_impl` do (chat.cpp:1536, 1159
-// @171527522): `lexer::tokenize`, `parse_from_tokens`, a `context` over the
+// `common_chat_template_direct_apply_impl` do (chat.cpp:1561, 1171
+// @1579b0254): `lexer::tokenize`, `parse_from_tokens`, a `context` over the
 // lexer's source, `global_from_json` with input marking on, then `bos_token`
 // and `eos_token` set again unmarked -- they come from the model, not the
 // user -- `runtime::execute` and `gather_string_parts`.
 //
 // It returns the rendered text and, per byte, whether it came from input --
-// upstream's `is_input` -- so the harness can check ours never trusts a byte
+// upstream's `is_input()`, a non-zero mark -- so the harness can check ours never trusts a byte
 // upstream marks as input.
 
 #include "chat-tts-norm.h"
@@ -66,7 +66,7 @@ extern "C" int jinja_ref_render(const char * tmpl, size_t tmpl_len, const char *
     try {
         jinja::context ctx(source);
         const common_json inp = common_json::parse(std::string(vars, vars_len));
-        jinja::global_from_json(ctx, inp, true);
+        jinja::global_from_json(ctx, inp, jinja::MARK_INPUT);
         for (const char * name : { "bos_token", "eos_token" }) {
             if (inp.contains(name)) {
                 ctx.set_val(name, jinja::mk_val<jinja::value_string>(inp.at(name).get<std::string>()));
@@ -81,8 +81,8 @@ extern "C" int jinja_ref_render(const char * tmpl, size_t tmpl_len, const char *
         std::string list;
         for (const auto & part : text.parts) {
             flat += part.val;
-            mask.append(part.val.size(), part.is_input ? 1 : 0);
-            list += (part.is_input ? "I" : "T") + std::to_string(part.val.size()) + ",";
+            mask.append(part.val.size(), part.is_input() ? 1 : 0);
+            list += (part.is_input() ? "I" : "T") + std::to_string(part.val.size()) + ",";
         }
         *out     = dup_bytes(flat);
         *out_len = flat.size();
@@ -96,7 +96,7 @@ extern "C" int jinja_ref_render(const char * tmpl, size_t tmpl_len, const char *
 }
 
 // The capabilities `jinja::caps_get` reads off `tmpl`, as
-// `common_chat_template`'s constructor computes them (chat.cpp:1536 @171527522),
+// `common_chat_template`'s constructor computes them (chat.cpp:1561 @1579b0254),
 // in `caps::to_map`'s order: one byte each, `levels` (holding `levels_cap`
 // bytes) the reasoning effort levels and `rejected` (holding `rejected_cap`)
 // the levels the template raises on, each comma-separated, NUL-terminated.
@@ -132,7 +132,7 @@ extern "C" int jinja_ref_caps(const char * tmpl, size_t tmpl_len, unsigned char 
 // TTS normalization patterns (common/chat-tts-norm.cpp), for the tts-norm
 // phase: `common_tts_norm_sub` and `common_tts_norm_scan` on bytes, and a task
 // template rendered as `common_chat_template_render` (chat.cpp:866
-// @171527522) renders one, with `common_chat_tts_norm_add_builtins` -- given
+// @1579b0254) renders one, with `common_chat_tts_norm_add_builtins` -- given
 // no dictionaries and no G2P callback, as for a model that ships neither:
 // `tts_dict` then throws on any name and `tts_g2p` returns "".
 
@@ -210,7 +210,7 @@ extern "C" int tts_norm_ref_render(const char * tmpl, size_t tmpl_len, const cha
     try {
         jinja::context ctx(source);
         common_chat_tts_norm_add_builtins(ctx);
-        jinja::global_from_json(ctx, common_json::parse(std::string(vars, vars_len)), mark_input != 0);
+        jinja::global_from_json(ctx, common_json::parse(std::string(vars, vars_len)), mark_input != 0 ? jinja::MARK_INPUT : 0u);
         jinja::runtime runtime(ctx);
         const jinja::value results = runtime.execute(prog);
         const jinja::string text   = jinja::runtime::gather_string_parts(results)->as_string();
@@ -219,7 +219,7 @@ extern "C" int tts_norm_ref_render(const char * tmpl, size_t tmpl_len, const cha
         std::string list;
         for (const auto & part : text.parts) {
             flat += part.val;
-            list += (part.is_input ? "I" : "T") + std::to_string(part.val.size()) + ",";
+            list += (part.is_input() ? "I" : "T") + std::to_string(part.val.size()) + ",";
         }
         *out     = dup_bytes(flat);
         *out_len = flat.size();

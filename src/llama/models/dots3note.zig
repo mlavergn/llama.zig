@@ -11,8 +11,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/dots3note.cpp` at v1.1.0
-//! (`171527522`): `llama_model_dots3note`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/dots3note.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_dots3note`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`. The C++
 //! notes it was adapted from `deepseek32.cpp` (the DSA indexer and absorbed
 //! MLA) and `step35.cpp` (the head-wise output gate).
@@ -21,7 +21,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_dots3note`'s `load_arch_hparams` (src/models/dots3note.cpp:8 @171527522).
+/// Ports `llama_model_dots3note`'s `load_arch_hparams` (src/models/dots3note.cpp:8 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -66,7 +66,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_dots3note`'s `load_arch_tensors` (src/models/dots3note.cpp:48 @171527522).
+/// Ports `llama_model_dots3note`'s `load_arch_tensors` (src/models/dots3note.cpp:48 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     _ = ml;
     const l = self.loadLocals();
@@ -177,7 +177,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // -----------------------------------------------------------------------------
 // The graph
 
-/// Ports `llama_model_dots3note`'s `get_rope_params` (src/models/dots3note.cpp:148 @171527522).
+/// Ports `llama_model_dots3note`'s `get_rope_params` (src/models/dots3note.cpp:148 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -193,14 +193,14 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_dots3note`'s `build_arch_graph` (src/models/dots3note.cpp:156 @171527522).
+/// Ports `llama_model_dots3note`'s `build_arch_graph` (src/models/dots3note.cpp:156 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_dots3note`'s `graph`
-/// (src/models/dots3note.cpp:160 @171527522).
+/// (src/models/dots3note.cpp:160 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -248,7 +248,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         {
             const attn_inp = cur;
 
-            var qr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
+            var qr: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq_a.?, cur);
             b.cb(qr, "qr", il);
 
             qr = b.buildNorm(qr, layer.attn_q_a_norm, null, .rms, il);
@@ -263,7 +263,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 top_k = t;
             }
 
-            const q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_b, qr);
+            const q: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq_b.?, qr);
             b.cb(q, "q", il);
 
             // Split into `{n_embd_head_qk_nope, n_head_l, n_tokens}`.
@@ -274,7 +274,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             var q_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q, n_embd_head_qk_rope, n_head_l, b.n_tokens, llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k_mla), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k_mla) * @as(usize, @intCast(n_head_l)), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_qk_nope));
             b.cb(q_pe, "q_pe", il);
 
-            const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, cur);
+            const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
             b.cb(kv_cmpr_pe, "kv_cmpr_pe", il);
 
             // Split into `{kv_lora_rank, n_tokens}`.
@@ -306,7 +306,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
                 // `{n_embd_head_qk_nope, kv_lora_rank, n_head_l}` x
                 // `{n_embd_head_qk_nope, n_tokens, n_head_l}`.
-                var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+                var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wk_b.?, q_nope);
                 b.cb(q_nope_absorbed, "q_nope_absorbed", il);
 
                 // `{kv_lora_rank, n_head_l, n_tokens}`.
@@ -331,13 +331,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 // The head-wise output gate comes before `wo`, so `wo` stays
                 // out of `build_attn`.
                 if (is_swa) {
-                    cur = b.buildAttn(inp_attn.getSwa(), null, null, null, Qcur, Kcur, Vcur, null, null, layer.wv_b, kq_scale, il);
+                    cur = b.buildAttn(inp_attn.getSwa(), null, null, Qcur, Kcur, Vcur, null, null, layer.wv_b, kq_scale, il);
                 } else {
-                    cur = b.buildAttnDsa(inp_attn.getDsa(), null, null, null, Qcur, Kcur, Vcur, null, null, layer.wv_b, top_k.?, kq_scale, il);
+                    cur = b.buildAttnDsa(inp_attn.getDsa(), null, null, Qcur, Kcur, Vcur, null, null, layer.wv_b, top_k.?, kq_scale, il);
                 }
                 b.cb(cur, "attn_out", il);
 
-                var gate = b.buildLoraMm(layer.wqkv_gate.?, attn_inp, null);
+                var gate = b.buildLoraMm(layer.wqkv_gate.?, attn_inp);
                 b.cb(gate, "attn_gate", il);
 
                 gate = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
@@ -351,7 +351,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
                 cur = llama.impl.llama_c.ggml_reshape_2d(ctx, attn_3d, n_embd_head_v_mla * n_head_l, b.n_tokens);
 
-                cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+                cur = b.buildLoraMm(layer.wo.?, cur);
                 b.cb(cur, "attn_output", il);
             }
         }
@@ -368,13 +368,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "ffn_norm", il);
 
         if (ilu < hp.n_layer_dense_lead) {
-            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             const moe_out = llama.models.deepseek32.buildMoe(b, layer, cur, il);
             b.cb(moe_out, "ffn_moe_out", il);
 
-            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .silu, .par, il);
+            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
             b.cb(ffn_shexp, "ffn_shexp", il);
 
             cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -396,14 +396,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = llama.impl.llama_c.ggml_mul_mat(ctx, model.output, cur);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
-/// Ports `llama_model_dots3note`'s `lid_k_hdmd` (src/models/models.h:1317
-/// @171527522): whether the lightning indexer keys take a Hadamard
+/// Ports `llama_model_dots3note`'s `lid_k_hdmd` (src/models/models.h:1321
+/// @1579b0254): whether the lightning indexer keys take a Hadamard
 /// transform.
 ///
 /// Return: true.

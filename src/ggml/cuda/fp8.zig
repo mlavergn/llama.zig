@@ -5,17 +5,19 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/fp8.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/fp8.cuh` at v1.1.0 (`171527522`), new in
-//! that release (#28413), the host half. The kernels, `fp8_amax_partials`,
-//! `fp8_amax_final` and `quantize_fp8_e4m3`, stay CUDA. The arm compiled is
+//! `llama.cpp/ggml/src/ggml-cuda/fp8.cuh` at v1.1.1 (`1579b0254`), the host
+//! half. The kernels, `fp8_amax_partials`, `fp8_amax_final` and
+//! `quantize_fp8_e4m3`, stay CUDA; the first and last are instantiated for
+//! the two `src1` types, `float` and `nv_bfloat16`. The arm compiled is
 //! the CUDA one (`CUDART_VERSION >= 11080`); the HIP/MUSA stub that returns
 //! false is not.
 
 const ggml = @import("../module.zig");
-/// Ports `fp8_abs_src` (fp8.cu:5 @171527522), passed to `fp8_amax_partials`
-/// by value: the source and its shape and strides, in elements.
+/// Ports `fp8_abs_src` (fp8.cu:7 @1579b0254), passed to `fp8_amax_partials`
+/// by value: the source and its shape and strides, in elements. `x` is the
+/// template's `const src_t *`.
 const AbsSrc = extern struct {
-    x: ?*const f32,
+    x: ?*const anyopaque,
     ne0: i64,
     ne1: i64,
     ne2: i64,
@@ -24,7 +26,26 @@ const AbsSrc = extern struct {
     s3: i64,
 };
 
-/// Ports `fp8_set_batch` (fp8.cu:74 @171527522).
+/// Ports `fp8_quantize_src1` (fp8.cu:80 @1579b0254): `src1` (F32 or
+/// BF16, as `T`) to FP8 with one scale for the whole tensor, amax / 448.
+fn quantizeSrc1(comptime T: type, ctx: *ggml.cuda.common.Context, x: ?*const anyopaque, y: ?*u8, amax: ?*f32, scale: ?*f32, ne0: i64, ne1: i64, ne2: i64, ne: i64, s1: i64, s2: i64, s3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+    const src_t = comptime ggml.cuda.kernels.typeName(T);
+    const abs_src: AbsSrc = .{ .x = x, .ne0 = ne0, .ne1 = ne1, .ne2 = ne2, .s1 = s1, .s2 = s2, .s3 = s3 };
+    const reduce_blocks: c_int = @intCast(@min(@divTrunc(ne + 255, 256), 1024));
+    var reduce_tmp = ggml.cuda.common.PoolAlloc(f32).initAlloc(ctx.pool(), @intCast(reduce_blocks));
+    defer reduce_tmp.deinit();
+    const reduce_ptr: ?*f32 = &reduce_tmp.ptr.?[0];
+    ggml.cuda.kernels.launch(comptime ggml.cuda.kernels.get("fp8", "fp8_amax_partials<" ++ src_t ++ ">"), .{ .grid = .{ .x = @bitCast(reduce_blocks) }, .block = .{ .x = 256 }, .stream = stream }, .{ abs_src, ne, reduce_ptr });
+    ggml.cuda.kernels.launch(ggml.cuda.kernels.get("fp8", "fp8_amax_final"), .{ .grid = .{ .x = 1 }, .block = .{ .x = 256 }, .stream = stream }, .{ @as(?*const f32, reduce_ptr), reduce_blocks, amax });
+
+    ggml.cuda.kernels.launch(comptime ggml.cuda.kernels.get("fp8", "quantize_fp8_e4m3<" ++ src_t ++ ">"), .{ .grid = .{ .x = u32Of(@divTrunc(ne + 255, 256)) }, .block = .{ .x = 256 }, .stream = stream }, .{
+        x,   y,   @as(?*const f32, amax), scale,
+        ne0, ne1, ne2,                    ne,
+        s1,  s2,  s3,
+    });
+}
+
+/// Ports `fp8_set_batch` (fp8.cu:92 @1579b0254).
 fn setBatch(desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t, count: i32, stride: i64) void {
     var n = count;
     var s = stride;
@@ -32,7 +53,7 @@ fn setBatch(desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t, count: i32, st
     ggml.cuda.common.cublasCheck(ggml.cuda.common.cuda_c.cublasLtMatrixLayoutSetAttribute(desc, ggml.cuda.common.cuda_c.CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET, &s, @sizeOf(i64)), "cublasLtMatrixLayoutSetAttribute(desc, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET, &stride, sizeof(stride))", @src());
 }
 
-/// Ports `fp8_destroy_matmul` (fp8.cu:79 @171527522).
+/// Ports `fp8_destroy_matmul` (fp8.cu:97 @1579b0254).
 fn destroyMatmul(op_desc: ggml.cuda.common.cuda_c.cublasLtMatmulDesc_t, a_desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t, b_desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t, d_desc: ggml.cuda.common.cuda_c.cublasLtMatrixLayout_t) void {
     ggml.cuda.common.cublasCheck(ggml.cuda.common.cuda_c.cublasLtMatrixLayoutDestroy(d_desc), "cublasLtMatrixLayoutDestroy(d_desc)", @src());
     ggml.cuda.common.cublasCheck(ggml.cuda.common.cuda_c.cublasLtMatrixLayoutDestroy(b_desc), "cublasLtMatrixLayoutDestroy(b_desc)", @src());
@@ -44,15 +65,15 @@ fn u32Of(x: i64) u32 {
     return @truncate(@as(u64, @bitCast(x)));
 }
 
-/// Ports `ggml_cuda_mul_mat_fp8` (fp8.cu:88 @171527522): false, having done
+/// Ports `ggml_cuda_mul_mat_fp8` (fp8.cu:106 @1579b0254): false, having done
 /// nothing, where the hardware, the types or the layout do not fit, or
 /// cuBLASLt offers no algorithm. `weight_scale` (one `F32`) is the
 /// per-tensor weight scale a fused `MUL` applies.
 pub fn mulMatFp8(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, weight_scale: ?*const ggml.impl.ggml_c.ggml_tensor) bool {
     const x = ggml.cuda.common.info().devices[@intCast(ctx.device)].cc;
-    if (!ggml.cuda.common.fp8MmaHardwareAvailable(x) or src0.type != ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 or src1.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
+    if (!ggml.cuda.common.fp8MmaHardwareAvailable(x) or src0.type != ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 or (src1.type != ggml.impl.ggml_c.GGML_TYPE_F32 and src1.type != ggml.impl.ggml_c.GGML_TYPE_BF16) or
         dst.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(dst) or @rem(src0.ne[0], 16) != 0 or @rem(src0.ne[1], 16) != 0 or
-        src0.nb[0] != @sizeOf(u8) or src0.nb[1] != @as(usize, @bitCast(src0.ne[0])) or src1.nb[0] != @sizeOf(f32) or
+        src0.nb[0] != @sizeOf(u8) or src0.nb[1] != @as(usize, @bitCast(src0.ne[0])) or src1.nb[0] != ggml.types.ggml_type_size(src1.type) or
         !ggml.cuda.common.isAligned(src0, 16) or !ggml.cuda.common.isAligned(dst, 16))
     {
         return false;
@@ -72,6 +93,7 @@ pub fn mulMatFp8(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.g
     const ne11 = src1.ne[1];
     const ne12 = src1.ne[2];
     const ne13 = src1.ne[3];
+    const nb10 = src1.nb[0];
     const nb11 = src1.nb[1];
     const nb12 = src1.nb[2];
     const nb13 = src1.nb[3];
@@ -90,24 +112,18 @@ pub fn mulMatFp8(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.g
     var src1_amax = ggml.cuda.common.PoolAlloc(f32).initAlloc(ctx.pool(), 1);
     defer src1_amax.deinit();
 
-    const s11: i64 = @intCast(nb11 / @sizeOf(f32));
-    const s12: i64 = @intCast(nb12 / @sizeOf(f32));
-    const s13: i64 = @intCast(nb13 / @sizeOf(f32));
-    const abs_src: AbsSrc = .{ .x = @ptrCast(@alignCast(src1.data)), .ne0 = ne10, .ne1 = ne11, .ne2 = ne12, .s1 = s11, .s2 = s12, .s3 = s13 };
-    const reduce_blocks: c_int = @intCast(@min(@divTrunc(ne_src1 + 255, 256), 1024));
-    var reduce_tmp = ggml.cuda.common.PoolAlloc(f32).initAlloc(ctx.pool(), @intCast(reduce_blocks));
-    defer reduce_tmp.deinit();
-    const reduce_ptr: ?*f32 = &reduce_tmp.ptr.?[0];
+    const s11: i64 = @intCast(nb11 / nb10);
+    const s12: i64 = @intCast(nb12 / nb10);
+    const s13: i64 = @intCast(nb13 / nb10);
+    const src1_fp8_ptr: ?*u8 = &src1_fp8.ptr.?[0];
     const amax_ptr: ?*f32 = &src1_amax.ptr.?[0];
     const scale_ptr: ?*f32 = &src1_scale.ptr.?[0];
-    ggml.cuda.kernels.launch(ggml.cuda.kernels.get("fp8", "fp8_amax_partials"), .{ .grid = .{ .x = @bitCast(reduce_blocks) }, .block = .{ .x = 256 }, .stream = stream }, .{ abs_src, ne_src1, reduce_ptr });
-    ggml.cuda.kernels.launch(ggml.cuda.kernels.get("fp8", "fp8_amax_final"), .{ .grid = .{ .x = 1 }, .block = .{ .x = 256 }, .stream = stream }, .{ @as(?*const f32, reduce_ptr), reduce_blocks, amax_ptr });
-
-    ggml.cuda.kernels.launch(ggml.cuda.kernels.get("fp8", "quantize_fp8_e4m3"), .{ .grid = .{ .x = u32Of(@divTrunc(ne_src1 + 255, 256)) }, .block = .{ .x = 256 }, .stream = stream }, .{
-        @as(?*const f32, @ptrCast(@alignCast(src1.data))), @as(?*u8, &src1_fp8.ptr.?[0]), @as(?*const f32, amax_ptr), scale_ptr,
-        ne10,                                              ne11,                          ne12,                       ne_src1,
-        s11,                                               s12,                           s13,
-    });
+    if (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+        quantizeSrc1(ggml.cuda.kernels.bf16, ctx, src1.data, src1_fp8_ptr, amax_ptr, scale_ptr, ne10, ne11, ne12, ne_src1, s11, s12, s13, stream);
+    } else {
+        ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+        quantizeSrc1(f32, ctx, src1.data, src1_fp8_ptr, amax_ptr, scale_ptr, ne10, ne11, ne12, ne_src1, s11, s12, s13, stream);
+    }
     ggml.cuda.common.cudaCheck(ggml.cuda.common.cuda_c.cudaGetLastError(), "cudaGetLastError()", @src());
 
     var op_desc: ggml.cuda.common.cuda_c.cublasLtMatmulDesc_t = null;

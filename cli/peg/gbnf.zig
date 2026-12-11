@@ -9,7 +9,7 @@
 //! GBNF helpers `gbnf_escape_char_class`, `gbnf_char_class`,
 //! `gbnf_token_set`, `gbnf_ac_symbols`, `gbnf_ac_grammar`,
 //! `gbnf_excluding_grammar` and `gbnf_including_grammar`
-//! from `llama.cpp/common/peg-parser.cpp` (llama.cpp v1.1.0, `171527522`).
+//! from `llama.cpp/common/peg-parser.cpp` (llama.cpp v1.1.1, `1579b0254`).
 //! Each declaration names what it ports and the line it began at.
 //!
 //! The rules go to the builder in the rule map's iteration order -- libc++'s
@@ -21,7 +21,7 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const json = @import("json");
 
-/// Ports `gbnf_escape_char_class` (peg-parser.cpp:1666 @171527522).
+/// Ports `gbnf_escape_char_class` (peg-parser.cpp:1666 @1579b0254).
 fn escapeCharClass(out: *std.ArrayList(u8), a: std.mem.Allocator, c: u32) mod.errors.Error!void {
     if (c == '-' or c == ']' or c == '[' or c == '\\') return out.appendSlice(a, &.{ '\\', @intCast(c) });
     if (c == '\n') return out.appendSlice(a, "\\n");
@@ -33,7 +33,7 @@ fn escapeCharClass(out: *std.ArrayList(u8), a: std.mem.Allocator, c: u32) mod.er
     return out.print(a, "\\U{X:0>8}", .{c});
 }
 
-/// Ports `gbnf_char_class` (peg-parser.cpp:1716 @171527522).
+/// Ports `gbnf_char_class` (peg-parser.cpp:1716 @1579b0254).
 fn charClass(a: std.mem.Allocator, chars: []const u32, negate: bool) mod.errors.Error![]u8 {
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, if (negate) "[^" else "[");
@@ -42,7 +42,7 @@ fn charClass(a: std.mem.Allocator, chars: []const u32, negate: bool) mod.errors.
     return out.items;
 }
 
-/// Ports `gbnf_token_set` (peg-parser.cpp:1725 @171527522): a token set
+/// Ports `gbnf_token_set` (peg-parser.cpp:1725 @1579b0254): a token set
 /// such as `<[1,5-9]>`, consecutive ids collapsed into ranges.
 fn tokenSet(a: std.mem.Allocator, tokens: []const u32, negate: bool) mod.errors.Error![]u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -60,7 +60,7 @@ fn tokenSet(a: std.mem.Allocator, tokens: []const u32, negate: bool) mod.errors.
     return out.items;
 }
 
-/// Ports `gbnf_ac_symbols` (peg-parser.cpp:1742 @171527522): the symbols
+/// Ports `gbnf_ac_symbols` (peg-parser.cpp:1742 @1579b0254): the symbols
 /// on the transitions out of an automaton state, code points and tokens
 /// kept apart.
 const Symbols = struct {
@@ -108,9 +108,9 @@ const Including = struct {
     optional: bool,
 };
 
-/// Ports `gbnf_ac_grammar` (peg-parser.cpp:1764 @171527522), with the rule
-/// bodies of `gbnf_excluding_grammar` (peg-parser.cpp:1843 @171527522) and
-/// `gbnf_including_grammar` (peg-parser.cpp:1871 @171527522), the latter
+/// Ports `gbnf_ac_grammar` (peg-parser.cpp:1764 @1579b0254), with the rule
+/// bodies of `gbnf_excluding_grammar` (peg-parser.cpp:1843 @1579b0254) and
+/// `gbnf_including_grammar` (peg-parser.cpp:1871 @1579b0254), the latter
 /// when `including` is set: one rule per non-matching state of the
 /// automaton over `trie`. `opaque` is every token a token rule of the
 /// grammar names: char rules never match one, so the fallback allows the
@@ -223,7 +223,7 @@ fn acGrammar(a: std.mem.Allocator, builder: *json.schema_to_grammar.GrammarBuild
     return stateName(a, prefix, 0);
 }
 
-/// Ports `common_peg_reachable` (peg-parser.cpp:1933 @171527522): the rules
+/// Ports `common_peg_reachable` (peg-parser.cpp:1933 @1579b0254): the rules
 /// and the tokens named by token rules that a grammar reaches.
 const Reachable = struct {
     rules: std.StringHashMapUnmanaged(void) = .empty,
@@ -239,7 +239,7 @@ const Reachable = struct {
     }
 };
 
-/// Ports `collect_reachable` (peg-parser.cpp:1938 @171527522): every rule
+/// Ports `collect_reachable` (peg-parser.cpp:1938 @1579b0254): every rule
 /// reachable from `root`, references followed, and every token a token
 /// parser on the way names.
 fn collectReachable(a: std.mem.Allocator, arena: *const mod.arena.Arena, root: mod.arena.ParserId, reachable: *Reachable) mod.errors.Error!void {
@@ -400,7 +400,7 @@ const Generator = struct {
     }
 };
 
-/// Ports `build_grammar` (peg-parser.cpp:2011 @171527522), a member of
+/// Ports `build_grammar` (peg-parser.cpp:2011 @1579b0254), a member of
 /// `common_peg_arena`: every reachable rule, then `root` -- the root parser,
 /// or, lazily, the trigger rules: as alternatives, or, when they were built
 /// from a start and a rest, a scan for any start that then constrains its

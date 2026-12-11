@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), lines
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.1, `1579b0254`), lines
 //! 2488-2765. Each function names the C function it replaces and the line it
 //! began at. The quantizers are in `iq_quant.zig`; these are separate because
 //! decoding a codebook index is trivial and choosing one is not.
@@ -71,7 +71,7 @@ inline fn signOf(signs: u8, j: usize) f32 {
     return if ((signs & ggml.impl.ggml_c.kmask_iq2xs[j]) != 0) -1.0 else 1.0;
 }
 
-/// Ports `dequantize_row_iq2_xxs` (ggml-quants.c:2504 @171527522).
+/// Ports `dequantize_row_iq2_xxs` (ggml-quants.c:2504 @1579b0254).
 pub fn dequantize_row_iq2_xxs(x: [*c]const ggml.quants.blocks.IQ2_XXS, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -99,7 +99,7 @@ pub fn dequantize_row_iq2_xxs(x: [*c]const ggml.quants.blocks.IQ2_XXS, y_in: [*c
     }
 }
 
-/// Ports `dequantize_row_iq2_xs` (ggml-quants.c:2532 @171527522).
+/// Ports `dequantize_row_iq2_xs` (ggml-quants.c:2532 @1579b0254).
 pub fn dequantize_row_iq2_xs(x: [*c]const ggml.quants.blocks.IQ2_XS, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -126,7 +126,7 @@ pub fn dequantize_row_iq2_xs(x: [*c]const ggml.quants.blocks.IQ2_XS, y_in: [*c]f
     }
 }
 
-/// Ports `dequantize_row_iq2_s` (ggml-quants.c:2559 @171527522).
+/// Ports `dequantize_row_iq2_s` (ggml-quants.c:2559 @1579b0254).
 pub fn dequantize_row_iq2_s(x: [*c]const ggml.quants.blocks.IQ2_S, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -161,7 +161,7 @@ pub fn dequantize_row_iq2_s(x: [*c]const ggml.quants.blocks.IQ2_S, y_in: [*c]f32
     }
 }
 
-/// Ports `dequantize_row_iq3_xxs` (ggml-quants.c:2591 @171527522).
+/// Ports `dequantize_row_iq3_xxs` (ggml-quants.c:2591 @1579b0254).
 pub fn dequantize_row_iq3_xxs(x: [*c]const ggml.quants.blocks.IQ3_XXS, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));
@@ -194,7 +194,7 @@ pub fn dequantize_row_iq3_xxs(x: [*c]const ggml.quants.blocks.IQ3_XXS, y_in: [*c
     }
 }
 
-/// Ports `dequantize_row_iq3_s` (ggml-quants.c:2623 @171527522).
+/// Ports `dequantize_row_iq3_s` (ggml-quants.c:2623 @1579b0254).
 ///
 /// Two sub-blocks per iteration, because one `scales` byte covers both.
 pub fn dequantize_row_iq3_s(x: [*c]const ggml.quants.blocks.IQ3_S, y_in: [*c]f32, k: i64) callconv(.c) void {
@@ -246,7 +246,7 @@ pub fn dequantize_row_iq3_s(x: [*c]const ggml.quants.blocks.IQ3_S, y_in: [*c]f32
     }
 }
 
-/// Ports `dequantize_row_iq1_s` (ggml-quants.c:2666 @171527522).
+/// Ports `dequantize_row_iq1_s` (ggml-quants.c:2666 @1579b0254).
 ///
 /// The grid values are *signed* here, and every one is shifted by a constant
 /// delta before scaling -- so a grid zero does not dequantize to zero.
@@ -276,7 +276,7 @@ pub fn dequantize_row_iq1_s(x: [*c]const ggml.quants.blocks.IQ1_S, y_in: [*c]f32
     }
 }
 
-/// Ports `dequantize_row_iq1_m` (ggml-quants.c:2691 @171527522).
+/// Ports `dequantize_row_iq1_m` (ggml-quants.c:2691 @1579b0254).
 ///
 /// The only format with no scale field: its f16 is reassembled from four
 /// nibbles scattered across the `scales` shorts. See `blocks.iq1mScale`.
@@ -330,7 +330,7 @@ pub fn dequantize_row_iq1_m(x: [*c]const ggml.quants.blocks.IQ1_M, y_in: [*c]f32
     }
 }
 
-/// Ports `dequantize_row_iq4_nl` (ggml-quants.c:2741 @171527522).
+/// Ports `dequantize_row_iq4_nl` (ggml-quants.c:2741 @1579b0254).
 ///
 /// Not a codebook of vectors like the others: `kvalues_iq4nl` is 16 scalar
 /// levels, spaced non-uniformly to match the distribution of weights rather
@@ -351,7 +351,7 @@ pub fn dequantize_row_iq4_nl(x: [*c]const ggml.quants.blocks.IQ4_NL, y_in: [*c]f
     }
 }
 
-/// Ports `dequantize_row_iq4_xs` (ggml-quants.c:2759 @171527522).
+/// Ports `dequantize_row_iq4_xs` (ggml-quants.c:2759 @1579b0254).
 pub fn dequantize_row_iq4_xs(x: [*c]const ggml.quants.blocks.IQ4_XS, y_in: [*c]f32, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     const nb: usize = @intCast(@divExact(k, ggml.impl.ggml_c.QK_K));

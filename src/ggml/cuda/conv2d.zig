@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/conv2d.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/conv2d.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/conv2d.cuh` at v1.1.1 (`1579b0254`). The
 //! kernels -- `conv2d_kernel`, `conv2d_pad_f16`, `conv2d_implicit_gemm_f16`
 //! and `conv2d_reduce_split_k` -- stay CUDA.
 //!
@@ -20,10 +20,10 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `CUDA_CONV2D_BLOCK_SIZE` (conv2d.cuh:4 @171527522).
+/// Ports `CUDA_CONV2D_BLOCK_SIZE` (conv2d.cuh:4 @1579b0254).
 const block_size = 256;
 
-/// Ports `conv_params` (conv2d.cu:5 @171527522), passed to the kernel by
+/// Ports `conv_params` (conv2d.cu:5 @1579b0254), passed to the kernel by
 /// value.
 const ConvParams = extern struct {
     IW: i64,
@@ -44,8 +44,8 @@ const ConvParams = extern struct {
     TOTAL: i64,
 };
 
-/// Ports `conv2d_cuda` (conv2d.cu:110 @171527522), reached through
-/// `conv2d_cuda_f16` and `conv2d_cuda_f32` (conv2d.cu:336, 340 @171527522).
+/// Ports `conv2d_cuda` (conv2d.cu:110 @1579b0254), reached through
+/// `conv2d_cuda_f16` and `conv2d_cuda_f32` (conv2d.cu:336, 340 @1579b0254).
 fn conv2dCuda(comptime T: type, X_D: ?*const anyopaque, K_D: ?*const anyopaque, Y_D: ?*anyopaque, P: ConvParams, st: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const blocks: c_int = @truncate(@divTrunc(P.TOTAL + block_size - 1, block_size));
     ggml.cuda.kernels.launch(ggml.cuda.kernels.get("conv2d", ggml.cuda.kernels.tmpl("conv2d_kernel", &.{ ggml.cuda.kernels.typeName(T), "whcn_layout" })), .{
@@ -56,7 +56,7 @@ fn conv2dCuda(comptime T: type, X_D: ?*const anyopaque, K_D: ?*const anyopaque, 
     }, .{ X_D, K_D, Y_D, P });
 }
 
-/// Ports `conv2d_launch_implicit_gemm` (conv2d.cu:314 @171527522): the 3x3
+/// Ports `conv2d_launch_implicit_gemm` (conv2d.cu:314 @1579b0254): the 3x3
 /// and 1x1 kernels have their sizes as template arguments, the rest read
 /// them from `params` and divide by them through fastdiv values.
 fn conv2dLaunchImplicitGemm(
@@ -84,7 +84,7 @@ fn conv2dLaunchImplicitGemm(
     }
 }
 
-/// Ports `ggml_cuda_op_conv2d` (conv2d.cu:344 @171527522).
+/// Ports `ggml_cuda_op_conv2d` (conv2d.cu:344 @1579b0254).
 pub fn opConv2d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const kernel = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const input = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

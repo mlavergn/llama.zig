@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/gemma3.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/gemma3.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_gemma3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph<iswa>`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_gemma3`'s `load_arch_hparams` (models/gemma3.cpp:3 @171527522).
+/// Ports `llama_model_gemma3`'s `load_arch_hparams` (models/gemma3.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -52,7 +52,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
         1.0 / stdlib.libm.sqrtfInt(hp.nEmbdHeadK(0));
 }
 
-/// Ports `llama_model_gemma3`'s `load_arch_tensors` (models/gemma3.cpp:34 @171527522).
+/// Ports `llama_model_gemma3`'s `load_arch_tensors` (models/gemma3.cpp:34 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -94,7 +94,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_gemma3`'s `build_arch_graph` (models/gemma3.cpp:73 @171527522).
+/// Ports `llama_model_gemma3`'s `build_arch_graph` (models/gemma3.cpp:73 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     if (b.hparams.swa_type == @backingInt(llama.hparams.SwaType.standard)) {
         buildGraph(true, model, b);
@@ -104,7 +104,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_gemma3`'s `graph<iswa>`
-/// (models/gemma3.cpp:82 @171527522).
+/// (models/gemma3.cpp:82 @1579b0254).
 fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -155,7 +155,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
             // https://github.com/google/gemma_pytorch/blob/014acb7ac4563a5f77c76d7ff98f31b568c16508/gemma/model.py#L315
             Qcur = llama.impl.llama_c.ggml_scale(ctx, Qcur, hp.f_attention_scale);
 
-            cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0, il);
+            cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, 1.0, il);
         }
         if (il == b.n_layer - 1) {
             cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
@@ -172,7 +172,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
 
         // The feed-forward network.
         {
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .gelu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .gelu, .par, il);
             b.cb(cur, "ffn_out", il);
         }
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, -1);
@@ -194,7 +194,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     if (hp.f_final_logit_softcapping != 0.0) {
         cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);

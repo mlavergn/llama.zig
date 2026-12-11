@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.0
-//! (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.1
+//! (`1579b0254`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -38,7 +38,7 @@ fn yStagedDst(src1: *const ggml.impl.ggml_c.ggml_tensor, f16_type: ggml.impl.ggm
     return t;
 }
 
-/// Ports `ggml_vk_mul_mat_id_q_f16` (ggml-vulkan.cpp:8290 @171527522). The
+/// Ports `ggml_vk_mul_mat_id_q_f16` (ggml-vulkan.cpp:8676 @1579b0254). The
 /// `count_experts` prepass writes a row map -- a tile count, each tile's
 /// expert and start, then `bn` packed row ids per tile -- and the matmul
 /// runs one workgroup row per tile, so an expert used by many tokens is
@@ -342,7 +342,7 @@ pub fn mulMatIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.s
     ctx.prealloc_split_k_need_sync = true;
 }
 
-/// Ports `ggml_vk_mul_mat_vec_id_q_f16` (ggml-vulkan.cpp:8643 @171527522):
+/// Ports `ggml_vk_mul_mat_vec_id_q_f16` (ggml-vulkan.cpp:9029 @1579b0254):
 /// one matrix-vector dispatch per token row, the expert read from `ids`,
 /// with a fused ADD_ID bias or MUL scale and a second scale.
 pub fn mulMatVecIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, cgraph: *const ggml.impl.CGraph, node_idx: c_int) void {
@@ -351,7 +351,7 @@ pub fn mulMatVecIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulka
     const src0: *const ggml.impl.ggml_c.ggml_tensor = dst.src[0];
     const src1: *const ggml.impl.ggml_c.ggml_tensor = dst.src[1];
     const ids: *const ggml.impl.ggml_c.ggml_tensor = dst.src[2];
-    ggml.impl.assert(dim01(src0) or src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "ggml_vk_dim01_contiguous(src0) || src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16");
+    ggml.impl.assert(dim01(src0) or src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, "ggml_vk_dim01_contiguous(src0) || src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16 || src0->type == GGML_TYPE_F8_E4M3");
     ggml.impl.assert(dim01(src1) or src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_F16, "ggml_vk_dim01_contiguous(src1) || src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_F16");
     ggml.impl.assert(ids.type == ggml.impl.ggml_c.GGML_TYPE_I32, "ids->type == GGML_TYPE_I32");
 
@@ -498,6 +498,15 @@ pub fn mulMatVecIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulka
         fusion_flags |= mat_vec_fusion_flags_scale1;
     }
 
+    // fold weight scale (src[3]) via the F0 slot, free since scaled matmuls don't fuse
+    if (ggml.vulkan.ops_matmul.matVecFoldsWeightScale(dst.src[3], false)) {
+        const ws = dst.src[3].*;
+        d_F0 = ggml.vulkan.context.tensorSubbuffer(ctx, dst.src[3], false);
+        fusion_flags |= ggml.vulkan.ops_matmul.mat_vec_fusion_flags_weight_scale;
+        if (ggml.types.ggml_nelements(dst.src[3]) > 1) fusion_flags |= ggml.vulkan.ops_matmul.mat_vec_fusion_flags_weight_scale_vec;
+        if (ws.ne[0] == dst.ne[0] and ws.ne[1] == src0.ne[2]) fusion_flags |= ggml.vulkan.ops_matmul.mat_vec_fusion_flags_weight_scale_2d;
+    }
+
     // Loop over the batch dimension
     var expert_i1: u32 = 0;
     while (expert_i1 < nei1) : (expert_i1 += 1) {
@@ -522,14 +531,19 @@ pub fn mulMatVecIdQF16(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulka
     if (y_non_contig or quantize_y) ctx.prealloc_y_need_sync = true;
 }
 
-/// Ports `ggml_vk_mul_mat_id` (ggml-vulkan.cpp:8890 @171527522).
+/// Ports `ggml_vk_mul_mat_id` (ggml-vulkan.cpp:9288 @1579b0254), then the
+/// quantization scale where the vector path did not fold it.
 pub fn mulMatId(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, cgraph: *const ggml.impl.CGraph, node_idx: c_int) void {
     const dst = at(cgraph, node_idx);
+    var folded = false;
     if (ggml.vulkan.ops.useMulMatVecId(cgraph, node_idx)) {
         mulMatVecIdQF16(ctx, subctx, cgraph, node_idx);
+        folded = ggml.vulkan.ops_matmul.matVecFoldsWeightScale(dst.src[3], false);
     } else {
         mulMatIdQF16(ctx, subctx, dst.src[0], dst.src[1], dst.src[2], dst);
     }
+
+    if (dst.src[3] != null and !folded) ggml.vulkan.ops_matmul.mulMatScale(ctx, subctx, dst);
 }
 
 // -----------------------------------------------------------------------------

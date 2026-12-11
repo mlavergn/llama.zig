@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.1 (`1579b0254`).
 //!
 //! The C++ builds its table from `std::unordered_map`s, but iterates only
 //! one of them, and only to collect its keys, which it then sorts by their
@@ -34,7 +34,7 @@ const path_num_tokens = 2;
 const invalid_score: i32 = -20000000;
 const unknown_score: i32 = -10000000;
 
-/// Ports `llm_tokenizer_plamo2` (llama-vocab.cpp:1477 @171527522).
+/// Ports `llm_tokenizer_plamo2` (llama-vocab.cpp:1477 @1579b0254).
 pub const Tokenizer = struct {
     /// `pre_segment_`: true for PLaMo-3.
     pre_segment: bool,
@@ -186,7 +186,7 @@ pub const Tokenizer = struct {
     }
 
     /// Ports `llm_tokenizer_plamo2`'s `encode` (llama-vocab.cpp:1618
-    /// @171527522), appending to `output` as the session does.
+    /// @1579b0254), appending to `output` as the session does.
     ///
     /// Return: nothing; `error.Thrown` is not raised but kept for the
     /// tokenizers' common shape.
@@ -268,7 +268,7 @@ pub const Tokenizer = struct {
     }
 
     /// Ports `llm_tokenizer_plamo2`'s `encode_cpts` (llama-vocab.cpp:1700
-    /// @171527522): the dynamic program over one run of code points,
+    /// @1579b0254): the dynamic program over one run of code points,
     /// appending to `output`.
     fn encodeCpts(self: *const Tokenizer, unicode_data: []const u32, output: *std.ArrayList(llama.vocab.Token)) void {
         if (unicode_data.len == 0) return;

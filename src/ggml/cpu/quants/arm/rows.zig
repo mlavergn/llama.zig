@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.1.0,
-//! `171527522`), the row functions at lines 41, 85 and 134. Each function names
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.1.1,
+//! `1579b0254`), the row functions at lines 41, 85 and 134. Each function names
 //! the C it replaces and the line it began at.
 //!
 //! # These are live, and they feed everything
@@ -49,7 +49,7 @@ fn absMax(srcv: *const [8]ggml.cpu.quants.arch.neon.f32x4) f32 {
     return ggml.cpu.quants.arch.neon.maxvq_f32(amaxv[0]);
 }
 
-/// Ports `quantize_row_q8_0` (arch/arm/quants.c:43 @171527522).
+/// Ports `quantize_row_q8_0` (arch/arm/quants.c:43 @1579b0254).
 ///
 /// Parameters:
 /// - `x`: the source row.
@@ -87,7 +87,7 @@ pub fn quantize_row_q8_0(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c)
     }
 }
 
-/// Ports `quantize_row_q8_1` (arch/arm/quants.c:87 @171527522).
+/// Ports `quantize_row_q8_1` (arch/arm/quants.c:87 @1579b0254).
 ///
 /// Identical to `q8_0` but for the per-block sum in `s`, which the `q4_1` and
 /// `q5_1` dot products need to apply their minimum without a second pass.
@@ -132,7 +132,7 @@ pub fn quantize_row_q8_1(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c)
     }
 }
 
-/// Ports `quantize_row_q8_K` (arch/arm/quants.c:136 @171527522).
+/// Ports `quantize_row_q8_K` (arch/arm/quants.c:136 @1579b0254).
 ///
 /// The C's comment calls this a "placeholder implementation for Apple
 /// targets": there is no NEON version, so the symbol exists only to occupy the

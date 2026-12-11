@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.1, `1579b0254`),
 //! the tables at line 78 and the converters at line 3440. Each declaration
 //! names the C it replaces and the line it began at.
 //!
@@ -35,16 +35,16 @@ const has_f16c = builtin.cpu.arch == .x86_64 and
 // still-C++ half of the backend reaches them through `simd-mappings.h`:
 // `GGML_CPU_UE4M3_TO_FP32` indexes `ggml_table_f32_ue4m3` directly on NEON.
 
-/// Ports `ggml_table_f32_f16` (ggml-cpu.c:81 @171527522). 256 KB.
+/// Ports `ggml_table_f32_f16` (ggml-cpu.c:81 @1579b0254). 256 KB.
 pub export var ggml_table_f32_f16: [1 << 16]f32 = @splat(0);
 
-/// Ports `ggml_table_f32_e8m0_half` (ggml-cpu.c:84 @171527522). 1 KB.
+/// Ports `ggml_table_f32_e8m0_half` (ggml-cpu.c:84 @1579b0254). 1 KB.
 pub export var ggml_table_f32_e8m0_half: [1 << 8]f32 = @splat(0);
 
-/// Ports `ggml_table_f32_ue4m3` (ggml-cpu.c:87 @171527522). 1 KB.
+/// Ports `ggml_table_f32_ue4m3` (ggml-cpu.c:87 @1579b0254). 1 KB.
 pub export var ggml_table_f32_ue4m3: [1 << 8]f32 = @splat(0);
 
-/// Ports `ggml_table_f32_f8_e4m3` (ggml-cpu.c:90 @171527522). 1 KB. Signed
+/// Ports `ggml_table_f32_f8_e4m3` (ggml-cpu.c:90 @1579b0254). 1 KB. Signed
 /// FP8 has its own table: UE4M3 ignores the sign, halves values for NVFP4
 /// and maps NaN to zero.
 pub export var ggml_table_f32_f8_e4m3: [1 << 8]f32 = @splat(0);
@@ -62,8 +62,8 @@ pub export var ggml_table_f32_f8_e4m3: [1 << 8]f32 = @splat(0);
 // and narrowing is the instruction, and the asymmetry is easy to miss, so
 // each direction is named separately here.
 
-/// Ports `GGML_CPU_FP16_TO_FP32` (simd-mappings.h:46 @171527522), the NEON
-/// arm, and `ggml_lookup_fp16_to_fp32` (simd-mappings.h:168 @171527522),
+/// Ports `GGML_CPU_FP16_TO_FP32` (simd-mappings.h:46 @1579b0254), the NEON
+/// arm, and `ggml_lookup_fp16_to_fp32` (simd-mappings.h:168 @1579b0254),
 /// every other.
 ///
 /// On ARM the C widens through `__fp16`, a hardware conversion; elsewhere it
@@ -77,7 +77,7 @@ pub inline fn cpuFp16ToFp32(h: ggml.impl.ggml_c.ggml_fp16_t) f32 {
 }
 
 /// Ports `GGML_CPU_FP32_TO_FP16`, `GGML_CPU_FP32_TO_FP16` and
-/// `GGML_CPU_FP32_TO_FP16` (simd-mappings.h:47, 155, 177 @171527522): the NEON
+/// `GGML_CPU_FP32_TO_FP16` (simd-mappings.h:47, 155, 177 @1579b0254): the NEON
 /// arm, the F16C arm on x86-64-v3 and up, and the fallback everywhere else.
 ///
 /// The NEON block selects its own `neon_compute_fp32_to_fp16`, a cast through
@@ -106,7 +106,7 @@ pub inline fn cpuFp32ToFp16(f: f32) ggml.impl.ggml_c.ggml_fp16_t {
 // These are what the traits table's `from_float` slots point at for the
 // non-quantised types.
 
-/// Ports `ggml_cpu_fp32_to_fp32` (ggml-cpu.c:3521 @171527522).
+/// Ports `ggml_cpu_fp32_to_fp32` (ggml-cpu.c:3633 @1579b0254).
 ///
 /// Parameters:
 /// - `x`: source row.
@@ -132,7 +132,7 @@ const has_avx512f = builtin.cpu.arch == .x86_64 and std.Target.x86.featureSetHas
 /// `_MM_FROUND_TO_NEAREST_INT`, the rounding immediate the C passes.
 const round_nearest: i32 = 0;
 
-/// Ports `ggml_cpu_fp32_to_fp16` (ggml-cpu.c:3525 @171527522): with F16C,
+/// Ports `ggml_cpu_fp32_to_fp16` (ggml-cpu.c:3637 @1579b0254): with F16C,
 /// blocks of sixteen under `__AVX512F__`, then eight and four, through
 /// `vcvtps2ph`, then the tail through `GGML_CPU_FP32_TO_FP16` -- F16C again.
 /// The s390x `__VXE__` block is not a target here.
@@ -159,7 +159,7 @@ pub fn ggml_cpu_fp32_to_fp16(x: [*c]const f32, y: [*c]ggml.impl.ggml_c.ggml_fp16
     while (i < nn) : (i += 1) y[i] = cpuFp32ToFp16(x[i]);
 }
 
-/// Ports `ggml_cpu_fp16_to_fp32` (ggml-cpu.c:3564 @171527522): with F16C,
+/// Ports `ggml_cpu_fp16_to_fp32` (ggml-cpu.c:3676 @1579b0254): with F16C,
 /// blocks of sixteen under `__AVX512F__`, then eight and four, through
 /// `vcvtph2ps`, then the tail through `GGML_CPU_FP16_TO_FP32`.
 pub fn ggml_cpu_fp16_to_fp32(x: [*c]const ggml.impl.ggml_c.ggml_fp16_t, y: [*c]f32, n: i64) callconv(.c) void {
@@ -184,12 +184,12 @@ pub fn ggml_cpu_fp16_to_fp32(x: [*c]const ggml.impl.ggml_c.ggml_fp16_t, y: [*c]f
     while (i < nn) : (i += 1) y[i] = cpuFp16ToFp32(x[i]);
 }
 
-/// Ports `ggml_cpu_fp32_to_bf16` (ggml-cpu.c:3618 @171527522).
+/// Ports `ggml_cpu_fp32_to_bf16` (ggml-cpu.c:3730 @1579b0254).
 pub fn ggml_cpu_fp32_to_bf16(x: [*c]const f32, y: [*c]ggml.impl.ggml_c.ggml_bf16_t, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = .{ .bits = ggml.impl.fp32ToBf16(x[i]) };
 }
 
-/// Ports `ggml_cpu_bf16_to_fp32` (ggml-cpu.c:3632 @171527522).
+/// Ports `ggml_cpu_bf16_to_fp32` (ggml-cpu.c:3744 @1579b0254).
 ///
 /// The `__AVX2__` arm widens eight at a time by shifting each `u16` left 16
 /// bits, and its `__AVX512F__` block sixteen, which is exactly what the
@@ -198,7 +198,7 @@ pub fn ggml_cpu_bf16_to_fp32(x: [*c]const ggml.impl.ggml_c.ggml_bf16_t, y: [*c]f
     for (0..@intCast(n)) |i| y[i] = ggml.impl.bf16ToFp32(x[i].bits);
 }
 
-/// Ports `ggml_cpu_fp32_to_i32` (ggml-cpu.c:3625 @171527522).
+/// Ports `ggml_cpu_fp32_to_i32` (ggml-cpu.c:3737 @1579b0254).
 ///
 /// The C writes `y[i] = x[i]`, a float-to-int conversion: truncation toward
 /// zero, and undefined once the value leaves `int32_t`'s range. `impl.truncTo`
@@ -211,7 +211,7 @@ pub fn ggml_cpu_fp32_to_i32(x: [*c]const f32, y: [*c]i32, n: i64) callconv(.c) v
 // -----------------------------------------------------------------------------
 // Table initialisation
 
-/// Ports the table-filling block of `ggml_cpu_init` (ggml-cpu.c:3910 @171527522).
+/// Ports the table-filling block of `ggml_cpu_init` (ggml-cpu.c:4022 @1579b0254).
 ///
 /// Called once, under the critical section `ggml_cpu_init` holds. Fills the
 /// f16 fan-out table, both GELU tables, and the three 256-entry

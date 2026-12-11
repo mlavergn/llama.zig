@@ -44,14 +44,13 @@ const input_tensor_order = @import("input_tensor_order.zig");
 const llama = @import("llama");
 const derive_hadamard = @import("derive_hadamard.zig");
 
-/// `llama_batch_ext_set_decision_order` in `libllama-ref.a`, which
-/// `llama-ext.h` declares with C++ linkage: the name is `nm`'s (the enum is
-/// passed as its `unsigned int`).
-extern fn _Z34llama_batch_ext_set_decision_orderP15llama_batch_exti20llama_decision_order(b: ?*llama.impl.llama_c.struct_llama_batch_ext, idx: i32, order: c_uint) bool;
-
-fn ref_ext_set_decision_order(b: ?*llama.impl.llama_c.struct_llama_batch_ext, idx: i32, order: i32) c_int {
-    return @intFromBool(_Z34llama_batch_ext_set_decision_orderP15llama_batch_exti20llama_decision_order(b, idx, @bitCast(order)));
-}
+/// `llama_batch_ext_set_pool_span`, `llama_batch_ext_set_pool_span_type`
+/// and `llama_get_embeddings_pool_span` in `libllama-ref.a`, which
+/// `llama-ext.h` declares with C++ linkage: the names are `nm`'s (the enum
+/// is passed as its `unsigned int`).
+extern fn _Z29llama_batch_ext_set_pool_spanP15llama_batch_extii(b: ?*llama.impl.llama_c.struct_llama_batch_ext, idx: i32, span: i32) bool;
+extern fn _Z34llama_batch_ext_set_pool_span_typeP15llama_batch_exti20llama_pool_span_type(b: ?*llama.impl.llama_c.struct_llama_batch_ext, span: i32, ty: c_uint) bool;
+extern fn _Z30llama_get_embeddings_pool_spanP13llama_contexti(ctx: ?*llama.impl.llama_c.struct_llama_context, span: i32) ?[*]f32;
 
 /// `llama_model_set_attn_rot` and `llama_memory_get_buffers` in
 /// `libllama-ref.a`, both `llama-ext.h`'s, so C++ linkage: the names are
@@ -587,6 +586,14 @@ fn noteBreakdown(comptime A: type, ctx: ?*llama.impl.llama_c.struct_llama_contex
 }
 
 /// Run the script through `A`, which is `c` (the C++) or `api` (the port).
+/// Whether the model configuration being run is `LLAMA_SPLIT_MODE_TENSOR`:
+/// there the C++'s `llama_context::output_embd_spans` reads each span's
+/// row at an offset, which the meta backend's `get_tensor_async` refuses
+/// (ggml-backend-meta.cpp:2148 @1579b0254, `GGML_ASSERT(offset == 0)`), so a
+/// pooled-span decode aborts in upstream itself: the ext batch then carries
+/// no spans.
+var split_tensor = false;
+
 fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct_llama_model, cs: Case, tokens: []const i32, n_vocab: usize, n_embd: usize) void {
     var params = llama.impl.llama_c.llama_context_default_params();
     params.cb_eval = nodeCb;
@@ -794,8 +801,9 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
         State.positions(mem, n_seq);
 
         // The extended batch through `llama_process` -- tokens
-        // with decision-order spans, then tokens and embeddings mixed, which
-        // an architecture that picks weights by the input kind refuses.
+        // with pool spans typed for a decision head, then tokens and
+        // embeddings mixed, which an architecture that picks weights by the
+        // input kind refuses.
         if (draft.kind == .none) {
             const AB = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.batch;
             note("causal_attn {}", .{A.llama_get_causal_attn(ctx)});
@@ -805,7 +813,9 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
             };
             defer AB.llama_batch_ext_free(eb);
             const n_pos: usize = if (MA.llama_model_rope_type(@ptrCast(model)) == llama.impl.llama_c.LLAMA_ROPE_TYPE_MROPE or MA.llama_model_rope_type(@ptrCast(model)) == llama.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE) 4 else 1;
-            const orders = [_]i32{ 1, 1, 0, 4, 4, 0, 4 };
+            // a question span (1), then two option spans (2, 3)
+            const spans = [_]i32{ 1, 1, 0, 2, 2, 0, 3 };
+            const span_types = [_]u32{ 0, 1, 4, 4 };
             for (0..7) |k| {
                 const idx = AB.llama_batch_ext_add_token(eb, 0, tokens[(k + 2) % tokens.len]);
                 const p = [_]i32{ pos + @as(i32, @intCast(k)), 0, 0, 0 };
@@ -816,10 +826,19 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                 // one; the separator at k = 2 is not, which keeps the batch
                 // at five outputs for "n_outputs_max 5".
                 _ = AB.llama_batch_ext_set_output_logits(eb, idx, k != 0 and k != 2);
-                if (A == llama.impl.llama_c) {
-                    _ = ref_ext_set_decision_order(eb, idx, orders[k]);
+                if (split_tensor) {
+                    // see `split_tensor`
+                } else if (A == llama.impl.llama_c) {
+                    _ = _Z29llama_batch_ext_set_pool_spanP15llama_batch_extii(eb, idx, spans[k]);
                 } else {
-                    _ = llama.api.batch.llama_batch_ext_set_decision_order(eb, idx, @fromBackingInt(@intCast(@as(c_uint, @intCast(orders[k])))));
+                    _ = llama.api.batch.llama_batch_ext_set_pool_span(eb, idx, spans[k]);
+                }
+            }
+            for (1..span_types.len) |sp| {
+                if (A == llama.impl.llama_c) {
+                    _ = _Z34llama_batch_ext_set_pool_span_typeP15llama_batch_exti20llama_pool_span_type(eb, @intCast(sp), span_types[sp]);
+                } else {
+                    _ = llama.api.batch.llama_batch_ext_set_pool_span_type(eb, @intCast(sp), @fromBackingInt(span_types[sp]));
                 }
             }
             ret = A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, eb);
@@ -828,6 +847,17 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                 pos += 7;
                 if (embeddings) {
                     if (!pooled) for (0..7) |k| Out.row("embd", A.llama_get_embeddings_ith(ctx, @intCast(k)), n_embd, @intCast(k));
+                    // the result of each span: n_embd_out pooled values, or
+                    // one score for an option span of a decision head. The
+                    // row is as wide as the pooled tensor, which the API
+                    // does not say: a hyper-connection model (qwen4exp,
+                    // DeepSeek V4) pools n_embd values though its n_embd_out
+                    // is wider, so no more than n_embd are read.
+                    const n_span: usize = @intCast(@min(MA.llama_model_n_embd_out(@ptrCast(model)), MA.llama_model_n_embd(@ptrCast(model))));
+                    for (1..span_types.len) |sp| {
+                        const v = if (A == llama.impl.llama_c) _Z30llama_get_embeddings_pool_spanP13llama_contexti(ctx, @intCast(sp)) else llama.api.context.llama_get_embeddings_pool_span(ctx, @intCast(sp));
+                        Out.row("embd_span", v, n_span, @intCast(sp));
+                    }
                 } else {
                     for (0..7) |k| Out.row("logits", A.llama_get_logits_ith(ctx, @intCast(k)), n_vocab, @intCast(k));
                 }
@@ -2080,6 +2110,7 @@ pub fn main(init: std.process.Init) !void {
             if (cs.explicit and !only_exact) continue;
             if (quick and !std.mem.eql(u8, cs.name, "default") and !cs.multi_seq) continue;
             if (!cs.tensor_ok and std.mem.startsWith(u8, mc.name, "tensor")) continue;
+            split_tensor = std.mem.startsWith(u8, mc.name, "tensor");
             if (cs.layer_inp and !layerInpArch(model_arch)) continue;
             if (skip_case) |sk| if (std.mem.eql(u8, cs.name, sk)) {
                 skipped += 1;

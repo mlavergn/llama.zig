@@ -3,11 +3,11 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/add-id.cu` at v1.1.0
-//! (`171527522`). The kernel, `add_id_kernel`, stays CUDA.
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/add-id.cu` at v1.1.1
+//! (`1579b0254`). The kernel, `add_id_kernel`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `ggml_cuda_op_add_id` (add-id.cu:28 @171527522), which launches with
+/// Ports `ggml_cuda_op_add_id` (add-id.cu:30 @1579b0254), which launches with
 /// `<<<>>>`.
 pub fn opAddId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -27,6 +27,7 @@ pub fn opAddId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tenso
     const nb21 = src2.nb[1];
     const ne0 = dst.ne[0];
     const ne1 = dst.ne[1];
+    const ne2 = dst.ne[2];
 
     ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type  == GGML_TYPE_F32");
     ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
@@ -45,11 +46,11 @@ pub fn opAddId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tenso
     const threads: c_int = @min(@as(c_int, @truncate(ne00)), 768); // cols
     const blocks: ggml.cuda.kernels.Dim3 = .{ // n_experts_used, n_tokens
         .x = @truncate(@as(u64, @bitCast(ne01))),
-        .y = @truncate(@as(u64, @bitCast(ne02))),
+        .y = @truncate(@as(u64, @bitCast(@min(ne02, @as(i64, 65535))))),
     };
     ggml.cuda.kernels.launch(ggml.cuda.kernels.get("add-id", "add_id_kernel"), .{ .grid = blocks, .block = .{ .x = @bitCast(threads) }, .stream = ctx.stream() }, .{
         src0_d, src1_d, src2_d, dst_d,
-        ne0,    ne1,    nb01,   nb02,
-        nb11,   nb21,
+        ne0,    ne1,    ne2,    nb01,
+        nb02,   nb11,   nb21,
     });
 }

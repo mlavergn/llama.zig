@@ -10,7 +10,7 @@
 //! - `llama.cpp/ggml/src/ggml-cpu/common.h`      — `type_conversion_table`
 //!                                                 and `get_thread_range`
 //!
-//! Both at v1.1.0 (`171527522`). Each declaration below names the C++ it
+//! Both at v1.1.1 (`1579b0254`). Each declaration below names the C++ it
 //! replaces and the line it began at. This file exports the same 23 C symbols
 //! with the same signatures.
 //!
@@ -55,7 +55,7 @@ const stdlib = @import("stdlib");
 // -----------------------------------------------------------------------------
 // The scalar operations
 //
-// Ports `op_abs` through `op_trunc` (unary-ops.cpp:3 to :96 @171527522). The
+// Ports `op_abs` through `op_trunc` (unary-ops.cpp:3 to :96 @1579b0254). The
 // C++ passes each as a function-pointer template argument; an enum selects
 // them at comptime here, as in `binary_ops.zig`.
 
@@ -64,7 +64,7 @@ const stdlib = @import("stdlib");
 /// `op_sqr`, `op_sqrt`, `op_sin`, `op_cos`, `op_log`, `op_expm1`,
 /// `op_softplus`, `op_floor`, `op_ceil`, `op_round` and `op_trunc`
 /// (unary-ops.cpp:3, 7, 11, 15, 19, 23, 27, 31, 35, 39, 43, 47, 51, 64, 68,
-/// 72, 76, 80, 84, 88, 92, 96 @171527522); names and numbers pair up in order.
+/// 72, 76, 80, 84, 88, 92, 96 @1579b0254); names and numbers pair up in order.
 pub const Op = enum {
     abs,
     sgn,
@@ -119,7 +119,7 @@ pub const Op = enum {
     }
 };
 
-/// Ports `op_xielu` (unary-ops.cpp:55 @171527522).
+/// Ports `op_xielu` (unary-ops.cpp:55 @1579b0254).
 ///
 /// The four parameters are the C++ lambda's captures, read from `op_params`
 /// by `ggml_compute_forward_xielu`.
@@ -160,7 +160,7 @@ const Xielu = struct {
 // parses `iNN` as an integer type name. Renamed digit for digit, as
 // `cpu/mulmat.zig` and `cpu/binary_ops.zig` do.
 
-/// Ports `vec_unary_op` (unary-ops.cpp:101 @171527522).
+/// Ports `vec_unary_op` (unary-ops.cpp:101 @1579b0254).
 inline fn vecUnaryOp(
     comptime op: Op,
     comptime Src0: type,
@@ -175,7 +175,7 @@ inline fn vecUnaryOp(
     }
 }
 
-/// Ports `apply_unary_op` (unary-ops.cpp:111 @171527522).
+/// Ports `apply_unary_op` (unary-ops.cpp:111 @1579b0254).
 ///
 /// Asserts **`ggml_is_contiguous_rows`** on both tensors; the functor variant
 /// below asserts only `ggml_is_contiguous_1`.
@@ -215,7 +215,7 @@ fn applyUnaryOp(
     }
 }
 
-/// Ports `unary_op` (unary-ops.cpp:137 @171527522).
+/// Ports `unary_op` (unary-ops.cpp:137 @1579b0254).
 ///
 /// Five type pairs, in the C's order. The C prints to `stderr` with `fprintf`
 /// rather than going through `GGML_LOG_ERROR`, then aborts, and so does this:
@@ -245,7 +245,7 @@ fn unaryOp(comptime op: Op, params: *const ggml.cpu.defs.ComputeParams, dst: *gg
     }
 }
 
-/// Ports `vec_unary_op_functor` (unary-ops.cpp:180 @171527522).
+/// Ports `vec_unary_op_functor` (unary-ops.cpp:180 @1579b0254).
 inline fn vecUnaryOpFunctor(
     comptime Src0: type,
     comptime Dst: type,
@@ -260,7 +260,7 @@ inline fn vecUnaryOpFunctor(
     }
 }
 
-/// Ports `apply_unary_op_functor` (unary-ops.cpp:191 @171527522).
+/// Ports `apply_unary_op_functor` (unary-ops.cpp:191 @1579b0254).
 ///
 /// Asserts **`ggml_is_contiguous_1`**, a weaker condition than the plain
 /// path's `ggml_is_contiguous_rows`. That difference is the C's and is kept.
@@ -300,7 +300,7 @@ fn applyUnaryOpFunctor(
     }
 }
 
-/// Ports `unary_op_functor` (unary-ops.cpp:217 @171527522).
+/// Ports `unary_op_functor` (unary-ops.cpp:217 @1579b0254).
 fn unaryOpFunctor(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor, op: anytype) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -330,7 +330,7 @@ fn unaryOpFunctor(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.gg
 // The exported entry points
 //
 // Ports `ggml_compute_forward_abs` through `ggml_compute_forward_trunc`
-// (unary-ops.cpp:237 to :321 @171527522), each a one-line call into `unaryOp`.
+// (unary-ops.cpp:237 to :321 @1579b0254), each a one-line call into `unaryOp`.
 // Generated from the enum so the list cannot drift out of step with it; the
 // C writes all twenty-two out by hand.
 
@@ -349,7 +349,7 @@ pub fn entry(comptime op: Op) *const fn (*const ggml.cpu.defs.ComputeParams, *gg
     }.f;
 }
 
-/// Ports `ggml_compute_forward_xielu` (unary-ops.cpp:325 @171527522).
+/// Ports `ggml_compute_forward_xielu` (unary-ops.cpp:325 @1579b0254).
 ///
 /// The only entry point that reads `op_params`, and the only one that goes
 /// through the functor family. Note the C reads indices **1 to 4**, not 0 to 3.

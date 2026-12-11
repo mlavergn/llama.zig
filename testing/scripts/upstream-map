@@ -34,4 +34,4 @@ SCOPE=(
   tools/perplexity tools/llama-bench tools/fit-params tools/cli
   tools/server vendor/cpp-httplib
 )
-exec zig run testing/harness/upstream_map.zig -- ${REPIN[@]+"${REPIN[@]}"} "$1" "$2" src cli tools -- llama.cpp "${SCOPE[@]}"
+exec zig run testing/harness/upstream_map.zig -- ${REPIN[@]+"${REPIN[@]}"} "$1" "$2" src cli tools stdlib -- llama.cpp "${SCOPE[@]}"

@@ -1,0 +1,3 @@
+{#- replace with count 0 leaves the string; a negative count replaces all. -#}
+{{ 'hello world'|replace('world', 'llama', 0) }}|{{ 'abc'|replace('', '-', 0) }}|{{ 'banana'|replace('a', 'X', -1) }}|{{ 'hello world'.replace('world', 'llama', 0) }}|{{ 'aa'.replace('a', 'a', 0) }}
+{%- for m in messages %}[{{ m.content|replace('l', 'L', 0) }}{{ m.content.replace('', '-', 0) }}{{ m.content|replace('e', 'E', -1) }}]{% endfor %}

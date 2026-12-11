@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.1.0
-//! (`171527522`): `ggml_cuda_compute_forward`, the `USE_CUDA_GRAPH` helpers,
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.1.1
+//! (`1579b0254`): `ggml_cuda_compute_forward`, the `USE_CUDA_GRAPH` helpers,
 //! `ggml_cuda_graph_evaluate_and_capture`, `ggml_backend_cuda_graph_compute`
 //! and `ggml_backend_cuda_graph_optimize`.
 //!
@@ -27,7 +27,7 @@ const stdlib = @import("stdlib");
 // -----------------------------------------------------------------------------
 // Dispatch
 
-/// Ports `ggml_cuda_compute_forward` (ggml-cuda.cu:2812 @171527522). ggml has no
+/// Ports `ggml_cuda_compute_forward` (ggml-cuda.cu:2584 @1579b0254). ggml has no
 /// `GGML_OP_ADD1` or `GGML_OP_DIAG_MASK_INF`.
 fn computeForward(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) bool {
     switch (dst.op) {
@@ -37,10 +37,23 @@ fn computeForward(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_te
         ggml.impl.ggml_c.GGML_OP_SUB => ggml.cuda.binbcast.opBinary(.sub, ctx, dst),
         ggml.impl.ggml_c.GGML_OP_MUL => ggml.cuda.binbcast.opBinary(.mul, ctx, dst),
         ggml.impl.ggml_c.GGML_OP_DIV => ggml.cuda.binbcast.opBinary(.div, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT => ggml.cuda.mulmat.mulMat(ctx, ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]), ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]), dst),
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID => ggml.cuda.mulmat.mulMatId(ctx, dst),
+        ggml.impl.ggml_c.GGML_OP_MUL_MAT => {
+            const scale_folded = ggml.cuda.mulmat.mulMat(ctx, ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]), ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]), dst);
+            if (ggml.impl.getSrcScale(dst, 0) != null and !scale_folded) {
+                ggml.cuda.mulmat.opMulMatScale(ctx, dst);
+            }
+        },
+        ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID => {
+            const scale_folded = ggml.cuda.mulmat.mulMatId(ctx, dst);
+            if (ggml.impl.getSrcScale(dst, 0) != null and !scale_folded) {
+                ggml.cuda.mulmat.opMulMatScale(ctx, dst);
+            }
+        },
         ggml.impl.ggml_c.GGML_OP_LIGHTNING_INDEXER => ggml.cuda.lightning_indexer.opLightningIndexer(ctx, dst),
         ggml.impl.ggml_c.GGML_OP_TOP_K_MASK => ggml.cuda.top_k_mask.opTopKMask(ctx, dst),
+        ggml.impl.ggml_c.GGML_OP_CUSTOM => {
+            if (!ggml.cuda.internal_ops.opInternal(ctx, dst)) return false;
+        },
         ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT => ggml.cuda.fattn.flashAttnExt(ctx, dst),
         ggml.impl.ggml_c.GGML_OP_SCALE => ggml.cuda.scale.opScale(ctx, dst),
         ggml.impl.ggml_c.GGML_OP_NONE, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_PERMUTE, ggml.impl.ggml_c.GGML_OP_TRANSPOSE => {},
@@ -170,22 +183,16 @@ fn computeForward(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_te
 // -----------------------------------------------------------------------------
 // CUDA graphs
 
-/// Ports `ggml_cuda_is_view_or_noop` (ggml-cuda.cu:3310 @171527522).
-fn isViewOrNoop(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    return ggml.types.ggml_is_empty(t) or t.op == ggml.impl.ggml_c.GGML_OP_RESHAPE or t.op == ggml.impl.ggml_c.GGML_OP_TRANSPOSE or
-        t.op == ggml.impl.ggml_c.GGML_OP_VIEW or t.op == ggml.impl.ggml_c.GGML_OP_PERMUTE or t.op == ggml.impl.ggml_c.GGML_OP_NONE;
-}
-
 fn nodes(cgraph: *ggml.impl.CGraph) []*ggml.impl.ggml_c.ggml_tensor {
     return @ptrCast(cgraph.nodes[0..@intCast(cgraph.n_nodes)]);
 }
 
-/// Ports `ggml_cuda_graph_check_compability` (ggml-cuda.cu:3321 @171527522).
+/// Ports `ggml_cuda_graph_check_compability` (ggml-cuda.cu:3099 @1579b0254).
 /// Its debug line is gated on `GGML_CUDA_GRAPH_DEBUG`.
 fn graphCheckCompatibility(cgraph: *ggml.impl.CGraph) bool {
     var use_cuda_graph = true;
     for (nodes(cgraph)) |node| {
-        if (isViewOrNoop(node)) continue;
+        if (ggml.cuda.common.isViewOrNoop(node)) continue;
 
         // [TAG_MUL_MAT_ID_CUDA_GRAPHS]
         if (node.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) {
@@ -205,12 +212,12 @@ fn graphCheckCompatibility(cgraph: *ggml.impl.CGraph) bool {
     return use_cuda_graph;
 }
 
-/// Ports `ggml_cuda_graph_get_key` (ggml-cuda.cu:3354 @171527522).
+/// Ports `ggml_cuda_graph_get_key` (ggml-cuda.cu:3132 @1579b0254).
 fn graphGetKey(cgraph: *ggml.impl.CGraph) ?*const anyopaque {
     return cgraph.nodes[0];
 }
 
-/// Ports `ggml_cuda_graph_update_required` (ggml-cuda.cu:3358 @171527522).
+/// Ports `ggml_cuda_graph_update_required` (ggml-cuda.cu:3136 @1579b0254).
 fn graphUpdateRequired(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.CGraph) bool {
     var res = false;
 
@@ -270,7 +277,7 @@ const ClusterRuntime = struct {
     const once = ggml.cuda.common.Once(init);
 };
 
-/// Ports `ggml_cuda_graph_get_clusters` (ggml-cuda.cu:3403 @171527522)
+/// Ports `ggml_cuda_graph_get_clusters` (ggml-cuda.cu:3181 @1579b0254)
 /// (#31284), under `USE_CUDA_GRAPH_CLUSTER_CHECK`: the cluster dims
 /// of every clustered kernel node, on Hopper and later.
 fn graphGetClusters(cuda_graph: ggml.cuda.common.cuda_c.cudaGraph_t, device: c_int) std.ArrayList(ggml.cuda.common.GraphCluster) {
@@ -301,7 +308,7 @@ fn graphGetClusters(cuda_graph: ggml.cuda.common.cuda_c.cudaGraph_t, device: c_i
     return clusters;
 }
 
-/// Ports `ggml_cuda_graph_update_executable` (ggml-cuda.cu:3434 @171527522),
+/// Ports `ggml_cuda_graph_update_executable` (ggml-cuda.cu:3212 @1579b0254),
 /// the CUDA 12 arm. It takes one chunk's executable and
 /// captured graph. Its debug line is `GGML_CUDA_GRAPH_DEBUG`'s. A chunk whose
 /// kernel cluster dims changed is re-instantiated rather than updated.
@@ -348,7 +355,7 @@ const GraphChunk = struct {
     const once = ggml.cuda.common.Once(init);
 };
 
-/// Ports `ggml_cuda_graph_chunk_size` (ggml-cuda.cu:3476 @171527522): the
+/// Ports `ggml_cuda_graph_chunk_size` (ggml-cuda.cu:3254 @1579b0254): the
 /// number of ggml nodes per CUDA graph chunk; 0 captures the whole ggml
 /// graph as one CUDA graph.
 fn graphChunkSize() c_int {
@@ -356,7 +363,7 @@ fn graphChunkSize() c_int {
     return GraphChunk.size;
 }
 
-/// Ports `ggml_cuda_graph_launch_chunk` (ggml-cuda.cu:3485 @171527522): end
+/// Ports `ggml_cuda_graph_launch_chunk` (ggml-cuda.cu:3263 @1579b0254): end
 /// the capture of chunk `idx`, update or create its executable and launch it.
 /// A new executable records its cluster dims.
 fn graphLaunchChunk(cuda_ctx: *ggml.cuda.common.Context, graph: *ggml.cuda.common.Graph, idx: usize) void {
@@ -376,7 +383,7 @@ fn graphLaunchChunk(cuda_ctx: *ggml.cuda.common.Context, graph: *ggml.cuda.commo
     ggml.cuda.common.cudaCheck(ggml.cuda.common.cuda_c.cudaGraphLaunch(graph.instances.items[idx].handle, cuda_ctx.stream()), "cudaGraphLaunch(graph->instances[idx], cuda_ctx->stream())", @src());
 }
 
-/// Ports `ggml_cuda_graph_set_enabled` (ggml-cuda.cu:5601 @171527522).
+/// Ports `ggml_cuda_graph_set_enabled` (ggml-cuda.cu:3513 @1579b0254).
 fn graphSetEnabled(cuda_ctx: *ggml.cuda.common.Context, graph_key: ?*const anyopaque) bool {
     const graph = cuda_ctx.cudaGraph(graph_key);
 
@@ -421,7 +428,7 @@ const Concurrency = struct {
     }
 };
 
-/// Ports `ggml_cuda_graph_evaluate_and_capture` (ggml-cuda.cu:5371 @171527522).
+/// Ports `ggml_cuda_graph_evaluate_and_capture` (ggml-cuda.cu:3283 @1579b0254).
 /// The capture ends and restarts every `graphChunkSize` nodes,
 /// each chunk launched as it ends, so the GPU runs one while the next is
 /// enqueued.
@@ -500,10 +507,10 @@ fn graphEvaluateAndCapture(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.im
 
                 prev_i = i;
 
-                if (isViewOrNoop(node)) continue;
+                if (ggml.cuda.common.isViewOrNoop(node)) continue;
                 if ((node.flags & ggml.impl.ggml_c.GGML_TENSOR_FLAG_COMPUTE) == 0) continue;
 
-                const nodes_to_skip = ggml.cuda.fusion.tryFuse(cuda_ctx, cgraph, @intCast(i));
+                const nodes_to_skip = if (ggml.cuda.common.fusionDisabled()) 0 else ggml.cuda.fusion.tryFuse(cuda_ctx, cgraph, @intCast(i));
                 if (nodes_to_skip != 0) {
                     i += @intCast(nodes_to_skip);
                     continue;
@@ -548,7 +555,7 @@ fn graphEvaluateAndCapture(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.im
 }
 
 /// The C's "restore original node order within each concurrent region"
-/// block in `ggml_cuda_graph_evaluate_and_capture` (ggml-cuda.cu:5371 @171527522).
+/// block in `ggml_cuda_graph_evaluate_and_capture` (ggml-cuda.cu:3283 @1579b0254).
 fn restoreOriginalOrder(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.CGraph) void {
     var node_to_idx: std.AutoHashMapUnmanaged(*const ggml.impl.ggml_c.ggml_tensor, usize) = .empty;
     defer node_to_idx.deinit(std.heap.c_allocator);
@@ -586,7 +593,7 @@ fn restoreOriginalOrder(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.
     }
 }
 
-/// Ports `ggml_backend_cuda_graph_compute` (ggml-cuda.cu:5617 @171527522).
+/// Ports `ggml_backend_cuda_graph_compute` (ggml-cuda.cu:3529 @1579b0254).
 /// A graph reused under the same `uid` skips the compatibility
 /// check: `graph->uid` is set only for a compatible graph.
 pub fn graphCompute(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml.impl.ggml_c.struct_ggml_cgraph) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
@@ -672,35 +679,6 @@ fn belongsToBranch(node: *const ggml.impl.ggml_c.ggml_tensor, branch: []const *c
     return false;
 }
 
-fn appendOps(buf: *[16]ggml.impl.ggml_c.enum_ggml_op, n: *usize, items: []const ggml.impl.ggml_c.enum_ggml_op) void {
-    for (items) |x| {
-        buf[n.*] = x;
-        n.* += 1;
-    }
-}
-
-/// `graph_optimize`'s `add_alloc_deps` lambda (ggml-cuda.cu:5712 @171527522):
-/// keeps every node in `[start, last_node)` and each of its sources alive
-/// until `nodes[last_node]`.
-fn addAllocDeps(
-    cgraph: *const ggml.impl.CGraph,
-    params: *const ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params,
-    start: usize,
-    last_node: usize,
-) void {
-    const add_alloc_dep = params.add_alloc_dep.?;
-    const user_data = params.user_data;
-    const last = cgraph.nodes[last_node];
-    var i = start;
-    while (i < last_node) : (i += 1) {
-        const n = cgraph.nodes[i].?;
-        add_alloc_dep(user_data, n, last);
-        for (n.src) |s| {
-            if (s) |sp| add_alloc_dep(user_data, sp, last);
-        }
-    }
-}
-
 const GraphOpt = struct {
     var enabled: bool = false;
     fn init() void {
@@ -710,30 +688,9 @@ const GraphOpt = struct {
     const once = ggml.cuda.common.Once(init);
 };
 
-/// Ports `ggml_backend_cuda_graph_optimize` (ggml-cuda.cu:5707 @171527522),
-/// with its `add_alloc_deps` lambda.
-///
-/// Its first pass moves a shared expert's gate/up/GLU, wherever
-/// it follows a routed expert's `MUL_MAT_ID`/`MUL_MAT_ID`/`GLU` before the
-/// next routed pair, to right after it -- `std::rotate` of the nodes in
-/// between -- so `tryFuse` sees the six nodes together, and keeps the
-/// routed input and ids alive until the shared GLU.
-///
-/// Its second pass runs whether or not CUDA graphs are on. The
-/// inputs of every gate/up/GLU `fusion.zig` could send to the fused MMQ
-/// kernel are kept alive until the GLU, so they cannot alias its output
-/// (under op offload the weights are buffer copies). Every
-/// MoE weighted reduction `fusion.zig` would fuse reads its experts, router
-/// weights and expert scale at the chain's last node, after the scheduler
-/// thinks they are dead, so each is kept allocated until then through
-/// `params.add_alloc_dep`. Every top-k MoE chain `tryFuse` would fuse
-/// without a delayed softmax gets the same treatment: each of its nodes and
-/// their sources are kept alive until the node *after* the chain. That is
-/// `nodes[i + ops.size()]`, one past the chain's last node, as the C
-/// indexes it -- `last_node` names the end of the range, not its last
-/// element -- and it reads `nodes[n_nodes]` for a chain that ends the
-/// graph, as the C does. Unlike `tryFuse`, the C checks no memory ranges
-/// here.
+/// Ports `ggml_backend_cuda_graph_optimize` (ggml-cuda.cu:3619 @1579b0254).
+/// Its fusion pass, which upstream moved to `fusion.cu`, is
+/// `fusion.fusionAddAllocDeps`.
 ///
 /// The C walks `fan_out`, a `std::unordered_map`, to pick fork nodes, and
 /// handles the first qualifying one in each range; which is "first" is
@@ -746,149 +703,10 @@ pub fn graphOptimize(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggm
     const cuda_ctx = ggml.cuda.backend.backendCtx(backend_c);
     const cgraph: *ggml.impl.CGraph = @ptrCast(@alignCast(cgraph_c));
 
-    const disable_fusion = ggml.cuda.common.fusionDisabled();
-    if (!disable_fusion) {
-        const params = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params, params_c);
-        const add_alloc_dep = params.add_alloc_dep.?;
+    if (!ggml.cuda.common.fusionDisabled()) {
         // add alloc deps for performance positive fusions. This may increase the overall compute buffer size.
         // TODO: consolidate fusion paths in graph_optimize and graph_compute
-        ggml.cuda.common.setDevice(cuda_ctx.device);
-        {
-            var r: c_int = 0;
-            while (r + 5 < cgraph.n_nodes) : (r += 1) {
-                if (cgraph.nodes[@intCast(r)].?.op != ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) {
-                    continue;
-                }
-                var j: c_int = r + 3;
-                while (j + 2 < cgraph.n_nodes) : (j += 1) {
-                    if (cgraph.nodes[@intCast(j)].?.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and cgraph.nodes[@intCast(j + 1)].?.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) {
-                        break;
-                    }
-                    if (cgraph.nodes[@intCast(j)].?.op != ggml.impl.ggml_c.GGML_OP_MUL_MAT or !ggml.cuda.fusion.matchSharedExpert(cgraph, r, j)) {
-                        continue;
-                    }
-                    // Group both outputs before allocation so the shared result cannot alias intervening nodes.
-                    std.mem.rotate(?*ggml.impl.ggml_c.ggml_tensor, cgraph.nodes[@intCast(r + 3)..@intCast(j + 3)], @intCast(j - (r + 3)));
-                    const up = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, cgraph.nodes[@intCast(r + 2)].?.src[1]);
-                    add_alloc_dep(params.user_data, up.src[1], cgraph.nodes[@intCast(r + 5)]);
-                    add_alloc_dep(params.user_data, up.src[2], cgraph.nodes[@intCast(r + 5)]);
-                    r += 5;
-                    break;
-                }
-            }
-        }
-        var i: c_int = 0;
-        while (i < cgraph.n_nodes) : (i += 1) {
-            // Keep the inputs of the fused gate/up/GLU MMQ kernel alive until the GLU so that they cannot alias its output (under op offload the weights are buffer copies).
-            if (i + 2 < cgraph.n_nodes and cgraph.nodes[@intCast(i + 2)].?.op == ggml.impl.ggml_c.GGML_OP_GLU) {
-                const glu = cgraph.nodes[@intCast(i + 2)].?;
-                const gate: ?*const ggml.impl.ggml_c.ggml_tensor = glu.src[0];
-                const up: ?*const ggml.impl.ggml_c.ggml_tensor = glu.src[1];
-                const n0: ?*const ggml.impl.ggml_c.ggml_tensor = cgraph.nodes[@intCast(i)];
-                const n1: ?*const ggml.impl.ggml_c.ggml_tensor = cgraph.nodes[@intCast(i + 1)];
-                const ok = (gate == n0 and up == n1) or (gate == n1 and up == n0);
-                if (ok and ggml.cuda.mulmat.mulMatQFusionMatches(up.?, gate.?, glu, cuda_ctx.device, null, null)) {
-                    addAllocDeps(cgraph, params, @intCast(i), @intCast(i + 2));
-                    i += 2;
-                    continue;
-                }
-            }
-            // Same with the NVFP4 scales: MUL_MAT(gate), MUL(gate scale), MUL_MAT(up), MUL(up scale), GLU.
-            if (i + 4 < cgraph.n_nodes and cgraph.nodes[@intCast(i + 4)].?.op == ggml.impl.ggml_c.GGML_OP_GLU) {
-                const glu = cgraph.nodes[@intCast(i + 4)].?;
-                const gate_scale = cgraph.nodes[@intCast(i + 1)].?;
-                const up_scale = cgraph.nodes[@intCast(i + 3)].?;
-                const mm_gate = cgraph.nodes[@intCast(i)].?;
-                const mm_up = cgraph.nodes[@intCast(i + 2)].?;
-                if (glu.src[0] == gate_scale and glu.src[1] == up_scale and
-                    ggml.cuda.mulmat.mulMatQFusionMatches(mm_up, mm_gate, glu, cuda_ctx.device, up_scale, gate_scale) and
-                    ggml.cuda.mulmat.getMulMatScale(gate_scale, mm_gate) != null and ggml.cuda.mulmat.getMulMatScale(up_scale, mm_up) != null)
-                {
-                    addAllocDeps(cgraph, params, @intCast(i), @intCast(i + 4));
-                    i += 4;
-                    continue;
-                }
-            }
-            // Same with per-expert NVFP4 scales: MUL_MAT_ID, RESHAPE, REPEAT, GET_ROWS, MUL for gate and for up, GLU.
-            if (i + 10 < cgraph.n_nodes and cgraph.nodes[@intCast(i + 10)].?.op == ggml.impl.ggml_c.GGML_OP_GLU) {
-                const glu = cgraph.nodes[@intCast(i + 10)].?;
-                const gate_scale = cgraph.nodes[@intCast(i + 4)].?;
-                const up_scale = cgraph.nodes[@intCast(i + 9)].?;
-                const at = struct {
-                    fn f(g: *ggml.impl.CGraph, k: c_int) *ggml.impl.ggml_c.ggml_tensor {
-                        return g.nodes[@intCast(k)].?;
-                    }
-                }.f;
-                if (glu.src[0] == gate_scale and glu.src[1] == up_scale and
-                    ggml.cuda.mulmat.mulMatQFusionMatches(at(cgraph, i + 5), at(cgraph, i), glu, cuda_ctx.device, up_scale, gate_scale) and
-                    ggml.cuda.mulmat.getMulMatIdScale(at(cgraph, i + 1), at(cgraph, i + 2), at(cgraph, i + 3), gate_scale, at(cgraph, i)) != null and
-                    ggml.cuda.mulmat.getMulMatIdScale(at(cgraph, i + 6), at(cgraph, i + 7), at(cgraph, i + 8), up_scale, at(cgraph, i + 5)) != null)
-                {
-                    addAllocDeps(cgraph, params, @intCast(i), @intCast(i + 10));
-                    i += 10;
-                    continue;
-                }
-            }
-
-            var match: ggml.cuda.fusion.MoeWeightedReductionMatch = .{};
-            if (ggml.cuda.fusion.matchMoeWeightedReduction(cgraph, i, &match)) {
-                add_alloc_dep(params.user_data, @constCast(match.experts.?), match.dst.?);
-                add_alloc_dep(params.user_data, @constCast(match.weights.?), match.dst.?);
-                if (match.expert_scale) |expert_scale| {
-                    add_alloc_dep(params.user_data, @constCast(expert_scale), match.dst.?);
-                }
-                i += match.node_count - 1;
-            }
-
-            const nd = cgraph.nodes[@intCast(i)].?;
-            if (nd.op == ggml.impl.ggml_c.GGML_OP_UNARY or nd.op == ggml.impl.ggml_c.GGML_OP_SOFT_MAX or nd.op == ggml.impl.ggml_c.GGML_OP_ARGSORT) {
-                var args: ggml.cuda.topk_moe.Args = .{};
-                const can_fuse = ggml.cuda.fusion.topkMoeFusion(cgraph, i, &args);
-                var ops_buf: [16]ggml.impl.ggml_c.enum_ggml_op = undefined;
-                var n_ops: usize = 0;
-
-                if (can_fuse and !args.delayed_softmax) {
-                    const logits = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, nd.src[0]);
-                    var out_nodes: [2]c_int = undefined; // nodes which can't be elided
-
-                    if (args.sigmoid) {
-                        appendOps(&ops_buf, &n_ops, &.{ggml.impl.ggml_c.GGML_OP_UNARY});
-                    } else if (args.sqrt_softplus) {
-                        appendOps(&ops_buf, &n_ops, &.{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT });
-                    } else {
-                        appendOps(&ops_buf, &n_ops, &.{ggml.impl.ggml_c.GGML_OP_SOFT_MAX});
-                    }
-                    const i_probs = i + @as(c_int, @intCast(n_ops)) - 1; // last node of the gating activation
-
-                    if (args.prob_bias) {
-                        appendOps(&ops_buf, &n_ops, &.{ ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS });
-                        out_nodes[0] = i_probs + 4;
-                    } else {
-                        appendOps(&ops_buf, &n_ops, &.{ ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS });
-                        out_nodes[0] = i_probs + 3;
-                    }
-                    const ids = cgraph.nodes[@intCast(out_nodes[0])].?;
-
-                    if (args.norm) {
-                        appendOps(&ops_buf, &n_ops, &.{ ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE });
-                    }
-                    if (args.scale) {
-                        appendOps(&ops_buf, &n_ops, &.{ggml.impl.ggml_c.GGML_OP_SCALE});
-                    }
-
-                    const n: c_int = @intCast(n_ops);
-                    const weights = cgraph.nodes[@intCast(i + n - 1)].?;
-                    out_nodes[1] = i + n - 1;
-
-                    if (ggml.graph.canFuseSubgraph(cgraph, i, ops_buf[0..n_ops], &out_nodes) and
-                        ggml.cuda.topk_moe.shouldUseTopkMoe(nd, logits, weights, ids))
-                    {
-                        addAllocDeps(cgraph, params, @intCast(i), @intCast(i + n));
-                        i += n - 1;
-                    }
-                }
-            }
-        }
+        ggml.cuda.fusion.fusionAddAllocDeps(cuda_ctx, cgraph, ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params, params_c));
     }
 
     const graph_key = graphGetKey(cgraph);

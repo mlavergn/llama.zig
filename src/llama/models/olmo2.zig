@@ -5,15 +5,39 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/olmo2.cpp` at v1.1.0 (`171527522`):
-//! `llama_model_olmo2`'s `load_arch_hparams`, `load_arch_tensors` and
-//! `build_arch_graph`, and its `graph<iswa>`.
+//! Ported from `llama.cpp/src/models/olmo2.cpp` at v1.1.1 (`1579b0254`):
+//! `llama_model_olmo2`'s `get_yarn_attn_factor`, `load_arch_hparams`,
+//! `load_arch_tensors` and `build_arch_graph`, and its `graph<iswa>`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_olmo2`'s `load_arch_hparams` (models/olmo2.cpp:3 @171527522).
+/// Ports `llama_model_olmo2`'s `get_yarn_attn_factor` (models/olmo2.cpp:3
+/// @1579b0254): old OLMo 3 converters stored the final YaRN magnitude in
+/// `rope.scaling.attn_factor`, so the default magnitude is skipped for them.
+///
+/// Parameters:
+///   - `model`: the OLMo 2 model, borrowed for the call.
+///   - `cparams`: the context's parameters, borrowed for the call.
+///
+/// Return: the YaRN attention factor.
+pub fn getYarnAttnFactor(model: *const llama.model.Model, cparams: *const llama.cparams.Cparams) f32 {
+    // ref: https://github.com/ggml-org/llama.cpp/issues/33191
+    const rope_attn_factor: f32 = model.hparams.rope_attn_factor;
+    if (cparams.yarn_ext_factor == 0.0 or rope_attn_factor == 1.0 or
+        model.hparams.rope_scaling_type_train != llama.impl.llama_c.LLAMA_ROPE_SCALING_TYPE_YARN or
+        cparams.rope_scaling_type != llama.impl.llama_c.LLAMA_ROPE_SCALING_TYPE_YARN)
+    {
+        return model.getYarnAttnFactorBase(cparams);
+    }
+
+    llama.impl.logWarn("%s: applying legacy rope.scaling.attn_factor = %.4f as the final YaRN magnitude\n", .{ "get_yarn_attn_factor", @as(f64, rope_attn_factor) });
+
+    return 1.0;
+}
+
+/// Ports `llama_model_olmo2`'s `load_arch_hparams` (models/olmo2.cpp:19 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -45,7 +69,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_olmo2`'s `load_arch_tensors` (models/olmo2.cpp:27 @171527522).
+/// Ports `llama_model_olmo2`'s `load_arch_tensors` (models/olmo2.cpp:43 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
 
@@ -74,8 +98,8 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_olmo2`'s `get_rope_params` (models/olmo2.cpp:54
-/// @171527522): the global base everywhere, and on the sliding-window layers (OLMo 3) regular RoPE without YaRN.
+/// Ports `llama_model_olmo2`'s `get_rope_params` (models/olmo2.cpp:70
+/// @1579b0254): the global base everywhere, and on the sliding-window layers (OLMo 3) regular RoPE without YaRN.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -98,7 +122,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_olmo2`'s `build_arch_graph` (models/olmo2.cpp:69 @171527522).
+/// Ports `llama_model_olmo2`'s `build_arch_graph` (models/olmo2.cpp:85 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     if (b.hparams.swa_type == @backingInt(llama.hparams.SwaType.standard)) {
         buildGraph(true, model, b);
@@ -108,14 +132,14 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_olmo2`'s `graph<iswa>`
-/// (models/olmo2.cpp:78 @171527522).
+/// (models/olmo2.cpp:94 @1579b0254).
 fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/olmo2.cpp", 81, "n_embd_head == hparams.n_embd_head_k()");
-    llama.impl.assert(n_embd_head == b.n_rot, "models/olmo2.cpp", 82, "n_embd_head == n_rot");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/olmo2.cpp", 97, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == b.n_rot, "models/olmo2.cpp", 98, "n_embd_head == n_rot");
 
     var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
 
@@ -160,7 +184,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         }
         if (il == b.n_layer - 1) {
             cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
@@ -173,7 +197,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The feed-forward network.
-        cur = b.buildFfn(ffn_inp, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+        cur = b.buildFfn(ffn_inp, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, -1);
@@ -196,7 +220,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

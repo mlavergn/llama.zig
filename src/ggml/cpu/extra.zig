@@ -8,7 +8,7 @@
 //! - `llama.cpp/ggml/src/ggml-cpu/traits.cpp` — the two entry points
 //! - `llama.cpp/ggml/src/ggml-cpu/traits.h`   — the two abstract classes
 //!
-//! both at v1.1.0 (`171527522`).
+//! both at v1.1.1 (`1579b0254`).
 //!
 //! # Why this file forces a four-way port
 //!
@@ -35,7 +35,7 @@
 
 const ggml = @import("../module.zig");
 
-/// Ports `tensor_traits` (ggml-cpu/traits.h:20 @171527522).
+/// Ports `tensor_traits` (ggml-cpu/traits.h:20 @1579b0254).
 ///
 /// Registered in `tensor->extra` by whatever buffer type owns the weights.
 pub const TensorTraits = extern struct {
@@ -54,7 +54,7 @@ pub const TensorTraits = extern struct {
 };
 
 /// Ports `extra_buffer_type` (ggml-cpu/traits.h:27
-/// @171527522), the context hanging off an extra `ggml_backend_buffer_type`.
+/// @1579b0254), the context hanging off an extra `ggml_backend_buffer_type`.
 pub const ExtraBufferType = extern struct {
     vtable: *const VTable,
 
@@ -74,7 +74,7 @@ pub const ExtraBufferType = extern struct {
 /// The C returns `std::vector<ggml_backend_buffer_type_t> &`; the port
 /// returns a slice over a static array, which is what that vector is once
 /// its one-time initialiser has run.
-/// Ports `ggml_cpu_extra_compute_forward` (traits.cpp:12 @171527522).
+/// Ports `ggml_cpu_extra_compute_forward` (traits.cpp:12 @1579b0254).
 ///
 /// Parameters:
 /// - `params`: this thread's slice of the work.
@@ -94,7 +94,7 @@ pub fn ggml_cpu_extra_compute_forward(params: *ggml.cpu.defs.ComputeParams, op: 
     return false;
 }
 
-/// Ports `ggml_cpu_extra_work_size` (traits.cpp:25 @171527522).
+/// Ports `ggml_cpu_extra_work_size` (traits.cpp:25 @1579b0254).
 ///
 /// Parameters:
 /// - `n_threads`: the thread count the plan is being sized for.

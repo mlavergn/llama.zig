@@ -124,7 +124,6 @@ Permitted differences:
 | `set_numa_thread_affinity` | A multi-socket machine |
 | The xcframework's x86_64 slices | An Intel Mac or Rosetta; built and checked, never run |
 | The xcframework on tvOS and visionOS devices | Running the smoke app there |
-| Swapping in [zigggml](../zigggml) | A zigggml whose A/B gates pass |
 
 ## Licence
 

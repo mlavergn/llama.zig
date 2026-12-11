@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! **Not a port.** Our own code, written against libllama's C ABI. It follows
-//! the shape of `llama.cpp/tools/cli/cli-context.cpp` (v1.1.0, `171527522`) --
+//! the shape of `llama.cpp/tools/cli/cli-context.cpp` (v1.1.1, `1579b0254`) --
 //! load, tokenize, build a sampler chain, decode in a loop -- but shares no
 //! code with it and is far smaller, because it does one-shot completion only.
 //!
@@ -27,7 +27,12 @@
 //!   grammar rejects the token, the logits are reloaded, the grammar
 //!   applied, and the chain picks again (a second RNG draw). Accepted by the
 //!   grammar, then the chain. Under `-cnv` the grammar restarts each turn,
-//!   the chain does not. No output-format prefill.
+//!   the chain does not. In a chat the template decides, as upstream's
+//!   `common_chat_session::apply_sampling` does: a schema goes through the
+//!   template, whose own grammar (prefilled with the generation prompt)
+//!   replaces the command line's; without one a schema's grammar is
+//!   dropped and `--grammar`'s kept. A raw completion has no generation
+//!   prompt, so no prefill.
 //! - **Reasoning budget** applies before the chain and before the grammar
 //!   on a resample, and accepts each token first.
 //! - **Stops** at the first of: end-of-generation (unless `--ignore-eos`);
@@ -90,12 +95,12 @@ pub const Stop = enum {
 /// What a chat turn generates with, beyond the session's own sampler: the
 /// parts of upstream's server task that `common_chat_templates_apply` fills
 /// in for a chat request (`oaicompat_chat_params_parse`,
-/// tools/server/server-common.cpp:1489 @171527522). Everything is borrowed
+/// tools/server/server-common.cpp:1490 @1579b0254). Everything is borrowed
 /// for the call.
 pub const TurnOptions = struct {
     /// Tokens printed with their special spelling; every other control token
     /// prints as nothing, as the server's `accept_special_token` decides
-    /// (tools/server/server-context.cpp:4783 @171527522).
+    /// (tools/server/server-context.cpp:4792 @1579b0254).
     preserved: []const llama.impl.llama_c.llama_token = &.{},
     /// Stop strings: the reply ends where one appears, and it is not sent.
     stops: []const []const u8 = &.{},
@@ -103,6 +108,21 @@ pub const TurnOptions = struct {
     /// every generated token first, as `common_sampler` holds its `rbudget`.
     /// Owned by the caller.
     rbudget: ?*llama.impl.llama_c.llama_sampler = null,
+    /// The grammar the server task samples with once the chat session's
+    /// `apply_sampling` has run on the command line's.
+    grammar: TurnGrammar = .session,
+};
+
+/// Which grammar a chat turn samples with.
+pub const TurnGrammar = union(enum) {
+    /// The session's own, `--grammar`'s or `--grammar-file`'s, restarted.
+    session,
+    /// None: the command line's schema grammar, which the template does not
+    /// use, dropped.
+    none,
+    /// The chat session's grammar, built and prefilled for this turn. Owned
+    /// by the caller.
+    turn: *llama.impl.llama_c.llama_sampler,
 };
 
 /// Where a chat turn's reply goes, a piece at a time: text the server would
@@ -137,7 +157,7 @@ pub const Session = struct {
     /// `GET_ROWS`, whose weights stay in host memory). Measured on a GB10 with
     /// Qwen3.5-2B: decode 7.59 ms/token without a pool, 7.03 with one, 6.75 at
     /// one thread. Upstream's CLI attaches one in `common_threadpools`'s `init`
-    /// (common/common.cpp:1813 @171527522). Null if creation failed, which leaves
+    /// (common/common.cpp:1815 @1579b0254). Null if creation failed, which leaves
     /// libllama's per-call pools, as upstream does.
     threadpool: ?*llama.impl.llama_c.struct_ggml_threadpool = null,
     /// Borrowed from the caller's `Args`; not owned.
@@ -175,8 +195,8 @@ pub const Session = struct {
         /// `common_params::tensor_split`, 128 zeros until `--fit` writes it.
         tensor_split: [128]f32 = @splat(0),
         /// `common_params::tensor_buft_overrides`, padded with empty entries
-        /// to `llama_max_tensor_buft_overrides` (common/arg.cpp:964
-        /// @171527522).
+        /// to `llama_max_tensor_buft_overrides` (common/arg.cpp:972
+        /// @1579b0254).
         tensor_buft_overrides: []llama.impl.llama_c.llama_model_tensor_buft_override,
         /// The regexes the overrides point at.
         patterns: cli_fit.Patterns,
@@ -206,7 +226,7 @@ pub const Session = struct {
         errdefer load.patterns.deinit();
         @memset(load.tensor_buft_overrides, .{ .pattern = null, .buft = null });
 
-        // `common_model_params_to_llama` (common/common.cpp:1691 @171527522).
+        // `common_model_params_to_llama` (common/common.cpp:1693 @1579b0254).
         // `load_mode` and `lazy_mode` stay libllama's defaults,
         // `AUTO` both, which are `common_params`' too: `--load-mode` and
         // `--lazy-mode` are not among the flags this CLI takes.
@@ -227,8 +247,8 @@ pub const Session = struct {
         // then shrinks it where that would not fit in memory.
         if (settings.n_ctx >= 0) ctx_params.n_ctx = @intCast(settings.n_ctx);
         if (settings.n_batch > 0) ctx_params.n_batch = @intCast(settings.n_batch);
-        // `server_output_limits` (tools/server/server-context.cpp:49
-        // @171527522), which upstream's `llama-cli` reaches through the
+        // `server_output_limits` (tools/server/server-context.cpp:50
+        // @1579b0254), which upstream's `llama-cli` reaches through the
         // server it drives: one sequence and no draft model, so one output
         // in a batch and one per sequence -- all this binary ever reads.
         // libllama's default of 0 sizes the output buffer for the whole
@@ -289,7 +309,7 @@ pub const Session = struct {
         const sampler = try buildSampler(settings, vocab);
         errdefer llama.sampler.core.llama_sampler_free(sampler);
 
-        // `common_sampler_init` (common/sampling.cpp:191 @171527522): a grammar
+        // `common_sampler_init` (common/sampling.cpp:191 @1579b0254): a grammar
         // that does not parse fails the sampler, and with it the run. The
         // output-format prefill that follows there needs the chat template's
         // generation prompt, which a raw completion does not have.
@@ -461,8 +481,8 @@ pub const Session = struct {
     /// Without a grammar or a reasoning budget this is `llama_sampler_sample`
     /// over the chain. With either it is upstream's `common_sampler_sample`
     /// with `grammar_first` false, as its callers pass it
-    /// (common/sampling.cpp:614 @171527522), then `common_sampler_accept`
-    /// (common/sampling.cpp:484 @171527522): the budget, when there is one,
+    /// (common/sampling.cpp:614 @1579b0254), then `common_sampler_accept`
+    /// (common/sampling.cpp:484 @1579b0254): the budget, when there is one,
     /// edits the logits first; the chain picks a token; if the grammar
     /// rejects it, the logits are reloaded and the budget and grammar applied
     /// before the chain picks again -- which draws from the RNG a second time
@@ -471,10 +491,10 @@ pub const Session = struct {
     ///
     /// Parameters:
     /// - `rbudget`: the turn's reasoning budget, or null.
+    /// - `grmr`: the grammar, or null.
     ///
     /// Return: the token.
-    fn sampleNext(self: *Self, rbudget: ?*llama.impl.llama_c.llama_sampler) !llama.impl.llama_c.llama_token {
-        const grmr = self.grammar;
+    fn sampleNext(self: *Self, rbudget: ?*llama.impl.llama_c.llama_sampler, grmr: ?*llama.impl.llama_c.llama_sampler) !llama.impl.llama_c.llama_token {
         if (grmr == null and rbudget == null) return llama.sampler.chain.llama_sampler_sample(self.sampler, self.ctx, -1);
 
         try self.setLogits();
@@ -505,7 +525,7 @@ pub const Session = struct {
         return id;
     }
 
-    /// `common_sampler`'s `set_logits` (common/sampling.cpp:134 @171527522), on
+    /// `common_sampler`'s `set_logits` (common/sampling.cpp:134 @1579b0254), on
     /// its CPU path: one candidate per vocabulary entry, from the last row of
     /// logits.
     fn setLogits(self: *Self) !void {
@@ -568,7 +588,7 @@ pub const Session = struct {
         while (self.settings.n_predict < 0 or generated < @as(usize, @intCast(self.settings.n_predict))) {
             if (llama.api.context.llama_decode(self.ctx, batch) != 0) return Error.DecodeFailed;
 
-            id = try self.sampleNext(null);
+            id = try self.sampleNext(null, self.grammar);
             if (!self.settings.ignore_eos and llama.api.vocab.llama_vocab_is_eog(self.vocab, id)) {
                 self.last_stop = .eog;
                 break;
@@ -608,7 +628,7 @@ pub const Session = struct {
     /// a wrong answer.
     ///
     /// The reply goes to `sink` as upstream's server sends it
-    /// (`process_token`, tools/server/server-context.cpp:2121 @171527522): each
+    /// (`process_token`, tools/server/server-context.cpp:2137 @1579b0254): each
     /// token's piece, special only for a preserved token, joins the text; while
     /// the text ends inside a UTF-8 sequence nothing is sent; a stop string
     /// ends the reply where it begins and is not sent; and text that could be
@@ -632,6 +652,11 @@ pub const Session = struct {
         const tokens = try self.tokenizeSegments(segments);
         defer self.allocator.free(tokens);
         self.resetGrammar();
+        const grmr = switch (opts.grammar) {
+            .session => self.grammar,
+            .none => null,
+            .turn => |g| g,
+        };
 
         const n_ctx = llama.api.context.llama_n_ctx(self.ctx);
         if (tokens.len >= n_ctx) return Error.PromptTooLong;
@@ -675,7 +700,7 @@ pub const Session = struct {
         while (self.settings.n_predict < 0 or generated < @as(usize, @intCast(self.settings.n_predict))) {
             if (llama.api.context.llama_decode(self.ctx, batch) != 0) return Error.DecodeFailed;
 
-            id = try self.sampleNext(opts.rbudget);
+            id = try self.sampleNext(opts.rbudget, grmr);
             if (!self.settings.ignore_eos and llama.api.vocab.llama_vocab_is_eog(self.vocab, id)) {
                 self.last_stop = .eog;
                 break;
@@ -742,7 +767,7 @@ pub const Session = struct {
         return .{
             .prompt_tokens = d.n_p_eval,
             // 1e3 / t_ms * n, as `llama_perf_context_print` computes it
-            // (llama-context.cpp:5110 @171527522).
+            // (llama-context.cpp:5156 @1579b0254).
             .prompt_per_second = if (d.t_p_eval_ms > 0)
                 1e3 / d.t_p_eval_ms * @as(f64, @floatFromInt(d.n_p_eval))
             else
@@ -780,7 +805,7 @@ pub const Session = struct {
     }
 };
 
-/// Ports `validate_utf8` (tools/server/server-common.cpp:1120 @171527522): the
+/// Ports `validate_utf8` (tools/server/server-common.cpp:1121 @1579b0254): the
 /// length of `text` without a multi-byte character cut off at its end.
 pub fn validUtf8Len(text: []const u8) usize {
     const len = text.len;
@@ -799,10 +824,10 @@ pub fn validUtf8Len(text: []const u8) usize {
     return len;
 }
 
-/// Ports `server_slot`'s `find_stopping_strings` (tools/server/server-context.cpp:700 @171527522): where the first stop string begins in `text`. An empty stop
+/// Ports `server_slot`'s `find_stopping_strings` (tools/server/server-context.cpp:715 @1579b0254): where the first stop string begins in `text`. An empty stop
 /// string is skipped. A full stop looks only at the end the last token could
 /// have completed; otherwise this finds a stop string's beginning at the very
-/// end of `text` (`string_find_partial_stop`, common/common.h:905 @171527522).
+/// end of `text` (`string_find_partial_stop`, common/common.h:906 @1579b0254).
 ///
 /// Return: the offset, or null.
 pub fn findStop(stops: []const []const u8, text: []const u8, last_token_size: usize, is_full_stop: bool) ?usize {
@@ -822,7 +847,7 @@ pub fn findStop(stops: []const []const u8, text: []const u8, last_token_size: us
     return stop_pos;
 }
 
-/// Ports `string_find_partial_stop` (common/common.h:905 @171527522).
+/// Ports `string_find_partial_stop` (common/common.h:906 @1579b0254).
 fn partialStop(str: []const u8, stop: []const u8) ?usize {
     if (str.len == 0 or stop.len == 0) return null;
     const last_char = str[str.len - 1];
@@ -848,7 +873,7 @@ pub const Timings = struct {
     generated_per_second: f64,
 };
 
-/// Ports the warmup in `common_init_from_params` (common/common.cpp:1437 @171527522).
+/// Ports the warmup in `common_init_from_params` (common/common.cpp:1439 @1579b0254).
 ///
 /// Upstream decodes through `llama_process` and gives every warmup token a
 /// zero state embedding (`common_batch_set_zero_state`, which a context
@@ -947,7 +972,7 @@ fn warmUp(model: *llama.impl.llama_c.llama_model, ctx: *llama.impl.llama_c.llama
 ///
 /// **There is deliberately no greedy short-circuit.** `--temp 0` looks like it
 /// should mean "add `llama_sampler_init_greedy` and skip the rest", and that
-/// is wrong: `llama_sampler_temp_impl` (llama-sampler.cpp:266 @171527522) already does the
+/// is wrong: `llama_sampler_temp_impl` (llama-sampler.cpp:266 @1579b0254) already does the
 /// argmax when `temp <= 0`, and it does it *after* the penalty sampler has
 /// altered the logits. Short-circuiting would make `--temp 0 --repeat-penalty
 /// 1.1` pick a different token from upstream, on a path where both look
@@ -985,7 +1010,7 @@ fn buildSampler(settings: mod.args.Args, vocab: *const llama.impl.llama_c.llama_
     // temperature disabled (range 0.0, exponent 1.0), and the two are only
     // equivalent while those defaults hold.
     llama.sampler.chain.llama_sampler_chain_add(chain, llama.sampler.basic.llama_sampler_init_temp_ext(settings.temp, 0.0, 1.0));
-    // `common_sampler_init` (common/sampling.cpp:191 @171527522): greedy
+    // `common_sampler_init` (common/sampling.cpp:191 @1579b0254): greedy
     // selection for a temperature-zero chain -- the list ends in the
     // temperature, dynamic temperature is off and no probabilities are
     // asked for -- and a draw from the distribution otherwise.

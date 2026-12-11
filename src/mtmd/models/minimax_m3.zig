@@ -4,13 +4,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/minimax-m3.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/minimax-m3.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `apply_rope` (mtmd/models/minimax-m3.cpp:3 @171527522), a member of
+/// Ports `apply_rope` (mtmd/models/minimax-m3.cpp:3 @1579b0254), a member of
 /// `mtmd_graph_minimax_m3`. The head is laid out [t, h, w, pad]: t and pad
 /// stay unrotated.
 pub fn applyRope(g: *mtmd.graph.Graph, x_in: mtmd.graph.T, pos_h: mtmd.graph.T, pos_w: mtmd.graph.T) mtmd.graph.T {
@@ -31,7 +31,7 @@ pub fn applyRope(g: *mtmd.graph.Graph, x_in: mtmd.graph.T, pos_h: mtmd.graph.T, 
     return x;
 }
 
-/// The `add_pos` lambda passed to `build_vit` (mtmd/models/minimax-m3.cpp:55 @171527522),
+/// The `add_pos` lambda passed to `build_vit` (mtmd/models/minimax-m3.cpp:55 @1579b0254),
 /// the call it is an argument of.
 const AddPos = struct {
     pos_h: mtmd.graph.T,
@@ -44,7 +44,7 @@ const AddPos = struct {
     }
 };
 
-/// Ports `build` (mtmd/models/minimax-m3.cpp:23 @171527522), a member of `mtmd_graph_minimax_m3`.
+/// Ports `build` (mtmd/models/minimax-m3.cpp:23 @1579b0254), a member of `mtmd_graph_minimax_m3`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

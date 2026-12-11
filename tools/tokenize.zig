@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/tokenize/tokenize.cpp` at v1.1.0
-//! (`171527522`). Each declaration names the C++ it replaces and the line it
+//! Ported from `llama.cpp/tools/tokenize/tokenize.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration names the C++ it replaces and the line it
 //! began at.
 
 const std = @import("std");
@@ -12,7 +12,7 @@ const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const tools_common = @import("tools_common");
 
-/// Ports `print_usage` (tokenize.cpp:20 @171527522).
+/// Ports `print_usage` (tokenize.cpp:20 @1579b0254).
 fn printUsage(argv: []const [:0]const u8) void {
     tools_common.log.out("\nexample usage:\n", .{});
     tools_common.log.out("\n  %s -m your_model.gguf -p \"Hello world\"\n", .{argv[0].ptr});
@@ -29,7 +29,7 @@ const win = struct {
     extern "kernel32" fn GetLastError() callconv(.winapi) u32;
 };
 
-/// Ports `write_utf8_cstr_to_stdout` (tokenize.cpp:41 @171527522): `printf`,
+/// Ports `write_utf8_cstr_to_stdout` (tokenize.cpp:41 @1579b0254): `printf`,
 /// or on a Windows console the UTF-16 it needs, with invalid UTF-8 written
 /// as its bytes in hex.
 fn writeUtf8ToStdout(a: std.mem.Allocator, str: [:0]const u8, invalid_utf8: *bool) !void {
@@ -84,7 +84,7 @@ fn readStdin(a: std.mem.Allocator, std_io: std.Io) ![]const u8 {
     return r.interface.allocRemaining(a, .unlimited);
 }
 
-/// Ports `main` (tokenize.cpp:95 @171527522).
+/// Ports `main` (tokenize.cpp:95 @1579b0254).
 fn run(a: std.mem.Allocator, std_io: std.Io, argv: []const [:0]const u8) !u8 {
     var params = try tools_common.params.Params.init(a);
 

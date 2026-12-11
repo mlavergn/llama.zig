@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/set-rows.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/set-rows.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/set-rows.cuh` at v1.1.1 (`1579b0254`). The
 //! kernels, `k_set_rows` and `k_set_rows_quant`, stay CUDA.
 //!
 //! The fused `ROPE -> VIEW -> SET_ROWS` path is not here: upstream writes
@@ -17,7 +17,7 @@
 //! `k_set_rows_quant` through `<<<>>>`. Both are upstream's choice.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_SET_ROWS_BLOCK_SIZE` (set-rows.cuh:5 @171527522).
+/// Ports `CUDA_SET_ROWS_BLOCK_SIZE` (set-rows.cuh:5 @1579b0254).
 const block_size = 256;
 
 /// The sizes and byte strides both launchers take, in the C's order.
@@ -51,7 +51,7 @@ fn strideOf(nb: usize, comptime size: usize) i64 {
     return @bitCast(@as(u64, nb / size));
 }
 
-/// Ports the quantized `set_rows_cuda_quant` (set-rows.cu:85 @171527522).
+/// Ports the quantized `set_rows_cuda_quant` (set-rows.cu:85 @1579b0254).
 /// `S` is the template's `src_t` (the kernel widens a non-F32 block to F32
 /// before quantizing); `block` and `quantize` name its `block_type` and
 /// `quantize_func`.
@@ -92,7 +92,7 @@ fn setRowsCudaQuant(comptime S: type, comptime I: type, comptime block: []const 
     }
 }
 
-/// Ports the element-wise `set_rows_cuda` (set-rows.cu:190 @171527522).
+/// Ports the element-wise `set_rows_cuda` (set-rows.cu:190 @1579b0254).
 fn setRowsCudaLaunch(comptime S: type, comptime I: type, comptime D: type, src0_d: ?*const anyopaque, src1_d: ?*const anyopaque, dst_d: ?*anyopaque, a: Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const ne_total: i64 = a.ne00 * a.ne01 * a.ne02 * a.ne03;
     const num_blocks: c_int = @truncate(@divTrunc(ne_total + block_size - 1, block_size));
@@ -129,9 +129,9 @@ fn setRowsCudaLaunch(comptime S: type, comptime I: type, comptime D: type, src0_
     }
 }
 
-/// Ports the per-tensor `set_rows_cuda` (set-rows.cu:231 @171527522), as
+/// Ports the per-tensor `set_rows_cuda` (set-rows.cu:231 @1579b0254), as
 /// `set_rows_cuda<src_t, idx_t>`, and its two `half` specialisations, for
-/// `int32_t` and `int64_t` indices (set-rows.cu:346, 371 @171527522), which accept only an `F16` destination.
+/// `int32_t` and `int64_t` indices (set-rows.cu:346, 371 @1579b0254), which accept only an `F16` destination.
 fn setRowsCuda(comptime S: type, comptime I: type, ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0_d: ?*const anyopaque = src0.data;
     const src1_d: ?*const anyopaque = src1.data;
@@ -183,7 +183,7 @@ fn setRowsCuda(comptime S: type, comptime I: type, ctx: *ggml.cuda.common.Contex
     }
 }
 
-/// Ports `ggml_cuda_op_set_rows` (set-rows.cu:395 @171527522).
+/// Ports `ggml_cuda_op_set_rows` (set-rows.cu:395 @1579b0254).
 pub fn opSetRows(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

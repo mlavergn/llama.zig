@@ -3,14 +3,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/roll.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/roll.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/roll.cuh` at v1.1.1 (`1579b0254`). The
 //! kernel, `roll_f32_cuda` (a `__global__`, despite the name), stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_ROLL_BLOCK_SIZE` (roll.cuh:3 @171527522).
+/// Ports `CUDA_ROLL_BLOCK_SIZE` (roll.cuh:3 @1579b0254).
 const block_size = 256;
 
-/// Ports `ggml_cuda_op_roll` (roll.cu:49 @171527522), which launches with
+/// Ports `ggml_cuda_op_roll` (roll.cu:49 @1579b0254), which launches with
 /// `<<<>>>`. The kernel reads the source through its byte
 /// strides, so a non-contiguous view rolls as it is.
 pub fn opRoll(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {

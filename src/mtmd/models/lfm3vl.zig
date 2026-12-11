@@ -4,14 +4,14 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/lfm3vl.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/lfm3vl.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration names what it ports and the line it began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `build` (lfm3vl.cpp:3 @171527522), a member of `mtmd_graph_lfm3vl`.
+/// Ports `build` (lfm3vl.cpp:3 @1579b0254), a member of `mtmd_graph_lfm3vl`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

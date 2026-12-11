@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/gemma4a.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/gemma4a.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration names what it ports and the line it began at.
 //!
 //! Since v1.0.0 the encoder streams (20c2e9665): the subsampling convs'
@@ -23,14 +23,14 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// `chunk_size` (mtmd/models/models.h:331 @171527522), a static member of
+/// `chunk_size` (mtmd/models/models.h:331 @1579b0254), a static member of
 /// `mtmd_graph_gemma4a`: the model's `attention_chunk_size`.
 pub const chunk_size: i64 = 12;
-/// `max_past` (mtmd/models/models.h:332 @171527522), a static member of
+/// `max_past` (mtmd/models/models.h:332 @1579b0254), a static member of
 /// `mtmd_graph_gemma4a`: the model's `attention_context_left - 1`.
 pub const max_past: i64 = 12;
 
-/// Ports `list_gemma4a_state_slots` (gemma4a.cpp:13 @171527522): the state of
+/// Ports `list_gemma4a_state_slots` (gemma4a.cpp:13 @1579b0254): the state of
 /// the streaming encoder, a zero state is a cold start. The caller frees the
 /// slice with `module.freeSlots`.
 pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.model.Model) mtmd.clip.Error![]mtmd.models.dispatch.StateSlot {
@@ -79,7 +79,7 @@ const State = struct {
     }
 };
 
-/// The `extract_blocks` lambda (gemma4a.cpp:163 @171527522) of `build`:
+/// The `extract_blocks` lambda (gemma4a.cpp:163 @1579b0254) of `build`:
 /// K/V block context through an overlapping view. The P cached positions go
 /// in front, the right is padded to S*B, then the view strides C in the
 /// block dimension.
@@ -97,7 +97,7 @@ fn extractBlocks(g: *const mtmd.graph.Graph, st: *State, t_in: mtmd.graph.T, nam
     return t;
 }
 
-/// Ports `build` (gemma4a.cpp:36 @171527522), a member of
+/// Ports `build` (gemma4a.cpp:36 @1579b0254), a member of
 /// `mtmd_graph_gemma4a`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
@@ -384,7 +384,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     return g.gf;
 }
 
-/// Ports `build_mm` (gemma4a.cpp:330 @171527522), a member of
+/// Ports `build_mm` (gemma4a.cpp:330 @1579b0254), a member of
 /// `mtmd_graph_gemma4a`: a Gemma4ClippableLinear clamps its input and
 /// output to the bounds the model file records for that weight.
 ///

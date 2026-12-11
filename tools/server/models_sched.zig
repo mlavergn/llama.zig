@@ -6,7 +6,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-models-sched.cpp` and
-//! `llama.cpp/tools/server/server-models-sched.h` (v1.1.0, `171527522`). Each
+//! `llama.cpp/tools/server/server-models-sched.h` (v1.1.1, `1579b0254`). Each
 //! declaration names what it ports and the line it began at.
 //!
 //! # Its shape
@@ -24,7 +24,7 @@ const cli_fit = @import("cli_fit");
 const stdlib = @import("stdlib");
 const json = @import("json");
 
-/// Ports `MEASURE_TIMEOUT` (server-models-sched.cpp:9 @171527522): seconds,
+/// Ports `MEASURE_TIMEOUT` (server-models-sched.cpp:9 @1579b0254): seconds,
 /// then the measure child is killed.
 const measure_timeout = 300;
 
@@ -33,7 +33,7 @@ const mib: usize = 1024 * 1024;
 // -----------------------------------------------------------------------------
 // server_model_memory
 
-/// Ports `device_t` (server-models-sched.h:20 @171527522), a member of
+/// Ports `device_t` (server-models-sched.h:20 @1579b0254), a member of
 /// `server_model_memory`.
 pub const Device = struct {
     kind: []const u8 = "", // "device", "host" or "buffer_type"
@@ -44,25 +44,25 @@ pub const Device = struct {
     context: usize = 0,
     compute: usize = 0,
 
-    /// Ports `is_device` (server-models-sched.h:29 @171527522).
+    /// Ports `is_device` (server-models-sched.h:29 @1579b0254).
     pub fn isDevice(self: *const Device) bool {
         return std.mem.eql(u8, self.kind, "device");
     }
 
-    /// Ports `self` (server-models-sched.h:30 @171527522).
+    /// Ports `self` (server-models-sched.h:30 @1579b0254).
     pub fn selfBytes(self: *const Device) usize {
         return self.model +% self.context +% self.compute;
     }
 };
 
-/// Ports `server_model_memory` (server-models-sched.h:19 @171527522): the
+/// Ports `server_model_memory` (server-models-sched.h:19 @1579b0254): the
 /// memory of a model instance per device, in bytes; from a measure child or
 /// from the running instance.
 pub const ServerModelMemory = struct {
     n_ctx: u32 = 0, // context size this was measured at
     devices: []const Device = &.{},
 
-    /// Ports `server_model_memory` (server-models-sched.cpp:15 @171527522),
+    /// Ports `server_model_memory` (server-models-sched.cpp:15 @1579b0254),
     /// the constructor over breakdown rows.
     pub fn fromRows(a: std.mem.Allocator, n_ctx: u32, rows: []const cli_fit.MemoryBreakdownRow) std.mem.Allocator.Error!ServerModelMemory {
         const devices = try a.alloc(Device, rows.len);
@@ -84,7 +84,7 @@ pub const ServerModelMemory = struct {
         return .{ .n_ctx = n_ctx, .devices = devices };
     }
 
-    /// Ports `to_json` (server-models-sched.cpp:33 @171527522), a member of
+    /// Ports `to_json` (server-models-sched.cpp:33 @1579b0254), a member of
     /// `server_model_memory`.
     pub fn toJson(self: *const ServerModelMemory, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         var devs = json.Value.emptyArray();
@@ -107,7 +107,7 @@ pub const ServerModelMemory = struct {
         return o.done();
     }
 
-    /// Ports `from_json` (server-models-sched.cpp:55 @171527522), a member of
+    /// Ports `from_json` (server-models-sched.cpp:55 @1579b0254), a member of
     /// `server_model_memory`: throws on a malformed input.
     pub fn fromJson(a: std.mem.Allocator, j: *const json.Value) common_chat.exception.Error!ServerModelMemory {
         var mem: ServerModelMemory = .{};
@@ -147,7 +147,7 @@ pub const ServerModelMemory = struct {
     }
 };
 
-/// Ports `server_model_memory_status` (server-models-sched.h:44 @171527522):
+/// Ports `server_model_memory_status` (server-models-sched.h:44 @1579b0254):
 /// the memory measurement state of a model.
 pub const MemoryStatus = enum {
     unmeasured, // queued for a measure child
@@ -157,7 +157,7 @@ pub const MemoryStatus = enum {
 };
 
 /// Ports `server_model_memory_status_to_string` (server-models-sched.h:51
-/// @171527522).
+/// @1579b0254).
 fn memoryStatusToString(status: MemoryStatus) []const u8 {
     return switch (status) {
         .unmeasured => "unmeasured",
@@ -167,7 +167,7 @@ fn memoryStatusToString(status: MemoryStatus) []const u8 {
     };
 }
 
-/// Ports `server_model_memory_info` (server-models-sched.h:61 @171527522).
+/// Ports `server_model_memory_info` (server-models-sched.h:61 @1579b0254).
 pub const MemoryInfo = struct {
     status: MemoryStatus = .unmeasured,
     n_attempts: c_int = 0, // to limit the retries
@@ -175,12 +175,12 @@ pub const MemoryInfo = struct {
     max: ?ServerModelMemory = null, // at the largest context --fit picks, a snapshot
     effective: ?ServerModelMemory = null, // what the running instance allocated, reset when it exits
 
-    /// Ports `is_settled` (server-models-sched.h:68 @171527522).
+    /// Ports `is_settled` (server-models-sched.h:68 @1579b0254).
     pub fn isSettled(self: *const MemoryInfo) bool {
         return self.status == .measured or self.status == .failed;
     }
 
-    /// Ports `to_json` (server-models-sched.cpp:72 @171527522), a member of
+    /// Ports `to_json` (server-models-sched.cpp:72 @1579b0254), a member of
     /// `server_model_memory_info`.
     pub fn toJson(self: *const MemoryInfo, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         var o = mod.common.Obj.init(a);
@@ -204,20 +204,20 @@ pub const MemoryInfo = struct {
 // -----------------------------------------------------------------------------
 // server_models_sched
 
-/// Ports `server_models_sched` (server-models-sched.h:76 @171527522): the
+/// Ports `server_models_sched` (server-models-sched.h:76 @1579b0254): the
 /// router's request queue (`--models-max`) and memory accounting
 /// (`--models-memory-margin`). The router never touches a GPU: it tracks what
 /// each instance holds, and child reports only calibrate the rest, which works
 /// for per-process (Metal) and system-wide (CUDA) free memory.
 pub const Sched = struct {
-    /// Ports `entry_t` (server-models-sched.h:143 @171527522).
+    /// Ports `entry_t` (server-models-sched.h:143 @1579b0254).
     const Entry = struct {
         model_id: []const u8,
         n_waiters: c_int, // requests waiting for this model
         loading: bool, // one of the waiters is doing the load right now
     };
 
-    /// Ports `device_memory_t` (server-models-sched.h:149 @171527522).
+    /// Ports `device_memory_t` (server-models-sched.h:149 @1579b0254).
     const DeviceMemory = struct {
         total: i64 = 0, // bytes
         external: i64 = 0, // bytes not tracked by the router: other processes, backend contexts
@@ -244,14 +244,14 @@ pub const Sched = struct {
     // request queue
     //
 
-    /// Ports `has_capacity` (server-models-sched.cpp:85 @171527522), a member
+    /// Ports `has_capacity` (server-models-sched.cpp:85 @1579b0254), a member
     /// of `server_models_sched`.
     pub fn hasCapacity(self: *Sched) bool {
         return self.models.base_params.models_max <= 0 or
             self.countRunning() < @as(usize, @intCast(self.models.base_params.models_max));
     }
 
-    /// Ports `pick_victim` (server-models-sched.cpp:91 @171527522), a member
+    /// Ports `pick_victim` (server-models-sched.cpp:91 @1579b0254), a member
     /// of `server_models_sched`.
     ///
     /// Return: "" if no model can be given up; borrowed from the mapping.
@@ -275,7 +275,7 @@ pub const Sched = struct {
         return victim;
     }
 
-    /// Ports `join` (server-models-sched.cpp:112 @171527522), a member of
+    /// Ports `join` (server-models-sched.cpp:112 @1579b0254), a member of
     /// `server_models_sched`: requests wanting the same model share one
     /// entry, so they all need only one slot and all get unblocked by the
     /// single load that entry performs.
@@ -291,7 +291,7 @@ pub const Sched = struct {
         mod.common.srv(.inf, "join", "request for name=%s queued at position %zu\n", .{ z, self.queue.items.len });
     }
 
-    /// Ports `leave` (server-models-sched.cpp:124 @171527522), a member of
+    /// Ports `leave` (server-models-sched.cpp:124 @1579b0254), a member of
     /// `server_models_sched`.
     pub fn leave(self: *Sched, model_id: []const u8) void {
         for (self.queue.items, 0..) |*e, i| {
@@ -306,13 +306,13 @@ pub const Sched = struct {
         }
     }
 
-    /// Ports `queue_empty` (server-models-sched.cpp:136 @171527522), a member
+    /// Ports `queue_empty` (server-models-sched.cpp:136 @1579b0254), a member
     /// of `server_models_sched`.
     pub fn queueEmpty(self: *Sched) bool {
         return self.queue.items.len == 0;
     }
 
-    /// Ports `try_claim` (server-models-sched.cpp:141 @171527522), a member
+    /// Ports `try_claim` (server-models-sched.cpp:141 @1579b0254), a member
     /// of `server_models_sched`: true if it is this model's turn to load, and
     /// nobody is loading it yet.
     pub fn tryClaim(self: *Sched, model_id: []const u8) bool {
@@ -330,7 +330,7 @@ pub const Sched = struct {
         return true;
     }
 
-    /// Ports `claim_done` (server-models-sched.cpp:157 @171527522), a member
+    /// Ports `claim_done` (server-models-sched.cpp:157 @1579b0254), a member
     /// of `server_models_sched`: on failure the entry is back in line; on
     /// success it stays until its waiters leave, so the model coming up is
     /// never picked as a victim before they use it.
@@ -346,7 +346,7 @@ pub const Sched = struct {
         }
     }
 
-    /// Ports `tick` (server-models-sched.cpp:170 @171527522), a member of
+    /// Ports `tick` (server-models-sched.cpp:170 @1579b0254), a member of
     /// `server_models_sched`: evict idle models while queued requests
     /// outnumber the slots that are free or being freed. Never blocks, so it
     /// is safe from any thread.
@@ -390,7 +390,7 @@ pub const Sched = struct {
         }
     }
 
-    /// Ports `find` (server-models-sched.cpp:209 @171527522), a member of
+    /// Ports `find` (server-models-sched.cpp:209 @1579b0254), a member of
     /// `server_models_sched`.
     fn find(self: *Sched, model_id: []const u8) ?*Entry {
         for (self.queue.items) |*e| {
@@ -399,7 +399,7 @@ pub const Sched = struct {
         return null;
     }
 
-    /// Ports `count_running` (server-models-sched.cpp:222 @171527522), a
+    /// Ports `count_running` (server-models-sched.cpp:222 @1579b0254), a
     /// member of `server_models_sched`.
     fn countRunning(self: *Sched) usize {
         var count: usize = 0;
@@ -413,7 +413,7 @@ pub const Sched = struct {
     // loading a model
     //
 
-    /// Ports `limits_exceeded` (server-models-sched.cpp:236 @171527522), a
+    /// Ports `limits_exceeded` (server-models-sched.cpp:236 @1579b0254), a
     /// member of `server_models_sched`: true if loading `name` now exceeds
     /// `models_max` or the memory margin.
     pub fn limitsExceeded(self: *Sched, name: []const u8, verbose: bool) bool {
@@ -460,7 +460,7 @@ pub const Sched = struct {
         return it.meta.memory.isSettled();
     }
 
-    /// Ports `make_room` (server-models-sched.cpp:269 @171527522), a member
+    /// Ports `make_room` (server-models-sched.cpp:269 @1579b0254), a member
     /// of `server_models_sched`: wait for the measure of `name`, then unload
     /// idle LRU models until it fits. Called without `models.mutex`.
     pub fn makeRoom(self: *Sched, name: []const u8) !void {
@@ -512,13 +512,13 @@ pub const Sched = struct {
     // memory accounting
     //
 
-    /// Ports `memory_enabled` (server-models-sched.cpp:312 @171527522), a
+    /// Ports `memory_enabled` (server-models-sched.cpp:312 @1579b0254), a
     /// member of `server_models_sched`.
     pub fn memoryEnabled(self: *const Sched) bool {
         return self.models.base_params.models_memory_margin > 0;
     }
 
-    /// Ports `measure_unmeasured` (server-models-sched.cpp:316 @171527522), a
+    /// Ports `measure_unmeasured` (server-models-sched.cpp:316 @1579b0254), a
     /// member of `server_models_sched`: queue a measure child for every model
     /// not measured yet.
     pub fn measureUnmeasured(self: *Sched) !void {
@@ -527,14 +527,14 @@ pub const Sched = struct {
         }
     }
 
-    /// Ports `on_spawned` (server-models-sched.cpp:323 @171527522), a member
+    /// Ports `on_spawned` (server-models-sched.cpp:323 @1579b0254), a member
     /// of `server_models_sched`: count a new instance at its min until it
     /// reports.
     pub fn onSpawned(self: *Sched, name: []const u8) !void {
         try self.reserve(name);
     }
 
-    /// Ports `on_ready` (server-models-sched.cpp:328 @171527522), a member of
+    /// Ports `on_ready` (server-models-sched.cpp:328 @1579b0254), a member of
     /// `server_models_sched`: `memory` is what the instance allocated, null
     /// on wake up from sleep.
     pub fn onReady(self: *Sched, name: []const u8, memory: ?*const ServerModelMemory) !void {
@@ -559,14 +559,14 @@ pub const Sched = struct {
         }
     }
 
-    /// Ports `on_sleeping` (server-models-sched.cpp:354 @171527522), a member
+    /// Ports `on_sleeping` (server-models-sched.cpp:354 @1579b0254), a member
     /// of `server_models_sched`: a sleeping instance frees its model and
     /// context.
     pub fn onSleeping(self: *Sched, name: []const u8) void {
         self.release(name);
     }
 
-    /// Ports `on_unloaded` (server-models-sched.cpp:359 @171527522), a member
+    /// Ports `on_unloaded` (server-models-sched.cpp:359 @1579b0254), a member
     /// of `server_models_sched`.
     pub fn onUnloaded(self: *Sched, name: []const u8) void {
         self.release(name);
@@ -575,7 +575,7 @@ pub const Sched = struct {
         }
     }
 
-    /// Ports `cancel_measurements` (server-models-sched.cpp:368 @171527522),
+    /// Ports `cancel_measurements` (server-models-sched.cpp:368 @1579b0254),
     /// a member of `server_models_sched`: stop the measure child and drop the
     /// queue, for shutdown.
     pub fn cancelMeasurements(self: *Sched) void {
@@ -589,13 +589,13 @@ pub const Sched = struct {
         }
     }
 
-    /// Ports `is_measuring` (server-models-sched.cpp:378 @171527522), a
+    /// Ports `is_measuring` (server-models-sched.cpp:378 @1579b0254), a
     /// member of `server_models_sched`.
     pub fn isMeasuring(self: *const Sched) bool {
         return self.measuring.len != 0;
     }
 
-    /// Ports `enqueue_measure` (server-models-sched.cpp:383 @171527522), a
+    /// Ports `enqueue_measure` (server-models-sched.cpp:383 @1579b0254), a
     /// member of `server_models_sched`.
     fn enqueueMeasure(self: *Sched, name: []const u8, front: bool) !void {
         if (!self.memoryEnabled()) {
@@ -624,7 +624,7 @@ pub const Sched = struct {
         try self.measureNext();
     }
 
-    /// Ports `measure_next` (server-models-sched.cpp:406 @171527522), a
+    /// Ports `measure_next` (server-models-sched.cpp:406 @1579b0254), a
     /// member of `server_models_sched`.
     fn measureNext(self: *Sched) !void {
         const models = self.models;
@@ -672,7 +672,7 @@ pub const Sched = struct {
         }
     }
 
-    /// Ports `on_measure_exit` (server-models-sched.cpp:442 @171527522), a
+    /// Ports `on_measure_exit` (server-models-sched.cpp:442 @1579b0254), a
     /// member of `server_models_sched`: called from the monitor thread.
     pub fn onMeasureExit(self: *Sched, name: []const u8, proc: *mod.models.SharedProc, exit_code: c_int) void {
         const models = self.models;
@@ -708,7 +708,7 @@ pub const Sched = struct {
         self.models.notifySse("model_memory", name, &v);
     }
 
-    /// Ports `handle_measured` (server-models-sched.cpp:461 @171527522), a
+    /// Ports `handle_measured` (server-models-sched.cpp:461 @1579b0254), a
     /// member of `server_models_sched`: called from the monitor thread.
     pub fn handleMeasured(self: *Sched, name: []const u8, payload: *const json.Value) void {
         const func = "handle_measured";
@@ -769,7 +769,7 @@ pub const Sched = struct {
         info.max = try ServerModelMemory.fromJson(a, try payload.at("max"));
     }
 
-    /// Ports `calibrate` (server-models-sched.cpp:508 @171527522), a member
+    /// Ports `calibrate` (server-models-sched.cpp:508 @1579b0254), a member
     /// of `server_models_sched`: update `device_memory` from a child report;
     /// `reporter` is the instance that sent it, empty for a measure child.
     fn calibrate(self: *Sched, mem: *const ServerModelMemory, reporter: []const u8) !void {
@@ -811,7 +811,7 @@ pub const Sched = struct {
         }
     }
 
-    /// Ports `reserve` (server-models-sched.cpp:534 @171527522), a member of
+    /// Ports `reserve` (server-models-sched.cpp:534 @1579b0254), a member of
     /// `server_models_sched`: count the instance's memory, effective, else
     /// min.
     fn reserve(self: *Sched, name: []const u8) !void {
@@ -838,7 +838,7 @@ pub const Sched = struct {
         try self.held.put(std.heap.c_allocator, try std.heap.c_allocator.dupe(u8, name), devs);
     }
 
-    /// Ports `release` (server-models-sched.cpp:553 @171527522), a member of
+    /// Ports `release` (server-models-sched.cpp:553 @1579b0254), a member of
     /// `server_models_sched`.
     fn release(self: *Sched, name: []const u8) void {
         const kv = self.held.fetchRemove(name) orelse return;
@@ -848,7 +848,7 @@ pub const Sched = struct {
         devs.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `available` (server-models-sched.cpp:557 @171527522), a member
+    /// Ports `available` (server-models-sched.cpp:557 @1579b0254), a member
     /// of `server_models_sched`: total - external - what the instances hold.
     fn available(self: *const Sched, dev: []const u8) i64 {
         const dm = self.device_memory.get(dev) orelse {
@@ -866,7 +866,7 @@ pub const Sched = struct {
         return dm.total - dm.external - n_held;
     }
 
-    /// Ports `deficit` (server-models-sched.cpp:572 @171527522), a member of
+    /// Ports `deficit` (server-models-sched.cpp:572 @1579b0254), a member of
     /// `server_models_sched`: the bytes missing per device to load `name` at
     /// its min, in device name order, empty if it fits.
     fn deficit(self: *const Sched, name: []const u8, res: *std.ArrayList(Bytes)) std.mem.Allocator.Error!void {

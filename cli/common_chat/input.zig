@@ -5,7 +5,7 @@
 //!
 //! Ports `common_chat_input` from `llama.cpp/common/chat.h` and its members
 //! and `common_chat_input_tokenize` from `llama.cpp/common/chat.cpp`
-//! (llama.cpp v1.1.0, `171527522`). Each declaration names what it ports
+//! (llama.cpp v1.1.1, `1579b0254`). Each declaration names what it ports
 //! and the line it began at.
 //!
 //! # Ownership
@@ -25,7 +25,7 @@ const mod = @import("module.zig");
 /// `LLAMA_TOKEN_NULL`.
 pub const token_null: i32 = -1;
 
-/// Ports `common_chat_input` (chat.h:343 @171527522): `tokens` has one
+/// Ports `common_chat_input` (chat.h:343 @1579b0254): `tokens` has one
 /// entry per byte of `text`, the token that begins there or
 /// `token_null`.
 pub const Input = struct {
@@ -38,7 +38,7 @@ pub const Input = struct {
         return .{ .gpa = gpa };
     }
 
-    /// Ports `common_chat_input` (chat.h:350 @171527522), the constructor
+    /// Ports `common_chat_input` (chat.h:350 @1579b0254), the constructor
     /// from text: plain text, with no tokens.
     ///
     /// Return: owned by `gpa`; release with `deinit`.
@@ -67,17 +67,17 @@ pub const Input = struct {
         return out;
     }
 
-    /// Ports `size` (chat.h:352 @171527522).
+    /// Ports `size` (chat.h:352 @1579b0254).
     pub fn size(self: *const Input) usize {
         return self.text.items.len;
     }
 
-    /// Ports `empty` (chat.h:353 @171527522).
+    /// Ports `empty` (chat.h:353 @1579b0254).
     pub fn empty(self: *const Input) bool {
         return self.text.items.len == 0;
     }
 
-    /// Ports `append` (chat.cpp:1837 @171527522), the overload taking a
+    /// Ports `append` (chat.cpp:1862 @1579b0254), the overload taking a
     /// piece and its token: the token on the piece's first byte, null on
     /// the rest. An empty piece adds nothing, not even its token.
     pub fn append(self: *Input, piece: []const u8, token: i32) mod.exception.Error!void {
@@ -87,14 +87,14 @@ pub const Input = struct {
         try self.text.appendSlice(self.gpa, piece);
     }
 
-    /// Ports `append` (chat.cpp:1846 @171527522), the overload taking a
+    /// Ports `append` (chat.cpp:1871 @1579b0254), the overload taking a
     /// chunk.
     pub fn appendInput(self: *Input, chunk: *const Input) mod.exception.Error!void {
         try self.tokens.appendSlice(self.gpa, chunk.tokens.items);
         try self.text.appendSlice(self.gpa, chunk.text.items);
     }
 
-    /// Ports `truncate` (chat.cpp:1851 @171527522).
+    /// Ports `truncate` (chat.cpp:1876 @1579b0254).
     pub fn truncate(self: *Input, pos: usize) void {
         if (pos < self.text.items.len) {
             self.text.shrinkRetainingCapacity(pos);
@@ -102,7 +102,7 @@ pub const Input = struct {
         }
     }
 
-    /// Ports `substr` (chat.cpp:1858 @171527522): `std::string::substr`,
+    /// Ports `substr` (chat.cpp:1883 @1579b0254): `std::string::substr`,
     /// throwing `out_of_range` past the end, with the tokens beside it.
     ///
     /// Parameters:
@@ -118,7 +118,7 @@ pub const Input = struct {
         return out;
     }
 
-    /// Ports `prepend` (chat.cpp:1865 @171527522), the overload taking
+    /// Ports `prepend` (chat.cpp:1890 @1579b0254), the overload taking
     /// text: no tokens for it.
     pub fn prepend(self: *Input, prefix: []const u8) mod.exception.Error!void {
         try self.tokens.ensureUnusedCapacity(self.gpa, prefix.len);
@@ -129,7 +129,7 @@ pub const Input = struct {
         try self.text.insertSlice(self.gpa, 0, prefix);
     }
 
-    /// Ports `prepend` (chat.cpp:1870 @171527522), the overload taking a
+    /// Ports `prepend` (chat.cpp:1895 @1579b0254), the overload taking a
     /// chunk.
     pub fn prependInput(self: *Input, prefix: *const Input) mod.exception.Error!void {
         try self.tokens.insertSlice(self.gpa, 0, prefix.tokens.items);
@@ -144,7 +144,7 @@ fn vocabPtr(vocab: *const anyopaque) VocabPtr {
 
 const VocabPtr = @typeInfo(@TypeOf(@import("llama").api.vocab.llama_tokenize)).@"fn".param_types[0].?;
 
-/// Ports `common_tokenize` (common/common.cpp:1871 @171527522), the
+/// Ports `common_tokenize` (common/common.cpp:1873 @1579b0254), the
 /// overload taking a vocabulary, through libllama's port.
 ///
 /// Parameters:
@@ -173,13 +173,13 @@ pub fn commonTokenize(gpa: std.mem.Allocator, vocab: *const anyopaque, text: []c
         result = try gpa.realloc(result, @intCast(-n_tokens));
         const check = api.vocab.tokenize(v, text, result, add_special, parse_special, &exc) catch
             return mod.exception.throw(error.RuntimeError, "{s}", .{exc.what()});
-        @import("llama").impl.assert(check == -n_tokens, "common/common.cpp", 1886, "check == -n_tokens");
+        @import("llama").impl.assert(check == -n_tokens, "common/common.cpp", 1888, "check == -n_tokens");
         return result;
     }
     return gpa.realloc(result, @intCast(n_tokens));
 }
 
-/// Ports `common_chat_input_tokenize` (chat.cpp:1875 @171527522): `text`
+/// Ports `common_chat_input_tokenize` (chat.cpp:1900 @1579b0254): `text`
 /// tokenized with special tokens parsed, each token's piece beside it. A
 /// leading space a tokenizer adds before the first special token is
 /// dropped with its token; if the pieces do not give `text` back, the text

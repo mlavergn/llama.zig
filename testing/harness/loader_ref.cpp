@@ -224,6 +224,14 @@ ggml_tensor * ref_tensor_at(const llama_model * model, size_t i, const char ** n
     return model->tensors_by_name[i].second;
 }
 
+// The ".scale" (kind 0) or ".input_scale" (kind 1) tensor `w_scales`
+// holds for tensor i of `tensors_by_name`, by name; null for none.
+const char * ref_w_scale(const llama_model * model, size_t i, int kind) {
+    const ggml_tensor * w = model->tensors_by_name[i].second;
+    const ggml_tensor * s = kind == 0 ? model->w_scales.get(w) : model->w_scales.get_input(w);
+    return s ? s->name : nullptr;
+}
+
 size_t ref_n_devices(const llama_model * model) {
     return model->devices.size();
 }

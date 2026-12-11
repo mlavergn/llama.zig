@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/batch-copy.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/batch-copy.cuh` at v1.1.0 (`171527522`),
+//! `llama.cpp/ggml/src/ggml-cuda/batch-copy.cuh` at v1.1.1 (`1579b0254`),
 //! the non-HIP, non-MUSA arm. The kernel, `ggml_cuda_batch_copy_kernel`,
 //! stays CUDA and travels in `batch-copy.cu`'s fatbin. The callers are
 //! `backend.zig`'s `get_tensor_n` and `set_tensor_n`.
@@ -15,7 +15,7 @@ const ggml = @import("../module.zig");
 /// `cudaStreamPerThread`.
 const stream_per_thread: ggml.cuda.common.cuda_c.cudaStream_t = @ptrFromInt(0x2);
 
-/// Ports `ggml_cuda_batch_copy_descriptor` (batch-copy.cu:8 @171527522): one
+/// Ports `ggml_cuda_batch_copy_descriptor` (batch-copy.cu:8 @1579b0254): one
 /// copy, as the kernel reads it.
 const Descriptor = extern struct {
     src: ?[*]const u8,
@@ -28,7 +28,7 @@ comptime {
     std.debug.assert(@sizeOf(Descriptor) == 24);
 }
 
-/// Ports `ggml_cuda_batch_copy_mapping` (batch-copy.cu:53 @171527522): the
+/// Ports `ggml_cuda_batch_copy_mapping` (batch-copy.cu:53 @1579b0254): the
 /// host span registered and mapped for the kernel, unregistered on `deinit`
 /// only if this object registered it.
 const Mapping = struct {
@@ -84,7 +84,7 @@ fn rangeLess(_: void, a: Range, b: Range) bool {
 /// takes.
 const Direction = enum { device_to_host, host_to_device };
 
-/// Ports `ggml_cuda_copy_tensor_n` (batch-copy.cu:85 @171527522).
+/// Ports `ggml_cuda_copy_tensor_n` (batch-copy.cu:85 @1579b0254).
 ///
 /// Parameters:
 /// - `device`: the buffer's device, already current.
@@ -229,7 +229,7 @@ fn tensorData(t: [*c]const ggml.impl.ggml_c.ggml_tensor) *anyopaque {
     return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(t)).data.?;
 }
 
-/// Ports `ggml_cuda_get_tensor_n` (batch-copy.cu:209 @171527522).
+/// Ports `ggml_cuda_get_tensor_n` (batch-copy.cu:209 @1579b0254).
 ///
 /// Parameters:
 /// - `device`: the buffer's device, already current.
@@ -242,7 +242,7 @@ pub fn getTensorN(device: c_int, tensors: [*c]const [*c]const ggml.impl.ggml_c.g
     return copyTensorN(device, .device_to_host, tensors, @ptrCast(data), offsets, sizes, n_tensors);
 }
 
-/// Ports `ggml_cuda_set_tensor_n` (batch-copy.cu:215 @171527522).
+/// Ports `ggml_cuda_set_tensor_n` (batch-copy.cu:215 @1579b0254).
 ///
 /// Parameters:
 /// - `device`: the buffer's device, already current.

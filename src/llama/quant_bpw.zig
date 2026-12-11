@@ -9,7 +9,7 @@
 //! - `llama.cpp/src/llama-quant.cpp` -- `target_bpw_type`, with its local
 //!   types and lambdas
 //!
-//! All at v1.1.0 (`171527522`). `quant.zig`'s driver calls it.
+//! All at v1.1.1 (`1579b0254`). `quant.zig`'s driver calls it.
 //!
 //! # What the C++ leaves to its platform
 //!
@@ -2391,7 +2391,7 @@ fn sizeStr(buf: []u8, by_size: bool, bytes: usize, n_elements: usize) [:0]const 
     return cfmt(buf, "%.4f bpw", .{@as(f64, @floatFromInt(bytes)) * 8.0 / @as(f64, @floatFromInt(n_elements))});
 }
 
-/// Ports `target_bpw_type` (llama-quant.cpp:900 @171527522): the type each
+/// Ports `target_bpw_type` (llama-quant.cpp:906 @1579b0254): the type each
 /// quantizable tensor takes to meet `target_size` or `target_bpw` at the
 /// lowest estimated error.
 ///

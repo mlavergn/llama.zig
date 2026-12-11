@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/kokoro.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/kokoro.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_kokoro`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`. Also from
 //! `llama.cpp/src/models/models.h`: its members.
@@ -16,7 +16,7 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Mirrors `llama_model_kokoro`'s members, `tok_embd_proj` and
-/// `tok_embd_proj_b` (src/models/models.h:830, 831 @171527522): the
+/// `tok_embd_proj_b` (src/models/models.h:832, 833 @1579b0254): the
 /// projection of the narrow token and position embeddings up to `n_embd`.
 /// The model's contexts own the tensors.
 pub const State = struct {
@@ -24,7 +24,7 @@ pub const State = struct {
     tok_embd_proj_b: ?*llama.impl.llama_c.ggml_tensor = null,
 };
 
-/// Ports `llama_model_kokoro`'s `load_arch_hparams` (src/models/kokoro.cpp:8 @171527522).
+/// Ports `llama_model_kokoro`'s `load_arch_hparams` (src/models/kokoro.cpp:8 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -38,7 +38,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_kokoro`'s `load_arch_tensors` (src/models/kokoro.cpp:14 @171527522).
+/// Ports `llama_model_kokoro`'s `load_arch_tensors` (src/models/kokoro.cpp:14 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -93,8 +93,8 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
     }
 }
 
-/// Ports `llama_model_kokoro`'s `build_arch_graph` (src/models/kokoro.cpp:58 @171527522)
-/// and the constructor of its `graph` (src/models/kokoro.cpp:62 @171527522).
+/// Ports `llama_model_kokoro`'s `build_arch_graph` (src/models/kokoro.cpp:58 @1579b0254)
+/// and the constructor of its `graph` (src/models/kokoro.cpp:62 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -127,7 +127,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     inpL = b.buildNorm(inpL, model.tok_norm, model.tok_norm_b, .norm, 0);
     b.cb(inpL, "inp_norm", 0);
 
-    inpL = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, st.tok_embd_proj, inpL), st.tok_embd_proj_b);
+    inpL = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(st.tok_embd_proj.?, inpL), st.tok_embd_proj_b);
     b.cb(inpL, "inp_proj", 0);
 
     const inp_attn = b.buildAttnInpNoCache();
@@ -147,7 +147,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             b.cb(qkv.k, "Kcur", il);
             b.cb(qkv.v, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, qkv.q, qkv.k, qkv.v, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, qkv.q, qkv.k, qkv.v, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
             b.cb(cur, "kqv_out", il);
         }
 
@@ -162,7 +162,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         const ffn_inp = cur;
         b.cb(ffn_inp, "ffn_inp", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, null, null, layer.ffn_down, layer.ffn_down_b, null, null, .gelu, .seq, il);
+        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, layer.ffn_down, layer.ffn_down_b, null, .gelu, .seq, il);
         b.cb(cur, "ffn_out", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
@@ -176,7 +176,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     b.cb(cur, "result_embd", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, null);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

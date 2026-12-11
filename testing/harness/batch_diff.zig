@@ -10,14 +10,16 @@
 //! - the `llama_batch_ext` each side builds -- from a
 //!   `llama_batch` through `llama_batch_compat::init`, or call by call
 //!   through the twelve `llama_batch_ext_*` functions and
-//!   `llama_batch_ext_set_decision_order` -- every return value, and every
-//!   entry: id, embedding offset, output flag, decision order, the four
+//!   `llama_batch_ext_set_pool_span`, `_set_pool_span_type` and
+//!   `_set_attn_scope` -- every return value, and every entry: id,
+//!   embedding offset, output flag, span, attention scope, the four
 //!   positions and the sequence ids in the `unordered_set`'s iteration
 //!   order; the embedding array; `n_embd`;
 //! - **everything logged**, level included, with `%p` values masked to
 //!   null or non-null: the errors and warning `init` raises, and under
 //!   `LLAMA_BATCH_DEBUG` the whole batch and ubatch dumps;
-//! - `init`'s answer, `get_n_tokens`, `get_n_outputs`, and `seq_pos_min` and
+//! - `init`'s answer, `get_n_tokens`, `get_n_outputs`, `has_spans`,
+//!   `get_n_spans`, and `seq_pos_min` and
 //!   `seq_pos_max` of all 256 sequences, after every `init`, failed or not;
 //! - the sanitized batch: which arrays are still the caller's, and the
 //!   contents of the positions, sequence ids and output flags filled in;
@@ -61,7 +63,9 @@ const RefUbatch = extern struct {
     seq_idx: [*c]i32 = null,
     output: [*c]i8 = null,
     type: [*c]i8 = null,
-    decision_order: [*c]i32 = null,
+    span: [*c]i32 = null,
+    span_type: [*c]i32 = null,
+    attn_scope: [*c]i32 = null,
     holder: ?*anyopaque = null,
 };
 
@@ -74,7 +78,8 @@ const RefExtToken = extern struct {
     embd_row: i32,
     state_row: i32,
     output: i32,
-    decision_order: i32,
+    span: i32,
+    attn_scope: i32,
     pos: [4]llama.impl.llama_c.llama_pos,
     n_seq: i32,
     seq: [llama.batch.max_seq + 8]llama.impl.llama_c.llama_seq_id,
@@ -89,7 +94,12 @@ extern fn ref_init(a: *anyopaque, batch: *const llama.impl.llama_c.struct_llama_
 extern fn ref_ext_new(n_tokens_max: usize, n_embd_inp: usize, n_embd_inp_enc: usize, n_seq_max: llama.impl.llama_c.llama_seq_id, use_memory: c_int, n_vocab: llama.impl.llama_c.llama_token, n_pos_per_embd: usize) *llama.impl.llama_c.struct_llama_batch_ext;
 extern fn ref_ext_free(b: *llama.impl.llama_c.struct_llama_batch_ext) void;
 extern fn ref_compat_init(b: *llama.impl.llama_c.struct_llama_batch_ext, batch: *const llama.impl.llama_c.llama_batch, n_embd_row: usize) void;
-extern fn ref_ext_set_decision_order(b: *llama.impl.llama_c.struct_llama_batch_ext, idx: i32, order: i32) c_int;
+extern fn ref_ext_set_pool_span(b: *llama.impl.llama_c.struct_llama_batch_ext, idx: i32, span: i32) c_int;
+extern fn ref_ext_set_pool_span_type(b: *llama.impl.llama_c.struct_llama_batch_ext, span: i32, ty: i32) c_int;
+extern fn ref_ext_set_attn_scope(b: *llama.impl.llama_c.struct_llama_batch_ext, idx: i32, scope: i32) c_int;
+extern fn ref_has_spans(a: *anyopaque) c_int;
+extern fn ref_n_spans(a: *anyopaque) u32;
+extern fn ref_ubatch_spans(u: *const RefUbatch, out: [*]i32, cap: usize) usize;
 extern fn ref_ext_add_embd_row(b: *llama.impl.llama_c.struct_llama_batch_ext, seq_id: llama.impl.llama_c.llama_seq_id, row: i32) i32;
 extern fn ref_ext_n_tokens(b: *const llama.impl.llama_c.struct_llama_batch_ext) usize;
 extern fn ref_ext_n_embd(b: *const llama.impl.llama_c.struct_llama_batch_ext) usize;
@@ -338,6 +348,8 @@ const Gen = struct {
         const e = Exts.create(n_tokens_max, n_embd_inp, n_embd_inp_enc, n_seq_max, use_memory, @intCast(self.n_vocab), n_pos, n_embd_state);
 
         var next: [8]llama.impl.llama_c.llama_pos = @splat(0);
+        // the span id the next set_pool_span uses
+        var span_cur: i32 = 1;
         if (use_memory) {
             for (0..@intCast(n_seq_max)) |s| {
                 if (self.chance(40)) continue;
@@ -406,7 +418,15 @@ const Gen = struct {
                     _ = both(e, "llama_batch_ext_set_output_embd", .{ idx, flag }, ref_log, port_log);
                 }
             }
-            if (self.chance(20)) setDecisionOrder(e, if (self.chance(10)) -1 else idx, @intCast(self.below(5)));
+            // spans: runs of one id, a new id now and then, an earlier one
+            // (not next to it) or one across sequences, which init refuses
+            if (self.chance(25)) {
+                if (self.chance(30)) span_cur += 1;
+                const sp: i32 = if (self.chance(5)) -1 else if (self.chance(5)) @intCast(self.below(@intCast(span_cur + 1))) else span_cur;
+                setPoolSpan(e, if (self.chance(5)) self.pick(i32, &.{ -1, 9999 }) else idx, sp);
+                if (self.chance(40)) setPoolSpanType(e, if (self.chance(10)) self.pick(i32, &.{ -1, 0 }) else sp, @as(i32, @intCast(self.below(7))) - 1);
+            }
+            if (self.chance(15)) setAttnScope(e, if (self.chance(5)) self.pick(i32, &.{ -1, 9999 }) else idx, @as(i32, @intCast(self.below(5))) - 1);
             if ((state_all and !self.chance(4)) or self.chance(10)) {
                 const w = if (n_embd_state > 0) n_embd_state else n_embd_inp;
                 _ = both(e, "llama_batch_ext_set_embd_state", .{ if (self.chance(5)) @as(i32, 9999) else idx, self.embdArg(w, n_embd_inp) }, ref_log, port_log);
@@ -745,10 +765,24 @@ fn addEmbdRow(e: Exts, seq: i32, row: i32, ref_log: *std.ArrayList(u8), port_log
     return r;
 }
 
-fn setDecisionOrder(e: Exts, idx: i32, order: i32) void {
-    const r = ref_ext_set_decision_order(e.ref, idx, order);
-    const p = llama.api.batch.llama_batch_ext_set_decision_order(portExt(e), idx, @fromBackingInt(@intCast(@as(c_uint, @bitCast(order)))));
-    _ = expectInt("llama_batch_ext_set_decision_order", r, @intFromBool(p));
+fn setPoolSpan(e: Exts, idx: i32, span: i32) void {
+    const r = ref_ext_set_pool_span(e.ref, idx, span);
+    const p = llama.api.batch.llama_batch_ext_set_pool_span(portExt(e), idx, span);
+    _ = expectInt("llama_batch_ext_set_pool_span", r, @intFromBool(p));
+    tally.ext_calls += 1;
+}
+
+fn setPoolSpanType(e: Exts, span: i32, ty: i32) void {
+    const r = ref_ext_set_pool_span_type(e.ref, span, ty);
+    const p = llama.api.batch.llama_batch_ext_set_pool_span_type(portExt(e), span, @fromBackingInt(@as(c_uint, @bitCast(ty))));
+    _ = expectInt("llama_batch_ext_set_pool_span_type", r, @intFromBool(p));
+    tally.ext_calls += 1;
+}
+
+fn setAttnScope(e: Exts, idx: i32, scope: i32) void {
+    const r = ref_ext_set_attn_scope(e.ref, idx, scope);
+    const p = llama.api.batch.llama_batch_ext_set_attn_scope(portExt(e), idx, scope);
+    _ = expectInt("llama_batch_ext_set_attn_scope", r, @intFromBool(p));
     tally.ext_calls += 1;
 }
 
@@ -816,7 +850,22 @@ fn compareUbatch(what: []const u8, r: *const RefUbatch, p: *const llama.batch.Ub
     if (sameNull("seq_idx", r.seq_idx, p.seq_idx)) sameArray(i32, "seq_idx", r.seq_idx, p.seq_idx, llama.batch.max_seq);
     if (sameNull("output", r.output, p.output)) sameArray(i8, "output", r.output, p.output, n);
     if (sameNull("type", r.type, p.type)) sameArray(i8, "type", r.type, p.type, n);
-    if (sameNull("decision_order", r.decision_order, p.decision_order)) sameArray(i32, "decision_order", r.decision_order, p.decision_order, n);
+    if (sameNull("span", r.span, p.span)) sameArray(i32, "span", r.span, p.span, n);
+    if (sameNull("span_type", r.span_type, p.span_type)) sameArray(i32, "span_type", r.span_type, p.span_type, n);
+    if (sameNull("attn_scope", r.attn_scope, p.attn_scope)) sameArray(i32, "attn_scope", r.attn_scope, p.attn_scope, n);
+    {
+        var rs: [4 * 1024]i32 = undefined;
+        const rn = ref_ubatch_spans(r, &rs, rs.len / 4);
+        var ps = llama.batch.ubatchGetSpans(std.heap.c_allocator, p);
+        defer ps.deinit(std.heap.c_allocator);
+        if (expectInt("llama_ubatch_get_spans size", @intCast(rn), @intCast(ps.items.len))) {
+            for (ps.items, 0..) |sp, i| {
+                if (i >= rs.len / 4) break;
+                const pv = [4]i32{ sp.id, sp.type, sp.start, sp.end };
+                sameArray(i32, "llama_ubatch_get_spans", rs[4 * i ..].ptr, &pv, 4);
+            }
+        }
+    }
     {
         var ri: [*c]const i32 = null;
         const rn = ref_ubatch_batch_idxs(r, &ri);
@@ -829,6 +878,8 @@ fn compareUbatch(what: []const u8, r: *const RefUbatch, p: *const llama.batch.Ub
 fn compareState(ra: *anyopaque, pa: *llama.batch.BatchAllocr) void {
     _ = expectInt("get_n_tokens", ref_n_tokens(ra), pa.getNTokens());
     _ = expectInt("get_n_outputs", ref_n_outputs(ra), pa.getNOutputs());
+    _ = expectInt("has_spans", ref_has_spans(ra), @intFromBool(pa.hasSpans()));
+    _ = expectInt("get_n_spans", ref_n_spans(ra), pa.getNSpans());
     for (0..llama.batch.max_seq) |s| {
         const sid: llama.impl.llama_c.llama_seq_id = @intCast(s);
         if (!expectInt("seq_pos_min", ref_seq_pos_min(ra, sid), pa.seqPosMin(sid))) return;
@@ -906,7 +957,8 @@ fn compareExt(what: []const u8, e: Exts) void {
         if (!expectInt("ext embd_row", rt.embd_row, pt.embd_row)) break;
         if (!expectInt("ext state_row", rt.state_row, pt.state_row)) break;
         if (!expectInt("ext output", rt.output, @intFromBool(pt.output))) break;
-        if (!expectInt("ext decision_order", rt.decision_order, pt.decision_order)) break;
+        if (!expectInt("ext span", rt.span, pt.span)) break;
+        if (!expectInt("ext attn_scope", rt.attn_scope, pt.attn_scope)) break;
         sameArray(llama.impl.llama_c.llama_pos, "ext pos", &rt.pos, &pt.pos, 4);
         const pn = pt.seq_ids.count();
         if (!expectInt("ext n_seq", rt.n_seq, @intCast(pn))) break;
@@ -1054,7 +1106,7 @@ fn runExt(g: ?Gen, ra: *anyopaque, pa: *llama.batch.BatchAllocr, v: Vocabs, e: E
     }
     tally.accepted += 1;
     if (pa.is_embd_vec.items.len != 0) tally.mixed += 1;
-    if (pa.decision_order.items.len != 0) tally.decision += 1;
+    if (pa.span.items.len != 0) tally.decision += 1;
     if (pa.state_vec.items.len != 0) tally.state += 1;
     if (pa.n_pos_per_embd > 1 and pa.batch.embd != null) tally.mrope_embd += 1;
     compareSanitized(ra, pa, pa.n_pos_per_embd);
@@ -1446,7 +1498,7 @@ pub fn main(init: std.process.Init) !void {
     _ = unsetenv("LLAMA_BATCH_DEBUG");
 
     std.debug.print("  {d} sessions, {d} batches accepted, {d} rejected; {d} endless split_equal runs agreed to their cap; {d} llama_batch_ext calls\n", .{ tally.sessions, tally.accepted, tally.rejected, tally.endless, tally.ext_calls });
-    std.debug.print("  accepted: {d} mixed token/embedding batches, {d} with decision orders, {d} M-RoPE embedding batches, {d} with state embeddings\n", .{ tally.mixed, tally.decision, tally.mrope_embd, tally.state });
+    std.debug.print("  accepted: {d} mixed token/embedding batches, {d} with spans, {d} M-RoPE embedding batches, {d} with state embeddings\n", .{ tally.mixed, tally.decision, tally.mrope_embd, tally.state });
     std.debug.print("  errors and warnings the C++ raised:\n", .{});
     for (reached.keys(), reached.values()) |k, n| std.debug.print("    {d:>7}  {s}\n", .{ n, k });
 

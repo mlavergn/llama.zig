@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.0
-//! (`171527522`). Not a single function there — twenty copies of one
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.1
+//! (`1579b0254`). Not a single function there — twenty copies of one
 //! statement, written out in each generic gemv and gemm:
 //!
 //! ```c

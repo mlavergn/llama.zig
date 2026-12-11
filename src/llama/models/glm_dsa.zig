@@ -10,15 +10,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/glm-dsa.cpp` at v1.1.0
-//! (`171527522`): `GLM_5_2_DEFAULT_INDEXER_TYPES`, `llama_model_glm_dsa`'s
+//! Ported from `llama.cpp/src/models/glm-dsa.cpp` at v1.1.1
+//! (`1579b0254`): `GLM_5_2_DEFAULT_INDEXER_TYPES`, `llama_model_glm_dsa`'s
 //! `load_arch_hparams`, `load_arch_tensors` and `build_arch_graph`, and its
 //! `graph` and `graph_mtp`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Mirrors `GLM_5_2_DEFAULT_INDEXER_TYPES` (models/glm-dsa.cpp:6 @171527522):
+/// Mirrors `GLM_5_2_DEFAULT_INDEXER_TYPES` (models/glm-dsa.cpp:6 @1579b0254):
 /// GLM-5.2's indexer types, a full indexer every fourth layer after the
 /// first two
 /// (https://huggingface.co/zai-org/GLM-5.2/blob/main/config.json#L26).
@@ -31,7 +31,7 @@ const glm_5_2_default_indexer_types: [llama.hparams.max_layers]u32 = blk: {
     break :blk t;
 };
 
-/// Ports `llama_model_glm_dsa`'s `load_arch_hparams` (models/glm-dsa.cpp:29 @171527522).
+/// Ports `llama_model_glm_dsa`'s `load_arch_hparams` (models/glm-dsa.cpp:29 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -81,7 +81,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_glm_dsa`'s `load_arch_tensors` (models/glm-dsa.cpp:74 @171527522).
+/// Ports `llama_model_glm_dsa`'s `load_arch_tensors` (models/glm-dsa.cpp:74 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -197,7 +197,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_glm_dsa`'s `get_rope_params_indexer`
-/// (models/glm-dsa.cpp:179 @171527522): the indexer's q and k are roped in
+/// (models/glm-dsa.cpp:179 @1579b0254): the indexer's q and k are roped in
 /// the normal layout, not NEOX.
 ///
 /// Parameters:
@@ -225,16 +225,16 @@ const variant: llama.models.deepseek32.Variant = .{
     .line_is_mla = 197,
     .line_n_rot = 212,
     .line_ext_factor = 221,
-    .line_prev_top_k = 358,
-    .line_mtp = 531,
-    .line_mtp_inp = 563,
-    .line_mtp_embd_or_token = 572,
-    .line_mtp_head_norm = 739,
-    .line_mtp_head = 750,
+    .line_prev_top_k = 320,
+    .line_mtp = 490,
+    .line_mtp_inp = 522,
+    .line_mtp_embd_or_token = 531,
+    .line_mtp_head_norm = 695,
+    .line_mtp_head = 705,
 };
 
 /// Ports `llama_model_glm_dsa`'s `build_arch_graph` (models/glm-dsa.cpp:187
-/// @171527522): the MTP draft head for that graph type, the main model
+/// @1579b0254): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -242,7 +242,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_glm_dsa`'s `graph`
-/// (models/glm-dsa.cpp:194 @171527522): DeepSeek V3.2's, with the indexer
+/// (models/glm-dsa.cpp:194 @1579b0254): DeepSeek V3.2's, with the indexer
 /// roped in the normal layout and the shared indexer layers reusing the
 /// previous full layer's top-k.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
@@ -250,14 +250,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports the constructor of `llama_model_glm_dsa`'s `graph_mtp`
-/// (models/glm-dsa.cpp:488 @171527522): DeepSeek V3.2's, whose DSA indexer
+/// (models/glm-dsa.cpp:488 @1579b0254): DeepSeek V3.2's, whose DSA indexer
 /// does not run either.
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     llama.models.deepseek32.buildGraphMtp(variant, model, b);
 }
 
-/// Ports `llama_model_glm_dsa`'s `lid_k_hdmd` (src/models/models.h:1601
-/// @171527522): whether the lightning indexer keys take a Hadamard
+/// Ports `llama_model_glm_dsa`'s `lid_k_hdmd` (src/models/models.h:1605
+/// @1579b0254): whether the lightning indexer keys take a Hadamard
 /// transform.
 ///
 /// Return: true.

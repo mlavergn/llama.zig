@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.0
-//! (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.1
+//! (`1579b0254`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -18,7 +18,7 @@ fn nodeAt(cgraph: *const ggml.impl.CGraph, i: c_int) *ggml.impl.ggml_c.ggml_tens
     return cgraph.nodes[@intCast(i)].?;
 }
 
-/// Ports `ggml_vk_preallocate_buffers` (ggml-vulkan.cpp:13295 @171527522):
+/// Ports `ggml_vk_preallocate_buffers` (ggml-vulkan.cpp:14160 @1579b0254):
 /// grows the scratch buffers to the sizes the recorded ops asked for,
 /// first submitting and waiting for whatever already uses them.
 pub fn preallocateBuffers(ctx: *ggml.vulkan.context.BackendCtx, subctx: ?*ggml.vulkan.submit.Context) void {
@@ -85,7 +85,7 @@ fn overlapsUnsynced(node: *const ggml.impl.ggml_c.ggml_tensor, unsynced: []const
     return false;
 }
 
-/// Ports `ggml_vk_build_graph` (ggml-vulkan.cpp:13433 @171527522): records
+/// Ports `ggml_vk_build_graph` (ggml-vulkan.cpp:14298 @1579b0254): records
 /// one node (or fused run) into the compute context, after a barrier if it
 /// depends on unsynchronised work; submits the batch if asked.
 ///
@@ -206,7 +206,7 @@ fn syncLogNodes(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.C
     }
 }
 
-/// Ports `ggml_vk_compute_forward` (ggml-vulkan.cpp:14015 @171527522):
+/// Ports `ggml_vk_compute_forward` (ggml-vulkan.cpp:14880 @1579b0254):
 /// submits the context node `tensor_idx` was recorded into, unless it was
 /// already, and runs the host copies of a finished one.
 pub fn computeForward(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, tensor_idx: c_int, almost_ready: bool) void {

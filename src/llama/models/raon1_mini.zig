@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/raon1-mini.cpp` at v1.1.0
-//! (`171527522`): `llama_model_raon1_mini`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/raon1-mini.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_raon1_mini`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` with
 //! `build_rda_gate`, `build_rda_layer`, `build_hc_pre`, `build_hc_post`,
 //! `build_mla_layer` and `build_situ_ffn`. Also from
@@ -23,10 +23,10 @@ const stdlib = @import("stdlib");
 
 const src = "models/raon1-mini.cpp";
 
-// Mirrors the declaration of `llama_model_raon1_mini` (src/models/models.h:3375 @171527522).
+// Mirrors the declaration of `llama_model_raon1_mini` (src/models/models.h:3434 @1579b0254).
 
 /// Ports `llama_model_raon1_mini`'s `graph_nodes_per_tensor`
-/// (src/models/models.h:3379 @171527522).
+/// (src/models/models.h:3438 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: unused.
@@ -37,7 +37,7 @@ pub fn graphNodesPerTensor(model: *const llama.model.Model) u32 {
     return 64;
 }
 
-/// Ports `llama_model_raon1_mini`'s `load_arch_hparams` (models/raon1-mini.cpp:7 @171527522).
+/// Ports `llama_model_raon1_mini`'s `load_arch_hparams` (models/raon1-mini.cpp:7 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose hyperparameters are read.
@@ -117,7 +117,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_raon1_mini`'s `load_arch_tensors` (models/raon1-mini.cpp:75 @171527522).
+/// Ports `llama_model_raon1_mini`'s `load_arch_tensors` (models/raon1-mini.cpp:75 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose tensors are created.
@@ -222,7 +222,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_raon1_mini`'s `build_arch_graph` (models/raon1-mini.cpp:167 @171527522).
+/// Ports `llama_model_raon1_mini`'s `build_arch_graph` (models/raon1-mini.cpp:167 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model, borrowed for the build.
@@ -247,7 +247,7 @@ const Graph = struct {
     chart_base: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llama_model_raon1_mini::graph`'s `build_rda_gate`
-    /// (models/raon1-mini.cpp:173 @171527522): the decay gate from
+    /// (models/raon1-mini.cpp:173 @1579b0254): the decay gate from
     /// `x = f_b(f_a(cur)) + dt_bias`, `ssm_a` holding -exp(A_log); with
     /// gate_lower_bound g = lower_bound * sigmoid(exp(A_log) * x), else
     /// g = -softplus(exp(A_log) * x).
@@ -273,7 +273,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_raon1_mini::graph`'s `build_rda_layer`
-    /// (models/raon1-mini.cpp:191 @171527522): Raon delta attention, a gated
+    /// (models/raon1-mini.cpp:191 @1579b0254): Raon delta attention, a gated
     /// delta-rule layer whose write gate differs from its erase gate.
     fn buildRdaLayer(self: *const Graph, cur_: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, inp_rs: *llama.graph.InpRs, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -291,15 +291,15 @@ const Graph = struct {
         const conv_states_all = inp_rs.mctx.getRL(il);
         const conv_states_seq = b.buildRs(inp_rs, conv_states_all, @intCast(conv_states_all.ne[0]), @intCast(n_seqs), null);
 
-        var Qcur = llama.models.delta_net.buildKdaConv1d(b, inp_rs, conv_states_all, conv_states_seq, 0, b.buildLoraMm(layer.wq.?, cur, null), layer.ssm_q_conv.?, d_conv, head_dim, n_head, n_seq_tokens, n_seqs, il);
-        var Kcur = llama.models.delta_net.buildKdaConv1d(b, inp_rs, conv_states_all, conv_states_seq, 1, b.buildLoraMm(layer.wk.?, cur, null), layer.ssm_k_conv.?, d_conv, head_dim, n_head, n_seq_tokens, n_seqs, il);
-        var Vcur = llama.models.delta_net.buildKdaConv1d(b, inp_rs, conv_states_all, conv_states_seq, 2, b.buildLoraMm(layer.wv.?, cur, null), layer.ssm_v_conv.?, d_conv, head_dim, n_head, n_seq_tokens, n_seqs, il);
+        var Qcur = llama.models.delta_net.buildKdaConv1d(b, inp_rs, conv_states_all, conv_states_seq, 0, b.buildLoraMm(layer.wq.?, cur), layer.ssm_q_conv.?, d_conv, head_dim, n_head, n_seq_tokens, n_seqs, il);
+        var Kcur = llama.models.delta_net.buildKdaConv1d(b, inp_rs, conv_states_all, conv_states_seq, 1, b.buildLoraMm(layer.wk.?, cur), layer.ssm_k_conv.?, d_conv, head_dim, n_head, n_seq_tokens, n_seqs, il);
+        var Vcur = llama.models.delta_net.buildKdaConv1d(b, inp_rs, conv_states_all, conv_states_seq, 2, b.buildLoraMm(layer.wv.?, cur), layer.ssm_v_conv.?, d_conv, head_dim, n_head, n_seq_tokens, n_seqs, il);
         b.cb(Qcur, "rda_q_conv", il);
         b.cb(Kcur, "rda_k_conv", il);
         b.cb(Vcur, "rda_v_conv", il);
 
-        const f_a = b.buildLoraMm(layer.ssm_f_a.?, cur, null);
-        var g1 = b.buildLoraMm(layer.ssm_f_b.?, f_a, null);
+        const f_a = b.buildLoraMm(layer.ssm_f_a.?, cur);
+        var g1 = b.buildLoraMm(layer.ssm_f_b.?, f_a);
         g1 = llama.impl.llama_c.ggml_add(ctx, g1, layer.ssm_dt_b);
         g1 = self.buildRdaGate(g1, layer.ssm_a);
         b.cb(g1, "rda_g1", il);
@@ -308,9 +308,9 @@ const Graph = struct {
 
         // Erase gate sigmoid(beta), write gate sigmoid(beta + delta); the
         // write/erase ratio is folded into V.
-        var beta = b.buildLoraMm(layer.ssm_beta.?, cur, null);
+        var beta = b.buildLoraMm(layer.ssm_beta.?, cur);
         beta = llama.impl.llama_c.ggml_reshape_4d(ctx, beta, 1, n_head, n_seq_tokens, n_seqs);
-        var delta = b.buildLoraMm(layer.ssm_rda.?, cur, null);
+        var delta = b.buildLoraMm(layer.ssm_rda.?, cur);
         delta = llama.impl.llama_c.ggml_reshape_4d(ctx, delta, 1, n_head, n_seq_tokens, n_seqs);
         const erase = llama.impl.llama_c.ggml_softplus(ctx, llama.impl.llama_c.ggml_neg(ctx, beta));
         const write = llama.impl.llama_c.ggml_softplus(ctx, llama.impl.llama_c.ggml_neg(ctx, llama.impl.llama_c.ggml_add(ctx, beta, delta)));
@@ -324,7 +324,7 @@ const Graph = struct {
         Qcur = llama.impl.llama_c.ggml_l2_norm(ctx, Qcur, eps_norm);
         Kcur = llama.impl.llama_c.ggml_l2_norm(ctx, Kcur, eps_norm);
 
-        var g2 = b.buildLoraMm(layer.ssm_g.?, cur, null);
+        var g2 = b.buildLoraMm(layer.ssm_g.?, cur);
 
         // The scan and the state update.
         const ssm_states_all = inp_rs.mctx.getSL(il);
@@ -345,7 +345,7 @@ const Graph = struct {
         var gated = llama.impl.llama_c.ggml_mul(ctx, normed, llama.impl.llama_c.ggml_sigmoid(ctx, g2));
 
         gated = llama.impl.llama_c.ggml_cont_2d(ctx, gated, d_inner, n_tokens);
-        cur = b.buildLoraMm(layer.wo.?, gated, null);
+        cur = b.buildLoraMm(layer.wo.?, gated);
         b.cb(cur, "rda_out", il);
 
         return cur;
@@ -369,7 +369,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_raon1_mini::graph`'s `build_hc_pre`
-    /// (models/raon1-mini.cpp:264 @171527522): the pre, post and combination
+    /// (models/raon1-mini.cpp:264 @1579b0254): the pre, post and combination
     /// weights of one mHC site, and the streams collapsed by the pre
     /// weights.
     fn buildHcPre(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor, fn_: ?*llama.impl.llama_c.ggml_tensor, scale_: ?*llama.impl.llama_c.ggml_tensor, base_: ?*llama.impl.llama_c.ggml_tensor, il: c_int) HcPre {
@@ -384,7 +384,7 @@ const Graph = struct {
         const nt = x.ne[2];
         const flat = llama.impl.llama_c.ggml_reshape_2d(ctx, x, n_embd * hc, nt);
         const rms = llama.impl.llama_c.ggml_sqrt(ctx, llama.impl.llama_c.ggml_scale_bias(ctx, llama.impl.llama_c.ggml_mean(ctx, llama.impl.llama_c.ggml_sqr(ctx, flat)), 1.0, hp.dsv4_hc_eps));
-        const mixes: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_div(ctx, b.buildLoraMm(fn_.?, flat, null), rms);
+        const mixes: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_div(ctx, b.buildLoraMm(fn_.?, flat), rms);
         b.cb(mixes, "hc_mixes", il);
 
         const pre: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_sigmoid(ctx, affine(ctx, mixes, scale, base, nt, 0, hc, 0));
@@ -425,7 +425,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_raon1_mini::graph`'s `build_hc_post`
-    /// (models/raon1-mini.cpp:316 @171527522): each stream recombined from
+    /// (models/raon1-mini.cpp:316 @1579b0254): each stream recombined from
     /// the others by `comb`, plus the branch output weighted by `post`.
     fn buildHcPost(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor, branch: *llama.impl.llama_c.ggml_tensor, post: *llama.impl.llama_c.ggml_tensor, comb: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -460,7 +460,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_raon1_mini::graph`'s `build_mla_layer`
-    /// (models/raon1-mini.cpp:343 @171527522): absorbed MLA over the
+    /// (models/raon1-mini.cpp:343 @1579b0254): absorbed MLA over the
     /// latent, NoPE, with a sigmoid output gate.
     fn buildMlaLayer(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, inp_attn_k: *llama.graph.InpAttnK, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -475,11 +475,11 @@ const Graph = struct {
         // Raon defines a separate RMSNorm epsilon for its Q and KV latent
         // projections.
         const eps = hp.f_norm_rms_eps_latent;
-        var q = b.buildLoraMm(layer.wq_a.?, cur, null);
+        var q = b.buildLoraMm(layer.wq_a.?, cur);
         q = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, q, eps), layer.attn_q_a_norm);
         b.cb(q, "mla_q_norm", il);
-        q = b.buildLoraMm(layer.wq_b.?, q, null);
-        const kv = b.buildLoraMm(layer.wkv_a_mqa.?, cur, null);
+        q = b.buildLoraMm(layer.wq_b.?, q);
+        const kv = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
         var latent: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, kv, rank, n_tokens, kv.nb[1], 0);
         latent = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, latent, eps), layer.attn_kv_a_norm);
         b.cb(latent, "mla_kv_norm", il);
@@ -489,19 +489,19 @@ const Graph = struct {
         var q_nope: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q, nn, n_head, n_tokens, @as(usize, @intCast(nk)) * q.nb[0], q.nb[1], 0);
         const q_extra = llama.impl.llama_c.ggml_view_3d(ctx, q, nr, n_head, n_tokens, @as(usize, @intCast(nk)) * q.nb[0], q.nb[1], @as(usize, @intCast(nn)) * q.nb[0]);
         q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
-        q_nope = b.buildLoraMm(layer.wk_b.?, q_nope, null);
+        q_nope = b.buildLoraMm(layer.wk_b.?, q_nope);
         q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
         q = llama.impl.llama_c.ggml_concat(ctx, q_nope, q_extra, 0);
         latent = llama.impl.llama_c.ggml_reshape_3d(ctx, latent, rank, 1, n_tokens);
         const k = llama.impl.llama_c.ggml_concat(ctx, latent, extra, 0);
-        var out = b.buildAttn(inp_attn_k, null, null, null, q, k, latent, null, null, layer.wv_b, 1.0 / stdlib.libm.sqrtfInt(nk), il);
-        out = llama.impl.llama_c.ggml_mul(ctx, out, llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(layer.wqkv_gate.?, cur, null)));
+        var out = b.buildAttn(inp_attn_k, null, null, q, k, latent, null, null, layer.wv_b, 1.0 / stdlib.libm.sqrtfInt(nk), il);
+        out = llama.impl.llama_c.ggml_mul(ctx, out, llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(layer.wqkv_gate.?, cur)));
         b.cb(out, "mla_gated", il);
-        return b.buildLoraMm(layer.wo.?, out, null);
+        return b.buildLoraMm(layer.wo.?, out);
     }
 
     /// Ports `llama_model_raon1_mini::graph`'s `build_situ_ffn`
-    /// (models/raon1-mini.cpp:379 @171527522): the dense SiTU-GLU
+    /// (models/raon1-mini.cpp:379 @1579b0254): the dense SiTU-GLU
     /// feed-forward of the lead layers and the shared expert,
     /// situ(gate, up) = beta*tanh(gate/beta)*sigmoid(gate) * lb*tanh(up/lb);
     /// `build_ffn` has no SiTU case.
@@ -512,9 +512,9 @@ const Graph = struct {
         const lb = b.hparams.situ_linear_beta;
         var cur = cur_;
 
-        var u = b.buildLoraMm(up.?, cur, null);
+        var u = b.buildLoraMm(up.?, cur);
         b.cb(u, "ffn_up", il);
-        const g = b.buildLoraMm(gate.?, cur, null);
+        const g = b.buildLoraMm(gate.?, cur);
         b.cb(g, "ffn_gate", il);
 
         var act: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_tanh(ctx, llama.impl.llama_c.ggml_scale(ctx, g, 1.0 / beta)), beta);
@@ -523,13 +523,13 @@ const Graph = struct {
         cur = llama.impl.llama_c.ggml_mul(ctx, act, u);
         b.cb(cur, "ffn_situ", il);
 
-        cur = b.buildLoraMm(down.?, cur, null);
+        cur = b.buildLoraMm(down.?, cur);
         b.cb(cur, "ffn_out", il);
         return cur;
     }
 
     /// Ports the constructor of `llama_model_raon1_mini`'s `graph`
-    /// (models/raon1-mini.cpp:400 @171527522).
+    /// (models/raon1-mini.cpp:400 @1579b0254).
     fn build(self: *Graph) void {
         const model = self.model;
         const b = self.b;
@@ -620,7 +620,7 @@ const Graph = struct {
         out = b.buildNorm(out, model.output_norm, null, .rms, -1);
         b.cb(out, "result_norm", -1);
         b.res.t_embd = out;
-        out = b.buildLoraMm(model.output.?, out, null);
+        out = b.buildLoraMm(model.output.?, out);
         b.cb(out, "result_output", -1);
         b.res.t_logits = out;
     }

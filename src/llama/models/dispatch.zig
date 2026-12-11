@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports the class mapping in `llama.cpp/src/llama-model.cpp` (v1.1.0,
-//! `171527522`): upstream picks a `llama_model` subclass per architecture;
+//! Ports the class mapping in `llama.cpp/src/llama-model.cpp` (v1.1.1,
+//! `1579b0254`): upstream picks a `llama_model` subclass per architecture;
 //! here a class is a file under this directory exporting
 //! `loadArchHparams`, `loadArchTensors` and `buildArchGraph`, and `forArch`
 //! is the mapping.
@@ -16,9 +16,10 @@ const llama = @import("../module.zig");
 pub const RopeParamsFn = *const fn (model: *const llama.model.Model, cparams: *const llama.cparams.Cparams, il: u32) llama.model.RopeParams;
 
 /// An architecture's three overrides, and the optional ones,
-/// `get_rope_params`, `get_rope_params_indexer`, `graph_nodes_per_tensor`,
-/// `lid_k_hdmd` and `post_arch_tensors` (llama-model.h:1085, 1088, 1098,
-/// 1101, 1116 @171527522): a null one is `llama_model`'s own.
+/// `get_rope_params`, `get_rope_params_indexer`, `get_yarn_attn_factor`,
+/// `graph_nodes_per_tensor`, `lid_k_hdmd` and `post_arch_tensors`
+/// (llama-model.h:1048, 1051, 1055, 1065, 1068, 1083 @1579b0254): a null
+/// one is `llama_model`'s own.
 pub const Entry = struct {
     loadArchHparams: *const fn (self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void,
     loadArchTensors: *const fn (self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void,
@@ -26,6 +27,7 @@ pub const Entry = struct {
     getRopeParams: ?RopeParamsFn = null,
     getRopeParamsIndexer: ?RopeParamsFn = null,
     graphNodesPerTensor: ?*const fn (model: *const llama.model.Model) u32 = null,
+    getYarnAttnFactor: ?*const fn (model: *const llama.model.Model, cparams: *const llama.cparams.Cparams) f32 = null,
     lidKHdmd: ?*const fn (model: *const llama.model.Model) bool = null,
     postArchTensors: ?*const fn (self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void = null,
 };
@@ -40,6 +42,7 @@ fn entryOf(comptime M: type) Entry {
         .getRopeParams = if (@hasDecl(M, "getRopeParams")) M.getRopeParams else null,
         .getRopeParamsIndexer = if (@hasDecl(M, "getRopeParamsIndexer")) M.getRopeParamsIndexer else null,
         .graphNodesPerTensor = if (@hasDecl(M, "graphNodesPerTensor")) M.graphNodesPerTensor else null,
+        .getYarnAttnFactor = if (@hasDecl(M, "getYarnAttnFactor")) M.getYarnAttnFactor else null,
         .lidKHdmd = if (@hasDecl(M, "lidKHdmd")) M.lidKHdmd else null,
         .postArchTensors = if (@hasDecl(M, "postArchTensors")) M.postArchTensors else null,
     };
@@ -69,6 +72,7 @@ pub fn forArch(arch: llama.arch_table.Arch) ?Entry {
         .chameleon => entryOf(llama.models.chameleon),
         .chatglm => entryOf(llama.models.chatglm),
         .clef => entryOf(llama.models.clef),
+        .clef_omni => entryOf(llama.models.clef_omni),
         .clip => entryOf(llama.models.clip),
         .clover_moe => entryOf(llama.models.clover_moe),
         .codeshell => entryOf(llama.models.codeshell),
@@ -90,6 +94,7 @@ pub fn forArch(arch: llama.arch_table.Arch) ?Entry {
         .dots3note => entryOf(llama.models.dots3note),
         .dream => entryOf(llama.models.dream),
         .eagle3 => entryOf(llama.models.eagle3),
+        .ergo => entryOf(llama.models.ergo),
         .ernie4_5 => entryOf(llama.models.ernie4_5),
         .ernie4_5_moe => .{ .loadArchHparams = llama.models.ernie4_5.loadArchHparams, .loadArchTensors = llama.models.ernie4_5.loadArchTensors, .buildArchGraph = llama.models.ernie4_5_moe.buildArchGraph },
         .eurobert => entryOf(llama.models.eurobert),
@@ -161,6 +166,7 @@ pub fn forArch(arch: llama.arch_table.Arch) ?Entry {
         .mimo2 => entryOf(llama.models.mimo2),
         .minicpm => entryOf(llama.models.minicpm),
         .minicpm3 => entryOf(llama.models.minicpm3),
+        .minicpm5_moe => entryOf(llama.models.minicpm5_moe),
         .minimax_01 => entryOf(llama.models.minimax_01),
         .minimax_m2 => entryOf(llama.models.minimax_m2),
         .minimax_m3 => entryOf(llama.models.minimax_m3),

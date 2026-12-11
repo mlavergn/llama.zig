@@ -3,8 +3,8 @@
 //! # Provenance
 //!
 //! Ports `common_cpu_params`, `common_params_sampling`, `common_params_model`
-//! and `common_params` from `llama.cpp/common/common.h` (v1.1.0,
-//! `171527522`) -- the members the tools' options and the tools themselves
+//! and `common_params` from `llama.cpp/common/common.h` (v1.1.1,
+//! `1579b0254`) -- the members the tools' options and the tools themselves
 //! touch, with upstream's defaults, and the server's: its block of
 //! `common_params`, `common_params_speculative` with its draft and n-gram
 //! sub-structs, and the reasoning and chat-template members its options set.
@@ -20,7 +20,7 @@
 const std = @import("std");
 const llama = @import("llama");
 
-/// Ports `llama_example` (common/common.h:89 @171527522).
+/// Ports `llama_example` (common/common.h:89 @1579b0254).
 pub const Example = enum(c_int) {
     batched,
     debug,
@@ -50,7 +50,7 @@ pub const Example = enum(c_int) {
     tokenize,
 };
 
-/// Ports `common_sampler_type` (common/common.h:120 @171527522).
+/// Ports `common_sampler_type` (common/common.h:120 @1579b0254).
 pub const SamplerType = enum(c_int) {
     none = 0,
     dry = 1,
@@ -65,7 +65,7 @@ pub const SamplerType = enum(c_int) {
     top_n_sigma = 11,
     adaptive_p = 12,
 
-    /// Ports `common_sampler_type_to_chr` (sampling.cpp:937 @171527522).
+    /// Ports `common_sampler_type_to_chr` (sampling.cpp:937 @1579b0254).
     pub fn toChr(self: SamplerType) u8 {
         return switch (self) {
             .dry => 'd',
@@ -83,7 +83,7 @@ pub const SamplerType = enum(c_int) {
         };
     }
 
-    /// Ports `common_sampler_type_to_str` (sampling.cpp:954 @171527522).
+    /// Ports `common_sampler_type_to_str` (sampling.cpp:954 @1579b0254).
     pub fn toStr(self: SamplerType) []const u8 {
         return switch (self) {
             .dry => "dry",
@@ -102,7 +102,7 @@ pub const SamplerType = enum(c_int) {
     }
 };
 
-/// Ports `common_params_sampling_config` (common/common.h:161 @171527522).
+/// Ports `common_params_sampling_config` (common/common.h:161 @1579b0254).
 pub const SamplingConfig = struct {
     pub const samplers: u64 = 1 << 0;
     pub const top_k: u64 = 1 << 1;
@@ -118,13 +118,13 @@ pub const SamplingConfig = struct {
     pub const mirostat_eta: u64 = 1 << 11;
 };
 
-/// Ports `dimre_method` (common/common.h:137 @171527522).
+/// Ports `dimre_method` (common/common.h:137 @1579b0254).
 pub const DimreMethod = enum { pca, mean };
 
-/// Ports `common_grammar_type` (common/common.h:194 @171527522).
+/// Ports `common_grammar_type` (common/common.h:194 @1579b0254).
 pub const GrammarType = enum { none, user, output_format, tool_calls };
 
-/// Ports `common_speculative_type` (common/common.h:176 @171527522).
+/// Ports `common_speculative_type` (common/common.h:176 @1579b0254).
 pub const SpeculativeType = enum(c_int) {
     none, // no speculative decoding
     draft_simple, // standalone draft model speculative decoding
@@ -141,7 +141,7 @@ pub const SpeculativeType = enum(c_int) {
     ngram_cache, // self-speculative decoding with 3-level n-gram cache
     count, // number of types, unknown type
 
-    /// Ports `common_speculative_type_to_str` (speculative.cpp:2935 @171527522).
+    /// Ports `common_speculative_type_to_str` (speculative.cpp:2935 @1579b0254).
     pub fn toStr(self: SpeculativeType) []const u8 {
         return switch (self) {
             .none => "none",
@@ -162,7 +162,7 @@ pub const SpeculativeType = enum(c_int) {
     }
 };
 
-/// Ports `common_reasoning_format` (common/common.h:447 @171527522).
+/// Ports `common_reasoning_format` (common/common.h:448 @1579b0254).
 pub const ReasoningFormat = enum(c_int) {
     none,
     auto, // Same as deepseek, using `message.reasoning_content`
@@ -230,7 +230,7 @@ pub const StringMap = struct {
     }
 };
 
-/// Ports `common_cpu_params` (common/common.h:73 @171527522).
+/// Ports `common_cpu_params` (common/common.h:73 @1579b0254).
 pub const CpuParams = struct {
     n_threads: i32 = -1,
     cpumask: [llama.impl.llama_c.GGML_MAX_N_THREADS]bool = @splat(false), // CPU affinity mask.
@@ -240,7 +240,7 @@ pub const CpuParams = struct {
     poll: u32 = 50, // Polling (busywait) level (0 - no polling, 100 - mostly polling)
 };
 
-/// Ports `common_adapter_lora_info` (common/common.h:55 @171527522).
+/// Ports `common_adapter_lora_info` (common/common.h:55 @1579b0254).
 pub const LoraInfo = struct {
     path: [:0]const u8,
     scale: f32,
@@ -249,23 +249,23 @@ pub const LoraInfo = struct {
     ptr: ?*llama.impl.llama_c.llama_adapter_lora = null,
 };
 
-/// Ports `common_control_vector_load_info` (common/common.h:1266 @171527522).
+/// Ports `common_control_vector_load_info` (common/common.h:1269 @1579b0254).
 pub const ControlVectorLoadInfo = struct {
     strength: f32,
     fname: [:0]const u8,
 };
 
-/// Ports `common_grammar_trigger_type` (common/common.h:148 @171527522).
+/// Ports `common_grammar_trigger_type` (common/common.h:148 @1579b0254).
 pub const GrammarTriggerType = enum(c_int) { token, word, pattern, pattern_full, _ };
 
-/// Ports `common_grammar_trigger` (common/common.h:155 @171527522).
+/// Ports `common_grammar_trigger` (common/common.h:155 @1579b0254).
 pub const GrammarTrigger = struct {
     type: GrammarTriggerType,
     value: []const u8 = "",
     token: llama.impl.llama_c.llama_token = llama.impl.llama_c.LLAMA_TOKEN_NULL,
 };
 
-/// Ports `common_params_sampling` (common/common.h:231 @171527522): the
+/// Ports `common_params_sampling` (common/common.h:231 @1579b0254): the
 /// members an option sets, and those the server fills in per request and
 /// `common_sampler_init` reads.
 pub const Sampling = struct {
@@ -306,6 +306,7 @@ pub const Sampling = struct {
     grammar: []const u8 = "",
     grammar_lazy: bool = false,
     grammar_triggers: std.ArrayList(GrammarTrigger) = .empty, // optional triggers (for lazy grammars)
+    json_schema: []const u8 = "", // schema the output-format grammar was built from, applied through the chat template
     preserved_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // a `std::set`: kept sorted, unique
     logit_bias: std.ArrayList(llama.impl.llama_c.llama_logit_bias) = .empty, // logit biases to apply
     logit_bias_eog: std.ArrayList(llama.impl.llama_c.llama_logit_bias) = .empty, // pre-calculated logit biases for EOG tokens
@@ -328,7 +329,7 @@ pub const Sampling = struct {
     backend_sampling: bool = false,
 };
 
-/// Ports `common_params_model` (common/common.h:309 @171527522).
+/// Ports `common_params_model` (common/common.h:310 @1579b0254).
 pub const Model = struct {
     path: []const u8 = "", // model local path
     url: []const u8 = "", // model url to download
@@ -338,7 +339,7 @@ pub const Model = struct {
 
     shards: std.ArrayList([]const u8) = .empty,
 
-    /// Ports `get_paths` (common/common.h:318 @171527522), a member of
+    /// Ports `get_paths` (common/common.h:319 @1579b0254), a member of
     /// `common_params_model`: the path, then every shard not already in the
     /// list.
     ///
@@ -355,7 +356,7 @@ pub const Model = struct {
         return paths.items;
     }
 
-    /// Ports `get_name` (common/common.h:328 @171527522), a member of
+    /// Ports `get_name` (common/common.h:329 @1579b0254), a member of
     /// `common_params_model`.
     ///
     /// Return: the repository if there is one, else the path; borrowed.
@@ -365,14 +366,14 @@ pub const Model = struct {
         return self.path;
     }
 
-    /// Ports `empty` (common/common.h:338 @171527522), a member of
+    /// Ports `empty` (common/common.h:339 @1579b0254), a member of
     /// `common_params_model`.
     pub fn empty(self: *const Model) bool {
         return self.getName().len == 0;
     }
 };
 
-/// Ports `common_params_speculative_draft` (common/common.h:344 @171527522):
+/// Ports `common_params_speculative_draft` (common/common.h:345 @1579b0254):
 /// draft-model-based speculative decoding parameters. `ctx_tgt` and
 /// `ctx_dft` are the server's to set, later.
 pub const SpeculativeDraft = struct {
@@ -406,7 +407,7 @@ pub const SpeculativeDraft = struct {
     tensor_buft_overrides: std.ArrayList(llama.impl.llama_c.llama_model_tensor_buft_override) = .empty,
 };
 
-/// Ports `common_params_speculative_ngram_mod` (common/common.h:375 @171527522).
+/// Ports `common_params_speculative_ngram_mod` (common/common.h:376 @1579b0254).
 pub const SpeculativeNgramMod = struct {
     n_match: i32 = 24,
 
@@ -414,20 +415,20 @@ pub const SpeculativeNgramMod = struct {
     n_min: i32 = 48,
 };
 
-/// Ports `common_params_speculative_ngram_map` (common/common.h:382 @171527522).
+/// Ports `common_params_speculative_ngram_map` (common/common.h:383 @1579b0254).
 pub const SpeculativeNgramMap = struct {
     size_n: u16 = 12, // ngram size for lookup
     size_m: u16 = 48, // mgram size for speculative tokens
     min_hits: u16 = 1, // minimum hits at ngram/mgram lookup for mgram to be proposed
 };
 
-/// Ports `common_params_speculative_ngram_cache` (common/common.h:388 @171527522).
+/// Ports `common_params_speculative_ngram_cache` (common/common.h:389 @1579b0254).
 pub const SpeculativeNgramCache = struct {
     lookup_cache_static: []const u8 = "", // path of static ngram cache file for lookup decoding
     lookup_cache_dynamic: []const u8 = "", // path of dynamic ngram cache file for lookup decoding
 };
 
-/// Ports `common_params_speculative` (common/common.h:393 @171527522).
+/// Ports `common_params_speculative` (common/common.h:394 @1579b0254).
 /// `types` starts as `{ none }`, set by `Params.init`.
 pub const Speculative = struct {
     types: std.ArrayList(SpeculativeType) = .empty,
@@ -445,19 +446,19 @@ pub const Speculative = struct {
 
     ngram_cache: SpeculativeNgramCache = .{},
 
-    /// Ports `has_dft` (common/common.h:409 @171527522), a member of
+    /// Ports `has_dft` (common/common.h:410 @1579b0254), a member of
     /// `common_params_speculative`: whether a draft model is named.
     pub fn hasDft(self: *const Speculative) bool {
         return !self.draft.mparams.empty();
     }
 
-    /// Ports `has_synth` (common/common.h:413 @171527522), a member of
+    /// Ports `has_synth` (common/common.h:414 @1579b0254), a member of
     /// `common_params_speculative`.
     pub fn hasSynth(self: *const Speculative) bool {
         return self.synth_len != -1.0 or self.synth_rates.items.len != 0;
     }
 
-    /// Ports `need_n_rs_seq` (common/common.h:417 @171527522), a member of
+    /// Ports `need_n_rs_seq` (common/common.h:418 @1579b0254), a member of
     /// `common_params_speculative`.
     ///
     /// Return: `draft.n_max` when a type keeps recurrent state per draft
@@ -475,7 +476,7 @@ pub const Speculative = struct {
     }
 };
 
-/// Ports `common_params` (common/common.h:476 @171527522), the members the tools'
+/// Ports `common_params` (common/common.h:477 @1579b0254), the members the tools'
 /// options and the tools themselves reach.
 pub const Params = struct {
     arena: std.mem.Allocator,

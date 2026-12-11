@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/inkling2-loop.cpp` at v1.1.0
-//! (`171527522`): `llama_model_inkling2_loop`'s `layer_phys`,
+//! Ported from `llama.cpp/src/models/inkling2-loop.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_inkling2_loop`'s `layer_phys`,
 //! `load_arch_hparams`, `load_arch_tensors`, `post_arch_tensors` and
 //! `build_arch_graph`, and its `graph`. Also from
 //! `llama.cpp/src/models/models.h`: its members and `n_layer_phys`.
@@ -23,8 +23,8 @@ fn oom() noreturn {
 
 /// Mirrors `llama_model_inkling2_loop`'s members, with their defaults --
 /// `n_phys`, `core_start`, `core_end`, `n_passes`, `gate_rank`, `varying`
-/// and `loop_layers` (src/models/models.h:2710, 2711, 2712, 2713, 2714,
-/// 2715, 2718 @171527522) -- which only this file and `inkling2.zig` read
+/// and `loop_layers` (src/models/models.h:2738, 2739, 2740, 2741, 2742,
+/// 2743, 2746 @1579b0254) -- which only this file and `inkling2.zig` read
 /// or write. The loop layers' tensors are the model's; the list is owned.
 pub const State = struct {
     n_phys: c_int = 0,
@@ -62,7 +62,7 @@ fn stateMut(model: *llama.model.Model) *State {
 }
 
 /// Ports `llama_model_inkling2_loop`'s `layer_phys`
-/// (models/inkling2-loop.cpp:3 @171527522): the physical layer of cache
+/// (models/inkling2-loop.cpp:3 @1579b0254): the physical layer of cache
 /// slot `il`.
 ///
 /// Parameters:
@@ -77,7 +77,7 @@ pub fn layerPhys(st: *const State, il: c_int) c_int {
 }
 
 /// Ports `llama_model_inkling2_loop`'s `load_arch_hparams`
-/// (models/inkling2-loop.cpp:7 @171527522): Inkling2's, then the loop's
+/// (models/inkling2-loop.cpp:7 @1579b0254): Inkling2's, then the loop's
 /// keys, and the hyperparameter arrays expanded to the cache slots.
 ///
 /// Parameters:
@@ -131,7 +131,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_inkling2_loop`'s `load_arch_tensors`
-/// (models/inkling2-loop.cpp:43 @171527522): Inkling2's for the physical
+/// (models/inkling2-loop.cpp:43 @1579b0254): Inkling2's for the physical
 /// layers, then the message queries and controllers of the core layers.
 ///
 /// Parameters:
@@ -158,7 +158,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
         const bid: i32 = @intCast(il);
         const l = &st.loop_layers.items[il - st.core_start];
         // The q, k, v and ffn message queries.
-        l.msg_query = try self.createTensor(.{ .tensor = .loop_msg_query, .suffix = "weight", .bid = bid }, &.{ n_embd, @intCast(n_ctrl) }, 0, exc);
+        l.msg_query = try self.createTensor(.{ .tensor = .loop_msg_query, .suffix = "weight", .bid = bid }, &.{ n_embd, @intCast(n_ctrl) }, llama.loader.tensor_no_scale, exc);
         for (0..n_ctrl) |c| {
             l.ctrl_down[c] = try self.createTensor(.{ .tensor = down[c], .suffix = "weight", .bid = bid }, &.{ 2 * n_embd, rank }, 0, exc);
             l.ctrl_gain[c] = try self.createTensor(.{ .tensor = gain[c], .suffix = "weight", .bid = bid }, &.{ rank, n_embd }, 0, exc);
@@ -168,7 +168,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_inkling2_loop`'s `post_arch_tensors`
-/// (models/inkling2-loop.cpp:65 @171527522): the later cache slots share
+/// (models/inkling2-loop.cpp:65 @1579b0254): the later cache slots share
 /// the physical weights; each keeps its own KV and conv state.
 ///
 /// Parameters:
@@ -188,7 +188,7 @@ pub fn postArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_inkling2`'s `graph_nodes_per_tensor`
-/// (src/models/models.h:2643 @171527522), which `llama_model_inkling2_loop`
+/// (src/models/models.h:2671 @1579b0254), which `llama_model_inkling2_loop`
 /// inherits.
 ///
 /// Parameters:
@@ -200,8 +200,8 @@ pub fn graphNodesPerTensor(model: *const llama.model.Model) u32 {
 }
 
 /// Ports `llama_model_inkling2_loop`'s `build_arch_graph`
-/// (models/inkling2-loop.cpp:72 @171527522) and the constructor of its
-/// `graph` (models/inkling2-loop.cpp:76 @171527522): the prelude, the core
+/// (models/inkling2-loop.cpp:72 @1579b0254) and the constructor of its
+/// `graph` (models/inkling2-loop.cpp:76 @1579b0254): the prelude, the core
 /// once plainly and once per later pass with the previous pass's messages,
 /// and the coda.
 ///

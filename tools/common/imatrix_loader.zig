@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/imatrix-loader.cpp` and the struct and keys of
-//! `common/imatrix-loader.h` (v1.1.0, `171527522`). Each declaration names
+//! `common/imatrix-loader.h` (v1.1.1, `1579b0254`). Each declaration names
 //! what it ports and the line it began at.
 //!
 //! # `std::map` order
@@ -19,16 +19,16 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
 /// `LLM_KV_IMATRIX_DATASETS`, `LLM_KV_IMATRIX_CHUNK_COUNT`, `LLM_KV_IMATRIX_CHUNK_SIZE`
-/// (imatrix-loader.h:8, 9, 10 @171527522).
+/// (imatrix-loader.h:8, 9, 10 @1579b0254).
 pub const kv_datasets = "imatrix.datasets";
 pub const kv_chunk_count = "imatrix.chunk_count";
 pub const kv_chunk_size = "imatrix.chunk_size";
 /// `LLM_KV_IMATRIX_STATS_SCHEMA`, `LLM_KV_IMATRIX_N_LAYER_NEXTN`
-/// (imatrix-loader.h:11, 12 @171527522).
+/// (imatrix-loader.h:11, 12 @1579b0254).
 pub const kv_stats_schema = "imatrix.stats_schema";
 pub const kv_n_layer_nextn = "imatrix.n_layer_nextn";
 
-/// Ports `common_imatrix_entry` (imatrix-loader.h:14 @171527522).
+/// Ports `common_imatrix_entry` (imatrix-loader.h:14 @1579b0254).
 pub const Entry = struct {
     sums: std.ArrayList(f32) = .empty,
     activations: std.ArrayList(f32) = .empty,
@@ -36,13 +36,13 @@ pub const Entry = struct {
     stats: std.ArrayList(f32) = .empty,
 };
 
-/// The stats order `common_imatrix_load` (imatrix-loader.cpp:82 @171527522)
+/// The stats order `common_imatrix_load` (imatrix-loader.cpp:82 @1579b0254)
 /// assumes for a file without `imatrix.stats_schema`.
 pub const default_stats_schema = [_][]const u8{
     "sum_sq", "mean", "elements", "std_deviation", "skewness", "kurtosis", "gain", "h_norm", "l2_dist", "cossim", "pearson", "covariance",
 };
 
-/// Ports `common_imatrix` (imatrix-loader.h:21 @171527522).
+/// Ports `common_imatrix` (imatrix-loader.h:21 @1579b0254).
 pub const Imatrix = struct {
     allocator: std.mem.Allocator,
     /// `entries`, by name.
@@ -126,7 +126,7 @@ const In = struct {
     }
 };
 
-/// Ports `common_imatrix_load_legacy` (imatrix-loader.cpp:10 @171527522).
+/// Ports `common_imatrix_load_legacy` (imatrix-loader.cpp:10 @1579b0254).
 fn loadLegacy(fname: [:0]const u8, imatrix: *Imatrix) !bool {
     const func = "common_imatrix_load_legacy";
     const std_io = stdlib.file.defaultIo();
@@ -204,7 +204,7 @@ fn loadLegacy(fname: [:0]const u8, imatrix: *Imatrix) !bool {
     return true;
 }
 
-/// Ports `common_imatrix_load` (imatrix-loader.cpp:82 @171527522).
+/// Ports `common_imatrix_load` (imatrix-loader.cpp:82 @1579b0254).
 ///
 /// Parameters:
 /// - `fname`: a GGUF imatrix, or the legacy format if it does not parse as one.

@@ -4,6 +4,14 @@
 # podman, ssh and timeout the isolate cases run through.
 !env PATH=$DATA/bin:$PATH
 !fresh tree
+# v1.1.1 (2868ee950): a command is a task with a random id, sent first
+# as a stream's exec_id; a background task also has its start time
+!mask-key exec_id
+!mask-key task_id
+!mask-key id
+!mask-key started_at
+!mask task \d+
+!mask \d+(?=: (running|exited|stopped))
 !server -m $QWEN3 -c 512 -np 1 --no-jinja --tools all
 GET /tools
 
@@ -122,6 +130,61 @@ POST /tools {"tool": "exec_shell_command", "params": {"command": "printf 'abcdef
 POST /tools {"tool": "exec_shell_command", "params": {}, "stream": true}
 POST /tools {"tool": "exec_shell_command", "params": {"command": 1}}
 
+# v1.1.1 (777839789): the command runs as a job, ended with everything it
+# started once it exits, times out or its client leaves; SIGPIPE back to
+# its default; a timeout of 0 is none; a signal's exit code is 128 + it
+POST /tools {"tool": "exec_shell_command", "params": {"command": "sleep 30 & echo started", "timeout": 20}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "(sleep 1; echo leaked > leaked.txt) & echo started"}}
+!sleep 1.5
+POST /tools {"tool": "read_file", "params": {"path": "leaked.txt"}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "sleep 30; echo done", "timeout": 1}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "yes | head -n 2; echo $?"}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "sleep 0.2; echo late", "timeout": 0}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "echo before; kill -TERM $$; echo after"}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "cat; echo stdin closed"}}
+!abandon 0.5
+POST /tools {"tool": "exec_shell_command", "params": {"command": "sleep 3; echo $WORK > abandoned.txt"}}
+!sleep 3.5
+POST /tools {"tool": "read_file", "params": {"path": "abandoned.txt"}}
+!noheaders
+!header x-tool-cwd: /nonexistent
+POST /tools {"tool": "exec_shell_command", "params": {"command": "pwd"}}
+!noheaders
+!header x-tool-cwd: $WORK
+
+# v1.1.1 (2868ee950): background tasks, owned by the X-Conversation-Id's
+# conversation ("<conv>::<model>" is <conv>), on /tools/tasks
+POST /tools {"tool": "exec_shell_command", "params": {"command": "echo hi", "background": true}}
+POST /tools {"tool": "background_task", "params": {"action": "list"}}
+GET /tools/tasks/events
+GET /tools/tasks/events?conv_ids=,
+GET /tools/tasks/output?conv_id=conv-bg&id=abc
+GET /tools/tasks/output?conv_id=conv-bg&id=5
+DELETE /tools/tasks?conv_id=conv-bg&id=5
+POST /tools/tasks not json
+POST /tools/tasks {"conv_id": "conv-bg"}
+POST /tools/tasks {"conv_id": "conv-bg", "from_exec_id": "5"}
+POST /tools/tasks {"conv_id": "conv-bg", "from_exec_id": 5}
+!header X-Conversation-Id: conv-bg::some/model
+!sse /tools/tasks/events?conv_ids=conv-bg,other
+POST /tools {"tool": "background_task", "params": {"action": "list"}}
+POST /tools {"tool": "background_task", "params": {"action": "output", "task_id": 5}}
+POST /tools {"tool": "background_task", "params": {"action": "stop"}}
+POST /tools {"tool": "background_task", "params": {}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "echo quick", "background": true}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "echo quick; exit 2", "background": true, "background_after_seconds": 5}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "sleep 1.5; echo bye", "background": true, "background_after_seconds": 0, "timeout": 1, "description": "wait, then say bye", "notify": "progress"}}
+POST /tools {"tool": "background_task", "params": {"action": "list"}}
+!sleep 2.5
+POST /tools {"tool": "background_task", "params": {"action": "list"}}
+POST /tools {"tool": "background_task", "params": {"action": "nope", "task_id": 0}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "sleep 30", "background": true, "background_after_seconds": 0}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "sleep 30", "background": true, "background_after_seconds": 0}, "stream": true}
+POST /tools {"tool": "background_task", "params": {"action": "list"}}
+!sseend
+!noheaders
+!header x-tool-cwd: $WORK
+
 # write_file and edit_file
 POST /tools {"tool": "write_file", "params": {"path": "new/dir/f.txt", "content": "first\nsecond\n"}}
 POST /tools {"tool": "read_file", "params": {"path": "new/dir/f.txt"}}
@@ -183,6 +246,7 @@ POST /tools {"tool": "exec_shell_command", "params": {"command": "echo hi"}}
 !header x-tool-runtime: docker-container:abc123
 !header x-tool-cwd: $WORK
 POST /tools {"tool": "exec_shell_command", "params": {"command": "pwd; echo it's here"}}
+POST /tools {"tool": "exec_shell_command", "params": {"command": "echo hi", "background": true}}
 POST /tools {"tool": "exec_shell_command", "params": {"command": "echo one; sleep 0.3; echo two"}, "stream": true}
 POST /tools {"tool": "read_file", "params": {"path": "a.txt", "append_loc": true}}
 POST /tools {"tool": "read_file", "params": {"path": "missing.txt"}}
@@ -241,6 +305,10 @@ POST /tools {"tool": "exec_shell_command", "params": {"command": "cat a.txt"}}
 !server -m $QWEN3 -c 512 -np 1 --no-jinja --tools-runtime ssh:fakehost
 GET /tools
 POST /tools {"tool": "get_info"}
+GET /tools/tasks/events?conv_ids=a
+GET /tools/tasks/output?conv_id=a&id=1
+POST /tools/tasks {"conv_id": "a", "from_exec_id": 1}
+DELETE /tools/tasks?conv_id=a&id=1
 
 # v1.0.0 (a1a68eb79): tools, MCP servers or the MCP proxy on a non-loopback
 # address need an API key or --allow-unauthenticated-tools

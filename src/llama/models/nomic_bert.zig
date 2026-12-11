@@ -3,15 +3,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/nomic-bert.cpp` at v1.1.0
-//! (`171527522`): `llama_model_nomic_bert`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/nomic-bert.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_nomic_bert`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`. Its graph is
 //! `llama_model_bert`'s, in `bert.zig`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_nomic_bert`'s `load_arch_hparams` (models/nomic-bert.cpp:3 @171527522).
+/// Ports `llama_model_nomic_bert`'s `load_arch_hparams` (models/nomic-bert.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     hp.f_norm_eps = (try ml.meta.getKey(f32, .attention_layernorm_eps, true, exc)).?;
@@ -22,13 +22,13 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_nomic_bert`'s `load_arch_tensors` (models/nomic-bert.cpp:13 @171527522):
+/// Ports `llama_model_nomic_bert`'s `load_arch_tensors` (models/nomic-bert.cpp:13 @1579b0254):
 /// BERT's body without positions or classifier, with a SwiGLU gate.
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     return llama.models.bert.loadBertTensors(self, .{ .pos_cls = false, .moe = false, .gate = true }, exc);
 }
 
-/// Ports `llama_model_nomic_bert`'s `build_arch_graph` (models/nomic-bert.cpp:48 @171527522).
+/// Ports `llama_model_nomic_bert`'s `build_arch_graph` (models/nomic-bert.cpp:48 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     llama.models.bert.buildGraph(model, b);
 }

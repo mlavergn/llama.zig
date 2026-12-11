@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/clover-moe.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/clover-moe.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_clover_moe`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_clover_moe`'s `load_arch_hparams` (models/clover-moe.cpp:4 @171527522).
+/// Ports `llama_model_clover_moe`'s `load_arch_hparams` (models/clover-moe.cpp:4 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -68,7 +68,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_clover_moe`'s `load_arch_tensors` (models/clover-moe.cpp:55 @171527522).
+/// Ports `llama_model_clover_moe`'s `load_arch_tensors` (models/clover-moe.cpp:55 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     _ = ml;
     const hp = &self.hparams;
@@ -143,13 +143,13 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // -----------------------------------------------------------------------------
 // The graph
 
-/// Ports `llama_model_clover_moe`'s `build_arch_graph` (models/clover-moe.cpp:115 @171527522).
+/// Ports `llama_model_clover_moe`'s `build_arch_graph` (models/clover-moe.cpp:115 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
     buildGraph(model, b);
 }
 
-/// Ports the constructor of `llama_model_clover_moe`'s `graph` (models/clover-moe.cpp:119 @171527522).
+/// Ports the constructor of `llama_model_clover_moe`'s `graph` (models/clover-moe.cpp:119 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -212,36 +212,36 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
-/// Ports `llama_model_clover_moe::graph`'s `build_qkvz` (models/clover-moe.cpp:190 @171527522).
+/// Ports `llama_model_clover_moe::graph`'s `build_qkvz` (models/clover-moe.cpp:190 @1579b0254).
 fn buildQkvz(model: *const llama.model.Model, b: *const llama.graph.Builder, input: *llama.impl.llama_c.ggml_tensor, il: c_int) struct { *llama.impl.llama_c.ggml_tensor, *llama.impl.llama_c.ggml_tensor } {
     const layer = &model.layers[@intCast(il)];
     const n_seqs: i64 = b.ubatch.n_seqs;
     const n_seq_tokens: i64 = b.ubatch.n_seq_tokens;
 
-    var qkv_mixed = b.buildLoraMm(layer.wqkv.?, input, layer.wqkv_s);
+    var qkv_mixed = b.buildLoraMm(layer.wqkv.?, input);
     qkv_mixed = llama.impl.llama_c.ggml_reshape_3d(b.ctx0, qkv_mixed, qkv_mixed.*.ne[0], n_seq_tokens, n_seqs);
     b.cb(qkv_mixed, "linear_attn_qkv_mixed", il);
 
-    const z = b.buildLoraMm(layer.wqkv_gate.?, input, layer.wqkv_gate_s);
+    const z = b.buildLoraMm(layer.wqkv_gate.?, input);
     b.cb(z, "z", il);
 
     return .{ qkv_mixed, z };
 }
 
-/// Ports `llama_model_clover_moe::graph`'s `build_norm_gated` (models/clover-moe.cpp:206 @171527522).
+/// Ports `llama_model_clover_moe::graph`'s `build_norm_gated` (models/clover-moe.cpp:206 @1579b0254).
 fn buildNormGated(b: *const llama.graph.Builder, input: *llama.impl.llama_c.ggml_tensor, weights: ?*llama.impl.llama_c.ggml_tensor, gate: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const normalized = b.buildNorm(input, weights, null, .rms, il);
     return llama.impl.llama_c.ggml_mul(b.ctx0, normalized, llama.impl.llama_c.ggml_silu(b.ctx0, gate));
 }
 
 /// Ports `llama_model_clover_moe::graph`'s `build_layer_attn` (models/clover-moe.cpp:215
-/// @171527522): a joint Q and gate projection, Q and K norms, RoPE, attention
+/// @1579b0254): a joint Q and gate projection, Q and K norms, RoPE, attention
 /// and the sigmoid gate.
 fn buildLayerAttn(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *llama.graph.InpAttnKv, cur_: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -290,7 +290,7 @@ fn buildLayerAttn(model: *const llama.model.Model, b: *const llama.graph.Builder
 
     const kq_scale: f32 = if (hp.f_attention_scale == 0.0) 1.0 / stdlib.libm.sqrtfInt(n_embd_head) else hp.f_attention_scale;
 
-    var cur = b.buildAttn(inp, null, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+    var cur = b.buildAttn(inp, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
     b.cb(cur, "attn_pregate", il);
 
     const gate_sigmoid = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
@@ -299,14 +299,14 @@ fn buildLayerAttn(model: *const llama.model.Model, b: *const llama.graph.Builder
     cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate_sigmoid);
     b.cb(cur, "attn_gated", il);
 
-    cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+    cur = b.buildLoraMm(layer.wo.?, cur);
     b.cb(cur, "attn_output", il);
 
     return cur;
 }
 
 /// Ports `llama_model_clover_moe::graph`'s `build_layer_attn_linear` (models/clover-moe.cpp:281
-/// @171527522): the gated delta net layer.
+/// @1579b0254): the gated delta net layer.
 fn buildLayerAttnLinear(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const layer = &model.layers[@intCast(il)];
@@ -327,8 +327,8 @@ fn buildLayerAttnLinear(model: *const llama.model.Model, b: *const llama.graph.B
 
     const qkv_mixed, const z = buildQkvz(model, b, cur_, il);
 
-    var beta = b.buildLoraMm(layer.ssm_beta.?, cur_, layer.ssm_beta_s);
-    var alpha = b.buildLoraMm(layer.ssm_alpha.?, cur_, layer.ssm_alpha_s);
+    var beta = b.buildLoraMm(layer.ssm_beta.?, cur_);
+    var alpha = b.buildLoraMm(layer.ssm_alpha.?, cur_);
     beta = llama.impl.llama_c.ggml_reshape_4d(ctx, beta, 1, num_v_heads, n_seq_tokens, n_seqs);
     b.cb(beta, "beta", il);
 
@@ -392,14 +392,14 @@ fn buildLayerAttnLinear(model: *const llama.model.Model, b: *const llama.graph.B
     const final_output = llama.impl.llama_c.ggml_reshape_2d(ctx, attn_out_norm, head_v_dim * num_v_heads, n_seq_tokens * n_seqs);
     b.cb(final_output, "final_output", il);
 
-    const cur = b.buildLoraMm(layer.ssm_out.?, final_output, layer.ssm_out_s);
+    const cur = b.buildLoraMm(layer.ssm_out.?, final_output);
     b.cb(cur, "linear_attn_out", il);
 
     return cur;
 }
 
 /// Ports `llama_model_clover_moe::graph`'s `build_layer_ffn` (models/clover-moe.cpp:387
-/// @171527522): the routed experts, plus the shared expert behind its sigmoid
+/// @1579b0254): the routed experts, plus the shared expert behind its sigmoid
 /// gate when there is one.
 fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -423,10 +423,10 @@ fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder,
 
     if (layer.ffn_up_shexp == null) return moe_out;
 
-    var ffn_shexp = b.buildFfn(cur_, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .silu, .par, il);
+    var ffn_shexp = b.buildFfn(cur_, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
     b.cb(ffn_shexp, "ffn_shexp", il);
 
-    var shared_gate = b.buildLoraMm(layer.ffn_gate_inp_shexp.?, cur_, null);
+    var shared_gate = b.buildLoraMm(layer.ffn_gate_inp_shexp.?, cur_);
     b.cb(shared_gate, "shared_expert_gate", il);
 
     shared_gate = llama.impl.llama_c.ggml_sigmoid(ctx, shared_gate);
@@ -439,8 +439,8 @@ fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder,
     return cur;
 }
 
-/// Ports `llama_model_clover_moe`'s `graph_nodes_per_tensor` (src/models/models.h:3247
-/// @171527522): the graph size budget, in nodes per model tensor.
+/// Ports `llama_model_clover_moe`'s `graph_nodes_per_tensor` (src/models/models.h:3306
+/// @1579b0254): the graph size budget, in nodes per model tensor.
 ///
 /// Return: 32.
 pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {

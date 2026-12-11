@@ -6,11 +6,11 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-decision.cpp` and
-//! `llama.cpp/tools/server/server-decision.h` (llama.cpp v1.1.0,
-//! `171527522`) whole: `server_decision_question_type`,
+//! `llama.cpp/tools/server/server-decision.h` (llama.cpp v1.1.1,
+//! `1579b0254`) whole: `server_decision_question_type`,
 //! `server_decision_option`, `server_decision_question`,
-//! `server_decision_context` and `server_decision_group_tasks`, with the
-//! file's static helpers. Each declaration names what it ports and the line
+//! `server_decision_context`, `server_decision_group_tasks` and
+//! `decision_order_media`, with the file's static helpers. Each declaration names what it ports and the line
 //! it began at.
 //!
 //! # Templates
@@ -40,20 +40,20 @@ const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
 
-/// `llama-ext.h`'s `llama_decision_order` (llama-ext.h:132 @171527522),
-/// as the `int32_t` values `server_task::decision::order` holds.
-fn orderValue(o: llama.api.batch.llama_decision_order) i32 {
-    return @intCast(@backingInt(o));
+/// `llama-ext.h`'s `llama_pool_span_type` (llama-ext.h:140 @1579b0254),
+/// as the `int32_t` values `server_task::decision::span_types` holds.
+fn spanTypeValue(t: llama.api.batch.llama_pool_span_type) i32 {
+    return @intCast(@backingInt(t));
 }
 
-/// Ports `server_decision_question_type` (server-decision.h:15 @171527522).
+/// Ports `server_decision_question_type` (server-decision.h:15 @1579b0254).
 pub const QuestionType = enum(c_int) {
     choice,
     score,
     noul,
 };
 
-/// Ports `decision_question_type_name` (server-decision.cpp:10 @171527522).
+/// Ports `decision_question_type_name` (server-decision.cpp:10 @1579b0254).
 fn questionTypeName(ty: QuestionType) []const u8 {
     return switch (ty) {
         .choice => "choice",
@@ -65,12 +65,12 @@ fn questionTypeName(ty: QuestionType) []const u8 {
 // lev reads noul from a rating scale: 0 = certainly no, 8 = certainly yes
 const lev_n_ratings: usize = 9;
 
-/// Ports `DECISION_H2O_MAX_STATE_TOKENS` (server-decision.cpp:24 @171527522):
+/// Ports `DECISION_H2O_MAX_STATE_TOKENS` (server-decision.cpp:24 @1579b0254):
 /// h2o-lightning follows serve_config.json and h2o_lightning_shim.py of the
 /// model repo, a longer state keeps its head and its tail.
 const h2o_max_state_tokens: usize = 32000;
 
-/// Ports `RECURSIVE_LIMIT` (server-decision.cpp:27 @171527522): the
+/// Ports `RECURSIVE_LIMIT` (server-decision.cpp:27 @1579b0254): the
 /// recursive functions of this file walk request JSON, a deeper value would
 /// overflow the stack.
 const recursive_limit: usize = 128;
@@ -80,13 +80,13 @@ fn tooDeep() common_chat.exception.Error {
     return common_chat.exception.throw(error.InvalidArgument, "JSON is nested more than {d} levels deep", .{recursive_limit});
 }
 
-/// Ports `server_decision_option` (server-decision.h:21 @171527522).
+/// Ports `server_decision_option` (server-decision.h:21 @1579b0254).
 pub const Option = struct {
     key: []const u8,
     description: json.Value, // null if not provided
 };
 
-/// Ports `server_decision_question` (server-decision.h:26 @171527522).
+/// Ports `server_decision_question` (server-decision.h:26 @1579b0254).
 pub const Question = struct {
     id: []const u8,
     type: QuestionType,
@@ -94,7 +94,7 @@ pub const Question = struct {
     options: []Option, // in the order of the model outputs
 };
 
-/// Ports `decision_meta_str` (server-decision.cpp:29 @171527522).
+/// Ports `decision_meta_str` (server-decision.cpp:29 @1579b0254).
 fn metaStr(a: std.mem.Allocator, model: ?*const llama.impl.llama_c.llama_model, key: []const u8) common_chat.exception.Error![]u8 {
     var buf: [256]u8 = undefined;
     const kz = try a.dupeSentinel(u8, key, 0);
@@ -104,13 +104,13 @@ fn metaStr(a: std.mem.Allocator, model: ?*const llama.impl.llama_c.llama_model, 
     return a.dupe(u8, std.mem.sliceTo(&buf, 0));
 }
 
-/// Ports `D1_HEAD` (server-decision.cpp:1455 @171527522): lfm3-d1 packs
+/// Ports `D1_HEAD` (server-decision.cpp:1489 @1579b0254): lfm3-d1 packs
 /// the questions of a state as d1 attention.py `pack_set` does.
 const d1_head = "<|startoftext|><|im_start|>user\n";
-/// Ports `D1_HEADER` (server-decision.cpp:1456 @171527522).
+/// Ports `D1_HEADER` (server-decision.cpp:1490 @1579b0254).
 const d1_header = "QUESTION:\n";
 
-/// Ports `server_decision_context` (server-decision.h:33 @171527522).
+/// Ports `server_decision_context` (server-decision.h:33 @1579b0254).
 pub const DecisionContext = struct {
     gpa: std.mem.Allocator = std.heap.c_allocator,
 
@@ -163,7 +163,7 @@ pub const DecisionContext = struct {
         self.* = .{ .gpa = gpa };
     }
 
-    /// Ports `init` (server-decision.cpp:39 @171527522): read the
+    /// Ports `init` (server-decision.cpp:39 @1579b0254): read the
     /// "<arch>.decision.*" metadata, type stays NONE if the model has none.
     pub fn init(self: *DecisionContext, gpa: std.mem.Allocator, model: ?*const llama.impl.llama_c.llama_model) common_chat.exception.Error!void {
         self.deinit(); // the model can be reloaded
@@ -329,7 +329,7 @@ pub const DecisionContext = struct {
                 }
                 self.n_options_max = 255;
             },
-            .clef => {
+            .clef, .clef_omni => {
                 self.n_options_max = 255;
                 self.noul_true_first = true;
                 self.choice_sorted = true;
@@ -398,7 +398,7 @@ pub const DecisionContext = struct {
         mod.common.srv(.inf, "init", "decision model type: %s\n", .{z.ptr});
     }
 
-    /// Ports `init_quoted_spellings` (server-decision.cpp:213 @171527522):
+    /// Ports `init_quoted_spellings` (server-decision.cpp:213 @1579b0254):
     /// the texts of the tokens with these attributes, `quoted_spellings`
     /// and `quoted_first`.
     fn initQuotedSpellings(self: *DecisionContext, attrs: u32, min_size: usize) common_chat.exception.Error!void {
@@ -430,7 +430,7 @@ pub const DecisionContext = struct {
         }
     }
 
-    /// Ports `can_share_prompt` (server-decision.h:40 @171527522): true if
+    /// Ports `can_share_prompt` (server-decision.h:40 @1579b0254): true if
     /// the questions of a request start with the same tokens, and the model
     /// can continue from them.
     pub fn canSharePrompt(self: *const DecisionContext) bool {
@@ -440,27 +440,27 @@ pub const DecisionContext = struct {
         };
     }
 
-    /// Ports `is_joint` (server-decision.h:58 @171527522): true if all the
+    /// Ports `is_joint` (server-decision.h:58 @1579b0254): true if all the
     /// questions of a request go in one prompt, see `fillTaskJoint`.
     pub fn isJoint(self: *const DecisionContext) bool {
-        return self.type == .clef;
+        return self.type == .clef or self.type == .clef_omni;
     }
 
-    /// Ports `is_lfm3_d1` (server-decision.h:62 @171527522).
+    /// Ports `is_lfm3_d1` (server-decision.h:62 @1579b0254).
     pub fn isLfm3D1(self: *const DecisionContext) bool {
         return self.type == .lfm3_d1 or self.type == .lfm3_d1_omni;
     }
 
-    /// Ports `can_use_images` (server-decision.h:67 @171527522): true if the
+    /// Ports `can_use_images` (server-decision.h:67 @1579b0254): true if the
     /// prompt of the model has a place for images.
     pub fn canUseImages(self: *const DecisionContext) bool {
         return switch (self.type) {
-            .openjev, .clef, .pplx_decider, .vllm_d3, .lfm2_d1, .lfm2_d1_omni, .h2o_lightning, .minicpm_ocr_jev, .lfm3_d1, .lfm3_d1_omni => true,
+            .openjev, .clef, .pplx_decider, .vllm_d3, .lfm2_d1, .lfm2_d1_omni, .h2o_lightning, .minicpm_ocr_jev, .lfm3_d1, .lfm3_d1_omni, .clef_omni => true,
             else => false,
         };
     }
 
-    /// Ports `can_generate` (server-decision.h:86 @171527522): false for a
+    /// Ports `can_generate` (server-decision.h:87 @1579b0254): false for a
     /// decision-only model, it serves no text generation.
     pub fn canGenerate(self: *const DecisionContext) bool {
         for (mod.common.serverModelOutputModalities(self.type, true, false)) |m| {
@@ -472,19 +472,19 @@ pub const DecisionContext = struct {
     // -------------------------------------------------------------------------
     // request parsing
 
-    /// Ports `decision_is_spoken` (server-decision.cpp:237 @171527522):
+    /// Ports `decision_is_spoken` (server-decision.cpp:237 @1579b0254):
     /// lfm3-d1-omni, a spoken question, its instructions are an input_audio
     /// part.
     fn isSpoken(instructions: *const json.Value) bool {
         return instructions.isObject() and std.mem.eql(u8, mod.common.jsonValue(instructions, "type", []const u8, ""), "input_audio");
     }
 
-    /// Ports `decision_is_payload` (server-decision.cpp:241 @171527522).
+    /// Ports `decision_is_payload` (server-decision.cpp:241 @1579b0254).
     fn isPayload(val: *const json.Value) bool {
         return val.isString() or val.isObject() or val.isArray();
     }
 
-    /// Ports `parse_questions` (server-decision.cpp:245 @171527522).
+    /// Ports `parse_questions` (server-decision.cpp:245 @1579b0254).
     /// `error.InvalidArgument` on bad input. `support_audio_input`: false if
     /// the server has no audio encoder, a spoken question is then rejected.
     ///
@@ -643,9 +643,9 @@ pub const DecisionContext = struct {
         return common_chat.exception.throw(error.InvalidArgument, "questions.{s}: {s}", .{ id, msg });
     }
 
-    /// Ports `parse_state` (server-decision.cpp:413 @171527522): the state
+    /// Ports `parse_state` (server-decision.cpp:447 @1579b0254): the state
     /// without its images, which are appended to `files` in order. Images
-    /// come from "files" (alias "images") and from the image_url and
+    /// come from "files" (aliases "images" and "audio") and from the image_url and
     /// input_audio parts of a state made of chat messages; an image can be
     /// an audio clip if the model supports it.
     ///
@@ -657,8 +657,8 @@ pub const DecisionContext = struct {
         if (body.contains("videos") and !(try body.at("videos")).isNull() and !(try body.at("videos")).empty()) {
             return common_chat.exception.throw(error.InvalidArgument, "\"videos\" is not supported", .{});
         }
-        // "images" is an alias of "files"
-        for ([_][]const u8{ "files", "images" }) |key| {
+        // "images" and "audio" are aliases of "files"
+        for ([_][]const u8{ "files", "images", "audio" }) |key| {
             if (!body.contains(key) or (try body.at(key)).isNull()) {
                 continue;
             }
@@ -729,7 +729,7 @@ pub const DecisionContext = struct {
     // -------------------------------------------------------------------------
     // prompt
 
-    /// Ports `n_variants` (server-decision.cpp:952 @171527522): the number of
+    /// Ports `n_variants` (server-decision.cpp:986 @1579b0254): the number of
     /// prompts that are evaluated to answer this question, each one shows the
     /// options in a different order.
     pub fn nVariants(self: *const DecisionContext, question: *const Question) usize {
@@ -740,7 +740,7 @@ pub const DecisionContext = struct {
         return 1;
     }
 
-    /// Ports `n_outputs` (server-decision.cpp:960 @171527522).
+    /// Ports `n_outputs` (server-decision.cpp:994 @1579b0254).
     fn nOutputs(self: *const DecisionContext, question: *const Question) usize {
         if (self.type == .lev and question.type == .noul) {
             return lev_n_ratings;
@@ -748,7 +748,7 @@ pub const DecisionContext = struct {
         return question.options.len;
     }
 
-    /// Ports `d1_labels` (server-decision.cpp:968 @171527522): LFM2_D1, the
+    /// Ports `d1_labels` (server-decision.cpp:1002 @1579b0254): LFM2_D1, the
     /// label text and tokens of each option; the label codes follow
     /// prompt.py of the model repo.
     ///
@@ -863,7 +863,7 @@ pub const DecisionContext = struct {
         }
     }
 
-    /// Ports `render_options` (server-decision.cpp:1067 @171527522).
+    /// Ports `render_options` (server-decision.cpp:1101 @1579b0254).
     fn renderOptions(self: *const DecisionContext, a: std.mem.Allocator, question: *const Question, variant: usize) common_chat.exception.Error!json.Value {
         const n_options = question.options.len;
 
@@ -897,7 +897,7 @@ pub const DecisionContext = struct {
         return options;
     }
 
-    /// Ports `render` (server-decision.cpp:1101 @171527522).
+    /// Ports `render` (server-decision.cpp:1135 @1579b0254).
     ///
     /// Return: owned by `a`.
     fn render(
@@ -998,7 +998,7 @@ pub const DecisionContext = struct {
     /// The `escape` of `decision_escape`.
     const Escape = enum { special_tokens, d1_break };
 
-    /// Ports `decision_escape` (server-decision.cpp:606 @171527522):
+    /// Ports `decision_escape` (server-decision.cpp:640 @1579b0254):
     /// lfm2-d1-omni, lfm3-d1, special tokens written in the input must not
     /// be parsed as such, in keys too.
     ///
@@ -1039,7 +1039,7 @@ pub const DecisionContext = struct {
         return null;
     }
 
-    /// Ports `d1_break` (server-decision.cpp:630 @171527522): LFM3_D1, a
+    /// Ports `d1_break` (server-decision.cpp:664 @1579b0254): LFM3_D1, a
     /// zero-width space after the first character of each special token
     /// text (d1 prompt.py: plain).
     ///
@@ -1079,7 +1079,7 @@ pub const DecisionContext = struct {
         return cur;
     }
 
-    /// Ports `h2o_cut_state` (server-decision.cpp:839 @171527522): a state
+    /// Ports `h2o_cut_state` (server-decision.cpp:873 @1579b0254): a state
     /// longer than max_state_tokens keeps its head and its tail around a
     /// "..." line.
     ///
@@ -1113,7 +1113,7 @@ pub const DecisionContext = struct {
         return parsed.get([]const u8);
     }
 
-    /// Ports `h2o_quote` (server-decision.cpp:862 @171527522): the special
+    /// Ports `h2o_quote` (server-decision.cpp:896 @1579b0254): the special
     /// token texts written in the input are quoted with JSON escapes, so
     /// they stay text.
     ///
@@ -1139,7 +1139,7 @@ pub const DecisionContext = struct {
         return out.items;
     }
 
-    /// Ports `prepare_state` (server-decision.cpp:888 @171527522): the state
+    /// Ports `prepare_state` (server-decision.cpp:922 @1579b0254): the state
     /// as the model reads it, done once per request; returns the state for
     /// most models.
     ///
@@ -1153,7 +1153,7 @@ pub const DecisionContext = struct {
         return json.Value.initString(a, try self.h2oQuote(a, try self.h2oCutState(a, text)));
     }
 
-    /// Ports `render_h2o` (server-decision.cpp:896 @171527522): the input of
+    /// Ports `render_h2o` (server-decision.cpp:930 @1579b0254): the input of
     /// the template, its texts are rendered as the reference shim does.
     ///
     /// Return: owned by `a`.
@@ -1210,7 +1210,7 @@ pub const DecisionContext = struct {
         return r.run(self.tmpl.?, a);
     }
 
-    /// Ports `fill_task` (server-decision.cpp:1190 @171527522): set the prompt
+    /// Ports `fill_task` (server-decision.cpp:1224 @1579b0254): set the prompt
     /// of one variant of this question, and where to read its result.
     /// `mctx` is only used if there are files.
     pub fn fillTask(
@@ -1308,7 +1308,7 @@ pub const DecisionContext = struct {
         task.tokens = new_tokens;
     }
 
-    /// Ports `fill_task_laya` (server-decision.cpp:1271 @171527522): the
+    /// Ports `fill_task_laya` (server-decision.cpp:1305 @1579b0254): the
     /// prompt is `[cls] question [sep] ([marker] option)* [sep] state [sep]`;
     /// options and question are cut to fit max_head_tokens, the same way the
     /// model was trained.
@@ -1374,7 +1374,7 @@ pub const DecisionContext = struct {
         task.decision.column = @backingInt(question.type);
     }
 
-    /// Ports `fill_task_d1omni` (server-decision.cpp:1328 @171527522): each
+    /// Ports `fill_task_d1omni` (server-decision.cpp:1362 @1579b0254): each
     /// piece is cut to its budget as the model was trained (d1-omni
     /// prompt.py: encode), the state gets the room that is left; the media
     /// come first, the text after them has a budget of its own.
@@ -1517,7 +1517,7 @@ pub const DecisionContext = struct {
         }
     }
 
-    /// Ports `set_size` (server-decision.cpp:1458 @171527522): lfm3-d1, max
+    /// Ports `set_size` (server-decision.cpp:1492 @1579b0254): lfm3-d1, max
     /// questions per prompt, 0 if each question has its own prompt.
     pub fn setSize(self: *const DecisionContext, questions: []const Question) usize {
         if (!self.isLfm3D1()) {
@@ -1532,7 +1532,7 @@ pub const DecisionContext = struct {
         return tools_common.common.decision_lfm3_d1_set_size;
     }
 
-    /// Ports `fill_task_set` (server-decision.cpp:1471 @171527522): set the
+    /// Ports `fill_task_set` (server-decision.cpp:1505 @1579b0254): set the
     /// prompt of these questions packed after their state, as d1
     /// attention.py `pack_set` does; the result has the scores of all their
     /// options. `mctx` is only used if there are files.
@@ -1548,7 +1548,7 @@ pub const DecisionContext = struct {
         task: *mod.task.Task,
     ) common_chat.exception.Error!void {
         if (questions.len == 0) {
-            _ = llama.impl.llama_c.ggml_abort("server-decision.cpp", 1478, "GGML_ASSERT(%s) failed", "!questions.empty()");
+            _ = llama.impl.llama_c.ggml_abort("server-decision.cpp", 1512, "GGML_ASSERT(%s) failed", "!questions.empty()");
         }
 
         var head: std.ArrayList(u8) = .empty;
@@ -1582,9 +1582,9 @@ pub const DecisionContext = struct {
             return common_chat.exception.throw(error.RuntimeError, "unexpected layout of the decision prompt", .{});
         }
         const d = &task.decision;
-        d.group.clearRetainingCapacity();
-        try d.group.appendNTimes(gpa, 0, n_tokens);
-        @memset(d.group.items[n_tokens - n_first ..], 1);
+        d.attn_scope.clearRetainingCapacity();
+        try d.attn_scope.appendNTimes(gpa, 0, n_tokens);
+        @memset(d.attn_scope.items[n_tokens - n_first ..], 1);
         d.label_pos.clearRetainingCapacity();
         try d.label_pos.appendNTimes(gpa, @intCast(n_tokens - 1), d.label_groups.items.len);
 
@@ -1592,7 +1592,7 @@ pub const DecisionContext = struct {
             const text = try std.mem.concat(a, u8, &.{ if (state.isNull()) "" else d1_header, try suffix.of(question) });
             for (try mod.common.tokenize(a, self.vocab, text, false, true)) |token| {
                 try task.tokens.pushBackToken(token);
-                try d.group.append(gpa, @intCast(k + 1));
+                try d.attn_scope.append(gpa, @intCast(k + 1));
             }
 
             var texts: std.ArrayList([]const u8) = .empty;
@@ -1606,7 +1606,7 @@ pub const DecisionContext = struct {
         }
     }
 
-    /// Ports `fill_task_joint` (server-decision.cpp:1525 @171527522): set the
+    /// Ports `fill_task_joint` (server-decision.cpp:1559 @1579b0254): set the
     /// prompt of all the questions, the result has the scores of all their
     /// options, in order. `mctx` is only used if there are files.
     pub fn fillTaskJoint(
@@ -1645,11 +1645,15 @@ pub const DecisionContext = struct {
         const sorted = try sortKeys(a, &inp0);
         var inp = try replaceText(a, &sorted, clef_marker, "<<clef ", 0);
 
-        // the template puts one media marker per image
+        // the model reads media grouped by kind: images, then audio, then video
+        // clef-omni: mtmd lays out a video as Qwen3-VL does, the model was trained with the layout of the Qwen3-Omni processor
+        const media = try orderMedia(a, files, init_opt, self.type != .clef_omni);
+
+        // the template puts one media marker per file
         var images = json.Value.emptyArray();
-        if (files.len != 0) {
+        if (media.len != 0) {
             inp = try replaceText(a, &inp, mod.common.getMediaMarker(), " ", 0);
-            for (0..files.len) |_| {
+            for (0..media.len) |_| {
                 try images.pushBack(a, try json.Value.initString(a, mod.common.getMediaMarker()));
             }
         }
@@ -1675,7 +1679,7 @@ pub const DecisionContext = struct {
         task.tokens.deinit();
         task.tokens = new_tokens;
         const marker = mod.common.getMediaMarker();
-        if (files.len != 0) {
+        if (media.len != 0) {
             // the text before the images is tokenized with them, a vision token separates the pieces anyway
             var head: std.ArrayList(u8) = .empty;
             while (i_piece < pieces.items.len and std.mem.indexOf(u8, head.items, marker) == null) {
@@ -1686,44 +1690,52 @@ pub const DecisionContext = struct {
                 return common_chat.exception.throw(error.RuntimeError, invalid, .{});
             }
             // assigned only once it succeeded: a failure leaves the task as it was, for its owner to free
-            const head_tokens = try mod.tokens.processMtmdPrompt(gpa, mctx, head.items, files, init_opt, false);
+            const head_tokens = try mod.tokens.processMtmdPrompt(gpa, mctx, head.items, media, init_opt, false);
             task.tokens.deinit();
             task.tokens = head_tokens;
-            try task.decision.order.appendNTimes(gpa, orderValue(.none), task.tokens.size() -| task.decision.order.items.len);
+            try task.decision.span.appendNTimes(gpa, 0, task.tokens.size() -| task.decision.span.items.len);
         }
 
         var i_question: usize = 0;
+        var n_scores: usize = 0;
         while (i_piece < pieces.items.len) : (i_piece += 1) {
             var piece = pieces.items[i_piece];
-            var order: i32 = orderValue(.none);
+            var ty: i32 = spanTypeValue(.default);
             if (std.mem.startsWith(u8, piece, clef_mark_question)) {
                 piece = piece[clef_mark_question.len..];
                 if (i_question >= questions.len) {
                     return common_chat.exception.throw(error.RuntimeError, invalid, .{});
                 }
-                order = switch (questions[i_question].type) {
-                    .noul => orderValue(.question_noul),
-                    .choice => orderValue(.question_choice),
-                    .score => orderValue(.question_score),
+                ty = switch (questions[i_question].type) {
+                    .noul => spanTypeValue(.decision_question_noul),
+                    .choice => spanTypeValue(.decision_question_choice),
+                    .score => spanTypeValue(.decision_question_score),
                 };
                 i_question += 1;
             } else if (std.mem.startsWith(u8, piece, clef_mark_option)) {
                 piece = piece[clef_mark_option.len..];
-                order = orderValue(.option);
-                task.decision.n_scores += 1;
+                ty = spanTypeValue(.decision_option);
+                n_scores += 1;
             }
 
             const piece_tokens = try mod.common.tokenize(a, self.vocab, piece, false, true);
-            if (order != orderValue(.none) and piece_tokens.len == 0) {
+            if (ty != spanTypeValue(.default) and piece_tokens.len == 0) {
                 return common_chat.exception.throw(error.InvalidArgument, "the instructions and the options of a question must not be empty", .{});
             }
             for (piece_tokens) |token| {
                 try task.tokens.pushBackToken(token);
             }
-            // std::vector::resize: grows with order, never shrinks here
+
+            // each question and each option is one span
+            var span: i32 = 0;
+            if (ty != spanTypeValue(.default)) {
+                try task.decision.span_types.append(gpa, ty);
+                span = @intCast(task.decision.span_types.items.len);
+            }
+            // std::vector::resize: grows with span, never shrinks here
             const n = task.tokens.size();
-            if (n > task.decision.order.items.len) {
-                try task.decision.order.appendNTimes(gpa, order, n - task.decision.order.items.len);
+            if (n > task.decision.span.items.len) {
+                try task.decision.span.appendNTimes(gpa, span, n - task.decision.span.items.len);
             }
         }
 
@@ -1731,7 +1743,7 @@ pub const DecisionContext = struct {
         for (questions) |*question| {
             n_options += question.options.len;
         }
-        if (i_question != questions.len or @as(usize, @intCast(task.decision.n_scores)) != n_options) {
+        if (i_question != questions.len or n_scores != n_options) {
             return common_chat.exception.throw(error.RuntimeError, invalid, .{});
         }
     }
@@ -1739,7 +1751,7 @@ pub const DecisionContext = struct {
     // -------------------------------------------------------------------------
     // answer
 
-    /// Ports `get_temperature` (server-decision.cpp:1638 @171527522).
+    /// Ports `get_temperature` (server-decision.cpp:1684 @1579b0254).
     fn getTemperature(self: *const DecisionContext, question: *const Question) f32 {
         const n = question.options.len;
         const type_name = questionTypeName(question.type);
@@ -1763,12 +1775,12 @@ pub const DecisionContext = struct {
     }
 
     /// `format_answer` with its default argument, `has_media = false`
-    /// (server-decision.h:141 @171527522): see `formatAnswerMedia`.
+    /// (server-decision.h:142 @1579b0254): see `formatAnswerMedia`.
     pub fn formatAnswer(self: *const DecisionContext, a: std.mem.Allocator, question: *const Question, scores: []const []const f32) common_chat.exception.Error!json.Value {
         return self.formatAnswerMedia(a, question, scores, false);
     }
 
-    /// Ports `get_decision_confidence` (server-decision.cpp:1701 @171527522).
+    /// Ports `get_decision_confidence` (server-decision.cpp:1747 @1579b0254).
     fn getDecisionConfidence(self: *const DecisionContext, question_type: QuestionType, probs: []const f64) common_chat.exception.Error!f64 {
         if (self.type == .vllm_decision2 or self.type == .vllm_d3) {
             return confidenceEntropy(probs);
@@ -1785,7 +1797,7 @@ pub const DecisionContext = struct {
         return common_chat.exception.throw(error.RuntimeError, "no confidence for this question type", .{});
     }
 
-    /// Ports `format_answer` (server-decision.cpp:1717 @171527522): `scores`
+    /// Ports `format_answer` (server-decision.cpp:1763 @1579b0254): `scores`
     /// holds the raw model outputs of each variant; `has_media` is true if
     /// the request had images or audio.
     ///
@@ -1918,7 +1930,7 @@ fn maxIndex(xs: []const f64) usize {
 
 // confidence formulas are the ones published by TypeSafe
 
-/// Ports `decision_confidence_choice` (server-decision.cpp:1661 @171527522).
+/// Ports `decision_confidence_choice` (server-decision.cpp:1707 @1579b0254).
 fn confidenceChoice(probs: []const f64) f64 {
     if (probs.len < 2) {
         return 1.0;
@@ -1937,7 +1949,7 @@ fn confidenceChoice(probs: []const f64) f64 {
 const score_group: usize = if (builtin.cpu.arch == .aarch64 and
     !std.Target.aarch64.featureSetHas(builtin.cpu.features, .max_interleave_factor_4)) 4 else 8;
 
-/// Ports `decision_confidence_score` (server-decision.cpp:1670 @171527522).
+/// Ports `decision_confidence_score` (server-decision.cpp:1716 @1579b0254).
 fn confidenceScore(probs: []const f64) f64 {
     if (probs.len < 2) {
         return 1.0;
@@ -1969,8 +1981,8 @@ fn confidenceScore(probs: []const f64) f64 {
     return @max(0.0, 1.0 - dist / dist_uniform);
 }
 
-/// Ports `decision_confidence_entropy` (server-decision.cpp:1688
-/// @171527522): VLLM_DECISION2, VLLM_D3, the normalized entropy, as in the
+/// Ports `decision_confidence_entropy` (server-decision.cpp:1734
+/// @1579b0254): VLLM_DECISION2, VLLM_D3, the normalized entropy, as in the
 /// reference implementation.
 fn confidenceEntropy(probs: []const f64) f64 {
     if (probs.len < 2) {
@@ -1994,7 +2006,7 @@ fn confidenceEntropy(probs: []const f64) f64 {
 
 const max_images: usize = 8;
 
-/// Ports `decision_load_image` (server-decision.cpp:392 @171527522): any
+/// Ports `decision_load_image` (server-decision.cpp:392 @1579b0254): any
 /// media, mtmd tells an audio clip or a video from an image by its content.
 fn loadImage(a: std.mem.Allocator, url: *const json.Value, files: *std.ArrayList([]u8)) common_chat.exception.Error!void {
     if (!url.isString() or !std.mem.startsWith(u8, url.string, "data:")) {
@@ -2006,7 +2018,7 @@ fn loadImage(a: std.mem.Allocator, url: *const json.Value, files: *std.ArrayList
     try mod.oaicompat.handleMedia(a, files, url.string, "", false);
 }
 
-/// Ports `decision_load_audio` (server-decision.cpp:403 @171527522): audio
+/// Ports `decision_load_audio` (server-decision.cpp:403 @1579b0254): audio
 /// is base64 data, as a data URL or not (OpenAI input_audio).
 fn loadAudio(a: std.mem.Allocator, data: *const json.Value, files: *std.ArrayList([]u8)) common_chat.exception.Error!void {
     if (!data.isString() or std.mem.startsWith(u8, data.string, "http") or std.mem.startsWith(u8, data.string, "file://")) {
@@ -2018,10 +2030,51 @@ fn loadAudio(a: std.mem.Allocator, data: *const json.Value, files: *std.ArrayLis
     try mod.oaicompat.handleMedia(a, files, data.string, "", false);
 }
 
+/// Ports `decision_order_media` (server-decision.cpp:414 @1579b0254): the
+/// media as the joint head reads them, grouped by kind as the model was
+/// trained: images, then audio, then video; a file mtmd cannot identify
+/// goes last, mtmd reports the error when the prompt is tokenized.
+///
+/// Parameters:
+/// - `allow_video`: false throws `std::invalid_argument` on a video.
+///
+/// Return: the files reordered (a stable sort by kind), the slice owned by
+/// `a`, each file borrowed from `files`.
+pub fn orderMedia(a: std.mem.Allocator, files: []const []const u8, init_opt: mtmd.helper.InitOpt, allow_video: bool) common_chat.exception.Error![]const []const u8 {
+    const Ranked = struct { rank: u8, file: []const u8 };
+    const ranked = try a.alloc(Ranked, files.len);
+    for (files, 0..) |file, i| {
+        var rank: u8 = 3; // mtmd reports the error when the prompt is tokenized
+        var meta: mtmd.helper.MediaMeta = undefined;
+        if (mtmd.helper.mtmd_helper_get_media_meta(file.ptr, file.len, init_opt, &meta) == 0) {
+            switch (meta.type) {
+                .image => rank = 0,
+                .audio => rank = 1,
+                .video => {
+                    if (!allow_video) {
+                        return common_chat.exception.throw(error.InvalidArgument, "video input is not supported by this model", .{});
+                    }
+                    rank = 2;
+                },
+                else => {},
+            }
+        }
+        ranked[i] = .{ .rank = rank, .file = file };
+    }
+    std.sort.insertion(Ranked, ranked, {}, struct {
+        fn lessThan(_: void, x: Ranked, y: Ranked) bool {
+            return x.rank < y.rank;
+        }
+    }.lessThan);
+    const out = try a.alloc([]const u8, files.len);
+    for (ranked, 0..) |r, i| out[i] = r.file;
+    return out;
+}
+
 // -----------------------------------------------------------------------------
 // JSON helpers
 
-/// Ports `decision_replace_text` (server-decision.cpp:485 @171527522):
+/// Ports `decision_replace_text` (server-decision.cpp:519 @1579b0254):
 /// replace text in all strings of a JSON value.
 ///
 /// Return: owned by `a`.
@@ -2047,7 +2100,7 @@ fn replaceText(a: std.mem.Allocator, val: *const json.Value, search: []const u8,
     }
 }
 
-/// Ports `string_replace_all` (common/common.cpp:528 @171527522).
+/// Ports `string_replace_all` (common/common.cpp:528 @1579b0254).
 fn stringReplaceAll(a: std.mem.Allocator, s: []const u8, search: []const u8, replace: []const u8) common_chat.exception.Error![]u8 {
     if (search.len == 0) {
         return a.dupe(u8, s);
@@ -2065,7 +2118,7 @@ fn stringReplaceAll(a: std.mem.Allocator, s: []const u8, search: []const u8, rep
     return builder.items;
 }
 
-/// Ports `decision_sort_keys` (server-decision.cpp:512 @171527522): sort the
+/// Ports `decision_sort_keys` (server-decision.cpp:546 @1579b0254): sort the
 /// keys of all objects of a JSON value.
 ///
 /// Return: owned by `a`.
@@ -2101,7 +2154,7 @@ fn sortKeysAt(a: std.mem.Allocator, val: *const json.Value, depth: usize) common
     }
 }
 
-/// Ports `decision_kev_render` (server-decision.cpp:538 @171527522): kev
+/// Ports `decision_kev_render` (server-decision.cpp:572 @1579b0254): kev
 /// flattens a JSON value into text, the keys of an object are kept as labels.
 ///
 /// Return: owned by `a`.
@@ -2144,8 +2197,8 @@ fn kevRender(a: std.mem.Allocator, val: *const json.Value, indent: usize, depth:
     }
 }
 
-/// Ports `server_decision_escape_special_tokens` (server-decision.cpp:573
-/// @171527522): write `<|name|>` with U+00A6 in place of `|`, so text from
+/// Ports `server_decision_escape_special_tokens` (server-decision.cpp:607
+/// @1579b0254): write `<|name|>` with U+00A6 in place of `|`, so text from
 /// the request is not parsed as special tokens -- the same result as
 /// `std::regex_replace` with `<\|([A-Za-z0-9_]+)\|>`.
 ///
@@ -2179,7 +2232,7 @@ pub fn escapeSpecialTokens(a: std.mem.Allocator, text: []const u8) common_chat.e
     return out.items;
 }
 
-/// Ports `decision_kev_text` (server-decision.cpp:600 @171527522): kev text
+/// Ports `decision_kev_text` (server-decision.cpp:634 @1579b0254): kev text
 /// input, special tokens written in the text must not be parsed as such.
 ///
 /// Return: a string value owned by `a`.
@@ -2190,7 +2243,7 @@ fn kevText(a: std.mem.Allocator, val: *const json.Value) common_chat.exception.E
 // -----------------------------------------------------------------------------
 // h2o-lightning: the texts are rendered the way the reference shim renders them with Python (json.dumps, str.lstrip)
 
-/// Ports `decision_utf8_next` (server-decision.cpp:668 @171527522): one code
+/// Ports `decision_utf8_next` (server-decision.cpp:702 @1579b0254): one code
 /// point of UTF-8 text at `s[i.*]`, `i` moves past it; an invalid byte is
 /// read as is.
 fn utf8Next(s: []const u8, i: *usize) u32 {
@@ -2207,14 +2260,14 @@ fn utf8Next(s: []const u8, i: *usize) u32 {
     return cp;
 }
 
-/// Ports `decision_py_isspace` (server-decision.cpp:683 @171527522):
+/// Ports `decision_py_isspace` (server-decision.cpp:717 @1579b0254):
 /// `str.isspace()` of Python.
 fn pyIsspace(cp: u32) bool {
     return (cp >= 0x09 and cp <= 0x0d) or (cp >= 0x1c and cp <= 0x20) or cp == 0x85 or cp == 0xa0 or cp == 0x1680 or
         (cp >= 0x2000 and cp <= 0x200a) or cp == 0x2028 or cp == 0x2029 or cp == 0x202f or cp == 0x205f or cp == 0x3000;
 }
 
-/// Ports `decision_py_rstrip` (server-decision.cpp:688 @171527522).
+/// Ports `decision_py_rstrip` (server-decision.cpp:722 @1579b0254).
 ///
 /// Return: a slice of `s`.
 fn pyRstrip(s: []const u8) []const u8 {
@@ -2228,7 +2281,7 @@ fn pyRstrip(s: []const u8) []const u8 {
     return s[0..end];
 }
 
-/// Ports `decision_py_lstrip` (server-decision.cpp:698 @171527522).
+/// Ports `decision_py_lstrip` (server-decision.cpp:732 @1579b0254).
 ///
 /// Return: a slice of `s`.
 fn pyLstrip(s: []const u8) []const u8 {
@@ -2243,7 +2296,7 @@ fn pyLstrip(s: []const u8) []const u8 {
     return s[i..];
 }
 
-/// Ports `decision_py_escape_cp` (server-decision.cpp:711 @171527522): a code
+/// Ports `decision_py_escape_cp` (server-decision.cpp:745 @1579b0254): a code
 /// point as JSON escapes, a surrogate pair above the BMP.
 fn pyEscapeCp(a: std.mem.Allocator, out: *std.ArrayList(u8), cp_in: u32) common_chat.exception.Error!void {
     if (cp_in < 0x10000) {
@@ -2253,7 +2306,7 @@ fn pyEscapeCp(a: std.mem.Allocator, out: *std.ArrayList(u8), cp_in: u32) common_
     try out.print(a, "\\u{x:0>4}\\u{x:0>4}", .{ 0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff) });
 }
 
-/// Ports `decision_py_float` (server-decision.cpp:720 @171527522): repr() of
+/// Ports `decision_py_float` (server-decision.cpp:754 @1579b0254): repr() of
 /// a Python float: the shortest digits that read back the same, in exponent
 /// form below 1e-4 and from 1e16.
 fn pyFloat(a: std.mem.Allocator, out: *std.ArrayList(u8), v: f64) common_chat.exception.Error!void {
@@ -2309,7 +2362,7 @@ fn pyFloat(a: std.mem.Allocator, out: *std.ArrayList(u8), v: f64) common_chat.ex
     try out.appendSlice(a, digits.items);
 }
 
-/// Ports `decision_py_str` (server-decision.cpp:754 @171527522).
+/// Ports `decision_py_str` (server-decision.cpp:788 @1579b0254).
 fn pyStr(a: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8, ensure_ascii: bool) common_chat.exception.Error!void {
     try out.append(a, '"');
     var i: usize = 0;
@@ -2351,7 +2404,7 @@ fn pyNewline(a: std.mem.Allocator, out: *std.ArrayList(u8), indent: i32, level: 
     }
 }
 
-/// Ports `decision_py_dump` (server-decision.cpp:782 @171527522): json.dumps()
+/// Ports `decision_py_dump` (server-decision.cpp:816 @1579b0254): json.dumps()
 /// of Python: `indent` < 0 is no indent, keys stay in their order.
 fn pyDump(a: std.mem.Allocator, out: *std.ArrayList(u8), val: *const json.Value, indent: i32, level: usize, item_sep: []const u8, key_sep: []const u8, ensure_ascii: bool) common_chat.exception.Error!void {
     if (level >= recursive_limit) {
@@ -2403,7 +2456,7 @@ fn pyDump(a: std.mem.Allocator, out: *std.ArrayList(u8), val: *const json.Value,
     }
 }
 
-/// Ports `decision_py_dumps` (server-decision.cpp:832 @171527522).
+/// Ports `decision_py_dumps` (server-decision.cpp:866 @1579b0254).
 ///
 /// Return: owned by `a`.
 fn pyDumps(a: std.mem.Allocator, val: *const json.Value, indent: i32, item_sep: []const u8, key_sep: []const u8, ensure_ascii: bool) common_chat.exception.Error![]const u8 {
@@ -2412,15 +2465,15 @@ fn pyDumps(a: std.mem.Allocator, val: *const json.Value, indent: i32, item_sep: 
     return out.items;
 }
 
-/// `llama_model_decision_label` (llama-ext.h:147 @171527522): the label's
+/// `llama_model_decision_label` (llama-ext.h:158 @1579b0254): the label's
 /// text, or null past the last one.
 fn decisionLabel(model: ?*const llama.impl.llama_c.llama_model, i: u32) ?[*:0]const u8 {
     return @import("llama").api.model.llama_model_decision_label(@ptrCast(model), i);
 }
 
 /// Ports `D1OMNI_MARKER`, `D1OMNI_SEP`, `D1OMNI_MARK_STATE`,
-/// `D1OMNI_MARK_QUESTION` and `D1OMNI_MARK_OPTION` (server-decision.cpp:941,
-/// 942, 943, 944, 945 @171527522): given to the lfm2-d1-omni template, the
+/// `D1OMNI_MARK_QUESTION` and `D1OMNI_MARK_OPTION` (server-decision.cpp:975,
+/// 976, 977, 978, 979 @1579b0254): given to the lfm2-d1-omni template, the
 /// text between the pieces of the prompt, and at the start of the pieces
 /// that are cut to a token budget.
 const d1omni_marker = "<<d1omni:";
@@ -2430,14 +2483,14 @@ const d1omni_mark_question = "<<d1omni:question>>";
 const d1omni_mark_option = "<<d1omni:option>>";
 
 /// Ports `D1OMNI_MAX_TOKENS`, `D1OMNI_MAX_TOKENS_IMAGE` and
-/// `D1OMNI_MAX_TOKENS_AUDIO` (server-decision.cpp:948, 949, 950 @171527522):
+/// `D1OMNI_MAX_TOKENS_AUDIO` (server-decision.cpp:982, 983, 984 @1579b0254):
 /// max_length, image_text_length and audio_text_length of the model config.
 const d1omni_max_tokens: usize = 16384;
 const d1omni_max_tokens_image: usize = 896;
 const d1omni_max_tokens_audio: usize = 15360;
 
 /// Ports `CLEF_MARKER`, `CLEF_SEP`, `CLEF_MARK_QUESTION` and
-/// `CLEF_MARK_OPTION` (server-decision.cpp:1520, 1521, 1522, 1523 @171527522):
+/// `CLEF_MARK_OPTION` (server-decision.cpp:1554, 1555, 1556, 1557 @1579b0254):
 /// the joint prompt's (clef) text given to the template, between the pieces
 /// of the prompt, and at the start of the span of a question or of an option.
 const clef_marker = "<<clef:";
@@ -2448,8 +2501,8 @@ const clef_mark_option = "<<clef:option>>";
 // -----------------------------------------------------------------------------
 // shared prompt prefix
 
-/// Ports `server_decision_group_tasks` (server-decision.cpp:1819
-/// @171527522): group the tasks so that the common prefix of their prompts
+/// Ports `server_decision_group_tasks` (server-decision.cpp:1865
+/// @1579b0254): group the tasks so that the common prefix of their prompts
 /// is evaluated only once; each group is one parent and its children, it
 /// takes at most `n_slots` slots. The prefix stops short of the first
 /// position any of them reads (`pos_first`). The order of the tasks is preserved.

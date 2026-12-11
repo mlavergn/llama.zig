@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Two different state updates, on purpose
@@ -38,7 +38,7 @@ const stdlib = @import("stdlib");
 // -----------------------------------------------------------------------------
 // ssm_conv
 
-/// Ports `ggml_compute_forward_ssm_conv_f32` (ops.cpp:10078 @171527522).
+/// Ports `ggml_compute_forward_ssm_conv_f32` (ops.cpp:10081 @1579b0254).
 ///
 /// `sumf += s[...] * c[...]` is one expression, but the loop is a
 /// contiguous reduction and the reference compiler vectorizes it: products in
@@ -99,7 +99,7 @@ fn ssmConvF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_compute_forward_ssm_conv` (ops.cpp:10131 @171527522).
+/// Ports `ggml_compute_forward_ssm_conv` (ops.cpp:10134 @1579b0254).
 pub fn ggml_compute_forward_ssm_conv(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     switch (ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]).type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => ssmConvF32(params, dst),
@@ -110,7 +110,7 @@ pub fn ggml_compute_forward_ssm_conv(params: *const ggml.cpu.defs.ComputeParams,
 // -----------------------------------------------------------------------------
 // ssm_scan
 
-/// Ports `ggml_compute_forward_ssm_scan_f32` (ops.cpp:10148 @171527522). The
+/// Ports `ggml_compute_forward_ssm_scan_f32` (ops.cpp:10151 @1579b0254). The
 /// Mamba-2 arm is the `GGML_SIMD` NEON one; the Mamba-1 arm is the
 /// non-SVE scalar loop.
 fn ssmScanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -326,7 +326,7 @@ fn ssmScanF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_compute_forward_ssm_scan` (ops.cpp:10371 @171527522).
+/// Ports `ggml_compute_forward_ssm_scan` (ops.cpp:10396 @1579b0254).
 pub fn ggml_compute_forward_ssm_scan(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     switch (ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]).type) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => ssmScanF32(params, dst),

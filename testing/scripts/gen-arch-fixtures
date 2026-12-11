@@ -25,7 +25,7 @@
 # DFlash need more than the recipe's keys and tensors, and
 # `testing/harness/arch_fixtures_draft.cpp` writes them, with a Gemma-style DFlash
 # and a Qwen3.5 whose full-attention projections are fused,
-# and clef, which the recipe skips and the user-data path cannot build, and a
+# and clef and clef-omni, which the recipe skips and the user-data path cannot build, and a
 # ModernBERT decision model, vllm-decision2 and an LFM2
 # decision model, and Voxtral Realtime's adaptive norm, the
 # Qwen4exp merged weights and the DSpark draft of DeepSeek-V4.1,
@@ -101,7 +101,7 @@ fi
 # Gemma 4 assistant (eagle3 and DFlash are arch_fixtures_draft's).
 # `-o` writes Gemma 4 itself.
 extra=$( { grep 'unsupported, skipping' "$tmp/run.log" | sed 's/^save_models: \([^ ]*\) model.*/\1/'; printf '%s\n' gemma4-assistant; } \
-         | grep -v -x -e clip -e gptj -e graniteswitch -e eagle3 -e dflash -e clef -e vllm-decision2 | sort -u )
+         | grep -v -x -e clip -e gptj -e graniteswitch -e eagle3 -e dflash -e clef -e clef-omni -e vllm-decision2 | sort -u )
 : > "$tmp/extra.log"
 for a in $extra; do
     # One process each: the C++ asserts on some, and an abort ends the process.
@@ -162,10 +162,14 @@ for v in nopost d1; do
 done
 "$tmp/extra" "$OUT" "$SEED" --variant nocap beam >> "$tmp/extra.log" 2>&1 \
     || [ "$?" -le 1 ] || echo "failed beam (nocap): the C++ aborted" >> "$tmp/extra.log"
+# Llama, dense and MoE, with the weight and input scales of its matmul
+# weights, which the recipe never writes (see arch_fixtures_extra.cpp).
+"$tmp/extra" "$OUT" "$SEED" --variant scales llama >> "$tmp/extra.log" 2>&1 \
+    || [ "$?" -le 1 ] || echo "failed llama (scales): the C++ aborted" >> "$tmp/extra.log"
 # Moshi with input-only vocabulary rows: a head narrower than the vocabulary.
 "$tmp/extra" "$OUT" "$SEED" --variant headpad moshi >> "$tmp/extra.log" 2>&1 \
     || [ "$?" -le 1 ] || echo "failed moshi (headpad): the C++ aborted" >> "$tmp/extra.log"
-# Granite-Switch, eagle3, DFlash, clef and vllm-decision2, which the recipe cannot build at all:
+# Granite-Switch, eagle3, DFlash, clef, clef-omni and vllm-decision2, which the recipe cannot build at all:
 # see the header of testing/harness/arch_fixtures_draft.cpp.
 "$tmp/draft" "$OUT" "$SEED" >> "$tmp/extra.log" 2>&1 \
     || echo "failed arch_fixtures_draft: exit $?" >> "$tmp/extra.log"

@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/nemotron-transcribe.cpp` at v1.1.0
-//! (`171527522`), the `mtmd_graph_nemotron_transcribe` declaration of
+//! Ports `llama.cpp/tools/mtmd/models/nemotron-transcribe.cpp` at v1.1.1
+//! (`1579b0254`), the `mtmd_graph_nemotron_transcribe` declaration of
 //! `llama.cpp/tools/mtmd/models/models.h`, and the
 //! `PROJECTOR_TYPE_NEMOTRON_TRANSCRIBE` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it ports
@@ -18,48 +18,48 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// `SPK_ACTIVITY_THR` (nemotron-transcribe.cpp:11 @171527522): a speaker is
+/// `SPK_ACTIVITY_THR` (nemotron-transcribe.cpp:11 @1579b0254): a speaker is
 /// active in an 80 ms frame where its prediction exceeds this.
 const spk_activity_thr: f32 = 0.5;
 
 // NeMo streaming Sortformer: PEE online defaults and the checkpoint's sortformer_modules config
 
-/// `SPK_FIFO_LEN` (nemotron-transcribe.cpp:14 @171527522).
+/// `SPK_FIFO_LEN` (nemotron-transcribe.cpp:14 @1579b0254).
 const spk_fifo_len: c_int = 40;
-/// `SPK_CACHE_LEN` (nemotron-transcribe.cpp:15 @171527522).
+/// `SPK_CACHE_LEN` (nemotron-transcribe.cpp:15 @1579b0254).
 const spk_cache_len: c_int = 188;
-/// `SPK_SIL_FRAMES` (nemotron-transcribe.cpp:16 @171527522).
+/// `SPK_SIL_FRAMES` (nemotron-transcribe.cpp:16 @1579b0254).
 const spk_sil_frames: c_int = 1;
-/// `SPK_PRED_SCORE_THR` (nemotron-transcribe.cpp:17 @171527522).
+/// `SPK_PRED_SCORE_THR` (nemotron-transcribe.cpp:17 @1579b0254).
 const spk_pred_score_thr: f32 = 0.25;
-/// `SPK_BOOST_LATEST` (nemotron-transcribe.cpp:18 @171527522).
+/// `SPK_BOOST_LATEST` (nemotron-transcribe.cpp:18 @1579b0254).
 const spk_boost_latest: f32 = 0.05;
-/// `SPK_STRONG_BOOST_RATE` (nemotron-transcribe.cpp:19 @171527522).
+/// `SPK_STRONG_BOOST_RATE` (nemotron-transcribe.cpp:19 @1579b0254).
 const spk_strong_boost_rate: f32 = 0.75;
-/// `SPK_WEAK_BOOST_RATE` (nemotron-transcribe.cpp:20 @171527522).
+/// `SPK_WEAK_BOOST_RATE` (nemotron-transcribe.cpp:20 @1579b0254).
 const spk_weak_boost_rate: f32 = 1.5;
-/// `SPK_MIN_POS_RATE` (nemotron-transcribe.cpp:21 @171527522).
+/// `SPK_MIN_POS_RATE` (nemotron-transcribe.cpp:21 @1579b0254).
 const spk_min_pos_rate: f32 = 0.5;
 
 // _compress_spkcache runs here on exp(score): its additive log terms become factors and -inf becomes 0
 
-/// `SPK_SCORE_OFFSET` (nemotron-transcribe.cpp:24 @171527522): -log(0.5) in _get_log_pred_scores.
+/// `SPK_SCORE_OFFSET` (nemotron-transcribe.cpp:24 @1579b0254): -log(0.5) in _get_log_pred_scores.
 const spk_score_offset: f32 = 2.0;
-/// `SPK_STRONG_BOOST` (nemotron-transcribe.cpp:25 @171527522): _boost_topk_scores, scale_factor 2.
+/// `SPK_STRONG_BOOST` (nemotron-transcribe.cpp:25 @1579b0254): _boost_topk_scores, scale_factor 2.
 const spk_strong_boost: f32 = 4.0;
-/// `SPK_WEAK_BOOST` (nemotron-transcribe.cpp:26 @171527522): _boost_topk_scores, scale_factor 1.
+/// `SPK_WEAK_BOOST` (nemotron-transcribe.cpp:26 @1579b0254): _boost_topk_scores, scale_factor 1.
 const spk_weak_boost: f32 = 2.0;
-/// `SPK_SPEECH_THR` (nemotron-transcribe.cpp:27 @171527522): a speaker's frames at or below it are not cached.
+/// `SPK_SPEECH_THR` (nemotron-transcribe.cpp:27 @1579b0254): a speaker's frames at or below it are not cached.
 const spk_speech_thr: f32 = 0.5;
 
 // NeMo ParallelExpertEncoder online defaults, in output frames: 40 s windows
 // with 4 s of context on each side
 
-/// `window_core` (mtmd/models/models.h:44 @171527522), a member of `mtmd_graph_nemotron_transcribe`.
+/// `window_core` (mtmd/models/models.h:44 @1579b0254), a member of `mtmd_graph_nemotron_transcribe`.
 pub const window_core: c_int = 500;
-/// `window_left` (mtmd/models/models.h:45 @171527522), a member of `mtmd_graph_nemotron_transcribe`.
+/// `window_left` (mtmd/models/models.h:45 @1579b0254), a member of `mtmd_graph_nemotron_transcribe`.
 pub const window_left: c_int = 50;
-/// `window_right` (mtmd/models/models.h:46 @171527522), a member of `mtmd_graph_nemotron_transcribe`.
+/// `window_right` (mtmd/models/models.h:46 @1579b0254), a member of `mtmd_graph_nemotron_transcribe`.
 pub const window_right: c_int = 50;
 
 // every update has a full window, which overflows the FIFO and the cache (NeMo's update period of 300 never applies)
@@ -67,7 +67,7 @@ comptime {
     std.debug.assert(window_core - spk_fifo_len > spk_cache_len);
 }
 
-/// Ports `build_spk_encoder` (nemotron-transcribe.cpp:30 @171527522), a
+/// Ports `build_spk_encoder` (nemotron-transcribe.cpp:30 @1579b0254), a
 /// member of `mtmd_graph_nemotron_transcribe`: the speaker expert has its own
 /// layers, width and head count, which build_vit does not take; full rotary.
 fn buildSpkEncoder(g: *mtmd.graph.Graph, cur_in: mtmd.graph.T, pos: mtmd.graph.T) mtmd.graph.T {
@@ -105,12 +105,12 @@ fn buildSpkEncoder(g: *mtmd.graph.Graph, cur_in: mtmd.graph.T, pos: mtmd.graph.T
     return g.buildNorm(cur, model.spk_post_ln_w, model.spk_post_ln_b, .normal, eps, -1);
 }
 
-/// The `stack_mel` lambda (nemotron-transcribe.cpp:76 @171527522) of `build`.
+/// The `stack_mel` lambda (nemotron-transcribe.cpp:76 @1579b0254) of `build`.
 fn stackMel(g: *mtmd.graph.Graph, mel: mtmd.graph.T, sub: i32, n_mel: i32) mtmd.graph.T {
     return g.buildStack(llama.impl.llama_c.ggml_cont(g.ctx0, llama.impl.llama_c.ggml_transpose(g.ctx0, mel)), sub, n_mel);
 }
 
-/// The `add_pos` lambda (nemotron-transcribe.cpp:93 @171527522) of `build`:
+/// The `add_pos` lambda (nemotron-transcribe.cpp:93 @1579b0254) of `build`:
 /// partial rotary over the ASR expert's positions.
 const AsrPos = struct {
     asr_pos: mtmd.graph.T,
@@ -123,9 +123,9 @@ const AsrPos = struct {
     }
 };
 
-/// Ports `build` (nemotron-transcribe.cpp:60 @171527522), a member of
+/// Ports `build` (nemotron-transcribe.cpp:60 @1579b0254), a member of
 /// `mtmd_graph_nemotron_transcribe`, with the state `mtmd_get_graph_builder`
-/// (mtmd-graph.cpp:749 @171527522) passes it: null during warmup.
+/// (mtmd-graph.cpp:749 @1579b0254) passes it: null during warmup.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     const state: ?*mtmd.clip.EncState = if (params) |p| p.enc_state else null;
     const ctx0 = g.ctx0;
@@ -218,7 +218,7 @@ fn topkLess(v: []const f32, a: i32, b: i32) bool {
     return va > vb or (va == vb and a < b);
 }
 
-/// Ports `spk_topk` (nemotron-transcribe.cpp:145 @171527522): the indices
+/// Ports `spk_topk` (nemotron-transcribe.cpp:145 @1579b0254): the indices
 /// of the k largest of v[0, n), ties to the lower index. The caller frees
 /// the slice.
 fn spkTopk(v: []const f32, n: c_int, k_in: c_int) mtmd.clip.Error![]i32 {
@@ -234,7 +234,7 @@ fn lessI32(_: void, a: i32, b: i32) bool {
     return a < b;
 }
 
-/// Ports `spk_compress_cache` (nemotron-transcribe.cpp:157 @171527522):
+/// Ports `spk_compress_cache` (nemotron-transcribe.cpp:157 @1579b0254):
 /// NeMo SortformerModules._compress_spkcache, keeping the SPK_CACHE_LEN
 /// highest-scoring rows, speaker by speaker.
 fn spkCompressCache(emb: *std.ArrayList(f32), preds: *std.ArrayList(f32), n: c_int, d: c_int, n_spk: c_int, sil_emb: []const f32) mtmd.clip.Error!void {
@@ -319,7 +319,7 @@ fn spkCompressCache(emb: *std.ArrayList(f32), preds: *std.ArrayList(f32), n: c_i
     out_preds.deinit(std.heap.c_allocator);
 }
 
-/// Ports `spk_stream` (nemotron-transcribe.cpp:228 @171527522): the
+/// Ports `spk_stream` (nemotron-transcribe.cpp:228 @1579b0254): the
 /// speaker cache, with its predictions, and FIFO of one recording.
 const SpkStream = struct {
     cache: std.ArrayList(f32) = .empty,
@@ -333,7 +333,7 @@ const SpkStream = struct {
     }
 };
 
-/// Ports `update_spk_state` (nemotron-transcribe.cpp:237 @171527522): NeMo
+/// Ports `update_spk_state` (nemotron-transcribe.cpp:237 @1579b0254): NeMo
 /// SortformerModules.streaming_update, core rows join the FIFO, its overflow
 /// moves to the cache, which is compressed.
 fn updateSpkState(ss: *SpkStream, st: *const mtmd.clip.EncState, model: *const mtmd.model.Model, core_begin: i64, n_core: i64) mtmd.clip.Error!void {
@@ -359,7 +359,7 @@ fn updateSpkState(ss: *SpkStream, st: *const mtmd.clip.EncState, model: *const m
     try spkCompressCache(&ss.cache, &ss.cache_preds, @intCast(@divTrunc(@as(i64, @intCast(ss.cache.items.len)), d)), @intCast(d), @intCast(n_spk), model.spk_sil_emb.items);
 }
 
-/// Ports `encode_windows` (nemotron-transcribe.cpp:260 @171527522), a static
+/// Ports `encode_windows` (nemotron-transcribe.cpp:260 @1579b0254), a static
 /// member of `mtmd_graph_nemotron_transcribe`: NeMo
 /// ParallelExpertEncoder._forward_online, one recording encoded in windows
 /// with left/right context, one graph each, the speaker state carried.

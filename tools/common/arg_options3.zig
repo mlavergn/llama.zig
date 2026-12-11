@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports that stretch of `common_params_parser_init` (arg.cpp:1377 @171527522)
-//! from `llama.cpp/common/arg.cpp` (v1.1.0, `171527522`), as
+//! Ports that stretch of `common_params_parser_init` (arg.cpp:1385 @1579b0254)
+//! from `llama.cpp/common/arg.cpp` (v1.1.1, `1579b0254`), as
 //! `arg_options.zig` describes, with the helpers its handlers call:
 //! `common_reasoning_format_from_name` from `llama.cpp/common/chat.cpp`,
 //! `fs_is_directory` from `llama.cpp/common/common.cpp`, and libc++'s
@@ -42,7 +42,7 @@ fn jsonThrow(e: cli_fit.json.Error) anyerror {
     };
 }
 
-/// Ports `common_reasoning_format_from_name` (chat.cpp:1143 @171527522).
+/// Ports `common_reasoning_format_from_name` (chat.cpp:1155 @1579b0254).
 fn reasoningFormatFromName(format: []const u8) !mod.params.ReasoningFormat {
     if (std.mem.eql(u8, format, "none")) return .none;
     if (std.mem.eql(u8, format, "auto")) return .auto;
@@ -52,7 +52,7 @@ fn reasoningFormatFromName(format: []const u8) !mod.params.ReasoningFormat {
     return mod.arg.throwStr(std.fmt.bufPrint(&buf, "Unknown reasoning format: {s}", .{format}) catch "Unknown reasoning format");
 }
 
-/// Ports `fs_is_directory` (common/common.cpp:944 @171527522).
+/// Ports `fs_is_directory` (common/common.cpp:944 @1579b0254).
 fn fsIsDirectory(p: *mod.params.Params, path: []const u8) !bool {
     _ = p;
     return stdlib.fs.isDirectory(path);
@@ -159,7 +159,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
             q.ui_mcp_proxy = value;
         }
     }.f } }).setExamples(&.{.server}).setEnv("LLAMA_ARG_UI_MCP_PROXY"));
-    // arg.cpp:3429 @171527522
+    // arg.cpp:3441 @1579b0254
     try ctx.add((mod.arg.Arg{ .args = &.{"--ui-mcp-proxy-allow-private-urls"}, .help = "allow the MCP CORS proxy to reach local or private addresses (e.g. MCP servers on localhost or LAN) - anyone who can reach the proxy can then reach your local network (default: disabled, only public addresses)\nnote: only has effect with --ui-mcp-proxy", .handler = .{ .void_ = struct {
         fn f(q: *mod.params.Params) !void {
             q.ui_mcp_proxy_allow_private_urls = true;
@@ -179,7 +179,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
             q.server_tools_runtime = try mod.arg.dupe(q, value);
         }
     }.f } }).setExamples(&.{.server}).setEnv("LLAMA_ARG_TOOLS_RUNTIME"));
-    // arg.cpp:3459 @171527522
+    // arg.cpp:3471 @1579b0254
     try ctx.add((mod.arg.Arg{ .args = &.{"--allow-unauthenticated-tools"}, .help = "allow server tools, MCP servers or MCP proxy on a non-loopback address without an API key - only for trusted networks (default: disabled)", .handler = .{ .void_ = struct {
         fn f(q: *mod.params.Params) !void {
             q.server_tools_allow_unauth = true;
@@ -217,7 +217,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
             }.f,
         },
     }).setExamples(&.{.server}).setEnv("LLAMA_ARG_AGENT"));
-    // arg.cpp:3497 @171527522
+    // arg.cpp:3509 @1579b0254
     try ctx.add((mod.arg.Arg{ .args = &.{"--ui-agent"}, .help = "enable agent mode in Llama Chat with nothing enabled on the server: the tools that run in the browser and MCP servers the browser reaches itself, no server tools and no MCP proxy (default: disabled)\nnote: not needed with --agent, --tools or --ui-mcp-proxy, they enable agent mode in Llama Chat too", .handler = .{ .void_ = struct {
         fn f(q: *mod.params.Params) !void {
             q.ui_agent = true;
@@ -380,7 +380,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
             q.media_path = try directoryWithSeparator(q, value);
         }
     }.f } }).setExamples(&.{.server}));
-    // arg.cpp:3699 @171527522
+    // arg.cpp:3711 @1579b0254
     try ctx.add((mod.arg.Arg{ .args = &.{"--media-allow-private-urls"}, .help = "allow http(s) media URLs (e.g. image_url) that point to local or private addresses (default: disabled, only public addresses)", .handler = .{ .void_ = struct {
         fn f(q: *mod.params.Params) !void {
             q.media_allow_private_urls = true;

@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-metal/ggml-metal-common.cpp` at
-//! v1.1.0 (`171527522`). Each declaration below names the C++ it replaces
+//! v1.1.1 (`1579b0254`). Each declaration below names the C++ it replaces
 //! and the line it began at.
 //!
 //! # Nothing here touches Metal
@@ -37,13 +37,13 @@ const ggml = @import("../module.zig");
 /// The C `new`s and `delete`s this, and nothing hands it an allocator.
 /// libc's is what a C entry point can reach — the same reasoning as
 /// `backend_reg.zig`, `backend.zig` and `cpu_backend.zig`.
-/// Ports `enum ggml_mem_range_type` (ggml-metal-common.h:17 @171527522).
+/// Ports `enum ggml_mem_range_type` (ggml-metal-common.h:17 @1579b0254).
 pub const RangeType = enum(c_int) {
     src = 0,
     dst = 1,
 };
 
-/// Ports `struct ggml_mem_range` (ggml-metal-common.cpp:164 @171527522): an
+/// Ports `struct ggml_mem_range` (ggml-metal-common.cpp:164 @1579b0254): an
 /// interval `[p0, p1)` within the buffer `pb`.
 const MemRange = struct {
     /// Buffer id.
@@ -56,7 +56,7 @@ const MemRange = struct {
 };
 
 /// Ports `ggml_metal_fwht_supported_size` (ggml-metal-common.cpp:13
-/// @171527522): the FWHT sizes there are kernels for. Must stay in sync
+/// @1579b0254): the FWHT sizes there are kernels for. Must stay in sync
 /// with the `kernel_fwht_<type>_<N>` templates in `misc.metal`. Widths up
 /// to 512 run on the simdgroup kernel; the wider ones allocate `float[N]`
 /// of threadgroup memory, so they exist only where that fits.
@@ -73,7 +73,7 @@ fn fwhtSupportedSize(n: i64, max_tg_mem: usize) bool {
 }
 
 /// Ports `ggml_metal_op_mul_mat_use_fwht` (ggml-metal-common.cpp:28
-/// @171527522).
+/// @1579b0254).
 ///
 /// Whether a Hadamard-hinted `MUL_MAT` goes to the FWHT kernels. The
 /// encoder and the Objective-C `supports_op` must ask the same question:
@@ -92,7 +92,7 @@ pub fn ggml_metal_op_mul_mat_use_fwht(op: *const ggml.impl.ggml_c.ggml_tensor, m
         fwhtSupportedSize(src1.ne[0], max_tg_mem);
 }
 
-/// Ports `ggml_metal_op_mul_mat_use_mm` (ggml-metal-common.cpp:35 @171527522).
+/// Ports `ggml_metal_op_mul_mat_use_mm` (ggml-metal-common.cpp:35 @1579b0254).
 ///
 /// Whether `MUL_MAT` takes the matrix-matrix kernel rather than a
 /// matrix-vector one: the break-even the encoder and the Objective-C
@@ -110,7 +110,7 @@ pub fn ggml_metal_op_mul_mat_use_mm(op: *const ggml.impl.ggml_c.ggml_tensor, has
         has_simdgroup_mm and ne11 > 8 and ne00 >= 32;
 }
 
-/// Ports `ggml_metal_op_mul_mat_id_use_mm` (ggml-metal-common.cpp:44 @171527522).
+/// Ports `ggml_metal_op_mul_mat_id_use_mm` (ggml-metal-common.cpp:44 @1579b0254).
 ///
 /// `MUL_MAT_ID`'s counterpart: the matrix-matrix kernel once the batch
 /// (`ne21`, rows of the expert ids) reaches 32 -- and only
@@ -124,19 +124,19 @@ pub fn ggml_metal_op_mul_mat_id_use_mm(op: *const ggml.impl.ggml_c.ggml_tensor, 
     return has_simdgroup_mm and ne00 >= 64 and ne02 <= 1024 and ne21 >= 32;
 }
 
-/// Ports `GGML_METAL_MMA_ROWS_MAX` (ggml-metal-common.cpp:53 @171527522):
+/// Ports `GGML_METAL_MMA_ROWS_MAX` (ggml-metal-common.cpp:53 @1579b0254):
 /// the most `src1` rows of the few-row MMA kernels.
 const mma_rows_max: i64 = 16;
 
-/// Ports `GGML_METAL_MMA_TILE_ROWS` (ggml-metal-common.cpp:56 @171527522):
+/// Ports `GGML_METAL_MMA_TILE_ROWS` (ggml-metal-common.cpp:56 @1579b0254):
 /// `src1` rows per 8x8 simdgroup matrix tile of the few-row MMA kernels.
 const mma_tile_rows: i64 = 8;
 
-/// Ports `GGML_METAL_MMA_K_CHUNK` (ggml-metal-common.cpp:59 @171527522):
+/// Ports `GGML_METAL_MMA_K_CHUNK` (ggml-metal-common.cpp:59 @1579b0254):
 /// weights per K step of the q5_K and generic few-row MMA kernels.
 const mma_k_chunk: i64 = 64;
 
-/// Ports `enum ggml_metal_mma_kind` (ggml-metal-common.h:62 @171527522):
+/// Ports `enum ggml_metal_mma_kind` (ggml-metal-common.h:62 @1579b0254):
 /// the few-row MMA kernel family for a `src0` type -- per 32-weight block
 /// (q4_0, and q8_0 with one tile), q5_K, or the generic 64-weight chunk.
 pub const MmaKind = enum(c_int) {
@@ -145,7 +145,7 @@ pub const MmaKind = enum(c_int) {
     gen = 2,
 };
 
-/// Ports `ggml_metal_mul_mv_mma_kind` (ggml-metal-common.cpp:61 @171527522).
+/// Ports `ggml_metal_mul_mv_mma_kind` (ggml-metal-common.cpp:61 @1579b0254).
 pub fn ggml_metal_mul_mv_mma_kind(@"type": ggml.impl.ggml_c.enum_ggml_type, rt: c_int) callconv(.c) MmaKind {
     if (@"type" == ggml.impl.ggml_c.GGML_TYPE_Q4_0 or (@"type" == ggml.impl.ggml_c.GGML_TYPE_Q8_0 and rt == 1)) {
         return .blk;
@@ -153,7 +153,7 @@ pub fn ggml_metal_mul_mv_mma_kind(@"type": ggml.impl.ggml_c.enum_ggml_type, rt: 
     return if (@"type" == ggml.impl.ggml_c.GGML_TYPE_Q5_K) .q5_k else .gen;
 }
 
-/// Ports `ggml_metal_mul_mv_mma_rt` (ggml-metal-common.cpp:68 @171527522):
+/// Ports `ggml_metal_mul_mv_mma_rt` (ggml-metal-common.cpp:68 @1579b0254):
 /// the `src1` tiles of the few-row MMA kernels -- one 8-row tile, or two
 /// above 8 rows.
 pub fn ggml_metal_mul_mv_mma_rt(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) c_int {
@@ -161,7 +161,7 @@ pub fn ggml_metal_mul_mv_mma_rt(op: *const ggml.impl.ggml_c.ggml_tensor) callcon
 }
 
 /// Ports `ggml_metal_mul_mv_mma_type_supported` (ggml-metal-common.cpp:72
-/// @171527522). Every `src0` type `mul_mv_mma.metal`
+/// @1579b0254). Every `src0` type `mul_mv_mma.metal`
 /// instantiates: BF16, the 1- and 2-bit types, MXFP4, NVFP4, the remaining
 /// k-quants, the i-quants and TQ2_0 join the first ten.
 fn mulMvMmaTypeSupported(@"type": ggml.impl.ggml_c.enum_ggml_type) bool {
@@ -199,7 +199,7 @@ fn mulMvMmaTypeSupported(@"type": ggml.impl.ggml_c.enum_ggml_type) bool {
 }
 
 /// Ports `ggml_metal_mul_mv_mma_k_step` (ggml-metal-common.cpp:107
-/// @171527522): the weights of K per simdgroup step of the few-row MMA
+/// @1579b0254): the weights of K per simdgroup step of the few-row MMA
 /// kernel for a `src0` type and `rt` `src1` tiles, 0 if none takes the
 /// type.
 pub fn ggml_metal_mul_mv_mma_k_step(@"type": ggml.impl.ggml_c.enum_ggml_type, rt: c_int) callconv(.c) i64 {
@@ -210,7 +210,7 @@ pub fn ggml_metal_mul_mv_mma_k_step(@"type": ggml.impl.ggml_c.enum_ggml_type, rt
 }
 
 /// Ports `ggml_metal_mul_mat_mma_type_ok` (ggml-metal-common.cpp:114
-/// @171527522).
+/// @1579b0254).
 fn mulMatMmaTypeOk(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, op.src[0]);
     const step = ggml_metal_mul_mv_mma_k_step(src0.type, ggml_metal_mul_mv_mma_rt(op));
@@ -219,7 +219,7 @@ fn mulMatMmaTypeOk(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
 }
 
 /// Ports `ggml_metal_mul_mv_mma_rows_min` (ggml-metal-common.cpp:122
-/// @171527522): the fewest `src1` rows at which the few-row MMA kernels
+/// @1579b0254): the fewest `src1` rows at which the few-row MMA kernels
 /// beat the mat-vec kernels (measured upstream, on an M3 Ultra).
 fn mulMvMmaRowsMin(@"type": ggml.impl.ggml_c.enum_ggml_type) i64 {
     return switch (@"type") {
@@ -241,7 +241,7 @@ fn mulMvMmaRowsMin(@"type": ggml.impl.ggml_c.enum_ggml_type) i64 {
 }
 
 /// Ports `ggml_metal_op_mul_mat_use_mma` (ggml-metal-common.cpp:145
-/// @171527522).
+/// @1579b0254).
 ///
 /// Whether `MUL_MAT` takes the few-row MMA kernels (`mul_mv_mma.metal`):
 /// 2 to 16 F32 `src1` rows, depending on the type, over a `src0` whose row
@@ -265,14 +265,14 @@ pub fn ggml_metal_op_mul_mat_use_mma(op: *const ggml.impl.ggml_c.ggml_tensor) ca
 }
 
 /// Ports `ggml_metal_op_mul_mat_may_use_mma` (ggml-metal-common.cpp:158
-/// @171527522): the graph-structure half of `use_mma`, which the graph
+/// @1579b0254): the graph-structure half of `use_mma`, which the graph
 /// optimizer can ask before the batch size is known.
 pub fn ggml_metal_op_mul_mat_may_use_mma(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return mulMvMmaTypeSupported(ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, op.src[0]).type) and
         ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, op.src[1]).type == ggml.impl.ggml_c.GGML_TYPE_F32;
 }
 
-/// Ports `struct ggml_mem_ranges` (ggml-metal-common.cpp:173 @171527522).
+/// Ports `struct ggml_mem_ranges` (ggml-metal-common.cpp:173 @1579b0254).
 ///
 /// Opaque to every caller — the C's `ggml_mem_ranges_t` is a pointer to an
 /// incomplete type — so the layout is ours to choose.
@@ -281,7 +281,7 @@ pub const MemRanges = struct {
     debug: c_int = 0,
 };
 
-/// Ports `ggml_mem_ranges_init` (ggml-metal-common.cpp:179 @171527522).
+/// Ports `ggml_mem_ranges_init` (ggml-metal-common.cpp:179 @1579b0254).
 ///
 /// Parameters:
 /// - `debug`: the C's debug level; above 2, every range is logged.
@@ -299,20 +299,20 @@ pub fn ggml_mem_ranges_init(debug: c_int) callconv(.c) ?*MemRanges {
     return res;
 }
 
-/// Ports `ggml_mem_ranges_free` (ggml-metal-common.cpp:188 @171527522).
+/// Ports `ggml_mem_ranges_free` (ggml-metal-common.cpp:188 @1579b0254).
 pub fn ggml_mem_ranges_free(mrs: ?*MemRanges) callconv(.c) void {
     const m = mrs orelse return;
     m.ranges.deinit(std.heap.c_allocator);
     std.heap.c_allocator.destroy(m);
 }
 
-/// Ports `ggml_mem_ranges_reset` (ggml-metal-common.cpp:192 @171527522).
+/// Ports `ggml_mem_ranges_reset` (ggml-metal-common.cpp:192 @1579b0254).
 pub fn ggml_mem_ranges_reset(mrs: *MemRanges) callconv(.c) void {
     mrs.ranges.clearRetainingCapacity();
 }
 
 /// Ports the `ggml_mem_range` overload of `ggml_mem_ranges_add`
-/// (ggml-metal-common.cpp:196 @171527522).
+/// (ggml-metal-common.cpp:196 @1579b0254).
 ///
 /// The C has two functions of this name, separated by their parameter
 /// type; Zig has no overloading, so the private one is spelled out.
@@ -328,7 +328,7 @@ fn addRange(mrs: *MemRanges, mr: MemRange) bool {
 }
 
 /// Ports `ggml_mem_range_from_tensor` (ggml-metal-common.cpp:202
-/// @171527522).
+/// @1579b0254).
 fn rangeFromTensor(tensor_in: *const ggml.impl.ggml_c.ggml_tensor, pt: RangeType) MemRange {
     // always use the base tensor
     const tensor = if (tensor_in.view_src != null)
@@ -363,18 +363,18 @@ fn rangeFromTensor(tensor_in: *const ggml.impl.ggml_c.ggml_tensor, pt: RangeType
 }
 
 /// Ports `ggml_mem_range_from_tensor_src` (ggml-metal-common.cpp:236
-/// @171527522).
+/// @1579b0254).
 fn rangeFromTensorSrc(tensor: *const ggml.impl.ggml_c.ggml_tensor) MemRange {
     return rangeFromTensor(tensor, .src);
 }
 
 /// Ports `ggml_mem_range_from_tensor_dst` (ggml-metal-common.cpp:240
-/// @171527522).
+/// @1579b0254).
 fn rangeFromTensorDst(tensor: *const ggml.impl.ggml_c.ggml_tensor) MemRange {
     return rangeFromTensor(tensor, .dst);
 }
 
-/// Ports `ggml_mem_ranges_add_src` (ggml-metal-common.cpp:244 @171527522).
+/// Ports `ggml_mem_ranges_add_src` (ggml-metal-common.cpp:244 @1579b0254).
 fn addSrc(mrs: *MemRanges, tensor: *const ggml.impl.ggml_c.ggml_tensor) bool {
     const mr = rangeFromTensorSrc(tensor);
     if (mrs.debug > 2) {
@@ -385,7 +385,7 @@ fn addSrc(mrs: *MemRanges, tensor: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return addRange(mrs, mr);
 }
 
-/// Ports `ggml_mem_ranges_add_dst` (ggml-metal-common.cpp:256 @171527522).
+/// Ports `ggml_mem_ranges_add_dst` (ggml-metal-common.cpp:256 @1579b0254).
 fn addDst(mrs: *MemRanges, tensor: *const ggml.impl.ggml_c.ggml_tensor) bool {
     const mr = rangeFromTensorDst(tensor);
     if (mrs.debug > 2) {
@@ -397,7 +397,7 @@ fn addDst(mrs: *MemRanges, tensor: *const ggml.impl.ggml_c.ggml_tensor) bool {
 }
 
 /// Ports the tensor overload of `ggml_mem_ranges_add`
-/// (ggml-metal-common.cpp:268 @171527522): every source, then the
+/// (ggml-metal-common.cpp:268 @1579b0254): every source, then the
 /// destination.
 ///
 /// Parameters:
@@ -414,7 +414,7 @@ pub fn ggml_mem_ranges_add(mrs: *MemRanges, tensor: *const ggml.impl.ggml_c.ggml
 }
 
 /// Ports the `ggml_mem_range` overload of `ggml_mem_ranges_check`
-/// (ggml-metal-common.cpp:278 @171527522).
+/// (ggml-metal-common.cpp:278 @1579b0254).
 fn checkRange(mrs: *MemRanges, mr: MemRange) bool {
     for (mrs.ranges.items) |cmp| {
         // two memory ranges cannot intersect if they are in different buffers
@@ -448,19 +448,19 @@ fn checkRange(mrs: *MemRanges, mr: MemRange) bool {
 }
 
 /// Ports `ggml_mem_ranges_check_src` (ggml-metal-common.cpp:309
-/// @171527522).
+/// @1579b0254).
 fn checkSrc(mrs: *MemRanges, tensor: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return checkRange(mrs, rangeFromTensorSrc(tensor));
 }
 
 /// Ports `ggml_mem_ranges_check_dst` (ggml-metal-common.cpp:319
-/// @171527522).
+/// @1579b0254).
 fn checkDst(mrs: *MemRanges, tensor: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return checkRange(mrs, rangeFromTensorDst(tensor));
 }
 
 /// Ports the tensor overload of `ggml_mem_ranges_check`
-/// (ggml-metal-common.cpp:329 @171527522).
+/// (ggml-metal-common.cpp:329 @1579b0254).
 ///
 /// Parameters:
 /// - `mrs`: the ranges already in the concurrent set.
@@ -480,7 +480,7 @@ pub fn ggml_mem_ranges_check(mrs: *MemRanges, tensor: *const ggml.impl.ggml_c.gg
 // -----------------------------------------------------------------------------
 // The reordering pass
 
-/// Ports `struct node_info` (ggml-metal-common.cpp:341 @171527522): one
+/// Ports `struct node_info` (ggml-metal-common.cpp:341 @1579b0254): one
 /// graph node plus the nodes fused onto it.
 const NodeInfo = struct {
     node: *ggml.impl.ggml_c.ggml_tensor,
@@ -511,7 +511,7 @@ const NodeInfo = struct {
     }
 };
 
-/// Ports the `h_add` lambda (ggml-metal-common.cpp:377 @171527522): every
+/// Ports the `h_add` lambda (ggml-metal-common.cpp:377 @1579b0254): every
 /// external source of the node and of everything fused onto it, then every
 /// tensor the fused kernel writes. Sources produced inside the group are
 /// internal and are not ranges the group reads.
@@ -541,7 +541,7 @@ fn hAdd(mrs: *MemRanges, node: NodeInfo) bool {
     return true;
 }
 
-/// Ports the `h_check` lambda (ggml-metal-common.cpp:413 @171527522).
+/// Ports the `h_check` lambda (ggml-metal-common.cpp:413 @1579b0254).
 fn hCheck(mrs: *MemRanges, node: NodeInfo) bool {
     for (0..ggml.impl.ggml_c.GGML_MAX_SRC) |i| {
         if (node.node.src[i]) |src| {
@@ -566,7 +566,7 @@ fn hCheck(mrs: *MemRanges, node: NodeInfo) bool {
     return true;
 }
 
-/// Ports the `h_safe` lambda (ggml-metal-common.cpp:448 @171527522): the
+/// Ports the `h_safe` lambda (ggml-metal-common.cpp:448 @1579b0254): the
 /// ops a reorder may cross. The C's comment says it "can be expanded when
 /// needed", so this list is a policy and not a property.
 fn hSafe(op: ggml.impl.ggml_c.enum_ggml_op) bool {
@@ -603,7 +603,7 @@ fn hSafe(op: ggml.impl.ggml_c.enum_ggml_op) bool {
 }
 
 /// Ports `ggml_metal_graph_optimize_reorder` (ggml-metal-common.cpp:375
-/// @171527522).
+/// @1579b0254).
 ///
 /// Parameters:
 /// - `arena`: owns the returned permutation and the scratch `used` set.
@@ -683,7 +683,7 @@ fn reorder(arena: std.mem.Allocator, nodes: []const NodeInfo) []const c_int {
     return res.items;
 }
 
-/// Ports `ggml_graph_optimize` (ggml-metal-common.cpp:564 @171527522).
+/// Ports `ggml_graph_optimize` (ggml-metal-common.cpp:564 @1579b0254).
 ///
 /// Fuses what can be fused, reorders the fused nodes for concurrency, then
 /// writes the nodes back out unfused. Fusing first is what keeps a reorder

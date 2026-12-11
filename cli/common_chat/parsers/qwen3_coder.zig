@@ -1,10 +1,10 @@
-//! Qwen3-Coder's XML tool calls, shared by Nemotron Nano 3, Qwen3.5 and
+//! Qwen3-Coder's XML tool calls, shared by Nemotron Nano 3, Qwen3.5, Qwen4 and
 //! StepFun-3.5-Flash: `<tool_call>\n<function=name>\n<parameter=k>\nv\n</parameter>\n</function>\n</tool_call>`.
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/qwen3-coder.cpp` (llama.cpp v1.1.0,
-//! `171527522`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/qwen3-coder.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -171,7 +171,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_qwen3_coder` (qwen3-coder.cpp:3 @171527522).
+/// Ports `common_chat_params_init_qwen3_coder` (qwen3-coder.cpp:3 @1579b0254).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -188,18 +188,39 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
 
     const is_qwen3_coder = !supports_reasoning;
 
+    // Compact reasoning: "<think>" + reasoning + "</think>" + content with no separators (Qwen4), unlike the
+    // "<think>\n...\n</think>\n\n" of Qwen3.5. The template shows it when thinking is turned off.
+    var compact_think = false;
+    if (supports_reasoning) {
+        var probe: common_chat.template.GenerationParams = .{};
+        probe.messages = json.parse(a, "[{\"role\":\"user\",\"content\":\"x\"}]") catch |e| return common_chat.util.fromJson(e);
+        probe.add_generation_prompt = true;
+        probe.enable_thinking = false;
+        if (common_chat.template.generationPrompt(a, tmpl, &probe)) |gp| {
+            compact_think = std.mem.endsWith(u8, gp, "<think></think>");
+        } else |e| {
+            if (e == error.OutOfMemory) return error.OutOfMemory;
+            // a template that cannot render without thinking keeps the default layout
+        }
+    }
+
     if (supports_reasoning) {
         data.thinking_start_tag = "<think>";
         // Support both </think> and <tool_call> as reasoning end sequences.
         // The newline variant comes first so it is included in the forced message
         // <function= is omitted, as it is a workaround for Qwen3-Coder which is not a thinking model
         try data.thinking_end_tags.appendSlice(a, &.{ "\n</think>", "</think>", "<tool_call>" });
+        if (compact_think) {
+            data.thinking_end_tags = .empty;
+            try data.thinking_end_tags.appendSlice(a, &.{ "</think>", "<tool_call>" });
+        }
         try data.preserved_tokens.appendSlice(a, &.{ "<think>", "</think>" });
     }
 
     try data.message_delimiters.add(a, .assistant, "<|im_start|>assistant");
     try data.message_delimiters.add(a, .tool, "<|im_start|>user\n<tool_response>"); // Qwen3-Coder, Qwen3.5, Nemotron Nano 3
     try data.message_delimiters.add(a, .tool, "<|im_start|>tool_response"); // StepFun-3.5-Flash
+    try data.message_delimiters.add(a, .tool, "<|im_start|>tool\n"); // Qwen4
     try data.message_delimiters.add(a, .user, "<|im_start|>user");
     try data.message_delimiters.add(a, .system, "<|im_start|>system");
 
@@ -214,10 +235,10 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
         var gp: std.ArrayList(u8) = .empty;
         try gp.appendSlice(a, gen_prefix);
         if (supports_reasoning) {
-            try gp.appendSlice(a, "<think>\n");
+            try gp.appendSlice(a, if (compact_think) "<think>" else "<think>\n");
             try gp.appendSlice(a, m.reasoning_content);
             if (inputs.continue_final_message == .content) {
-                try gp.appendSlice(a, "\n</think>\n\n");
+                try gp.appendSlice(a, if (compact_think) "</think>" else "\n</think>\n\n");
             }
         }
         if (inputs.continue_final_message == .content) {

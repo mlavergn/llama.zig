@@ -17,7 +17,12 @@
  * binary kernels' and GLU's threadgroup shapes, MXFP4's `mul_mv`, CONV_2D's
  * implicit GEMM and its split reduction, GATED_DELTA_NET's replay, the
  * `_prec_f32`/`_prec_bf16` mat-mul kernels, NVFP4's `mul_mv` and few-row
- * MMA, and NORM + MUL (+ ADD) fused with the norm as the MUL's `src1`.
+ * MMA, NORM + MUL (+ ADD) fused with the norm as the MUL's `src1`,
+ * SOFT_MAX/SUM_ROWS/MEAN's one-thread-per-row kernels for rows of at most
+ * N_SHORT_ROW_NCOLS, ELU/EXPM1/XIELU's Taylor range, MUL_MAT and
+ * MUL_MAT_ID with weight scales (the scale pass after the matmul, skipped
+ * MoE slots, a scaled MUL_MAT that must not fuse its ADD), and a fused
+ * group whose middle node reads what the node before it writes.
  *
  * Run with the argument `simdgroup` it runs only the cases whose kernel the
  * tensor API decides, for a pass with GGML_METAL_TENSOR_DISABLE set.
@@ -125,6 +130,15 @@ static void fill_floats(struct ggml_tensor * t, float amp) {
 
 static void fill_i32(struct ggml_tensor * t, const int32_t * v) {
     ggml_backend_tensor_set(t, v, 0, ggml_nbytes(t));
+}
+
+/* Positive F32 scales near 1, so the scaled product stays in range. */
+static void fill_scale(struct ggml_tensor * t) {
+    const int64_t n = ggml_nelements(t);
+    float * v = malloc(n * sizeof(float));
+    for (int64_t i = 0; i < n; i++) v[i] = 0.75f + 0.5f * (float) (rnd() % 1024) / 1024.0f;
+    ggml_backend_tensor_set(t, v, 0, n * sizeof(float));
+    free(v);
 }
 
 /* Cells and picks sometimes out of range, as test_top_k_mask's are: the op skips them. */
@@ -457,12 +471,15 @@ static void mul_mat_id_cases(void) {
                 struct ggml_tensor * w = ggml_new_tensor_3d(ctx, ptypes[t], 128, 96, 8);
                 struct ggml_tensor * x = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 128, 2, 48);
                 struct ggml_tensor * ids = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 2, 48);
-                struct ggml_tensor * out = ggml_mul_mat_id(ctx, w, x, ids);
+                /* NVFP4 needs a weight scale (`ggml_needs_scale`) */
+                struct ggml_tensor * sa = ggml_needs_scale(ptypes[t]) ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1) : NULL;
+                struct ggml_tensor * out = ggml_mul_mat_id_ext(ctx, w, x, ids, sa, NULL);
                 ggml_prec_set_src(out, precs[p], 1);
                 alloc_all();
                 fill_floats(w, 0.5f);
                 fill_floats(x, 1.0f);
                 fill_ids(ids, 8, 0);
+                if (sa) fill_scale(sa);
                 snprintf(label, sizeof label, "MUL_MAT_ID %s prec=%s", ggml_type_name(ptypes[t]), p ? "bf16" : "f32");
                 finish(label, out);
             }
@@ -946,10 +963,12 @@ static void nvfp4_cases(void) {
             begin(seed++);
             struct ggml_tensor * w = ggml_new_tensor_2d(ctx, GGML_TYPE_NVFP4, shapes[s][0], shapes[s][1]);
             struct ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, shapes[s][0], n_toks[i]);
-            struct ggml_tensor * out = ggml_mul_mat(ctx, w, x);
+            struct ggml_tensor * sa = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1);
+            struct ggml_tensor * out = ggml_mul_mat_ext(ctx, w, x, sa, NULL);
             alloc_all();
             fill_floats(w, 1.0f);
             fill_floats(x, 1.0f);
+            fill_scale(sa);
             snprintf(label, sizeof label, "MUL_MAT nvfp4 %lldx%lld tokens=%lld",
                      (long long) shapes[s][0], (long long) shapes[s][1], (long long) n_toks[i]);
             finish(label, out);
@@ -960,10 +979,12 @@ static void nvfp4_cases(void) {
         begin(seed++);
         struct ggml_tensor * w = ggml_new_tensor_3d(ctx, GGML_TYPE_NVFP4, 192, 40, 2);
         struct ggml_tensor * x = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 192, nt, 4);
-        struct ggml_tensor * out = ggml_mul_mat(ctx, w, x);
+        struct ggml_tensor * sa = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1);
+        struct ggml_tensor * out = ggml_mul_mat_ext(ctx, w, x, sa, NULL);
         alloc_all();
         fill_floats(w, 1.0f);
         fill_floats(x, 1.0f);
+        fill_scale(sa);
         snprintf(label, sizeof label, "MUL_MAT nvfp4 bcast tokens=%lld", (long long) nt);
         finish(label, out);
     }
@@ -1001,9 +1022,264 @@ static void norm_mul_cases(void) {
     }
 }
 
+/* SOFT_MAX, SUM_ROWS and MEAN on rows of at most N_SHORT_ROW_NCOLS (8):
+ * one thread per row, 256 rows to a threadgroup, the grid
+ * ceil(ne01*ne02/256) x 1 x ne03, and no threadgroup memory; 9 and 12
+ * columns are the threadgroup-per-row kernels either side. Row counts
+ * either side of 256, heads and streams, an F16 and an F32 mask broadcast
+ * over heads, sinks, and ALiBi slopes. */
+static void short_row_cases(void) {
+    char label[160];
+    uint64_t seed = 9700;
+    const int64_t ne00s[] = { 1, 2, 3, 4, 5, 7, 8, 9, 12 };
+    const int64_t shapes[][3] = { { 1, 1, 1 }, { 255, 1, 1 }, { 256, 1, 1 }, { 257, 1, 2 }, { 37, 7, 3 }, { 300, 4, 1 } };
+
+    for (size_t a = 0; a < sizeof ne00s / sizeof *ne00s; a++) {
+        for (size_t b = 0; b < sizeof shapes / sizeof *shapes; b++) {
+            const int64_t ne00 = ne00s[a], ne01 = shapes[b][0], ne02 = shapes[b][1], ne03 = shapes[b][2];
+
+            /* 0 plain, 1 F16 mask, 2 F32 mask + sinks, 3 F16 mask + ALiBi */
+            for (int v = 0; v < 4; v++) {
+                begin(seed++);
+                struct ggml_tensor * x = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, ne00, ne01, ne02, ne03);
+                struct ggml_tensor * m = v == 0 ? NULL
+                                       : ggml_new_tensor_4d(ctx, v == 2 ? GGML_TYPE_F32 : GGML_TYPE_F16, ne00, ne01, 1, ne03);
+                struct ggml_tensor * sk = v == 2 ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne02) : NULL;
+                struct ggml_tensor * out = v == 0 ? ggml_soft_max(ctx, x)
+                                         : ggml_soft_max_ext(ctx, x, m, 0.75f, v == 3 ? 8.0f : 0.0f);
+                if (sk) ggml_soft_max_add_sinks(out, sk);
+                alloc_all();
+                fill_floats(x, 4.0f);
+                if (m) fill_floats(m, 2.0f);
+                if (sk) fill_floats(sk, 1.0f);
+                snprintf(label, sizeof label, "SOFT_MAX v=%d ne=%lldx%lldx%lldx%lld", v,
+                         (long long) ne00, (long long) ne01, (long long) ne02, (long long) ne03);
+                finish(label, out);
+            }
+
+            for (int mean = 0; mean < 2; mean++) {
+                begin(seed++);
+                struct ggml_tensor * x = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, ne00, ne01, ne02, ne03);
+                struct ggml_tensor * out = mean ? ggml_mean(ctx, x) : ggml_sum_rows(ctx, x);
+                alloc_all();
+                fill_floats(x, 3.0f);
+                snprintf(label, sizeof label, "%s ne=%lldx%lldx%lldx%lld", mean ? "MEAN" : "SUM_ROWS",
+                         (long long) ne00, (long long) ne01, (long long) ne02, (long long) ne03);
+                finish(label, out);
+            }
+        }
+    }
+
+    /* rows padded apart: `nb01` is not `ne00*4` */
+    for (int mean = 0; mean < 3; mean++) {
+        begin(seed++);
+        struct ggml_tensor * p = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 11, 300, 3);
+        struct ggml_tensor * x = ggml_view_3d(ctx, p, 5, 300, 3, p->nb[1], p->nb[2], 0);
+        struct ggml_tensor * out = mean == 2 ? ggml_soft_max(ctx, ggml_cont(ctx, x)) : mean ? ggml_mean(ctx, x) : ggml_sum_rows(ctx, x);
+        alloc_all();
+        fill_floats(p, 3.0f);
+        snprintf(label, sizeof label, "SHORT padded rows %s", mean == 2 ? "soft_max" : mean ? "mean" : "sum_rows");
+        finish(label, out);
+    }
+}
+
+/* ELU, EXPM1 and XIELU, which the kernels evaluate by a Taylor series
+ * near 0 and by `exp` past it: amplitudes inside the series' range, across
+ * its edge, and well past it; F32 and F16, contiguous and a row off the
+ * vector width. */
+static void taylor_unary_cases(void) {
+    char label[128];
+    uint64_t seed = 9800;
+    const float amps[] = { 1e-5f, 0.3f, 0.6f, 4.0f };
+    const int64_t ne0s[] = { 1000, 1024 };
+
+    for (int u = 0; u < 3; u++) {
+        for (int t = 0; t < 2; t++) {
+            if (u == 2 && t == 1) continue; /* XIELU is F32 only */
+            for (size_t a = 0; a < sizeof amps / sizeof *amps; a++) {
+                for (size_t n = 0; n < sizeof ne0s / sizeof *ne0s; n++) {
+                    begin(seed++);
+                    struct ggml_tensor * x = ggml_new_tensor_2d(ctx, t ? GGML_TYPE_F16 : GGML_TYPE_F32, ne0s[n], 3);
+                    struct ggml_tensor * out = u == 0 ? ggml_elu(ctx, x)
+                                             : u == 1 ? ggml_expm1(ctx, x)
+                                             :          ggml_xielu(ctx, x, 0.8f, 0.6f, 0.5f, -1e-6f);
+                    alloc_all();
+                    {
+                        /* An F16 input near -0.0611 gives -0.0593, the sentinel's
+                         * 0xabab, and would count as untouched: mirror it. */
+                        const int64_t ne = ggml_nelements(x);
+                        float * f = malloc(ne * sizeof(float));
+                        for (int64_t i = 0; i < ne; i++) {
+                            f[i] = amps[a] * frnd();
+                            if (t && fabsf(f[i] + 0.0611f) < 0.01f) f[i] = -f[i];
+                        }
+                        if (t) {
+                            ggml_fp16_t * h = malloc(ne * sizeof(ggml_fp16_t));
+                            ggml_fp32_to_fp16_row(f, h, ne);
+                            ggml_backend_tensor_set(x, h, 0, ne * sizeof(ggml_fp16_t));
+                            free(h);
+                        } else {
+                            ggml_backend_tensor_set(x, f, 0, ne * sizeof(float));
+                        }
+                        free(f);
+                    }
+                    snprintf(label, sizeof label, "UNARY %s %s amp=%g ne0=%lld", u == 0 ? "elu" : u == 1 ? "expm1" : "xielu",
+                             ggml_type_name(x->type), (double) amps[a], (long long) ne0s[n]);
+                    finish(label, out);
+                }
+            }
+        }
+    }
+}
+
+/* MUL_MAT and MUL_MAT_ID with a weight scale (`ggml_mul_mat_ext`,
+ * `ggml_mul_mat_id_ext`): a second pass after the matmul multiplies each
+ * output by a scalar or a per-channel scale, per expert or per channel
+ * and expert for MUL_MAT_ID, leaving skipped (`-1`) slots at zero. Tokens
+ * on `mul_mv`, the few-row MMA and `mul_mm` paths, and on MUL_MAT_ID's
+ * map path; F32, Q4_0 and NVFP4 weights. A residual ADD after a scaled
+ * MUL_MAT is the MUL_MAT + ADD pattern, which must not fuse. */
+static void mul_mat_scale_cases(void) {
+    char label[160];
+    uint64_t seed = 9900;
+    const enum ggml_type types[] = { GGML_TYPE_F32, GGML_TYPE_Q4_0, GGML_TYPE_NVFP4 };
+    const int64_t n_toks[] = { 1, 4, 33 };
+
+    for (int t = 0; t < 3; t++) {
+        for (size_t i = 0; i < sizeof n_toks / sizeof *n_toks; i++) {
+            /* 0 scalar, 1 per channel, 2 per channel + an F32 scale_b, 3 scalar + residual ADD */
+            for (int v = 0; v < 4; v++) {
+                begin(seed++);
+                struct ggml_tensor * w = ggml_new_tensor_2d(ctx, types[t], 256, 70);
+                struct ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 256, n_toks[i]);
+                struct ggml_tensor * sa = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, (v == 1 || v == 2) ? 70 : 1);
+                struct ggml_tensor * sb = v == 2 ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1) : NULL;
+                struct ggml_tensor * r = v == 3 ? ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 70, n_toks[i]) : NULL;
+                struct ggml_tensor * out = ggml_mul_mat_ext(ctx, w, x, sa, sb);
+                if (r) out = ggml_add(ctx, out, r);
+                alloc_all();
+                fill_floats(w, 0.5f);
+                fill_floats(x, 1.0f);
+                fill_scale(sa);
+                if (sb) fill_scale(sb);
+                if (r) fill_floats(r, 1.0f);
+                snprintf(label, sizeof label, "MUL_MAT scaled %s v=%d tokens=%lld", ggml_type_name(types[t]), v, (long long) n_toks[i]);
+                finish(label, out);
+            }
+        }
+    }
+
+    /* broadcast batch: the scale pass walks ne[2]*ne[3] */
+    for (int i = 0; i < 2; i++) {
+        begin(seed++);
+        struct ggml_tensor * w = ggml_new_tensor_3d(ctx, GGML_TYPE_NVFP4, 192, 40, 2);
+        struct ggml_tensor * x = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 192, i ? 5 : 1, 4, 3);
+        struct ggml_tensor * sa = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 40);
+        struct ggml_tensor * out = ggml_mul_mat_ext(ctx, w, x, sa, NULL);
+        alloc_all();
+        fill_floats(w, 1.0f);
+        fill_floats(x, 1.0f);
+        fill_scale(sa);
+        snprintf(label, sizeof label, "MUL_MAT scaled nvfp4 bcast tokens=%d", i ? 5 : 1);
+        finish(label, out);
+    }
+
+    const int n_useds[] = { 1, 4 };
+    const int n_tokenss[] = { 1, 2, 33 };
+    for (int t = 0; t < 3; t++) {
+        for (int u = 0; u < 2; u++) {
+            for (int n = 0; n < 3; n++) {
+                /* 0 per tensor, 1 per expert, 2 per channel and expert; skipping or not */
+                for (int v = 0; v < 3; v++) {
+                    for (int skip = 0; skip < 2; skip++) {
+                        const int n_mats = 8, n_used = n_useds[u], n_tokens = n_tokenss[n];
+                        begin(seed++);
+                        struct ggml_tensor * w = ggml_new_tensor_3d(ctx, types[t], 128, 96, n_mats);
+                        struct ggml_tensor * x = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 128, n_used, n_tokens);
+                        struct ggml_tensor * ids = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, n_used, n_tokens);
+                        struct ggml_tensor * sa = v == 0 ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1)
+                                                : v == 1 ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_mats)
+                                                :          ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 96, n_mats);
+                        struct ggml_tensor * out = ggml_mul_mat_id_ext(ctx, w, x, ids, sa, NULL);
+                        alloc_all();
+                        fill_floats(w, 0.5f);
+                        fill_floats(x, 1.0f);
+                        fill_ids(ids, n_mats, skip);
+                        fill_scale(sa);
+                        snprintf(label, sizeof label, "MUL_MAT_ID scaled %s v=%d used=%d tokens=%d skip=%d",
+                                 ggml_type_name(types[t]), v, n_used, n_tokens, skip);
+                        finish(label, out);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* The encoder's per-node debug lines, captured while `capture_graph` is
+ * set: "(concurrent)" says no barrier went before the node. */
+static int capture_graph = 0;
+
+static void log_cb(enum ggml_log_level level, const char * text, void * user_data) {
+    (void) level; (void) user_data;
+    if (capture_graph && strstr(text, "ggml_metal_op_encode_impl: node[") == text) {
+        printf("  graph %s", text + strlen("ggml_metal_op_encode_impl: "));
+        return;
+    }
+    fputs(text, stderr);
+}
+
+/* A fused group whose middle node reads what the node before it writes:
+ * `w` is a SOFT_MAX's output, and RMS_NORM + MUL(w) + ADD fuses into one
+ * kernel. Only the MUL reads `w`; checking the group's last node alone
+ * lets the fused kernel run concurrently with the SOFT_MAX still writing
+ * it. Measured: that race never showed in the output bits, so the case
+ * also prints the encoder's per-node debug lines (GGML_METAL_GRAPH_DEBUG,
+ * read when a backend is made), where the missing barrier is a
+ * "(concurrent)" on the RMS_NORM. */
+static void fused_concurrency_cases(void) {
+    char label[128];
+    uint64_t seed = 9950;
+
+    ggml_backend_t main_backend = backend;
+    setenv("GGML_METAL_GRAPH_DEBUG", "1", 1);
+    backend = ggml_backend_metal_init();
+    unsetenv("GGML_METAL_GRAPH_DEBUG");
+    if (!backend) { fprintf(stderr, "no Metal backend\n"); exit(1); }
+
+    for (int i = 0; i < 4; i++) {
+        const int64_t ne0 = i & 1 ? 262144 : 65536, rows = i & 2 ? 8 : 2;
+        begin(seed++);
+        struct ggml_tensor * z = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, rows);
+        struct ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, rows);
+        struct ggml_tensor * c = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, rows);
+        /* The norm is made first and a spacer after it: the ranges count
+         * touching as overlapping, and the norm placed right before the
+         * SOFT_MAX's output would serialize the group on its own. */
+        struct ggml_tensor * n = ggml_rms_norm(ctx, x, 1e-5f);
+        ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 256);
+        struct ggml_tensor * w = ggml_soft_max(ctx, z);
+        /* the norm as the MUL's src1, so the SOFT_MAX comes first in the graph */
+        struct ggml_tensor * out = ggml_add(ctx, ggml_mul(ctx, w, n), c);
+        alloc_all();
+        fill_floats(z, 4.0f);
+        fill_floats(x, 2.0f);
+        fill_floats(c, 1.0f);
+        snprintf(label, sizeof label, "FUSED_CONCURRENCY ne0=%lld rows=%lld", (long long) ne0, (long long) rows);
+        capture_graph = 1;
+        finish(label, out);
+        capture_graph = 0;
+    }
+
+    ggml_backend_free(backend);
+    backend = main_backend;
+}
+
 int main(int argc, char ** argv) {
     /* line-buffered, so the backend's pipeline log on stderr interleaves with the cases */
     setvbuf(stdout, NULL, _IOLBF, 0);
+
+    ggml_log_set(log_cb, NULL);
 
     backend = ggml_backend_metal_init();
     if (!backend) { fprintf(stderr, "no Metal backend\n"); return 1; }
@@ -1014,6 +1290,7 @@ int main(int argc, char ** argv) {
         conv_2d_cases();
         prec_cases();
         nvfp4_cases();
+        mul_mat_scale_cases();
         ggml_backend_free(backend);
         return 0;
     }
@@ -1033,6 +1310,10 @@ int main(int argc, char ** argv) {
     prec_cases();
     nvfp4_cases();
     norm_mul_cases();
+    short_row_cases();
+    taylor_unary_cases();
+    mul_mat_scale_cases();
+    fused_concurrency_cases();
 
     ggml_backend_free(backend);
     return 0;

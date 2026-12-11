@@ -4,13 +4,13 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/dsv4-hc.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/dsv4-hc.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/dsv4-hc.cuh` at v1.1.1 (`1579b0254`). The
 //! kernels -- `dsv4_hc_comb_f32`, `dsv4_hc_pre_f32<gated>`,
 //! `dsv4_hc_post_f32<has_comb, gated>` -- stay CUDA. All three launch through
 //! `ggml_cuda_kernel_launch` (PDL).
 
 const ggml = @import("../module.zig");
-/// Ports `DSV4_HC` (dsv4-hc.cu:5 @171527522).
+/// Ports `DSV4_HC` (dsv4-hc.cu:5 @1579b0254).
 const hc_n = 4;
 
 /// An `int64_t` into a `dim3` member, which is `unsigned int`.
@@ -28,7 +28,7 @@ fn srcOf(dst: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *const ggml.impl.gg
     return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[i]);
 }
 
-/// Ports `ggml_cuda_op_dsv4_hc_comb` (dsv4-hc.cu:205 @171527522).
+/// Ports `ggml_cuda_op_dsv4_hc_comb` (dsv4-hc.cu:205 @1579b0254).
 pub fn opDsv4HcComb(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const mixes = srcOf(dst, 0);
     const scale = srcOf(dst, 1);
@@ -66,7 +66,7 @@ pub fn opDsv4HcComb(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_
     });
 }
 
-/// Ports `ggml_cuda_op_dsv4_hc_pre` (dsv4-hc.cu:248 @171527522). Op params
+/// Ports `ggml_cuda_op_dsv4_hc_pre` (dsv4-hc.cu:248 @1579b0254). Op params
 /// slot 0 is a scale the sum is multiplied by and slot 1 says whether the
 /// weights are gated: `ggml_dsv4_hc_pre_gated` gives one weight per
 /// element, put through a sigmoid in the kernel, where the plain op gives
@@ -103,7 +103,7 @@ pub fn opDsv4HcPre(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_t
     });
 }
 
-/// Ports `ggml_cuda_op_dsv4_hc_post` (dsv4-hc.cu:283 @171527522). A null
+/// Ports `ggml_cuda_op_dsv4_hc_post` (dsv4-hc.cu:283 @1579b0254). A null
 /// `comb` (`src[3]`) is the identity: each stream adds its own residual,
 /// through `dsv4_hc_post_f32<false, gated>`, which never reads `comb` or its
 /// strides, both passed as zero. `gate_scale_in` and

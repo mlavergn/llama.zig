@@ -8,7 +8,7 @@
 //! - `llama.cpp/ggml/src/ggml-metal/ggml-metal-tuning.cpp` — the table
 //! - `llama.cpp/ggml/src/ggml-metal/ggml-metal-tuning.h`   — the structs
 //!
-//! all at v1.1.0 (`171527522`).
+//! all at v1.1.1 (`1579b0254`).
 //!
 //! # Generated, not written
 //!
@@ -31,7 +31,7 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Mirrors `fa_vec_key_t` (ggml-metal-tuning.h:33 @171527522).
+/// Mirrors `fa_vec_key_t` (ggml-metal-tuning.h:33 @1579b0254).
 ///
 /// Eight bytes with no padding, which the C's `static_assert` exists to
 /// guarantee because `find_cfg` compares keys with `memcmp`.
@@ -45,19 +45,19 @@ pub const Key = extern struct {
     ne01_b: i8,
 };
 
-/// Mirrors `struct fa_vec_cfg_t` (ggml-metal-tuning.h:44 @171527522).
+/// Mirrors `struct fa_vec_cfg_t` (ggml-metal-tuning.h:44 @1579b0254).
 pub const Cfg = extern struct {
     Q: i8,
     NE: i8,
 };
 
-/// Mirrors `struct fa_vec_entry_t` (ggml-metal-tuning.h:49 @171527522).
+/// Mirrors `struct fa_vec_entry_t` (ggml-metal-tuning.h:49 @1579b0254).
 pub const Entry = extern struct {
     key: Key,
     cfg: Cfg,
 };
 
-/// Mirrors `fa_vec_tuned_table` (ggml-metal-tuning.cpp:79 @171527522).
+/// Mirrors `fa_vec_tuned_table` (ggml-metal-tuning.cpp:79 @1579b0254).
 ///
 /// One row per kept bucket, plus per-`(dtype, dk, dv)` `ne11`-collapsed
 /// domain defaults, which carry `ne11_b == -1` and the domain in `ne01_b`.

@@ -3,15 +3,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/granite-moe.cpp` at v1.1.0
-//! (`171527522`): `llama_model_granite_moe`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/granite-moe.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_granite_moe`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, which builds
 //! `llama_model_granite`'s `graph` (`granite.zig`).
 
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_granite_moe`'s `load_arch_hparams` (models/granite-moe.cpp:3 @171527522).
+/// Ports `llama_model_granite_moe`'s `load_arch_hparams` (models/granite-moe.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -33,7 +33,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     if (try meta.getKey(u32, .expert_shared_feed_forward_length, false, exc)) |v| hp.n_ff_shexp = v;
 }
 
-/// Ports `llama_model_granite_moe`'s `load_arch_tensors` (models/granite-moe.cpp:21 @171527522).
+/// Ports `llama_model_granite_moe`'s `load_arch_tensors` (models/granite-moe.cpp:21 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -99,7 +99,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_granite_moe`'s `build_arch_graph`
-/// (models/granite-moe.cpp:81 @171527522): Granite's `graph`.
+/// (models/granite-moe.cpp:81 @1579b0254): Granite's `graph`.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     llama.models.granite.buildGraph(model, b);
 }

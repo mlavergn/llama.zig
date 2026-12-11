@@ -6,7 +6,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-connect.cpp` and
-//! `llama.cpp/tools/server/server-connect.h` (v1.1.0, `171527522`), their
+//! `llama.cpp/tools/server/server-connect.h` (v1.1.1, `1579b0254`), their
 //! POSIX arm: `llama-server` is not a Windows target. Each declaration names
 //! what it ports and the line it began at.
 
@@ -17,22 +17,22 @@ const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
 
 /// Ports `CONNECT_ROOM_CODE_LEN` and `CONNECT_PASS_CODE_LEN`
-/// (server-connect.cpp:18, 19 @171527522): share code = room code + pass
+/// (server-connect.cpp:18, 19 @1579b0254): share code = room code + pass
 /// code, must match llama-connect and Llama Chat.
 const connect_room_code_len = 8;
 const connect_pass_code_len = 32;
 
-/// Ports `CONNECT_CODE_CHARS` (server-connect.cpp:21 @171527522).
+/// Ports `CONNECT_CODE_CHARS` (server-connect.cpp:21 @1579b0254).
 const connect_code_chars = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
 
-/// Ports `CONNECT_EXE_NAME` (server-connect.cpp:27 @171527522).
+/// Ports `CONNECT_EXE_NAME` (server-connect.cpp:27 @1579b0254).
 const connect_exe_name = "llama-connect";
 
-/// Ports `CONNECT_STOP_TIMEOUT_MS` (server-connect.cpp:32 @171527522): how
+/// Ports `CONNECT_STOP_TIMEOUT_MS` (server-connect.cpp:32 @1579b0254): how
 /// long to wait for the child to notice the closed stdin before killing it.
 const connect_stop_timeout_ms = 3000;
 
-/// Ports `gen_share_code` (server-connect.cpp:35 @171527522): the pass code
+/// Ports `gen_share_code` (server-connect.cpp:35 @1579b0254): the pass code
 /// guards the tunnel, so it is drawn from the system's random device,
 /// uniformly, by rejection.
 fn genShareCode(a: std.mem.Allocator) std.mem.Allocator.Error![]u8 {
@@ -50,7 +50,7 @@ fn genShareCode(a: std.mem.Allocator) std.mem.Allocator.Error![]u8 {
     return code;
 }
 
-/// Ports `format_share_code` (server-connect.cpp:47 @171527522): blocks of 8.
+/// Ports `format_share_code` (server-connect.cpp:47 @1579b0254): blocks of 8.
 fn formatShareCode(a: std.mem.Allocator, code: []const u8) std.mem.Allocator.Error![]u8 {
     var out: std.ArrayList(u8) = .empty;
     var i: usize = 0;
@@ -63,7 +63,7 @@ fn formatShareCode(a: std.mem.Allocator, code: []const u8) std.mem.Allocator.Err
     return out.items;
 }
 
-/// Ports `normalize_share_code` (server-connect.cpp:60 @171527522):
+/// Ports `normalize_share_code` (server-connect.cpp:60 @1579b0254):
 /// whitespace is tolerated, Llama Chat shows the code in blocks and users
 /// paste it back.
 ///
@@ -89,7 +89,7 @@ fn normalizeShareCode(a: std.mem.Allocator, key: []const u8) std.mem.Allocator.E
     return code.items;
 }
 
-/// Ports `forward_child_log` (server-connect.cpp:80 @171527522): llama-connect
+/// Ports `forward_child_log` (server-connect.cpp:80 @1579b0254): llama-connect
 /// logs as `[LEVEL] text`, forwarded at the same level so our verbosity
 /// filter applies. Untagged lines are the startup banner, shown as info.
 fn forwardChildLog(line: [*:0]const u8) void {
@@ -122,7 +122,7 @@ fn forwardChildLog(line: [*:0]const u8) void {
     }
 }
 
-/// Ports `upstream_host` (server-connect.cpp:111 @171527522): the child dials
+/// Ports `upstream_host` (server-connect.cpp:111 @1579b0254): the child dials
 /// over TCP: a wildcard bind is reached on loopback, a specific address on
 /// itself.
 ///
@@ -147,14 +147,14 @@ fn upstreamHost(a: std.mem.Allocator, hosts: []const []const u8) std.mem.Allocat
     return "";
 }
 
-/// Ports `server_connect` (server-connect.h:14 @171527522): the
+/// Ports `server_connect` (server-connect.h:14 @1579b0254): the
 /// `llama-connect` child, its log thread, and whether its exit is expected.
 pub const ServerConnect = struct {
     proc: ?*stdlib.subproc.Subproc = null,
     log_thread: ?std.Thread = null,
     stopping: std.atomic.Value(bool) = .init(false), // tells the log thread the exit is expected
 
-    /// Ports `find_binary` (server-connect.cpp:136 @171527522): the path of
+    /// Ports `find_binary` (server-connect.cpp:136 @1579b0254): the path of
     /// the llama-connect binary, preferring the copy shipped next to
     /// llama-server over an unrelated one in `PATH`.
     ///
@@ -187,7 +187,7 @@ pub const ServerConnect = struct {
         return "";
     }
 
-    /// Ports `unavailable_reason` (server-connect.cpp:167 @171527522): why
+    /// Ports `unavailable_reason` (server-connect.cpp:167 @1579b0254): why
     /// `--connect` cannot work here.
     ///
     /// Return: empty if it can.
@@ -213,7 +213,7 @@ pub const ServerConnect = struct {
         return "";
     }
 
-    /// Ports `resolve_code` (server-connect.cpp:190 @171527522).
+    /// Ports `resolve_code` (server-connect.cpp:190 @1579b0254).
     pub fn resolveCode(a: std.mem.Allocator, code: []const u8) std.mem.Allocator.Error![]const u8 {
         return if (code.len == 0) try genShareCode(a) else try normalizeShareCode(a, code);
     }
@@ -255,7 +255,7 @@ pub const ServerConnect = struct {
         }
     }
 
-    /// Ports `start` (server-connect.cpp:194 @171527522), a member of
+    /// Ports `start` (server-connect.cpp:194 @1579b0254), a member of
     /// `server_connect`.
     ///
     /// Parameters:
@@ -312,7 +312,7 @@ pub const ServerConnect = struct {
         return true;
     }
 
-    /// Ports `stop` (server-connect.cpp:253 @171527522), a member of
+    /// Ports `stop` (server-connect.cpp:253 @1579b0254), a member of
     /// `server_connect`: idempotent, also called by the destructor.
     pub fn stop(self: *ServerConnect) void {
         const proc = self.proc orelse return;
@@ -345,7 +345,7 @@ pub const ServerConnect = struct {
     }
 
     /// Ports the destructor of `server_connect` (server-connect.cpp:289
-    /// @171527522).
+    /// @1579b0254).
     pub fn deinit(self: *ServerConnect) void {
         self.stop();
     }

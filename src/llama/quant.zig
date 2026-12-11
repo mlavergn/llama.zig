@@ -15,7 +15,7 @@
 //! - `llama.cpp/src/llama-ext.h` -- `llama_quant_model_desc`
 //! - `llama.cpp/src/llama-impl.cpp` -- `llama_format_tensor_shape`
 //!
-//! All at v1.1.0 (`171527522`). The C entry points are `api/quant.zig`'s.
+//! All at v1.1.1 (`1579b0254`). The C entry points are `api/quant.zig`'s.
 //!
 //! # The contract
 //!
@@ -43,7 +43,7 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 
-/// Ports `LLAMA_QUANT_MAX_BUF_SIZE` (llama-quant.cpp:53 @171527522): the
+/// Ports `LLAMA_QUANT_MAX_BUF_SIZE` (llama-quant.cpp:53 @1579b0254): the
 /// most tensor data kept in memory while quantizing one tensor.
 pub const max_buf_size_default: usize = 8 * 1024 * 1024 * 1024;
 
@@ -83,7 +83,7 @@ const KeyZ = struct {
 // -----------------------------------------------------------------------------
 // Tensor categories
 
-/// Mirrors `tensor_category` (llama-quant.cpp:35 @171527522).
+/// Mirrors `tensor_category` (llama-quant.cpp:35 @1579b0254).
 pub const Category = enum {
     token_embd,
     attention_q,
@@ -101,7 +101,7 @@ pub const Category = enum {
     other,
 };
 
-/// Ports `tensor_name_match_token_embd` (llama-quant.cpp:105 @171527522).
+/// Ports `tensor_name_match_token_embd` (llama-quant.cpp:105 @1579b0254).
 ///
 /// Parameters:
 /// - `name`: the tensor's name.
@@ -111,7 +111,7 @@ pub fn nameMatchTokenEmbd(name: []const u8) bool {
     return std.mem.eql(u8, name, "token_embd.weight") or std.mem.eql(u8, name, "per_layer_token_embd.weight");
 }
 
-/// Ports `tensor_name_match_output_weight` (llama-quant.cpp:110 @171527522).
+/// Ports `tensor_name_match_output_weight` (llama-quant.cpp:110 @1579b0254).
 ///
 /// Parameters:
 /// - `name`: the tensor's name.
@@ -124,7 +124,7 @@ pub fn nameMatchOutputWeight(name: []const u8) bool {
 /// The pattern of `tensor_name_match_unused_kv`'s static regex.
 const unused_kv_pattern = "^blk\\.(\\d+)\\.attn_[kv]\\.weight$";
 
-/// Ports `tensor_name_match_unused_kv` (llama-quant.cpp:115 @171527522):
+/// Ports `tensor_name_match_unused_kv` (llama-quant.cpp:115 @1579b0254):
 /// layers sharing the KV cache of an earlier layer never run their own
 /// `attn_k`/`attn_v`.
 fn nameMatchUnusedKv(re: *const mod.regex.Regex, tensor_name: []const u8, n_unused_from: c_int, exc: *mod.impl.Exception) mod.impl.Thrown!bool {
@@ -139,7 +139,7 @@ fn nameMatchUnusedKv(re: *const mod.regex.Regex, tensor_name: []const u8, n_unus
     return false;
 }
 
-/// Ports `tensor_get_category` (llama-quant.cpp:127 @171527522).
+/// Ports `tensor_get_category` (llama-quant.cpp:127 @1579b0254).
 ///
 /// Parameters:
 /// - `name`: the tensor's name.
@@ -163,13 +163,13 @@ pub fn getCategory(name: []const u8) Category {
     return .other;
 }
 
-/// Ports `tensor_is_expert` (llama-quant.cpp:147 @171527522): whether the
+/// Ports `tensor_is_expert` (llama-quant.cpp:147 @1579b0254): whether the
 /// tensor is a MoE expert tensor, used by `GGML_OP_MUL_MAT_ID`.
 fn isExpert(name: []const u8) bool {
     return contains(name, "_exps.") or contains(name, "_chexps.");
 }
 
-/// Ports `category_is_attn_v` (llama-quant.cpp:153 @171527522): the
+/// Ports `category_is_attn_v` (llama-quant.cpp:153 @1579b0254): the
 /// attention-v-like tensors, more sensitive to quantization.
 ///
 /// Parameters:
@@ -191,7 +191,7 @@ pub const Pattern = struct {
     type: mod.impl.llama_c.enum_ggml_type,
 };
 
-/// Ports `quantize_state_impl` (llama-quant.cpp:158 @171527522).
+/// Ports `quantize_state_impl` (llama-quant.cpp:158 @1579b0254).
 pub const State = struct {
     model: *const mod.model.Model,
     params: *const mod.impl.llama_c.llama_model_quantize_params,
@@ -219,7 +219,7 @@ pub const State = struct {
     has_ignored_types: bool = false,
 
     /// Ports the constructor of `quantize_state_impl` (llama-quant.cpp:188
-    /// @171527522): every override pattern is compiled, in order, and the
+    /// @1579b0254): every override pattern is compiled, in order, and the
     /// first that fails throws its `regex_error`; then the excluded types,
     /// up to `GGML_TYPE_COUNT`, are marked.
     ///
@@ -271,7 +271,7 @@ pub const State = struct {
     }
 };
 
-/// Ports `tensor_type_override_for` (llama-quant.cpp:208 @171527522): the
+/// Ports `tensor_type_override_for` (llama-quant.cpp:208 @1579b0254): the
 /// first `--tensor-type` pattern that `regex_search` finds in the name.
 ///
 /// Parameters:
@@ -292,7 +292,7 @@ pub fn tensorTypeOverrideFor(qs: *const State, tensor_name: []const u8, exc: *mo
     return mod.impl.llama_c.GGML_TYPE_COUNT;
 }
 
-/// Mirrors `tensor_metadata` (llama-quant.cpp:220 @171527522).
+/// Mirrors `tensor_metadata` (llama-quant.cpp:220 @1579b0254).
 const Metadata = struct {
     name: [:0]u8 = undefined,
     target_type: mod.impl.llama_c.enum_ggml_type = 0,
@@ -349,7 +349,7 @@ pub const LayerMap = struct {
     }
 };
 
-/// Ports `remap_layer` (llama-quant.cpp:60 @171527522).
+/// Ports `remap_layer` (llama-quant.cpp:60 @1579b0254).
 ///
 /// Return: the new name, owned by the caller: empty when the block is
 /// pruned, `orig_name` when nothing moves.
@@ -383,7 +383,7 @@ fn remapLayer(re: *const mod.regex.Regex, orig_name: []const u8, prune: []const 
     return std.heap.c_allocator.dupe(u8, orig_name) catch oom();
 }
 
-/// Ports `remap_imatrix` (llama-quant.cpp:86 @171527522).
+/// Ports `remap_imatrix` (llama-quant.cpp:86 @1579b0254).
 ///
 /// Parameters:
 /// - `re`: the compiled `blk_pattern`.
@@ -416,12 +416,12 @@ pub fn remapImatrix(re: *const mod.regex.Regex, orig_name: [:0]const u8, mapped:
 // -----------------------------------------------------------------------------
 // Dequantization
 
-/// Ports `llama_tensor_dequantize_impl` (llama-quant.cpp:230 @171527522):
+/// Ports `llama_tensor_dequantize_impl` (llama-quant.cpp:230 @1579b0254):
 /// `nelements` of `type` at `data` as f32 in `f32_output`, split across
 /// `nthread` threads.
 fn dequantize(ty: mod.impl.llama_c.enum_ggml_type, data: *const anyopaque, f32_output: [*]f32, nelements: usize, nthread: c_int, exc: *mod.impl.Exception) mod.impl.Thrown!void {
     const qtype = mod.impl.llama_c.ggml_get_type_traits(ty);
-    if (mod.impl.llama_c.ggml_is_quantized(ty) or ty == mod.impl.llama_c.GGML_TYPE_F8_E4M3) {
+    if (mod.impl.llama_c.ggml_is_quantized(ty) or mod.impl.llama_c.ggml_needs_scale(ty)) {
         if (qtype.*.to_float == null) {
             return exc.throw(.runtime_error, "type {s} unsupported for integer quantization: no dequantization available", .{typeName(ty)});
         }
@@ -467,7 +467,7 @@ fn dequantize(ty: mod.impl.llama_c.enum_ggml_type, data: *const anyopaque, f32_o
 }
 
 /// The `compute` lambda of `llama_tensor_dequantize_impl`
-/// (llama-quant.cpp:230 @171527522).
+/// (llama-quant.cpp:230 @1579b0254).
 fn convertRun(ty: mod.impl.llama_c.enum_ggml_type, to_float: mod.impl.llama_c.ggml_to_float_t, inbuf: [*]const u8, outbuf: [*]f32, nels: i64) void {
     if (ty == mod.impl.llama_c.GGML_TYPE_F16) {
         mod.impl.llama_c.ggml_fp16_to_fp32_row(@ptrCast(@alignCast(inbuf)), outbuf, nels);
@@ -481,7 +481,7 @@ fn convertRun(ty: mod.impl.llama_c.enum_ggml_type, to_float: mod.impl.llama_c.gg
 // -----------------------------------------------------------------------------
 // Which tensors are quantized
 
-/// Ports `tensor_allows_quantization` (llama-quant.cpp:288 @171527522).
+/// Ports `tensor_allows_quantization` (llama-quant.cpp:288 @1579b0254).
 ///
 /// Parameters:
 /// - `params`: the quantization parameters.
@@ -631,7 +631,7 @@ pub fn tensorAllowsQuantization(params: *const mod.impl.llama_c.llama_model_quan
 // -----------------------------------------------------------------------------
 // Type selection
 
-/// Ports `fallback_type_for` (llama-quant.cpp:461 @171527522): the
+/// Ports `fallback_type_for` (llama-quant.cpp:461 @1579b0254): the
 /// block-size-32 substitute for a target type a tensor's rows cannot hold.
 ///
 /// Parameters:
@@ -668,7 +668,7 @@ pub fn fallbackTypeFor(target_type: mod.impl.llama_c.enum_ggml_type, exc: *mod.i
     };
 }
 
-/// Ports `tensor_type_fallback` (llama-quant.cpp:487 @171527522): a type
+/// Ports `tensor_type_fallback` (llama-quant.cpp:487 @1579b0254): a type
 /// whose block the tensor's rows can hold, F16 when the substitute cannot
 /// either.
 ///
@@ -702,19 +702,24 @@ pub fn typeFallback(qs: *State, t: *const mod.impl.llama_c.ggml_tensor, target_t
 }
 
 /// The `use_more_bits` lambda of `llama_tensor_get_type_impl`
-/// (llama-quant.cpp:517 @171527522), with C's truncating division.
+/// (llama-quant.cpp:517 @1579b0254), with C's truncating division.
 fn useMoreBits(i_layer: c_int, n_layers: c_int) bool {
     return i_layer < @divTrunc(n_layers, 8) or i_layer >= @divTrunc(7 * n_layers, 8) or
         @rem(i_layer - @divTrunc(n_layers, 8), 3) == 2;
 }
 
 /// The `layer_info` lambda of `llama_tensor_get_type_impl`
-/// (llama-quant.cpp:517 @171527522): with experts, the layer is read from
+/// (llama-quant.cpp:517 @1579b0254): with experts, the layer is read from
 /// the name.
 fn layerInfo(n_expert: c_int, i_layer_in: c_int, n_layer: c_int, name: [:0]const u8, exc: *mod.impl.Exception) mod.impl.Thrown![2]c_int {
     var i_layer = i_layer_in;
     if (n_expert > 1) {
         if (stdlib.libc.sscanf(name.ptr, "blk.%d.", &i_layer) != 1) {
+            // the blocks of a decision head use their own numbering, block N
+            // is treated like backbone layer N
+            if (stdlib.libc.sscanf(name.ptr, "dec.blk.%d.", &i_layer) == 1) {
+                return .{ i_layer, n_layer };
+            }
             return exc.throw(.runtime_error, "Failed to determine layer for tensor {s}", .{name});
         }
         if (i_layer < 0 or i_layer >= n_layer) {
@@ -724,12 +729,12 @@ fn layerInfo(n_expert: c_int, i_layer_in: c_int, n_layer: c_int, name: [:0]const
     return .{ i_layer, n_layer };
 }
 
-/// Ports `bits_per_weight` (llama-quant.cpp:512 @171527522).
+/// Ports `bits_per_weight` (llama-quant.cpp:512 @1579b0254).
 fn bitsPerWeight(t: mod.impl.llama_c.enum_ggml_type) f64 {
     return 8.0 * @as(f64, @floatFromInt(mod.impl.llama_c.ggml_type_size(t))) / @as(f64, @floatFromInt(mod.impl.llama_c.ggml_blck_size(t)));
 }
 
-/// Ports `llama_tensor_get_type_impl` (llama-quant.cpp:517 @171527522): the
+/// Ports `llama_tensor_get_type_impl` (llama-quant.cpp:517 @1579b0254): the
 /// standard mixture for a file type, by category, layer and architecture.
 fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor: *const mod.impl.llama_c.ggml_tensor, ftype: mod.impl.llama_c.enum_llama_ftype, category: Category, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
     var new_type = new_type_in;
@@ -1039,7 +1044,7 @@ fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor:
     return new_type;
 }
 
-/// Ports `llama_tensor_get_type` (llama-quant.cpp:780 @171527522): the type
+/// Ports `llama_tensor_get_type` (llama-quant.cpp:786 @1579b0254): the type
 /// a tensor is written as -- the user's overrides, else the mixture, then
 /// the fallback for its shape. With a size or bpw target every tensor keeps
 /// its type here; `target_bpw_type` chooses later.
@@ -1100,14 +1105,14 @@ const QuantizeJob = struct {
     imatrix: ?[*]const f32,
 
     /// The `imatrix_for_row` lambda of `llama_tensor_quantize_impl`
-    /// (llama-quant.cpp:821 @171527522): each expert has its own slice.
+    /// (llama-quant.cpp:827 @1579b0254): each expert has its own slice.
     fn imatrixForRow(imatrix: ?[*]const f32, row_global: i64, nrows_per_expert: i64, n_per_row: i64) ?[*]const f32 {
         const im = imatrix orelse return null;
         return im + @as(usize, @intCast(@divTrunc(row_global, nrows_per_expert) * n_per_row));
     }
 
     /// The `compute` lambda of `llama_tensor_quantize_impl`
-    /// (llama-quant.cpp:821 @171527522). The C++ takes its rows -- up to a
+    /// (llama-quant.cpp:827 @1579b0254). The C++ takes its rows -- up to a
     /// chunk, never past an expert boundary -- and adds its total under a
     /// mutex; a compare-and-swap on the counter and an atomic add are the
     /// same exchange.
@@ -1143,7 +1148,7 @@ const QuantizeJob = struct {
     }
 };
 
-/// Ports `llama_tensor_quantize_impl` (llama-quant.cpp:821 @171527522):
+/// Ports `llama_tensor_quantize_impl` (llama-quant.cpp:827 @1579b0254):
 /// rows `[first_row, first_row + nrows)`, indexed across every expert's
 /// matrix, of `f32_data` as `new_type`, chunk by chunk on `nthread`
 /// threads. A chunk never crosses an expert boundary, since each expert has
@@ -1198,7 +1203,7 @@ fn quantizeRows(new_type: mod.impl.llama_c.enum_ggml_type, f32_data: [*]const f3
     return job.new_size.load(.seq_cst);
 }
 
-/// Ports `tensor_requires_imatrix` (llama-quant.cpp:3130 @171527522).
+/// Ports `tensor_requires_imatrix` (llama-quant.cpp:3136 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor_name`: the tensor's name.
@@ -1222,7 +1227,7 @@ pub fn requiresImatrix(tensor_name: []const u8, dst_type: mod.impl.llama_c.enum_
     };
 }
 
-/// Ports `llama_ftype_get_default_type` (llama-quant.cpp:3150 @171527522).
+/// Ports `llama_ftype_get_default_type` (llama-quant.cpp:3156 @1579b0254).
 ///
 /// Parameters:
 /// - `ftype`: the file type.
@@ -1267,7 +1272,7 @@ pub fn ftypeGetDefaultType(ftype: mod.impl.llama_c.enum_llama_ftype) mod.impl.ll
     };
 }
 
-/// Ports `init_quantize_state_counters` (llama-quant.cpp:3197 @171527522).
+/// Ports `init_quantize_state_counters` (llama-quant.cpp:3203 @1579b0254).
 fn initCounters(qs: *State, names: []const []const u8, categories: []Category) void {
     for (names, categories) |name, *cat_out| {
         const cat = getCategory(name);
@@ -1281,7 +1286,7 @@ fn initCounters(qs: *State, names: []const []const u8, categories: []Category) v
     qs.n_ffn_up = n;
 }
 
-/// Ports `llama_format_tensor_shape` for a tensor (llama-impl.cpp:132 @171527522).
+/// Ports `llama_format_tensor_shape` for a tensor (llama-impl.cpp:132 @1579b0254).
 fn formatTensorShape(t: *const mod.impl.llama_c.ggml_tensor, buf: *[256]u8) [*:0]const u8 {
     var len: usize = @intCast(stdlib.libc.snprintf(buf, buf.len, "%6lld", @as(c_longlong, t.ne[0])));
     var i: usize = 1;
@@ -1314,7 +1319,7 @@ const OutFile = struct {
         if (n != 0) _ = stdlib.libc.fwrite(data, 1, n, self.fp);
     }
 
-    /// Ports `zeros` (llama-quant.cpp:55 @171527522).
+    /// Ports `zeros` (llama-quant.cpp:55 @1579b0254).
     fn zeros(self: *OutFile, n: usize) void {
         const z: [4096]u8 = @splat(0);
         var left = n;
@@ -1339,7 +1344,7 @@ const OutFile = struct {
 // The driver
 
 /// The `load_range` lambda of `llama_model_quantize_impl`
-/// (llama-quant.cpp:3208 @171527522): a byte range of the current tensor,
+/// (llama-quant.cpp:3214 @1579b0254): a byte range of the current tensor,
 /// read into `read_data` without mmap.
 fn loadRange(ml: *const mod.loader.Loader, weight: *const mod.loader.Weight, read_data: *std.ArrayList(u8), offs: usize, size: usize, exc: *mod.impl.Exception) mod.impl.Thrown!?*const anyopaque {
     if (!ml.use_mmap and read_data.items.len < size) read_data.resize(std.heap.c_allocator, size) catch oom();
@@ -1376,7 +1381,7 @@ fn checkFinite(map: *const mod.quant_bpw.SideData, comptime what: []const u8, ex
     }
 }
 
-/// Ports `llama_model_quantize_impl` (llama-quant.cpp:3208 @171527522).
+/// Ports `llama_model_quantize_impl` (llama-quant.cpp:3214 @1579b0254).
 ///
 /// Parameters:
 /// - `fname_inp`: the model to read.
@@ -1627,6 +1632,10 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
             });
         }
 
+        if (m.target_type != tensor.type and mod.impl.llama_c.ggml_needs_scale(m.target_type)) {
+            return exc.throw(.runtime_error, "cannot quantize {s} to {s}: this type needs a weight scale that llama-quantize does not compute", .{ m.name, typeName(m.target_type) });
+        }
+
         m.requires_imatrix = requiresImatrix(nameOf(tensor), m.target_type, ftype);
 
         if (params.imatrix != null) {
@@ -1792,7 +1801,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         /// The `new_ofstream` lambda.
         fn open(f: *OutFile, ctxs: []?*mod.impl.llama_c.gguf_context, cur: *c_int, index: c_int, out: [:0]const u8, keep_split: bool, n: u16, exc_: *mod.impl.Exception) mod.impl.Thrown!void {
             cur.* = index;
-            mod.impl.assert(ctxs[@intCast(index)] != null, "llama-quant.cpp", 3573, "ctx_outs[cur_split] && \"Find uninitialized gguf_context\"");
+            mod.impl.assert(ctxs[@intCast(index)] != null, "llama-quant.cpp", 3584, "ctx_outs[cur_split] && \"Find uninitialized gguf_context\"");
             var path_buf: ?[]u8 = null;
             defer if (path_buf) |b| std.heap.c_allocator.free(b);
             var fname: [*:0]const u8 = out.ptr;
@@ -1963,7 +1972,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         // The metadata, as we go.
         const ctx = ctx_outs[@intCast(cur_split)];
         mod.impl.llama_c.gguf_set_tensor_type(ctx, tm.name.ptr, new_type);
-        mod.impl.assert(mod.impl.llama_c.gguf_get_tensor_size(ctx, mod.impl.llama_c.gguf_find_tensor(ctx, tm.name.ptr)) == new_size, "llama-quant.cpp", 3741, "gguf_get_tensor_size(ctx_outs[cur_split].get(), gguf_find_tensor(ctx_outs[cur_split].get(), metadata[i].name.c_str())) == new_size");
+        mod.impl.assert(mod.impl.llama_c.gguf_get_tensor_size(ctx, mod.impl.llama_c.gguf_find_tensor(ctx, tm.name.ptr)) == new_size, "llama-quant.cpp", 3752, "gguf_get_tensor_size(ctx_outs[cur_split].get(), gguf_find_tensor(ctx_outs[cur_split].get(), metadata[i].name.c_str())) == new_size");
 
         // The data is already written; add the padding.
         fout.zeros(std.mem.alignForward(usize, new_size, alignment) - new_size);
@@ -1987,7 +1996,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
     }
 }
 
-/// Ports `llama_model_quantize_default_params` (llama-quant.cpp:3766 @171527522).
+/// Ports `llama_model_quantize_default_params` (llama-quant.cpp:3777 @1579b0254).
 ///
 /// Return: the default parameters.
 pub fn defaultParams() mod.impl.llama_c.llama_model_quantize_params {
@@ -2022,7 +2031,7 @@ pub fn defaultParams() mod.impl.llama_c.llama_model_quantize_params {
 // -----------------------------------------------------------------------------
 // The type-selection helpers of llama-ext.h
 
-/// Mirrors `llama_quant_model_desc` (llama-ext.h:57 @171527522).
+/// Mirrors `llama_quant_model_desc` (llama-ext.h:57 @1579b0254).
 pub const ModelDesc = extern struct {
     architecture: [*:0]const u8,
     n_embd: u32,
@@ -2035,7 +2044,7 @@ pub const ModelDesc = extern struct {
     n_embd_head_v: u32,
 };
 
-/// Ports `llama_quant_init` (llama-quant.cpp:3808 @171527522).
+/// Ports `llama_quant_init` (llama-quant.cpp:3819 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model; borrowed for the state's life.
@@ -2050,7 +2059,7 @@ pub fn quantInit(model: *const mod.model.Model, params: *const mod.impl.llama_c.
     return qs;
 }
 
-/// Ports `llama_quant_free` (llama-quant.cpp:3812 @171527522), which takes
+/// Ports `llama_quant_free` (llama-quant.cpp:3823 @1579b0254), which takes
 /// the state `const`, as `delete` may.
 ///
 /// Return: nothing.
@@ -2060,7 +2069,7 @@ pub fn quantFree(qs: *const State) void {
     std.heap.c_allocator.destroy(m);
 }
 
-/// Ports `llama_quant_model_from_metadata` (llama-quant.cpp:3816 @171527522):
+/// Ports `llama_quant_model_from_metadata` (llama-quant.cpp:3827 @1579b0254):
 /// a model with only what type selection reads.
 ///
 /// Parameters:
@@ -2084,7 +2093,7 @@ pub fn modelFromMetadata(desc: *const ModelDesc, exc: *mod.impl.Exception) mod.i
     hp.n_embd_head_k_full = desc.n_embd_head_k;
     hp.n_embd_head_v_full = desc.n_embd_head_v;
     hp.n_layer_all = desc.n_layer;
-    mod.impl.assert(desc.n_layer > 0 and desc.n_layer <= 512, "llama-quant.cpp", 3829, "desc->n_layer > 0 && desc->n_layer <= LLAMA_MAX_LAYERS");
+    mod.impl.assert(desc.n_layer > 0 and desc.n_layer <= 512, "llama-quant.cpp", 3840, "desc->n_layer > 0 && desc->n_layer <= LLAMA_MAX_LAYERS");
     hp.n_expert = desc.n_expert;
 
     for (0..desc.n_layer) |i| {
@@ -2095,15 +2104,15 @@ pub fn modelFromMetadata(desc: *const ModelDesc, exc: *mod.impl.Exception) mod.i
     return m;
 }
 
-/// Ports `llama_quant_tensor_allows_quantization` (llama-quant.cpp:3841
-/// @171527522).
+/// Ports `llama_quant_tensor_allows_quantization` (llama-quant.cpp:3852
+/// @1579b0254).
 ///
 /// Return: whether `tensor` may be quantized under `qs`'s parameters.
 pub fn quantTensorAllowsQuantization(qs: *const State, tensor: *const mod.impl.llama_c.ggml_tensor) bool {
     return tensorAllowsQuantization(qs.params, qs.model.arch, tensor);
 }
 
-/// Ports `llama_quant_compute_types` (llama-quant.cpp:3845 @171527522): the
+/// Ports `llama_quant_compute_types` (llama-quant.cpp:3856 @1579b0254): the
 /// type each tensor would get, with the state reset first.
 ///
 /// Parameters:

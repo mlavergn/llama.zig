@@ -4,8 +4,8 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-slot-sched.cpp` and
-//! `llama.cpp/tools/server/server-slot-sched.h` at llama.cpp v1.1.0
-//! (`171527522`): `server_prompt_reuse`, `server_prompt`,
+//! `llama.cpp/tools/server/server-slot-sched.h` at llama.cpp v1.1.1
+//! (`1579b0254`): `server_prompt_reuse`, `server_prompt`,
 //! `server_prompt_data`, `server_prompt_cache_state`, `server_prompt_cache`,
 //! `server_slot_info`, `server_slot_plan` and `server_slot_sched`. Each
 //! declaration names what it ports and the line it began at.
@@ -25,7 +25,7 @@ const tools_common = @import("tools_common");
 
 const mib: f64 = 1024.0 * 1024.0;
 
-/// Ports `SLT_TRC` and `SLT_INF` (server-common.h:30, 31 @171527522) over a
+/// Ports `SLT_TRC` and `SLT_INF` (server-common.h:30, 31 @1579b0254) over a
 /// slot info: the message prefixed with the calling function's name, the
 /// slot's id and its task's.
 fn slt(comptime level: mod.common.SrvLevel, comptime func: []const u8, slot: *const SlotInfo, comptime fmt: []const u8, args: anytype) void {
@@ -48,7 +48,7 @@ fn asInt(n: usize) c_int {
 // -----------------------------------------------------------------------------
 // server_prompt
 
-/// Ports `server_prompt_reuse` (server-slot-sched.h:13 @171527522): what a
+/// Ports `server_prompt_reuse` (server-slot-sched.h:13 @1579b0254): what a
 /// cached prompt can give to a new prompt.
 pub const PromptReuse = struct {
     n_past: i32 = 0, // tokens to keep
@@ -60,7 +60,7 @@ pub const PromptReuse = struct {
     ckpt: ?*const mod.task.PromptCheckpoint = null,
 };
 
-/// Ports `server_prompt` (server-slot-sched.h:21 @171527522): a prompt's
+/// Ports `server_prompt` (server-slot-sched.h:21 @1579b0254): a prompt's
 /// tokens, its checkpoints (`std::list`, kept in order) shared with the
 /// prompt cache, and the lora config the tokens were processed with.
 pub const ServerPrompt = struct {
@@ -73,7 +73,7 @@ pub const ServerPrompt = struct {
     // TODO: slot files do not store it
     lora: std.ArrayList(tools_common.params.LoraInfo) = .empty,
 
-    /// Ports `clear` (server-slot-sched.h:31 @171527522): the lora config
+    /// Ports `clear` (server-slot-sched.h:31 @1579b0254): the lora config
     /// stays.
     pub fn clear(self: *ServerPrompt) void {
         self.tokens.clear();
@@ -81,12 +81,12 @@ pub const ServerPrompt = struct {
         self.checkpoints.clearRetainingCapacity();
     }
 
-    /// Ports `n_tokens` (server-slot-sched.h:36 @171527522).
+    /// Ports `n_tokens` (server-slot-sched.h:36 @1579b0254).
     pub fn nTokens(self: *const ServerPrompt) c_int {
         return asInt(self.tokens.size());
     }
 
-    /// Ports `clone` (server-slot-sched.h:40 @171527522): the tokens copied,
+    /// Ports `clone` (server-slot-sched.h:40 @1579b0254): the tokens copied,
     /// the checkpoints shared.
     ///
     /// Return: owned by the tokens' allocator.
@@ -115,7 +115,7 @@ pub const ServerPrompt = struct {
     }
 
     /// Ports `server_prompt`'s `get_reuse` (server-slot-sched.cpp:13
-    /// @171527522): how much of this prompt a new one sharing `n_prefix`
+    /// @1579b0254): how much of this prompt a new one sharing `n_prefix`
     /// tokens with it keeps, and the checkpoint to restore first.
     ///
     /// Parameters:
@@ -176,23 +176,23 @@ pub const ServerPrompt = struct {
     }
 };
 
-/// Ports `server_prompt_data` (server-slot-sched.h:56 @171527522).
+/// Ports `server_prompt_data` (server-slot-sched.h:56 @1579b0254).
 pub const PromptData = struct {
     main: []u8 = &.{},
     drft: []u8 = &.{},
 
-    /// Ports `size` (server-slot-sched.h:60 @171527522).
+    /// Ports `size` (server-slot-sched.h:60 @1579b0254).
     pub fn size(self: *const PromptData) usize {
         return self.main.len + self.drft.len;
     }
 };
 
-/// Ports `server_prompt_cache_state` (server-slot-sched.h:65 @171527522).
+/// Ports `server_prompt_cache_state` (server-slot-sched.h:65 @1579b0254).
 pub const PromptCacheState = struct {
     prompt: ServerPrompt,
     data: PromptData = .{},
 
-    /// Ports `size` (server-slot-sched.h:69 @171527522).
+    /// Ports `size` (server-slot-sched.h:69 @1579b0254).
     pub fn size(self: *const PromptCacheState) usize {
         var res = self.data.size();
 
@@ -211,7 +211,7 @@ pub const PromptCacheState = struct {
     }
 };
 
-/// Ports `server_prompt_cache` (server-slot-sched.h:80 @171527522): prompts
+/// Ports `server_prompt_cache` (server-slot-sched.h:80 @1579b0254): prompts
 /// and their saved states, oldest first, under a byte and a token limit.
 pub const PromptCache = struct {
     gpa: std.mem.Allocator,
@@ -225,7 +225,7 @@ pub const PromptCache = struct {
     // in tokens, 0 = no limit
     limit_tokens: usize = 0,
 
-    /// Ports the constructor of `server_prompt_cache` (server-slot-sched.h:81 @171527522).
+    /// Ports the constructor of `server_prompt_cache` (server-slot-sched.h:81 @1579b0254).
     pub fn init(gpa: std.mem.Allocator, limit_size_mib: i32, limit_tokens: usize) PromptCache {
         return .{
             .gpa = gpa,
@@ -256,7 +256,7 @@ pub const PromptCache = struct {
         self.destroyState(s);
     }
 
-    /// Ports `server_prompt_cache`'s `size` (server-slot-sched.cpp:64 @171527522).
+    /// Ports `server_prompt_cache`'s `size` (server-slot-sched.cpp:64 @1579b0254).
     pub fn size(self: *const PromptCache) usize {
         var res: usize = 0;
 
@@ -267,7 +267,7 @@ pub const PromptCache = struct {
         return res;
     }
 
-    /// Ports `server_prompt_cache`'s `n_tokens` (server-slot-sched.cpp:74 @171527522).
+    /// Ports `server_prompt_cache`'s `n_tokens` (server-slot-sched.cpp:74 @1579b0254).
     pub fn nTokens(self: *const PromptCache) usize {
         var res: usize = 0;
 
@@ -279,7 +279,7 @@ pub const PromptCache = struct {
     }
 
     /// Ports `server_prompt_cache`'s `alloc` (server-slot-sched.cpp:84
-    /// @171527522): room for a prompt's state, after dropping prompts it
+    /// @1579b0254): room for a prompt's state, after dropping prompts it
     /// contains and the oldest ones over the size limit.
     ///
     /// Return: the new state, owned by the cache; null when the prompt is
@@ -379,7 +379,7 @@ pub const PromptCache = struct {
     }
 
     /// Ports `server_prompt_cache`'s `find_better` (server-slot-sched.cpp:167
-    /// @171527522): the cached state that is a better starting point than
+    /// @1579b0254): the cached state that is a better starting point than
     /// `prompt` for `tokens_new` -- the most similar one that would also
     /// preserve the most context. The states made with another lora config
     /// than `lora_new` are skipped.
@@ -435,7 +435,7 @@ pub const PromptCache = struct {
         return it_best;
     }
 
-    /// Ports `server_prompt_cache`'s `has_better` (server-slot-sched.cpp:215 @171527522).
+    /// Ports `server_prompt_cache`'s `has_better` (server-slot-sched.cpp:215 @1579b0254).
     pub fn hasBetter(self: *const PromptCache, prompt: *const ServerPrompt, tokens_new: *const mod.tokens.ServerTokens, lora_new: []const tools_common.params.LoraInfo) common_chat.exception.Error!bool {
         var lcp: c_int = 0;
 
@@ -443,7 +443,7 @@ pub const PromptCache = struct {
     }
 
     /// Ports `server_prompt_cache`'s `load` (server-slot-sched.cpp:221
-    /// @171527522): the result of `findBetter`, restored into `id_slot`
+    /// @1579b0254): the result of `findBetter`, restored into `id_slot`
     /// and moved into `prompt`. A state that fails to restore stays in the
     /// cache.
     ///
@@ -507,7 +507,7 @@ pub const PromptCache = struct {
     }
 
     /// Ports `server_prompt_cache`'s `update` (server-slot-sched.cpp:277
-    /// @171527522): drops the oldest prompts over the size limit, then over
+    /// @1579b0254): drops the oldest prompts over the size limit, then over
     /// the token limit -- raised to what the size limit holds at the
     /// average size per token.
     pub fn update(self: *PromptCache) void {
@@ -545,7 +545,7 @@ pub const PromptCache = struct {
 // -----------------------------------------------------------------------------
 // server_slot_sched
 
-/// Ports `server_slot_info` (server-slot-sched.h:114 @171527522): what the
+/// Ports `server_slot_info` (server-slot-sched.h:114 @1579b0254): what the
 /// scheduler needs to know about a slot.
 pub const SlotInfo = struct {
     id: c_int = -1,
@@ -557,7 +557,7 @@ pub const SlotInfo = struct {
     prompt: *const ServerPrompt,
 };
 
-/// Ports `server_slot_plan` (server-slot-sched.h:124 @171527522).
+/// Ports `server_slot_plan` (server-slot-sched.h:124 @1579b0254).
 pub const SlotPlan = struct {
     // -1 if no slot is available; a busy slot if the task asks for it by id, the caller defers the task
     id_slot: c_int = -1,
@@ -566,7 +566,7 @@ pub const SlotPlan = struct {
     update_cache: bool = false,
 };
 
-/// Ports `get_free_slot_infos` (server-slot-sched.cpp:314 @171527522): the
+/// Ports `get_free_slot_infos` (server-slot-sched.cpp:314 @1579b0254): the
 /// idle slots but `exclude_id_slot`, empty ones first, then the least
 /// recently used, at most `n_slots_needed`.
 ///
@@ -595,13 +595,13 @@ fn getFreeSlotInfos(a: std.mem.Allocator, slots: []const SlotInfo, n_slots_neede
     return free_slots.toOwnedSlice(a);
 }
 
-/// Ports `server_slot_sched` (server-slot-sched.h:133 @171527522): decides
+/// Ports `server_slot_sched` (server-slot-sched.h:133 @1579b0254): decides
 /// only, the caller applies the plan.
 pub const SlotSched = struct {
     slot_prompt_similarity: f32 = 0.0,
 
     /// Ports `server_slot_sched`'s `get_free_slots` (server-slot-sched.cpp:334
-    /// @171527522): idle slots that lose the least by being reused --
+    /// @1579b0254): idle slots that lose the least by being reused --
     /// empty slots first, then the least recently used ones.
     ///
     /// Return: the slots' ids, owned by `a`.
@@ -618,7 +618,7 @@ pub const SlotSched = struct {
     }
 
     /// Ports `server_slot_sched`'s `select` (server-slot-sched.cpp:343
-    /// @171527522): the slot for `task` and whether the prompt cache
+    /// @1579b0254): the slot for `task` and whether the prompt cache
     /// should be updated first.
     ///
     /// Parameters:

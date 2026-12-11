@@ -27,18 +27,17 @@ SYNC.md". Re-runnable: it reads its state from "Current state" below.
 
 ## Current state
 
-- **Pin:** `build/upstream.zig` -- `v1.1.0`, `171527522`, build `b12774`. `testing/scripts/check-reference-pin` holds the submodule, zmake's checkout, its tarball URL and the version literals to it.
-- **zigjinja:** `06d1111` (v3.1.12, on its `main`, not yet pushed), a path dependency at `../zigjinja`.
+- **Pin:** `build/upstream.zig` -- `v1.1.1`, `1579b0254`, build `b12977` (ggml 1.2.0). `testing/scripts/check-reference-pin` holds the submodule, zmake's checkout, its tarball URL and the version literals to it.
+- **zigjinja:** `0962de2` (v4.0.0, on its `main`), a path dependency at `../zigjinja`.
 
-### Open pickups (v1.1.0)
+### Open pickups (v1.1.1)
 
-The v1.1.0 sync ran on the Mac. On each machine first move `llama.cpp/` and zmake's checkout to `171527522`, zmake to `e8b1884`, zigjinja to `06d1111` (pushed from the Mac first).
+The v1.1.1 sync ran on the Mac; its CUDA, Vulkan and Windows gates ran before the commit on the merged tree, shipped as a patch. Every machine's checkout predates the history rewrite of 2026-12-10 (`Co-Authored-By` trailers removed): `git fetch && git reset --hard origin/master` first, then move `llama.cpp/` and zmake's checkout to `1579b0254`, zmake to `db27ea8`, zigjinja to `0962de2`.
 
-- **Mac: clear** (v1.1.0+1). Every new case fault-injected; Metal coverage added for the implicit-GEMM `CONV_2D`, gated-delta-net replay, `prec_f32`/`prec_bf16`, NVFP4 `mul_mv`/`mul_mv_mma`, NORM+MUL as `src1`, and a second `metal-ops-diff` pass with `GGML_METAL_TENSOR_DISABLE=1`; 15 gate holes closed.
-- **GB10 (`spark-dbff`): clear** (v1.1.0+1). CUDA host compiles (NVML casts aligned); every CUDA gate and all four Vulkan arms pass with the new kernels seen launching; Linux arm64 CPU set at `baseline` and `generic`; every model, libmtmd, chat, tools and server gate. Watch: `arch-model-diff`'s `dflash-lilicorr` crashed once in its combined process ("shared history"), each side alone exiting 0; 40 reruns and a replay of the sequence did not reproduce it.
-- **DESKTOP-BR7J5S9: clear** (v1.1.0+1). `x86-gates` at `x86_64_v3`, `win-host-diffs`, the 1M-deep `json-diff`, `llama-cli.exe` and the tools; x86's SSE2 `stbi__idct_simd` ported, `mtmd-decode-diff` 0 differ (the scalar IDCT forced there differs on 126 corrupt progressive JPEGs).
-- **LAPTOP-7VRPJ0S9: open** (Windows 11 arm64, Snapdragon X, `oryon_1`): unreachable since 2026-12-07 17:54 UTC. `make arm-win-gates` (ops and node diffs at `generic` and `oryon_1`) and `make arm-win-host-diffs` at v1.1.0+1; `llama-cli.exe` and the tools build (`-Dtarget=aarch64-windows-gnu`).
-- **zigggml: open.** Its A/B gates run this repository's harnesses by path, and those moved under `testing/` (`testing/harness/`, `testing/scripts/`, `testing/harness/port_links.zig`); harnesses import libllama as `llama` from `src/llama/module.zig` (no `harness_root.zig`). Changed this sync: `win-target` (`WIN_TARGET`), `x86-ops-diff`, `x86-node-diff`, `host-arms-diff`, `sched_dump.c`, `metal_diff.c`, `cuda_backend_diff.c`, `vk_backend_diff.c`, `context_diff.zig`, `jinja_diff.zig`/`jinja_ref.cpp`, `opt_llama_diff.zig`, the `arch_fixtures_*` and `mtmd_*` harnesses, `port_links.zig`. Update its references, then run its `make ab-*` groups. `../zigggml` is not on the Mac. Changed again in v1.1.0+1: `graph_dump.c`, `ops_dump.c`, `metal_diff.c`, `metal_ops_dump.c`, `mtmd_diff.zig`, `mtmd_decode_diff.zig`, `arch_fixtures_extra.cpp`, `peg_diff.zig`, `server_task_diff.zig`/`server_task_ref.cpp`, `adapter_diff.zig`, `tools/fit-params.cases`, and the scripts `graph-diff`, `metal-ops-diff`, `gen-arch-fixtures`, `chat-parse-diff`, `server-task-diff`, `adapter-diff`, `opt-llama-diff`.
+- **Mac: clear.** Every Mac gate on the merged tree; the CPU set at `baseline`, `apple_m3`, `generic`, `apple_a7` and `apple_a12`.
+- **GB10 (`spark-dbff`): CUDA and Vulkan clear; the rest open.** CUDA host compiled at B; `cuda-ops-diff` 22,632/22,632 bit-identical (the new Inkling 2, internal-op, indexed-bias and scaled-matmul cases fault-injected), `cuda-node-diff`, `cuda-backend-diff`, `cuda-parity-cli`, `parity-port` (`-Dcuda=false`). Vulkan: `vk-ops-diff` on all four arms plus the Xe and no-halo variants, `vk-node-diff`, `vk-backend-diff` (its `moe_norm_bias` case fault-injected), `vk-push-layout`, `vk-parity-cli` on all four arms. Open: the Linux arm64 CPU set at `baseline` and `generic`, `host-arms-diff`, and every model, libmtmd, chat, tools and server gate -- `server-diff tools` among them, the first Linux run of `stdlib.subproc.spawnJob`'s fork and exec.
+- **DESKTOP-BR7J5S9: clear.** `x86-gates` at `x86_64_v3` (the tiled `src1` checks among them), `win-host-diffs`, the 1M-deep `json-diff`; `llama-cli.exe` and the tools build.
+- **LAPTOP-7VRPJ0S9: clear.** `arm-win-gates` at `generic` and `oryon_1`, `arm-win-host-diffs`; `llama-cli.exe` and the tools build for `aarch64-windows-gnu`.
 - **JWHLPTOP: excluded** (no access). Carries every AVX-512 item since v0.4.0, now including `ggml_vec_dot_f16_f32` and Q2_0's AVX512-VBMI/VNNI arms.
 
 ### Known not to reproduce against itself
@@ -47,6 +46,8 @@ Not port bugs; run `--self` before reading a failure here.
 
 - GB10: `server-diff` `parallel`, `sleep`, and `decision`'s `!parallel` block (CUDA batches concurrent requests by timing; the 1 s idle timeout races startup).
 - GB10: `fit-diff`'s real-device (`metal-*`) cases: device free memory there is the system's, so the reference differs from itself.
+- Mac: `server-diff tools`' startup cases (`tools.cases:319`, `321`, `327`, `329`): the ports are not masked, and `--self` differs the same way.
+- Mac: `server-diff realtime`: hangs, `--self` too.
 
 ---
 
@@ -87,7 +88,7 @@ Never hand-edit generated files. `build/upstream.zig` must already be at B.
 - A generator that stops on new C++: extend the generator, never the output.
 - Hand-kept lists they feed: `impl_c.zig`'s `count`, `testing/harness/struct_layout.cpp`'s constants.
 - Goldens: `make buildmacos` first (they link upstream's CMake build), then `vecdot-golden`, `vec-golden`, `quants-golden`, each also with `GOLDEN_CPU=generic`.
-  - Delete the untracked `src/ggml/cpu/quants/golden_generic.zig` it writes.
+  - Delete the untracked `testing/golden/cpu_quants_golden_generic.zig` it writes.
   - Restore `quants-golden`'s `IQ4_NL` `zeros` line (uninitialized read upstream; differs every capture).
 - Fixtures: `arch-fixtures`, `mmproj-fixtures`. Compare the "no fixture" count with the last sync's.
 - GB10 only (to the pickup): `gen-fattn-config`, `gen-mmq-config`, the CUDA fatbins and kernel table, the Vulkan SPIR-V.
@@ -177,7 +178,7 @@ Fix failures on the Mac, commit (`… pickup fix for upstream B`), re-run, then 
 ### 9. Commit
 
 - Version: `B` without the `v` for a sync (set since Step 2); `+N` for a pickup fix.
-- Message: `v<version> sync upstream B (<B-short-sha>)`, or `v<version> pickup fix for upstream B`; then the attribution line.
+- Message: `v<version> sync upstream B (<B-short-sha>)`, or `v<version> pickup fix for upstream B`. No attribution or `Co-Authored-By` lines.
 - One commit here; one in `llama.cpp.zmake` if it changed. Push if **Push** is `yes`.
 
 ### 10. Next
@@ -201,13 +202,13 @@ Upstream changes inside the ported scope deliberately not taken.
 | v0.4.0 | `llama-cli` `-lzm/--lazy-mode`, `-ncffn/--n-cpu-ffn` | Our `llama-cli` has no loading flags; `upstream_flags.zig` reports them as unsupported. `LLAMA_LAZY_MODE_AUTO` applies |
 | v0.4.1 | `llama-cli` `--log-jsonl`/`--no-log-jsonl` | No logging flags in our `llama-cli`; ported for `tools/common/` |
 | v0.6.0 | `llama-cli` `--spec-draft-sampling`, `--rpc` | No speculative decoding or RPC in our `llama-cli`; `tools/common/` takes the former |
-| v0.6.0 | zigjinja: `dict()`/`namespace()` positional args; `map`/`selectattr`/`rejectattr`/`join`/`sort`/`min`/`max` over array attributes; digit-string and bool indexes | No model template reaches them |
+| v0.6.0 | zigjinja: `map`/`selectattr`/`rejectattr`/`join`/`sort`/`min`/`max` over array attributes; digit-string and bool indexes | No model template reaches them |
 | v0.7.0 | `llama-cli` `--moe-cache-mib`, `--spec-draft-n-ubatch` | As `-lzm`; `tools/common/` takes both |
 | v0.7.0 | `common_perf_print`'s "graph reallocs" line | Nothing ported calls it; the counters are ported |
 | v0.8.0 | `llama-cli` `-hf` | No download path; our `error: no model given` stands |
 | v0.8.0 | zigjinja: a list appended to itself | zigjinja copies by value, renders `[[]]` where upstream raises; no template does this |
 | v0.8.0 | zigjinja: `mark_used`'s depth limit, `gather_string_parts`' depth in `for`/`if` | Only a list ~120 deep shows either |
-| v0.9.0 | SVE arms in `arch/arm/repack.cpp` (and v1.1.0's q5_0/q5_1 dot products, `load_as_svbool`) | No target here has SVE |
+| v0.9.0 | SVE arms in `arch/arm/repack.cpp` (and v1.1.0's q5_0/q5_1 dot products, `load_as_svbool`; v1.1.1's `ggml_gemv_q6_K_8x8_q8_K` and its helpers) | No target here has SVE |
 | v0.9.0 | CUDA `ggml_backend_cuda_comm_init_rank`, its proc entry, NCCL `n_ranks` | `GGML_USE_NCCL` undefined; `cuda-backend-diff` checks the entry is null on both sides |
 | v1.0.0 | `llama-cli` `--moe-cache-cpu-share`, `--ple/--shard` | As `-lzm`; `tools/common/` takes both |
 | v1.0.0 | `MTMD_DEBUG_FUNCTIONS` image writers | Compiled out upstream; `mtmd_debug_*` unported |
@@ -220,4 +221,4 @@ Upstream changes inside the ported scope deliberately not taken.
 - **Ported** (cited Zig, synced through citations and `upstream-map`): ggml core, `ggml-cpu/`, the Metal, CUDA, Vulkan and BLAS host layers, `src/` (libllama, every architecture), `tools/mtmd/`, `tools/server/` (with cpp-httplib), the ten tools, and the parts of `common/` they and `cli/` use.
 - **Compiled unmodified:** CUDA `.cu`/`.cuh` (fatbins), Metal kernels (embedded), Vulkan SPIR-V (the reference build's, embedded), `ggml-metal-device.m`, `ggml-metal-context.m`.
 - **Generated** (Step 4): the `gen-*` scripts, `iq-grids`, the goldens, the arch and mmproj fixtures.
-- **Not ported:** Hexagon, OpenCL, SYCL, OpenVINO, RPC, CANN, MUSA, HIP, zDNN, WebGPU, ET; KleidiAI; `examples/`, `tests/`; `tools/ui` (built by npm, embedded); `common/` beyond what `cli/` and `tools/common/` mirror.
+- **Not ported:** Hexagon, OpenCL, SYCL, OpenVINO, RPC, CANN, MUSA, HIP, HRX (experimental, from v1.1.1), zDNN, WebGPU, ET; KleidiAI; `examples/`, `tests/`; `tools/ui` (built by npm, embedded); `common/` beyond what `cli/` and `tools/common/` mirror.

@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.cpp` at v1.1.0
-//! (`171527522`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # Not to be confused with `ggml-cpu.c`
@@ -40,7 +40,7 @@ const builtin = @import("builtin");
 // The extra buffer types
 
 /// Storage for `ggml_backend_cpu_get_extra_buffer_types` (ggml-cpu.cpp:42
-/// @171527522).
+/// @1579b0254).
 ///
 /// Only the repack entry compiles on this target: the AMX, SpaceMIT and
 /// KleidiAI arms are behind `__AMX_INT8__`, `GGML_USE_CPU_RISCV64_SPACEMIT`
@@ -69,7 +69,7 @@ fn ensureExtraBufts() void {
 }
 
 /// Ports `ggml_backend_cpu_get_extra_buffer_types` (ggml-cpu.cpp:42
-/// @171527522).
+/// @1579b0254).
 ///
 /// Return: the extra buffer types, borrowed for the life of the process.
 pub fn getExtraBufferTypes() []const ggml.impl.ggml_c.ggml_backend_buffer_type_t {
@@ -78,7 +78,7 @@ pub fn getExtraBufferTypes() []const ggml.impl.ggml_c.ggml_backend_buffer_type_t
 }
 
 /// Ports `ggml_backend_cpu_device_get_extra_buffers_type` (ggml-cpu.cpp:76
-/// @171527522): the same list, null-terminated, as the proc-address export
+/// @1579b0254): the same list, null-terminated, as the proc-address export
 /// hands to `llama.cpp`.
 fn deviceGetExtraBuffersType(device: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]ggml.impl.ggml_c.ggml_backend_buffer_type_t {
     _ = device;
@@ -90,7 +90,7 @@ fn deviceGetExtraBuffersType(device: ggml.impl.ggml_c.ggml_backend_dev_t) callco
 }
 
 /// Ports `ggml_backend_cpu_is_extra_buffer_type` (ggml-cpu.cpp:88
-/// @171527522).
+/// @1579b0254).
 fn isExtraBufferType(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) bool {
     for (getExtraBufferTypes()) |e| {
         if (e == buft) return true;
@@ -101,7 +101,7 @@ fn isExtraBufferType(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) bool {
 // -----------------------------------------------------------------------------
 // The backend (stream)
 
-/// Ports `struct ggml_backend_cpu_context` (ggml-cpu.cpp:99 @171527522).
+/// Ports `struct ggml_backend_cpu_context` (ggml-cpu.cpp:99 @1579b0254).
 const Context = struct {
     n_threads: c_int,
     threadpool: ?*ggml.cpu.defs.Threadpool,
@@ -113,13 +113,13 @@ const Context = struct {
     use_ref: bool,
 };
 
-/// Ports `ggml_backend_cpu_get_name` (ggml-cpu.cpp:112 @171527522).
+/// Ports `ggml_backend_cpu_get_name` (ggml-cpu.cpp:112 @1579b0254).
 fn getName(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) [*c]const u8 {
     _ = backend;
     return "CPU";
 }
 
-/// Ports `ggml_backend_cpu_free` (ggml-cpu.cpp:118 @171527522).
+/// Ports `ggml_backend_cpu_free` (ggml-cpu.cpp:118 @1579b0254).
 fn backendFree(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) void {
     const b = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend);
     const ctx: *Context = @ptrCast(@alignCast(b.context.?));
@@ -128,13 +128,13 @@ fn backendFree(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) void {
     std.heap.c_allocator.destroy(b);
 }
 
-/// Ports `struct ggml_backend_plan_cpu` (ggml-cpu.cpp:125 @171527522).
+/// Ports `struct ggml_backend_plan_cpu` (ggml-cpu.cpp:125 @1579b0254).
 const PlanCpu = struct {
     cplan: ggml.impl.ggml_c.struct_ggml_cplan,
     cgraph: ggml.impl.CGraph,
 };
 
-/// Ports `ggml_backend_cpu_graph_plan_create` (ggml-cpu.cpp:130 @171527522).
+/// Ports `ggml_backend_cpu_graph_plan_create` (ggml-cpu.cpp:130 @1579b0254).
 fn graphPlanCreate(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: *const ggml.impl.CGraph) callconv(.c) ggml.impl.ggml_c.ggml_backend_graph_plan_t {
     const b = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend);
     const ctx: *Context = @ptrCast(@alignCast(b.context.?));
@@ -160,7 +160,7 @@ fn graphPlanCreate(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: *const ggml
     return plan;
 }
 
-/// Ports `ggml_backend_cpu_graph_plan_free` (ggml-cpu.cpp:153 @171527522).
+/// Ports `ggml_backend_cpu_graph_plan_free` (ggml-cpu.cpp:153 @1579b0254).
 fn graphPlanFree(backend: ggml.impl.ggml_c.ggml_backend_t, plan_in: ggml.impl.ggml_c.ggml_backend_graph_plan_t) callconv(.c) void {
     _ = backend;
     const plan: *PlanCpu = @ptrCast(@alignCast(plan_in.?));
@@ -168,14 +168,14 @@ fn graphPlanFree(backend: ggml.impl.ggml_c.ggml_backend_t, plan_in: ggml.impl.gg
     std.heap.c_allocator.destroy(plan);
 }
 
-/// Ports `ggml_backend_cpu_graph_plan_compute` (ggml-cpu.cpp:162 @171527522).
+/// Ports `ggml_backend_cpu_graph_plan_compute` (ggml-cpu.cpp:162 @1579b0254).
 fn graphPlanCompute(backend: ggml.impl.ggml_c.ggml_backend_t, plan_in: ggml.impl.ggml_c.ggml_backend_graph_plan_t) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
     _ = backend;
     const plan: *PlanCpu = @ptrCast(@alignCast(plan_in.?));
     return ggml.cpu.threading.ggml_graph_compute(@ptrCast(&plan.cgraph), &plan.cplan);
 }
 
-/// Ports `ggml_backend_cpu_graph_compute` (ggml-cpu.cpp:170 @171527522).
+/// Ports `ggml_backend_cpu_graph_compute` (ggml-cpu.cpp:170 @1579b0254).
 fn graphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: *ggml.impl.CGraph) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
     const b = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend);
     const ctx: *Context = @ptrCast(@alignCast(b.context.?));
@@ -201,7 +201,7 @@ fn graphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: *ggml.impl.CGr
     return ggml.cpu.threading.ggml_graph_compute(@ptrCast(cgraph), &cplan);
 }
 
-/// Ports `ggml_backend_cpu_i` (ggml-cpu.cpp:193 @171527522).
+/// Ports `ggml_backend_cpu_i` (ggml-cpu.cpp:193 @1579b0254).
 const backend_i = ggml.impl.ggml_c.struct_ggml_backend_i{
     .get_name = getName,
     .free = backendFree,
@@ -221,14 +221,14 @@ const backend_i = ggml.impl.ggml_c.struct_ggml_backend_i{
     .graph_optimize = null,
 };
 
-/// Ports `ggml_backend_cpu_guid` (ggml-cpu.cpp:212 @171527522).
+/// Ports `ggml_backend_cpu_guid` (ggml-cpu.cpp:212 @1579b0254).
 var cpu_guid: ggml.impl.ggml_c.ggml_guid = .{ 0xaa, 0x67, 0xc7, 0x43, 0x96, 0xe6, 0xa3, 0x8a, 0xe3, 0xaf, 0xea, 0x92, 0x36, 0xbc, 0xfc, 0x89 };
 
 fn guid() ggml.impl.ggml_c.ggml_guid_t {
     return &cpu_guid;
 }
 
-/// Ports `ggml_backend_cpu_init` (ggml-cpu.cpp:217 @171527522).
+/// Ports `ggml_backend_cpu_init` (ggml-cpu.cpp:217 @1579b0254).
 ///
 /// Return: a new CPU backend, or null if allocation failed. The caller owns
 /// it and frees it with `ggml_backend_free`.
@@ -260,7 +260,7 @@ pub fn ggml_backend_cpu_init() callconv(.c) ggml.impl.ggml_c.ggml_backend_t {
     return backend;
 }
 
-/// Ports `ggml_backend_is_cpu` (ggml-cpu.cpp:249 @171527522).
+/// Ports `ggml_backend_is_cpu` (ggml-cpu.cpp:249 @1579b0254).
 pub fn ggml_backend_is_cpu(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) bool {
     return backend != null and ggml.runtime.ggml_guid_matches(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend).guid, guid());
 }
@@ -270,12 +270,12 @@ inline fn contextOf(backend_cpu: ggml.impl.ggml_c.ggml_backend_t) *Context {
     return @ptrCast(@alignCast(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend_cpu).context.?));
 }
 
-/// Ports `ggml_backend_cpu_set_n_threads` (ggml-cpu.cpp:253 @171527522).
+/// Ports `ggml_backend_cpu_set_n_threads` (ggml-cpu.cpp:253 @1579b0254).
 pub fn ggml_backend_cpu_set_n_threads(backend_cpu: ggml.impl.ggml_c.ggml_backend_t, n_threads: c_int) callconv(.c) void {
     contextOf(backend_cpu).n_threads = n_threads;
 }
 
-/// Ports `ggml_backend_cpu_set_threadpool` (ggml-cpu.cpp:260 @171527522).
+/// Ports `ggml_backend_cpu_set_threadpool` (ggml-cpu.cpp:260 @1579b0254).
 pub fn ggml_backend_cpu_set_threadpool(backend_cpu: ggml.impl.ggml_c.ggml_backend_t, threadpool: ggml.impl.ggml_c.ggml_threadpool_t) callconv(.c) void {
     const ctx = contextOf(backend_cpu);
     const tp: ?*ggml.cpu.defs.Threadpool = @ptrCast(@alignCast(threadpool));
@@ -286,14 +286,14 @@ pub fn ggml_backend_cpu_set_threadpool(backend_cpu: ggml.impl.ggml_c.ggml_backen
     ctx.threadpool = tp;
 }
 
-/// Ports `ggml_backend_cpu_set_abort_callback` (ggml-cpu.cpp:272 @171527522).
+/// Ports `ggml_backend_cpu_set_abort_callback` (ggml-cpu.cpp:272 @1579b0254).
 pub fn ggml_backend_cpu_set_abort_callback(backend_cpu: ggml.impl.ggml_c.ggml_backend_t, abort_callback: ggml.impl.ggml_c.ggml_abort_callback, abort_callback_data: ?*anyopaque) callconv(.c) void {
     const ctx = contextOf(backend_cpu);
     ctx.abort_callback = abort_callback;
     ctx.abort_callback_data = abort_callback_data;
 }
 
-/// Ports `ggml_backend_cpu_set_use_ref` (ggml-cpu.cpp:280 @171527522).
+/// Ports `ggml_backend_cpu_set_use_ref` (ggml-cpu.cpp:280 @1579b0254).
 pub fn ggml_backend_cpu_set_use_ref(backend_cpu: ggml.impl.ggml_c.ggml_backend_t, use_ref: bool) callconv(.c) void {
     contextOf(backend_cpu).use_ref = use_ref;
 }
@@ -302,7 +302,7 @@ pub fn ggml_backend_cpu_set_use_ref(backend_cpu: ggml.impl.ggml_c.ggml_backend_t
 // The device
 
 /// Ports `struct ggml_backend_cpu_device_context` (ggml-cpu.cpp:289
-/// @171527522), the `__APPLE__`, `__linux__` and `_WIN32` arms of its
+/// @1579b0254), the `__APPLE__`, `__linux__` and `_WIN32` arms of its
 /// constructor.
 ///
 /// The C holds a `std::string` and resizes it around `sysctlbyname`; here it
@@ -331,7 +331,7 @@ const DeviceContext = struct {
     }
 
     /// The `_WIN32` arm of `ggml_backend_cpu_device_context`
-    /// (ggml-cpu.cpp:292 @171527522): the first processor's
+    /// (ggml-cpu.cpp:292 @1579b0254): the first processor's
     /// `ProcessorNameString` from the registry, cut at its first NUL.
     ///
     /// The C resizes "CPU" to the size the first query reports before the
@@ -391,14 +391,14 @@ fn deviceGetName(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]cons
 }
 
 /// Ports `ggml_backend_cpu_device_get_description` (ggml-cpu.cpp:359
-/// @171527522).
+/// @1579b0254).
 fn deviceGetDescription(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     const d = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_device, dev);
     const ctx: *DeviceContext = @ptrCast(@alignCast(d.context.?));
     return &ctx.description;
 }
 
-/// Ports `ggml_backend_cpu_device_get_memory` (ggml-cpu.cpp:365 @171527522),
+/// Ports `ggml_backend_cpu_device_get_memory` (ggml-cpu.cpp:365 @1579b0254),
 /// both arms. Windows reports the physical memory available as free; every
 /// other platform reports all of it.
 fn deviceGetMemory(dev: ggml.impl.ggml_c.ggml_backend_dev_t, free: *usize, total: *usize) callconv(.c) void {
@@ -424,7 +424,7 @@ fn deviceGetType(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ggml.imp
     return ggml.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_CPU;
 }
 
-/// Ports `ggml_backend_cpu_device_get_props` (ggml-cpu.cpp:390 @171527522).
+/// Ports `ggml_backend_cpu_device_get_props` (ggml-cpu.cpp:390 @1579b0254).
 fn deviceGetProps(dev: ggml.impl.ggml_c.ggml_backend_dev_t, props: *ggml.impl.ggml_c.struct_ggml_backend_dev_props) callconv(.c) void {
     props.name = deviceGetName(dev);
     props.description = deviceGetDescription(dev);
@@ -457,7 +457,7 @@ fn deviceBufferFromHostPtr(dev: ggml.impl.ggml_c.ggml_backend_dev_t, ptr: ?*anyo
     return ggml.backend.ggml_backend_cpu_buffer_from_ptr(ptr, size);
 }
 
-/// Ports `ggml_backend_cpu_device_supports_op` (ggml-cpu.cpp:425 @171527522).
+/// Ports `ggml_backend_cpu_device_supports_op` (ggml-cpu.cpp:425 @1579b0254).
 /// `op->src[i]` narrowed, or null.
 ///
 /// Ports nothing by itself — the C writes `const struct ggml_tensor * src0
@@ -500,62 +500,177 @@ fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggml.im
         }
     }
 
+    const T = ggml.impl.ggml_c;
     switch (op.op) {
-        ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_SET_ROWS => {
+        T.GGML_OP_FLASH_ATTN_EXT => {
+            // Q is read as F32 (a BF16 Q is not supported yet)
+            return src0.?.type == T.GGML_TYPE_F32 and (!ggml.impl.flashAttnExtHasBias(op) or ggml.impl.flashAttnExtBiasIsIndexed(op));
+        },
+        T.GGML_OP_CUSTOM => {
+            const id = ggml.impl.internalOpId(op);
+            return id == null or ggml.cpu.ops.custom.ggml_cpu_internal_op_supported(id.?);
+        },
+        T.GGML_OP_CPY, T.GGML_OP_SET_ROWS => {
             // missing type_traits.from_float
-            return op.type != ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS and op.type != ggml.impl.ggml_c.GGML_TYPE_IQ3_S and
-                op.type != ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS and op.type != ggml.impl.ggml_c.GGML_TYPE_IQ2_XS and
-                op.type != ggml.impl.ggml_c.GGML_TYPE_IQ2_S and op.type != ggml.impl.ggml_c.GGML_TYPE_IQ1_S and
-                op.type != ggml.impl.ggml_c.GGML_TYPE_IQ1_M;
+            return op.type != T.GGML_TYPE_IQ3_XXS and op.type != T.GGML_TYPE_IQ3_S and
+                op.type != T.GGML_TYPE_IQ2_XXS and op.type != T.GGML_TYPE_IQ2_XS and
+                op.type != T.GGML_TYPE_IQ2_S and op.type != T.GGML_TYPE_IQ1_S and
+                op.type != T.GGML_TYPE_IQ1_M;
         },
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT => {
-            if (ggml.impl.getOpParamsI32(op, 1) == ggml.impl.ggml_c.GGML_HINT_SRC0_IS_HADAMARD and
-                src0.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 and op.type == ggml.impl.ggml_c.GGML_TYPE_F32)
+        T.GGML_OP_MUL_MAT => {
+            if (ggml.impl.getOpParamsI32(op, 1) == T.GGML_HINT_SRC0_IS_HADAMARD and
+                src1.?.type != T.GGML_TYPE_F32 and src1.?.type != T.GGML_TYPE_F16)
             {
-                return src1.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.?.type == ggml.impl.ggml_c.GGML_TYPE_F16;
+                // the hinted matmul is an FWHT of src1 for every src0 type, which reads F32 or F16 only;
+                // with use_ref it takes the general path instead, so src1 has to pass the check below too
+                return false;
             }
-            // F16 or BF16 in src1 is widened into the F32 work buffer
-            return src1.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 or
+            // F16 in src1 is widened into the F32 work buffer, BF16 is widened or converted to vec_dot_type
+            return src1.?.type == T.GGML_TYPE_F32 or src1.?.type == T.GGML_TYPE_BF16 or
                 src1.?.type == ggml.cpu.traits.ggml_get_type_traits_cpu(src0.?.type).*.vec_dot_type or
-                ((src1.?.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src1.?.type == ggml.impl.ggml_c.GGML_TYPE_BF16) and
-                    ggml.cpu.traits.ggml_get_type_traits_cpu(src0.?.type).*.vec_dot_type == ggml.impl.ggml_c.GGML_TYPE_F32);
+                (src1.?.type == T.GGML_TYPE_F16 and ggml.cpu.traits.ggml_get_type_traits_cpu(src0.?.type).*.vec_dot_type == T.GGML_TYPE_F32);
         },
-        ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK => {
-            if (src0.?.type != ggml.impl.ggml_c.GGML_TYPE_F32 or src1.?.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+        T.GGML_OP_MUL_MAT_ID => {
+            // src1 is converted to vec_dot_type from F32 or BF16 only
+            return src1.?.type == T.GGML_TYPE_F32 or src1.?.type == T.GGML_TYPE_BF16 or
+                src1.?.type == ggml.cpu.traits.ggml_get_type_traits_cpu(src0.?.type).*.vec_dot_type;
+        },
+        T.GGML_OP_SOFT_MAX_BACK => {
+            if (src0.?.type != T.GGML_TYPE_F32 or src1.?.type != T.GGML_TYPE_F32) return false;
             var max_bias: f32 = 0.0;
             const params: [*]const f32 = @ptrCast(&op.op_params);
             @memcpy(@as([*]u8, @ptrCast(&max_bias))[0..4], @as([*]const u8, @ptrCast(params + 1))[0..4]);
             return max_bias == 0.0;
         },
-        ggml.impl.ggml_c.GGML_OP_IM2COL_BACK => {
-            return src0.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 and
-                (src1.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.?.type == ggml.impl.ggml_c.GGML_TYPE_F16);
+        T.GGML_OP_IM2COL_BACK => {
+            return src0.?.type == T.GGML_TYPE_F32 and
+                (src1.?.type == T.GGML_TYPE_F32 or src1.?.type == T.GGML_TYPE_F16);
         },
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS_BACK => {
-            return src0.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.?.type == ggml.impl.ggml_c.GGML_TYPE_F16;
+        T.GGML_OP_GET_ROWS_BACK => {
+            return src0.?.type == T.GGML_TYPE_F32 or src0.?.type == T.GGML_TYPE_F16;
         },
-        ggml.impl.ggml_c.GGML_OP_OUT_PROD => {
-            return (src0.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 or
-                ((src0.?.type == ggml.impl.ggml_c.GGML_TYPE_F16 or ggml.types.ggml_is_quantized(src0.?.type)) and
+        T.GGML_OP_OUT_PROD => {
+            return (src0.?.type == T.GGML_TYPE_F32 or
+                ((src0.?.type == T.GGML_TYPE_F16 or ggml.types.ggml_is_quantized(src0.?.type)) and
                     src0.?.ne[2] == src1.?.ne[2] and src0.?.ne[3] == src1.?.ne[3])) and
-                src1.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 and op.type == ggml.impl.ggml_c.GGML_TYPE_F32;
+                src1.?.type == T.GGML_TYPE_F32 and op.type == T.GGML_TYPE_F32;
         },
-        ggml.impl.ggml_c.GGML_OP_CONV_2D => return ggml.types.ggml_is_contiguous(src0.?),
-        ggml.impl.ggml_c.GGML_OP_SSM_SCAN => {
-            return ggml.impl.getOpParamsI32(op, 0) == 1 or ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, op.src[3]).ne[0] == 1;
+        T.GGML_OP_CONV_2D => {
+            return ggml.types.ggml_is_contiguous(src0.?) and
+                (src0.?.type == T.GGML_TYPE_F32 or src0.?.type == T.GGML_TYPE_F16) and src1.?.type == T.GGML_TYPE_F32;
+        },
+        T.GGML_OP_CONV_TRANSPOSE_1D,
+        T.GGML_OP_CONV_TRANSPOSE_2D,
+        T.GGML_OP_CONV_2D_DW,
+        T.GGML_OP_CONV_3D,
+        => {
+            // the kernel is F32 or F16, the input is read as F32
+            return (src0.?.type == T.GGML_TYPE_F32 or src0.?.type == T.GGML_TYPE_F16) and src1.?.type == T.GGML_TYPE_F32;
+        },
+        T.GGML_OP_IM2COL => {
+            // the result type picks the kernel, and only the F16 one reads an F16 input
+            return (op.type == T.GGML_TYPE_F32 and src1.?.type == T.GGML_TYPE_F32) or
+                (op.type == T.GGML_TYPE_F16 and (src1.?.type == T.GGML_TYPE_F32 or src1.?.type == T.GGML_TYPE_F16));
+        },
+        T.GGML_OP_IM2COL_3D => {
+            return (op.type == T.GGML_TYPE_F32 or op.type == T.GGML_TYPE_F16) and src1.?.type == T.GGML_TYPE_F32;
+        },
+        T.GGML_OP_SSM_SCAN => {
+            // every input except ids is read as F32
+            for (0..6) |i| {
+                if (ggml.impl.one(T.ggml_tensor, op.src[i]).type != T.GGML_TYPE_F32) {
+                    return false;
+                }
+            }
+            return ggml.impl.getOpParamsI32(op, 0) == 1 or ggml.impl.one(T.ggml_tensor, op.src[3]).ne[0] == 1;
+        },
+        T.GGML_OP_ADD,
+        T.GGML_OP_SUB,
+        T.GGML_OP_MUL,
+        T.GGML_OP_DIV,
+        => {
+            // a BF16 src1 only with a BF16 src0 and result (no F32 + BF16 kernel yet, e.g. for a residual add)
+            return src1.?.type != T.GGML_TYPE_BF16 or (src0.?.type == T.GGML_TYPE_BF16 and op.type == T.GGML_TYPE_BF16);
+        },
+        T.GGML_OP_RMS_NORM => {
+            return (src0.?.type == T.GGML_TYPE_F32 or src0.?.type == T.GGML_TYPE_BF16) and op.type == src0.?.type;
+        },
+        T.GGML_OP_SOFT_MAX,
+        T.GGML_OP_ARGSORT,
+        T.GGML_OP_TOP_K,
+        T.GGML_OP_SUM_ROWS,
+        T.GGML_OP_MEAN,
+        T.GGML_OP_ARGMAX,
+        T.GGML_OP_REPEAT_BACK,
+        T.GGML_OP_NORM,
+        T.GGML_OP_GROUP_NORM,
+        T.GGML_OP_L2_NORM,
+        T.GGML_OP_PAD,
+        T.GGML_OP_ROLL,
+        T.GGML_OP_TIMESTEP_EMBEDDING,
+        T.GGML_OP_ADD_REL_POS,
+        => {
+            // the kernels take an F32 src0 only
+            return src0.?.type == T.GGML_TYPE_F32;
+        },
+        T.GGML_OP_ADD_ID => {
+            return src0.?.type == T.GGML_TYPE_F32 and src1.?.type == T.GGML_TYPE_F32;
+        },
+        T.GGML_OP_SET => {
+            return (src0.?.type == T.GGML_TYPE_F32 or src0.?.type == T.GGML_TYPE_I32) and src1.?.type == src0.?.type;
+        },
+        T.GGML_OP_COUNT_EQUAL => {
+            return src0.?.type == T.GGML_TYPE_I32 and src1.?.type == T.GGML_TYPE_I32;
+        },
+        T.GGML_OP_SILU_BACK,
+        T.GGML_OP_SIGMOID_BACK,
+        => {
+            return (src0.?.type == T.GGML_TYPE_F32 or src0.?.type == T.GGML_TYPE_F16) and src1.?.type == src0.?.type;
+        },
+        T.GGML_OP_POOL_1D,
+        T.GGML_OP_POOL_2D,
+        => {
+            return src0.?.type == T.GGML_TYPE_F32 or src0.?.type == T.GGML_TYPE_F16;
+        },
+        T.GGML_OP_POOL_2D_BACK => {
+            // the gradient is read as F32, the forward input only by MAX (as F32)
+            return src0.?.type == T.GGML_TYPE_F32 and (src1.?.type == T.GGML_TYPE_F32 or ggml.impl.getOpParamsI32(op, 0) == T.GGML_OP_POOL_AVG);
+        },
+        T.GGML_OP_GET_REL_POS => {
+            // the result is F16, the values are copied without conversion
+            return src0.?.type == T.GGML_TYPE_F16;
+        },
+        T.GGML_OP_RWKV_WKV6,
+        T.GGML_OP_GATED_LINEAR_ATTN,
+        T.GGML_OP_RWKV_WKV7,
+        T.GGML_OP_RMS_NORM_BACK,
+        T.GGML_OP_SSM_CONV,
+        T.GGML_OP_CROSS_ENTROPY_LOSS,
+        T.GGML_OP_CROSS_ENTROPY_LOSS_BACK,
+        T.GGML_OP_OPT_STEP_ADAMW,
+        T.GGML_OP_OPT_STEP_SGD,
+        => {
+            // the kernels read every input as F32
+            for (0..T.GGML_MAX_SRC) |i| {
+                const s = op.src[i] orelse break;
+                if (s.*.type != T.GGML_TYPE_F32) {
+                    return false;
+                }
+            }
+            return true;
         },
         else => return true,
     }
 }
 
-/// Ports `ggml_backend_cpu_device_supports_buft` (ggml-cpu.cpp:491
-/// @171527522).
+/// Ports `ggml_backend_cpu_device_supports_buft` (ggml-cpu.cpp:580
+/// @1579b0254).
 fn deviceSupportsBuft(dev: ggml.impl.ggml_c.ggml_backend_dev_t, buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
     _ = dev;
     return ggml.backend.ggml_backend_buft_is_host(buft) or isExtraBufferType(buft);
 }
 
-/// Ports `ggml_backend_cpu_device_i` (ggml-cpu.cpp:496 @171527522).
+/// Ports `ggml_backend_cpu_device_i` (ggml-cpu.cpp:585 @1579b0254).
 const device_i = ggml.impl.ggml_c.struct_ggml_backend_device_i{
     .get_name = deviceGetName,
     .get_description = deviceGetDescription,
@@ -602,7 +717,7 @@ fn ensureDevice(reg: ggml.impl.ggml_c.ggml_backend_reg_t) void {
     device_ready.store(true, .release);
 }
 
-/// Ports `ggml_backend_cpu_reg_get_device` (ggml-cpu.cpp:528 @171527522).
+/// Ports `ggml_backend_cpu_reg_get_device` (ggml-cpu.cpp:617 @1579b0254).
 ///
 /// The C's two `static` locals are initialised on first call; `std.once`
 /// is the same guarantee, and the device's `reg` back-pointer is captured
@@ -613,7 +728,7 @@ fn regGetDevice(reg: ggml.impl.ggml_c.ggml_backend_reg_t, index: usize) callconv
     return &cpu_device;
 }
 
-/// Ports `ggml_backend_cpu_get_features` (ggml-cpu.cpp:543 @171527522).
+/// Ports `ggml_backend_cpu_get_features` (ggml-cpu.cpp:632 @1579b0254).
 ///
 /// Only the entries whose predicate can be true on this target are kept:
 /// the x86, RISC-V, POWER, s390x and WASM arms are all compiled out. SVE,
@@ -655,7 +770,7 @@ fn regGetFeatures(reg: ggml.impl.ggml_c.ggml_backend_reg_t) callconv(.c) [*c]ggm
     return &features;
 }
 
-/// Ports `ggml_backend_cpu_get_proc_address` (ggml-cpu.cpp:660 @171527522).
+/// Ports `ggml_backend_cpu_get_proc_address` (ggml-cpu.cpp:749 @1579b0254).
 fn regGetProcAddress(reg: ggml.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque {
     _ = reg;
     const n = std.mem.span(@as([*:0]const u8, @ptrCast(name)));
@@ -679,7 +794,7 @@ fn regGetProcAddress(reg: ggml.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u
     return null;
 }
 
-/// Ports `ggml_backend_cpu_reg_i` (ggml-cpu.cpp:704 @171527522).
+/// Ports `ggml_backend_cpu_reg_i` (ggml-cpu.cpp:793 @1579b0254).
 const reg_i = ggml.impl.ggml_c.struct_ggml_backend_reg_i{
     .get_name = regGetName,
     .get_device_count = regGetDeviceCount,
@@ -693,7 +808,7 @@ var cpu_reg = ggml.impl.ggml_c.struct_ggml_backend_reg{
     .context = null,
 };
 
-/// Ports `ggml_backend_cpu_reg` (ggml-cpu.cpp:711 @171527522).
+/// Ports `ggml_backend_cpu_reg` (ggml-cpu.cpp:800 @1579b0254).
 ///
 /// Return: the CPU registration, a process-lifetime singleton.
 pub fn ggml_backend_cpu_reg() callconv(.c) ggml.impl.ggml_c.ggml_backend_reg_t {

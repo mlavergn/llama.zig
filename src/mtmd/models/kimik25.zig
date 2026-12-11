@@ -5,13 +5,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/kimik25.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/kimik25.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `resize_position_embeddings_3d` (kimik25.cpp:8 @171527522), a
+/// Ports `resize_position_embeddings_3d` (kimik25.cpp:8 @1579b0254), a
 /// member of `mtmd_graph_kimik25`: `resize_position_embeddings` with w and
 /// h stored in ne[1] and ne[2].
 pub fn resizePositionEmbeddings3d(g: *mtmd.graph.Graph, interpolation_mode: u32) mtmd.graph.T {
@@ -42,7 +42,7 @@ pub fn resizePositionEmbeddings3d(g: *mtmd.graph.Graph, interpolation_mode: u32)
     return pos_embd;
 }
 
-/// Ports `build` (kimik25.cpp:34 @171527522), a member of `mtmd_graph_kimik25`.
+/// Ports `build` (kimik25.cpp:34 @1579b0254), a member of `mtmd_graph_kimik25`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/ling3.cpp` (llama.cpp v1.1.0,
-//! `171527522`), new at v0.5.0. The parser is built in the order clang
+//! Ports `llama.cpp/common/parsers/ling3.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`), new at v0.5.0. The parser is built in the order clang
 //! evaluates the C++ expressions, left to right, since a parser's id is its
 //! position.
 
@@ -176,7 +176,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_ling3` (parsers/ling3.cpp:11 @171527522).
+/// Ports `common_chat_params_init_ling3` (parsers/ling3.cpp:11 @1579b0254).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {

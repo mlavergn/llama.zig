@@ -39,7 +39,14 @@
 // a Q wider than n_embd, `--variant nopost` writes LFM3
 // without its sandwich norms and `--variant d1` as a decision model,
 // `--variant nocap` Beam without a softcap key, and `--variant headpad`
-// Moshi with a head narrower than its vocabulary. Written as `<arch>-<variant>-dense.gguf` (or `-moe.gguf`).
+// Moshi with a head narrower than its vocabulary. `--variant scales` adds the
+// ".scale" and ".input_scale" side-cars of the matmul weights (v1.1.1's
+// `llama_weight_scales`, llama-model.h:761 @1579b0254), which upstream's
+// recipe never writes: per tensor, per output channel, per expert and per
+// output channel and expert, at values near 1, so that the scale loading
+// in `create_tensor` and the scaled `ggml_mul_mat_ext`/`_id_ext` of
+// `build_lora_mm`/`build_lora_mm_id` are compared. Written as
+// `<arch>-<variant>-dense.gguf` (or `-moe.gguf`).
 //
 // Usage: arch_fixtures_extra <out-dir> <seed> [--variant hs64] <arch>...
 // Prints one line per fixture: `wrote <path>` or `failed <arch> (<config>): <why>`.
@@ -346,6 +353,68 @@ static bool write_fixture(llm_arch arch, bool moe, size_t seed, const std::strin
             continue;
         }
         gguf_add_tensor(out, t);
+    }
+
+    if (variant == "scales") {
+        // the matmul weights of the blocks, and the output head when it is
+        // its own tensor (a duplicated token embedding takes no scale)
+        static const char * kinds[] = {
+            "attn_q", "attn_k", "attn_v", "attn_qkv", "attn_output", "ffn_gate", "ffn_up", "ffn_down",
+            "ffn_gate_exps", "ffn_up_exps", "ffn_down_exps", "ffn_gate_shexp", "ffn_up_shexp", "ffn_down_shexp",
+        };
+        auto is_scaled = [&](const std::string & name) {
+            if (name == "output.weight") {
+                return true;
+            }
+            for (const char * k : kinds) {
+                const std::string suffix = std::string(".") + k + ".weight";
+                if (name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0 && name.rfind("blk.", 0) == 0) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::vector<std::pair<std::string, const ggml_tensor *>> weights;
+        for (const auto & [name, t] : llama_internal_get_tensor_map(model)) {
+            if (is_scaled(name) && gguf_find_tensor(out, name.c_str()) >= 0) {
+                weights.emplace_back(name, t);
+            }
+        }
+        std::sort(weights.begin(), weights.end(), [](const auto & a, const auto & b) { return a.first < b.first; });
+        int k = 0;
+        auto add = [&](const std::string & name, std::initializer_list<int64_t> ne) {
+            ggml_init_params ip = { 0, nullptr, false };
+            int64_t n = 1;
+            for (int64_t v : ne) n *= v;
+            ip.mem_size = n*sizeof(float) + ggml_tensor_overhead();
+            ggml_context * tctx = ggml_init(ip);
+            const std::vector<int64_t> dims(ne);
+            ggml_tensor * s = ggml_new_tensor(tctx, GGML_TYPE_F32, (int) dims.size(), dims.data());
+            ggml_set_name(s, name.c_str());
+            float * d = (float *) s->data;
+            for (int64_t i = 0; i < n; i++) {
+                d[i] = 0.75f + 0.5f*(float) ((i*7 + k*3) % 11)/10.0f;
+            }
+            gguf_add_tensor(out, s);
+            keep.push_back(tctx);
+        };
+        for (const auto & [name, w] : weights) {
+            const std::string base = name.substr(0, name.size() - 7);
+            const bool expert = w->ne[2] > 1;
+            // the weight scale: per tensor, per output channel, per expert,
+            // or per output channel and expert
+            switch (k % 3) {
+                case 0: add(base + ".scale", {1}); break;
+                case 1: if (expert) add(base + ".scale", {w->ne[2]}); else add(base + ".scale", {w->ne[1]}); break;
+                default: if (expert) add(base + ".scale", {w->ne[1], w->ne[2]}); else add(base + ".scale", {w->ne[1]}); break;
+            }
+            // an input scale on every other weight: per tensor, or per
+            // expert
+            if (k % 2 == 1) {
+                if (expert && k % 4 == 1) add(base + ".input_scale", {w->ne[2]}); else add(base + ".input_scale", {1});
+            }
+            k++;
+        }
     }
 
     const std::string path = dir + "/" + llm_arch_name(arch) + (variant.empty() ? "" : "-" + variant) + (moe ? "-moe.gguf" : "-dense.gguf");

@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/voxcpm2-spkenc.cpp` at v1.1.0
-//! (`171527522`), and the `mtmd_graph_voxcpm2_spkenc` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/voxcpm2-spkenc.cpp` at v1.1.1
+//! (`1579b0254`), and the `mtmd_graph_voxcpm2_spkenc` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`. Each declaration names what it
 //! ports and the line it began at.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `conv` (voxcpm2-spkenc.cpp:3 @171527522), a member of
+/// Ports `conv` (voxcpm2-spkenc.cpp:3 @1579b0254), a member of
 /// `mtmd_graph_voxcpm2_spkenc`: x `[T, IC]`, causal, `pad` zeros on the
 /// left; im2col in F32, the reference AudioVAE runs in FP32.
 fn conv(g: *const mtmd.graph.Graph, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, stride: c_int, dilation: c_int, pad: c_int, depthwise: bool) mtmd.graph.T {
@@ -41,7 +41,7 @@ fn conv(g: *const mtmd.graph.Graph, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd
     return y;
 }
 
-/// Ports `build` (voxcpm2-spkenc.cpp:26 @171527522), a member of
+/// Ports `build` (voxcpm2-spkenc.cpp:26 @1579b0254), a member of
 /// `mtmd_graph_voxcpm2_spkenc`: the causal AudioVAE encoder, waveform to mu
 /// of the latents, 4 latents per output row.
 ///

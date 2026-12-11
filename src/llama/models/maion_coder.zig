@@ -7,8 +7,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/maion-coder.cpp` at v1.1.0
-//! (`171527522`): `llama_model_maion_coder`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/maion-coder.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_maion_coder`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`. The class is
 //! declared in `llama.cpp/src/models/models.h`.
 
@@ -16,9 +16,9 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-// Mirrors the declaration of `llama_model_maion_coder` (src/models/models.h:221 @171527522).
+// Mirrors the declaration of `llama_model_maion_coder` (src/models/models.h:221 @1579b0254).
 
-/// Ports `llama_model_maion_coder`'s `load_arch_hparams` (models/maion-coder.cpp:3 @171527522).
+/// Ports `llama_model_maion_coder`'s `load_arch_hparams` (models/maion-coder.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -46,7 +46,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_maion_coder`'s `load_arch_tensors` (models/maion-coder.cpp:28 @171527522).
+/// Ports `llama_model_maion_coder`'s `load_arch_tensors` (models/maion-coder.cpp:28 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -88,13 +88,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_maion_coder`'s `build_arch_graph` (models/maion-coder.cpp:67 @171527522).
+/// Ports `llama_model_maion_coder`'s `build_arch_graph` (models/maion-coder.cpp:67 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_maion_coder`'s `graph`
-/// (models/maion-coder.cpp:71 @171527522).
+/// (models/maion-coder.cpp:71 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -133,7 +133,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         Qcur = b.buildRope(Qcur, inp_pos, il);
         Kcur = b.buildRope(Kcur, inp_pos, il);
 
-        cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+        cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
 
         if (il == b.n_layer - 1) {
             cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
@@ -145,10 +145,10 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
 
         if (layer.ffn_gate_inp == null) {
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         } else {
-            const router_logits = b.buildLoraMm(layer.ffn_gate_inp.?, cur, null);
-            const inp_latent = b.buildLoraMm(layer.ffn_latent_down.?, cur, null);
+            const router_logits = b.buildLoraMm(layer.ffn_gate_inp.?, cur);
+            const inp_latent = b.buildLoraMm(layer.ffn_latent_down.?, cur);
             cur = b.buildMoeFfn(inp_latent, .{
                 .gate_inp = layer.ffn_gate_inp,
                 .up_exps = layer.ffn_up_exps,
@@ -163,7 +163,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 .gating_op = .softmax,
                 .probs_in = router_logits,
             }, il);
-            cur = b.buildLoraMm(layer.ffn_latent_up.?, cur, null);
+            cur = b.buildLoraMm(layer.ffn_latent_up.?, cur);
         }
 
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, il);
@@ -175,7 +175,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     var cur = b.buildNorm(inpL, model.output_norm, null, .rms, -1);
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }

@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/minicpm5.cpp` (llama.cpp v1.1.0,
-//! `171527522`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/minicpm5.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -110,7 +110,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_minicpm5` (parsers/minicpm5.cpp:6 @171527522).
+/// Ports `common_chat_params_init_minicpm5` (parsers/minicpm5.cpp:6 @1579b0254).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {

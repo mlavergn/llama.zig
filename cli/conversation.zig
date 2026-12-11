@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! **Mostly not a port.** Upstream's `llama-cli` (v1.1.0, `171527522`) is a
+//! **Mostly not a port.** Upstream's `llama-cli` (v1.1.1, `1579b0254`) is a
 //! client of a `llama-server` it runs in-process: it posts the conversation
 //! to `/v1/chat/completions` and prints the `reasoning_content` and `content`
 //! deltas of the stream (`llama.cpp/tools/cli/cli-context.cpp`). This file
@@ -12,13 +12,13 @@
 //!
 //! - **the request**: what upstream's server makes of a body holding only
 //!   `messages` -- `Chat.init` and `Chat.inputs`, after
-//!   `oaicompat_chat_params_parse` (tools/server/server-common.cpp:1489 @171527522)
-//!   and the chat options `load_model` (tools/server/server-context.cpp:1224 @171527522)
+//!   `oaicompat_chat_params_parse` (tools/server/server-common.cpp:1490 @1579b0254)
+//!   and the chat options `load_model` (tools/server/server-context.cpp:1239 @1579b0254)
 //!   sets from the command line, applied through a `common_chat_session`;
 //! - **the stream**: every piece of reply fed to the session, which parses it
 //!   partially, and diffed against the last message, then parsed whole at
 //!   the end -- `Reply`, after `update_chat_msg`
-//!   (tools/server/server-task.cpp:159 @171527522);
+//!   (tools/server/server-task.cpp:159 @1579b0254);
 //! - **the display**: `ui::assistant_turn`, whose port is `Display`.
 //!
 //! One deliberate difference: upstream's server tokenizes the rendered
@@ -79,6 +79,11 @@
 //! - `--reasoning-budget N >= 0` with a parser that names an end tag runs
 //!   upstream's budget sampler before the chain: N tokens after the start
 //!   tag, then `--reasoning-budget-message` and the end tag are forced.
+//! - Grammars: `-j`/`-jf`'s schema reaches the template as the request's
+//!   `json_schema` (`{}` as any object). The template's own grammar, when
+//!   it makes one, replaces the command line's and is fed the generation
+//!   prompt first; when it makes none a schema's grammar is dropped.
+//!   `--grammar` and `--grammar-file` apply as given, restarted each turn.
 
 const std = @import("std");
 const mod = @import("module.zig");
@@ -118,7 +123,7 @@ fn setError(text: []const u8) !void {
 /// Replays the command line's writes to upstream's `default_template_kwargs`
 /// -- a `std::map` from a name to the JSON text of its value -- and adds the
 /// `preserve_reasoning` default added when nothing set it, at the end of
-/// `common_params_parse_ex` (common/arg.cpp:781 @171527522).
+/// `common_params_parse_ex` (common/arg.cpp:789 @1579b0254).
 ///
 /// Parameters:
 /// - `a`: owns the result; an arena in practice.
@@ -172,11 +177,11 @@ fn find(map: []const common_chat.templates.KwArg, key: []const u8) ?[]const u8 {
 // -----------------------------------------------------------------------------
 // The display
 
-/// Ports `assistant_turn` (tools/cli/cli-ui.h:187 @171527522), in namespace
+/// Ports `assistant_turn` (tools/cli/cli-ui.h:187 @1579b0254), in namespace
 /// `ui`, with the part of `console` it drives: reasoning opens with
 /// `[Start thinking]` and closes with `[End thinking]` when the answer
 /// begins, and under `--color` is written grey -- the markers too -- as
-/// `DISPLAY_TYPE_REASONING`'s colour in `set_display` (common/console.cpp:174 @171527522).
+/// `DISPLAY_TYPE_REASONING`'s colour in `set_display` (common/console.cpp:174 @1579b0254).
 pub const Display = struct {
     out: *std.Io.Writer,
     /// `console`'s `advanced_display`: whether set_display writes anything.
@@ -202,7 +207,7 @@ pub const Display = struct {
         try self.setDisplay(.reset);
     }
 
-    /// Ports `assistant_turn`'s `push` (tools/cli/cli-ui.h:198 @171527522).
+    /// Ports `assistant_turn`'s `push` (tools/cli/cli-ui.h:198 @1579b0254).
     pub fn push(self: *Display, m: Mode, buffer: []const u8) !void {
         if (m != self.mode) {
             try self.addNewlineIfNeeded();
@@ -234,7 +239,7 @@ pub const Display = struct {
         try self.addNewlineIfNeeded();
     }
 
-    /// Ports `assistant_turn`'s `add_newline_if_needed` (tools/cli/cli-ui.h:226 @171527522).
+    /// Ports `assistant_turn`'s `add_newline_if_needed` (tools/cli/cli-ui.h:226 @1579b0254).
     fn addNewlineIfNeeded(self: *Display) !void {
         if (!self.trailing_newline) {
             try self.log("\n");
@@ -242,7 +247,7 @@ pub const Display = struct {
         }
     }
 
-    /// Ports `ui`'s `show_error` (tools/cli/cli-ui.h:234 @171527522) as a reply
+    /// Ports `ui`'s `show_error` (tools/cli/cli-ui.h:234 @1579b0254) as a reply
     /// shows it: `console::error`, in red under `--color`, the colour before
     /// it restored.
     pub fn showError(self: *Display, title: []const u8) !void {
@@ -261,7 +266,7 @@ pub const Display = struct {
         try self.out.writeAll(s[0..end_at]);
     }
 
-    /// Ports `console`'s `set_display` (common/console.cpp:174 @171527522) for
+    /// Ports `console`'s `set_display` (common/console.cpp:174 @1579b0254) for
     /// the three kinds a reply uses.
     fn setDisplay(self: *Display, kind: Kind) !void {
         if (!self.color or self.current == kind) return;
@@ -282,7 +287,7 @@ pub const Display = struct {
 /// to the chat session, which parses the reply so far as a partial message,
 /// and the difference from the last message is shown; `finish` parses it
 /// whole. The reasoning and the answer shown are what the history keeps, as
-/// `generate_completion` (tools/cli/cli-context.cpp:350 @171527522)
+/// `generate_completion` (tools/cli/cli-context.cpp:350 @1579b0254)
 /// collects them.
 pub const Reply = struct {
     gpa: std.mem.Allocator,
@@ -326,7 +331,7 @@ pub const Reply = struct {
     }
 
     /// Ports `task_result_state`'s `update_chat_msg`
-    /// (tools/server/server-task.cpp:159 @171527522) and what
+    /// (tools/server/server-task.cpp:159 @1579b0254) and what
     /// `generate_completion` does with the diffs: a reasoning delta, then a
     /// content delta, each shown when not empty; tool call deltas reach
     /// nobody, as upstream's CLI reads neither. A parse that throws ends the
@@ -377,6 +382,80 @@ pub const Reply = struct {
 // -----------------------------------------------------------------------------
 // The conversation
 
+/// The `json_schema` `oaicompat_chat_params_parse`
+/// (tools/server/server-common.cpp:1490 @1579b0254) puts in the request:
+/// the command line's schema, since the request names none, re-dumped; an
+/// empty object meaning any object.
+///
+/// Parameters:
+/// - `a`: owns the result.
+/// - `text`: `-j`'s or `-jf`'s schema, already parsed once, or "".
+///
+/// Return: the schema's JSON, or "" for none.
+fn requestSchema(a: std.mem.Allocator, text: []const u8) ![]const u8 {
+    if (text.len == 0) return "";
+    const v = json.parse(a, text) catch |e| return fail(e);
+    if (v.isObject() and v.empty()) return "{\"type\":\"object\"}";
+    return json.dump(a, &v, -1) catch |e| return fail(e);
+}
+
+/// The template's grammar as `common_sampler_init` (common/sampling.cpp:191
+/// @1579b0254) builds it from the server task's sampling: lazy behind the
+/// template's triggers when it says so, otherwise fed the generation
+/// prompt's tokens, as a tool-call grammar is.
+///
+/// Return: the sampler, owned by the caller; `Error.GrammarFailed` when the
+/// grammar does not parse.
+fn templateGrammar(a: std.mem.Allocator, session: *mod.session.Session, cs: *const common_chat.session.Session) !*llama.impl.llama_c.llama_sampler {
+    var trigger_patterns: std.ArrayList(?[*:0]const u8) = .empty;
+    var trigger_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    for (cs.grammar_triggers.items) |trigger| {
+        switch (trigger.type) {
+            .word => try trigger_patterns.append(a, (try a.dupeSentinel(u8, common_chat.util.regexEscape(a, trigger.value) catch |e| return fail(e), 0)).ptr),
+            .pattern => try trigger_patterns.append(a, (try a.dupeSentinel(u8, trigger.value, 0)).ptr),
+            .pattern_full => {
+                const pattern = trigger.value;
+                var anchored: []const u8 = "^$";
+                if (pattern.len != 0) {
+                    anchored = try std.mem.concat(a, u8, &.{
+                        if (pattern[0] != '^') "^" else "",
+                        pattern,
+                        if (pattern[pattern.len - 1] != '$') "$" else "",
+                    });
+                }
+                try trigger_patterns.append(a, (try a.dupeSentinel(u8, anchored, 0)).ptr);
+            },
+            .token => try trigger_tokens.append(a, trigger.token),
+        }
+    }
+
+    const text = try a.dupeSentinel(u8, cs.grammar(), 0);
+    const grmr = if (cs.grammar_lazy)
+        llama.sampler.grammar.llama_sampler_init_grammar_lazy_patterns(session.vocab, text.ptr, "root", @ptrCast(trigger_patterns.items.ptr), trigger_patterns.items.len, trigger_tokens.items.ptr, trigger_tokens.items.len)
+    else
+        llama.sampler.grammar.llama_sampler_init_grammar(session.vocab, text.ptr, "root");
+    const g = grmr orelse return mod.session.Error.GrammarFailed;
+    if (cs.grammar_lazy) return g;
+
+    // the generation prompt's tokens, less a leading one some tokenizers add
+    // as a space before a special token
+    const gp = cs.generationPrompt();
+    if (gp.len != 0) {
+        const ids = try session.tokenizeText(gp, .{ .add_special = false, .parse_special = true });
+        defer session.allocator.free(ids);
+        for (ids, 0..) |id, i| {
+            if (i == 0) {
+                var buf: [256]u8 = undefined;
+                const n = llama.api.vocab.llama_token_to_piece(session.vocab, id, &buf, buf.len, 0, true);
+                const first: u8 = if (n > 0) buf[0] else 0;
+                if (std.ascii.isWhitespace(first) and !std.ascii.isWhitespace(gp[0])) continue;
+            }
+            llama.sampler.core.llama_sampler_accept(g, id);
+        }
+    }
+    return g;
+}
+
 /// A conversation: the templates, the server's chat options, and the history.
 pub const Chat = struct {
     gpa: std.mem.Allocator,
@@ -390,6 +469,8 @@ pub const Chat = struct {
     enable_thinking: bool,
     /// The system prompt, re-added by `/clear`.
     system: []const u8,
+    /// The request's `json_schema`, from `requestSchema`: "" for none.
+    json_schema: []const u8,
     history: std.ArrayList(common_chat.Msg) = .empty,
 
     /// Loads the templates and works out the chat options, as the server does
@@ -429,6 +510,7 @@ pub const Chat = struct {
             .kwargs = kwargs,
             .enable_thinking = settings.enable_reasoning != 0 and supports,
             .system = try a.dupe(u8, system),
+            .json_schema = try requestSchema(a, settings.json_schema),
         };
         try self.addSystem();
         return self;
@@ -446,7 +528,7 @@ pub const Chat = struct {
         self.history.clearRetainingCapacity();
     }
 
-    /// `add_system_prompt` (tools/cli/cli-context.cpp:278 @171527522).
+    /// `add_system_prompt` (tools/cli/cli-context.cpp:278 @1579b0254).
     fn addSystem(self: *Chat) !void {
         if (self.system.len != 0) try self.push("system", self.system, "");
     }
@@ -484,7 +566,7 @@ pub const Chat = struct {
 
     /// What reaches upstream's server of a message's text: the request body
     /// goes out as `body.dump_safe()` (`generate_completion`,
-    /// tools/cli/cli-context.cpp:350 @171527522), so invalid UTF-8 in a
+    /// tools/cli/cli-context.cpp:350 @1579b0254), so invalid UTF-8 in a
     /// prompt or a file arrives as U+FFFD where it once threw.
     ///
     /// Return: owned by `gpa`.
@@ -499,11 +581,11 @@ pub const Chat = struct {
         return gpa.dupe(u8, back.string);
     }
 
-    /// The request `oaicompat_chat_params_parse` (tools/server/server-common.cpp:1489
-    /// @171527522) builds for a body of `messages` alone: no tools, no
-    /// schema, a generation prompt, the server's reasoning format, its
-    /// thinking switch -- which an `enable_thinking` kwarg overrides -- and
-    /// its kwargs.
+    /// The request `oaicompat_chat_params_parse` (tools/server/server-common.cpp:1490
+    /// @1579b0254) builds for a body of `messages` alone: no tools, the
+    /// command line's schema, a generation prompt, the server's reasoning
+    /// format, its thinking switch -- which an `enable_thinking` kwarg
+    /// overrides -- and its kwargs.
     fn inputs(self: *const Chat) !common_chat.templates.TemplatesInputs {
         var enable_thinking = self.enable_thinking;
         if (find(self.kwargs, "enable_thinking")) |v| {
@@ -526,7 +608,22 @@ pub const Chat = struct {
             .enable_thinking = enable_thinking,
             .chat_template_kwargs = self.kwargs,
             .force_pure_content = self.settings.skip_chat_parsing,
+            .json_schema = self.json_schema,
         };
+    }
+
+    /// The grammar the server task samples a turn with once
+    /// `apply_sampling` (chat.cpp:2056 @1579b0254) of `common_chat_session` has
+    /// run on the command line's: the template's own when it made one; none
+    /// when it did not and the command line's came from a schema; else the
+    /// command line's `--grammar`.
+    ///
+    /// Return: `.turn` owns a sampler the caller frees.
+    fn turnGrammar(self: *const Chat, a: std.mem.Allocator, session: *mod.session.Session, cs: *const common_chat.session.Session) !mod.session.TurnGrammar {
+        if (!cs.hasTemplate()) return .session;
+        if (cs.grammar().len != 0) return .{ .turn = try templateGrammar(a, session, cs) };
+        if (self.settings.json_schema.len != 0) return .none;
+        return .session;
     }
 
     /// One reply to the conversation as it stands, shown on `display` and
@@ -561,6 +658,8 @@ pub const Chat = struct {
 
         const rbudget = try self.budget(a, session, &chat_session);
         defer if (rbudget) |rb| llama.sampler.core.llama_sampler_free(rb);
+        const grammar = try self.turnGrammar(a, session, &chat_session);
+        defer if (grammar == .turn) llama.sampler.core.llama_sampler_free(grammar.turn);
 
         var r = try Reply.init(self.gpa, display, &chat_session);
         defer r.deinit();
@@ -571,6 +670,7 @@ pub const Chat = struct {
             .preserved = chat_session.preserved_tokens.items,
             .stops = chat_session.additionalStops(),
             .rbudget = rbudget,
+            .grammar = grammar,
         }, r.sink()) catch |e| {
             try display.end();
             return e;
@@ -583,7 +683,7 @@ pub const Chat = struct {
     }
 
     /// The reasoning budget sampler `common_sampler_init`
-    /// (common/sampling.cpp:191 @171527522) builds from the server task's
+    /// (common/sampling.cpp:191 @1579b0254) builds from the server task's
     /// budget fields: only for a template with an end-of-thinking tag, only
     /// when there is a budget (or a lazy grammar), and fed the generation
     /// prompt's tokens so a template that opens the block itself starts it

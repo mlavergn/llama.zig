@@ -8,13 +8,13 @@
 //! - `llama.cpp/src/llama-model.cpp` -- the switches of `llm_type_name`
 //!   and `llama_model_rope_type`
 //!
-//! Both at v1.1.0 (`171527522`). **Do not edit**: regenerate after moving the
+//! Both at v1.1.1 (`1579b0254`). **Do not edit**: regenerate after moving the
 //! pin. The rope rules marked `.conditional` read the hyperparameters and are
 //! ported by hand in `model.zig`.
 
 const mod = @import("module.zig");
 
-/// Mirrors `llm_type` (llama-model.h:23 @171527522).
+/// Mirrors `llm_type` (llama-model.h:23 @1579b0254).
 pub const Type = enum(c_int) {
     unknown,
     @"14m",
@@ -158,7 +158,7 @@ pub const Type = enum(c_int) {
     e4b,
 };
 
-/// Ports `llm_type_name` (llama-model.cpp:1090 @171527522), by `Type` ordinal; the
+/// Ports `llm_type_name` (llama-model.cpp:1110 @1579b0254), by `Type` ordinal; the
 /// switch's default where it names none.
 pub const type_names = [_][:0]const u8{
     "?B",
@@ -312,7 +312,7 @@ pub const RopeRule = union(enum) {
     abort,
 };
 
-/// Ports the switch of `llama_model_rope_type` (llama-model.cpp:3871 @171527522), by
+/// Ports the switch of `llama_model_rope_type` (llama-model.cpp:3782 @1579b0254), by
 /// `arch.Arch` ordinal. An architecture the switch does not name falls out of
 /// it to `LLAMA_ROPE_TYPE_NONE`.
 pub const rope_rules = [_]RopeRule{
@@ -353,6 +353,7 @@ pub const rope_rules = [_]RopeRule{
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE }, // LLM_ARCH_QWEN35
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE }, // LLM_ARCH_QWEN35MOE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE }, // LLM_ARCH_CLEF
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE }, // LLM_ARCH_CLEF_OMNI
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_VLLM_DECISION2
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_CLOVER_MOE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE }, // LLM_ARCH_QWEN4EXP
@@ -435,6 +436,7 @@ pub const rope_rules = [_]RopeRule{
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_DOTS3NOTE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_ARCEE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_AFMOE
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_MINICPM5_MOE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_LAGUNA
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_ERNIE4_5
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_ERNIE4_5_MOE
@@ -492,6 +494,7 @@ pub const rope_rules = [_]RopeRule{
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_HRM_TEXT
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_K2_HORIZON
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_BEAM
+    .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_ERGO
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_KOLIBRI1
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NORM }, // LLM_ARCH_LIMITE
     .{ .fixed = mod.impl.llama_c.LLAMA_ROPE_TYPE_NEOX }, // LLM_ARCH_RICURSIVE
@@ -501,7 +504,7 @@ pub const rope_rules = [_]RopeRule{
     .abort, // LLM_ARCH_UNKNOWN
 };
 
-/// Ports the cases of `llama_model_mapping` (llama-model.cpp:44 @171527522), by
+/// Ports the cases of `llama_model_mapping` (llama-model.cpp:44 @1579b0254), by
 /// `arch.Arch` ordinal: whether the architecture has a model class. One that
 /// does not is `unsupported model architecture`.
 pub const mapped = [_]bool{
@@ -542,6 +545,7 @@ pub const mapped = [_]bool{
     true, // LLM_ARCH_QWEN35
     true, // LLM_ARCH_QWEN35MOE
     true, // LLM_ARCH_CLEF
+    true, // LLM_ARCH_CLEF_OMNI
     true, // LLM_ARCH_VLLM_DECISION2
     true, // LLM_ARCH_CLOVER_MOE
     true, // LLM_ARCH_QWEN4EXP
@@ -624,6 +628,7 @@ pub const mapped = [_]bool{
     true, // LLM_ARCH_DOTS3NOTE
     true, // LLM_ARCH_ARCEE
     true, // LLM_ARCH_AFMOE
+    true, // LLM_ARCH_MINICPM5_MOE
     true, // LLM_ARCH_LAGUNA
     true, // LLM_ARCH_ERNIE4_5
     true, // LLM_ARCH_ERNIE4_5_MOE
@@ -681,6 +686,7 @@ pub const mapped = [_]bool{
     true, // LLM_ARCH_HRM_TEXT
     true, // LLM_ARCH_K2_HORIZON
     true, // LLM_ARCH_BEAM
+    true, // LLM_ARCH_ERGO
     true, // LLM_ARCH_KOLIBRI1
     true, // LLM_ARCH_LIMITE
     true, // LLM_ARCH_RICURSIVE

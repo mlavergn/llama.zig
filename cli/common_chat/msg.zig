@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ports the data half of `llama.cpp/common/chat.h` and `llama.cpp/common/chat.cpp`
-//! (llama.cpp v1.1.0, `171527522`): `common_chat_tool_call`,
+//! (llama.cpp v1.1.1, `1579b0254`): `common_chat_tool_call`,
 //! `common_chat_msg_content_part`, `common_chat_msg` and its methods,
 //! `common_chat_msg_diff::compute_diffs`, the role, span and delimiter
 //! types, `common_chat_tool`, the tool-choice, format, continuation and
@@ -43,13 +43,13 @@ fn logf(level: Level, comptime fmt: []const u8, args: anytype) void {
     sink(level, text);
 }
 
-/// Ports `common_chat_tool_call` (chat.h:35 @171527522).
+/// Ports `common_chat_tool_call` (chat.h:35 @1579b0254).
 pub const ToolCall = struct {
     name: []const u8 = "",
     arguments: []const u8 = "",
     id: []const u8 = "",
 
-    /// Ports its `operator`== (chat.h:40 @171527522).
+    /// Ports its `operator`== (chat.h:40 @1579b0254).
     pub fn eql(a: ToolCall, b: ToolCall) bool {
         return std.mem.eql(u8, a.name, b.name) and std.mem.eql(u8, a.arguments, b.arguments) and std.mem.eql(u8, a.id, b.id);
     }
@@ -72,19 +72,19 @@ pub const ToolCall = struct {
     }
 };
 
-/// Ports `common_chat_msg_content_part` (chat.h:45 @171527522).
+/// Ports `common_chat_msg_content_part` (chat.h:45 @1579b0254).
 pub const ContentPart = struct {
     type: []const u8 = "",
     text: []const u8 = "",
     name: []const u8 = "", // tool_reference: name of a tool from the request tools
 
-    /// Ports its `operator`== (chat.h:55 @171527522).
+    /// Ports its `operator`== (chat.h:55 @1579b0254).
     pub fn eql(a: ContentPart, b: ContentPart) bool {
         return std.mem.eql(u8, a.type, b.type) and std.mem.eql(u8, a.text, b.text) and std.mem.eql(u8, a.name, b.name);
     }
 };
 
-/// Ports `common_chat_msg` (chat.h:90 @171527522).
+/// Ports `common_chat_msg` (chat.h:90 @1579b0254).
 pub const Msg = struct {
     role: []const u8 = "",
     content: []const u8 = "",
@@ -166,13 +166,13 @@ pub const Msg = struct {
         field.* = copy;
     }
 
-    /// Ports `common_chat_msg`'s `empty` (chat.h:106 @171527522).
+    /// Ports `common_chat_msg`'s `empty` (chat.h:106 @1579b0254).
     pub fn empty(self: *const Msg) bool {
         return self.content.len == 0 and self.content_parts.items.len == 0 and self.tool_calls.items.len == 0 and
             self.reasoning_content.len == 0 and self.tool_name.len == 0 and self.tool_call_id.len == 0;
     }
 
-    /// Ports `common_chat_msg`'s `contains_media` (chat.h:110 @171527522).
+    /// Ports `common_chat_msg`'s `contains_media` (chat.h:110 @1579b0254).
     pub fn containsMedia(self: *const Msg) bool {
         for (self.content_parts.items) |p| {
             if (std.mem.eql(u8, p.type, "media_marker")) return true;
@@ -180,7 +180,7 @@ pub const Msg = struct {
         return false;
     }
 
-    /// Ports `common_chat_msg`'s `set_tool_call_ids` (chat.h:119 @171527522):
+    /// Ports `common_chat_msg`'s `set_tool_call_ids` (chat.h:119 @1579b0254):
     /// gives every tool call the id cached for its position, drawing a new
     /// one for a call that has none when the cache is short.
     ///
@@ -204,7 +204,7 @@ pub const Msg = struct {
         }
     }
 
-    /// Ports `common_chat_msg`'s `operator`== (chat.h:133 @171527522).
+    /// Ports `common_chat_msg`'s `operator`== (chat.h:133 @1579b0254).
     pub fn eql(a: *const Msg, b: *const Msg) bool {
         if (!std.mem.eql(u8, a.role, b.role) or !std.mem.eql(u8, a.content, b.content)) return false;
         if (a.content_parts.items.len != b.content_parts.items.len) return false;
@@ -215,7 +215,7 @@ pub const Msg = struct {
             std.mem.eql(u8, a.tool_name, b.tool_name) and std.mem.eql(u8, a.tool_call_id, b.tool_call_id);
     }
 
-    /// Ports `common_chat_msg`'s `render_content` (chat.cpp:78 @171527522): the
+    /// Ports `common_chat_msg`'s `render_content` (chat.cpp:78 @1579b0254): the
     /// content, or the text parts joined by `delimiter`.
     ///
     /// Return: owned by the caller.
@@ -236,7 +236,7 @@ pub const Msg = struct {
         return text.toOwnedSlice(gpa);
     }
 
-    /// Ports `common_chat_msg`'s `to_json_oaicompat` (chat.cpp:157 @171527522).
+    /// Ports `common_chat_msg`'s `to_json_oaicompat` (chat.cpp:157 @1579b0254).
     ///
     /// Return: owned by the caller.
     pub fn toJsonOaicompat(self: *const Msg, gpa: std.mem.Allocator, concat_typed_text: bool) mod.exception.Error!json.Value {
@@ -313,7 +313,7 @@ pub const Msg = struct {
     }
 };
 
-/// Ports `string_diff` (chat.cpp:59 @171527522): what `current` adds to
+/// Ports `string_diff` (chat.cpp:59 @1579b0254): what `current` adds to
 /// `last`.
 ///
 /// Return: a slice of `current`.
@@ -333,7 +333,7 @@ pub fn stringDiff(last: []const u8, current: []const u8) mod.exception.Error![]c
 /// `std::string::npos`, `tool_call_index`'s "no tool call".
 pub const npos: usize = std.math.maxInt(usize);
 
-/// Ports `common_chat_msg_diff` (chat.h:142 @171527522). The strings are
+/// Ports `common_chat_msg_diff` (chat.h:142 @1579b0254). The strings are
 /// borrowed from the messages `computeDiffs` compared.
 pub const MsgDiff = struct {
     reasoning_content_delta: []const u8 = "",
@@ -341,7 +341,7 @@ pub const MsgDiff = struct {
     tool_call_index: usize = npos,
     tool_call_delta: ToolCall = .{},
 
-    /// Ports its `operator`== (chat.h:151 @171527522), which leaves out the
+    /// Ports its `operator`== (chat.h:151 @1579b0254), which leaves out the
     /// reasoning delta.
     pub fn eql(a: MsgDiff, b: MsgDiff) bool {
         return std.mem.eql(u8, a.content_delta, b.content_delta) and a.tool_call_index == b.tool_call_index and
@@ -349,7 +349,7 @@ pub const MsgDiff = struct {
     }
 };
 
-/// Ports `common_chat_msg_diff`'s `compute_diffs` (chat.cpp:244 @171527522).
+/// Ports `common_chat_msg_diff`'s `compute_diffs` (chat.cpp:244 @1579b0254).
 ///
 /// Return: owned by the caller (the list only; the strings are borrowed
 /// from `msg_prv` and `msg_new`).
@@ -412,7 +412,7 @@ pub fn computeDiffs(gpa: std.mem.Allocator, msg_prv: *const Msg, msg_new: *const
     return diffs;
 }
 
-/// Ports `common_chat_role` (chat.h:157 @171527522).
+/// Ports `common_chat_role` (chat.h:157 @1579b0254).
 pub const Role = enum(c_int) {
     unknown,
     system,
@@ -420,7 +420,7 @@ pub const Role = enum(c_int) {
     user,
     tool,
 
-    /// Ports `common_chat_role_from_string` (chat.cpp:98 @171527522).
+    /// Ports `common_chat_role_from_string` (chat.cpp:98 @1579b0254).
     pub fn fromString(role: []const u8) Role {
         if (std.mem.eql(u8, role, "system")) return .system;
         if (std.mem.eql(u8, role, "assistant")) return .assistant;
@@ -429,7 +429,7 @@ pub const Role = enum(c_int) {
         return .unknown;
     }
 
-    /// Ports `common_chat_role_to_string` (chat.cpp:106 @171527522).
+    /// Ports `common_chat_role_to_string` (chat.cpp:106 @1579b0254).
     pub fn toString(role: Role) []const u8 {
         return switch (role) {
             .system => "system",
@@ -441,19 +441,19 @@ pub const Role = enum(c_int) {
     }
 };
 
-/// Ports `common_chat_msg_span` (chat.h:168 @171527522).
+/// Ports `common_chat_msg_span` (chat.h:168 @1579b0254).
 pub const MsgSpan = struct {
     role: Role = .unknown,
     pos: usize = 0,
     len: usize = 0,
 
-    /// Ports `valid` (chat.h:173 @171527522).
+    /// Ports `valid` (chat.h:173 @1579b0254).
     pub fn valid(self: MsgSpan) bool {
         return self.role != .unknown;
     }
 };
 
-/// Ports `common_chat_msg_spans` (chat.h:178 @171527522).
+/// Ports `common_chat_msg_spans` (chat.h:178 @1579b0254).
 pub const MsgSpans = struct {
     spans: std.ArrayList(MsgSpan) = .empty,
 
@@ -461,12 +461,12 @@ pub const MsgSpans = struct {
         self.spans.deinit(gpa);
     }
 
-    /// Ports `add` (chat.h:181 @171527522).
+    /// Ports `add` (chat.h:181 @1579b0254).
     pub fn add(self: *MsgSpans, gpa: std.mem.Allocator, role: Role, pos: usize, len: usize) !void {
         try self.spans.append(gpa, .{ .role = role, .pos = pos, .len = len });
     }
 
-    /// Ports `is_user_start` (chat.h:185 @171527522).
+    /// Ports `is_user_start` (chat.h:185 @1579b0254).
     pub fn isUserStart(self: *const MsgSpans, pos: i32) bool {
         for (self.spans.items) |s| {
             if (s.role == .user and pos == @as(i32, @truncate(@as(isize, @bitCast(s.pos))))) return true;
@@ -474,7 +474,7 @@ pub const MsgSpans = struct {
         return false;
     }
 
-    /// Ports `last_user_message_pos` (chat.h:194 @171527522).
+    /// Ports `last_user_message_pos` (chat.h:194 @1579b0254).
     pub fn lastUserMessagePos(self: *const MsgSpans) i32 {
         var i = self.spans.items.len;
         while (i > 0) {
@@ -486,14 +486,14 @@ pub const MsgSpans = struct {
     }
 };
 
-/// Ports `common_chat_msg_delimiter` (chat.h:204 @171527522).
+/// Ports `common_chat_msg_delimiter` (chat.h:204 @1579b0254).
 pub const MsgDelimiter = struct {
     role: Role = .unknown,
     delimiter: []const u8 = "",
     tokens: std.ArrayList(i32) = .empty,
 };
 
-/// Ports `common_chat_msg_delimiters` (chat.h:210 @171527522). Owns its
+/// Ports `common_chat_msg_delimiters` (chat.h:210 @1579b0254). Owns its
 /// strings and token lists.
 pub const MsgDelimiters = struct {
     delimiters: std.ArrayList(MsgDelimiter) = .empty,
@@ -506,14 +506,14 @@ pub const MsgDelimiters = struct {
         self.delimiters.deinit(gpa);
     }
 
-    /// Ports `add` (chat.h:216 @171527522).
+    /// Ports `add` (chat.h:216 @1579b0254).
     pub fn add(self: *MsgDelimiters, gpa: std.mem.Allocator, role: Role, delimiter: []const u8) !void {
         const d = try gpa.dupe(u8, delimiter);
         errdefer gpa.free(d);
         try self.delimiters.append(gpa, .{ .role = role, .delimiter = d });
     }
 
-    /// Ports `common_chat_msg_delimiters`'s `tokenize` (chat.cpp:117 @171527522):
+    /// Ports `common_chat_msg_delimiters`'s `tokenize` (chat.cpp:117 @1579b0254):
     /// each delimiter through `common_tokenize(vocab, delimiter, false, true)`,
     /// which the caller supplies -- this module links no libllama.
     pub fn tokenize(
@@ -529,7 +529,7 @@ pub const MsgDelimiters = struct {
         }
     }
 
-    /// Ports `common_chat_msg_delimiters`'s `split` (chat.cpp:123 @171527522):
+    /// Ports `common_chat_msg_delimiters`'s `split` (chat.cpp:123 @1579b0254):
     /// the tokens cut into message spans at each delimiter, jumping over the
     /// regions `skips` names (start, length), which must be sorted by start.
     ///
@@ -571,7 +571,7 @@ pub const MsgDelimiters = struct {
     }
 };
 
-/// Ports `common_chat_tool` (chat.h:226 @171527522).
+/// Ports `common_chat_tool` (chat.h:226 @1579b0254).
 pub const Tool = struct {
     name: []const u8 = "",
     description: []const u8 = "",
@@ -587,10 +587,10 @@ pub const Tool = struct {
     }
 };
 
-/// Ports `common_chat_tool_choice_mode` (chat.h:235 @171527522).
+/// Ports `common_chat_tool_choice_mode` (chat.h:235 @1579b0254).
 pub const ToolChoiceMode = enum(c_int) { auto, required, none };
 
-/// Ports `common_chat_tool_choice` (chat.h:241 @171527522): the mode and the
+/// Ports `common_chat_tool_choice` (chat.h:241 @1579b0254): the mode and the
 /// names of the tools the model may call, every tool when empty. A
 /// `ToolChoice` built from a mode alone owns nothing; one from
 /// `toolChoiceParseOaicompat` owns its names, freed with `deinit`.
@@ -624,7 +624,7 @@ pub const ToolChoice = struct {
         return .{ .mode = self.mode, .allowed = names };
     }
 
-    /// Ports `allows` (chat.cpp:325 @171527522): not none, and `name` among
+    /// Ports `allows` (chat.cpp:325 @1579b0254): not none, and `name` among
     /// the allowed tools when there is a list.
     pub fn allows(self: ToolChoice, name: []const u8) bool {
         if (self.isNone()) return false;
@@ -646,7 +646,7 @@ pub const ToolChoice = struct {
     }
 };
 
-/// The test of `common_chat_foreach_tool` (chat.cpp:329 @171527522) for one
+/// The test of `common_chat_foreach_tool` (chat.cpp:329 @1579b0254) for one
 /// tool: whether `tool_choice` allows the function `tool` names, which it
 /// must name (`tool.at("function").at("name")`).
 ///
@@ -658,7 +658,7 @@ pub fn foreachToolAllows(tool: *const json.Value, tool_choice: ToolChoice) mod.e
     return tool_choice.allows(name);
 }
 
-/// Ports `common_chat_foreach_tool` (chat.cpp:329 @171527522): `f` over the
+/// Ports `common_chat_foreach_tool` (chat.cpp:329 @1579b0254): `f` over the
 /// tools `tool_choice` allows, with their original indices.
 ///
 /// Parameters:
@@ -681,7 +681,7 @@ fn jsonMember(v: *const json.Value, key: []const u8) mod.exception.Error!?*const
     return v.at(key) catch |e| return mod.util.fromJson(e);
 }
 
-/// Ports `common_chat_tool_choice_parse_oaicompat` (chat.cpp:339 @171527522):
+/// Ports `common_chat_tool_choice_parse_oaicompat` (chat.cpp:339 @1579b0254):
 /// `"auto"`, `"none"`, `"required"`, a named function
 /// (`{"type": "function", "function": {"name": ...}}`, required) or an
 /// allowed-tools list (`{"type": "allowed_tools", "allowed_tools": {"mode":
@@ -754,7 +754,7 @@ pub fn toolChoiceParseOaicompat(gpa: std.mem.Allocator, tool_choice: *const json
     return choice;
 }
 
-/// Ports `common_chat_format` (chat.h:264 @171527522).
+/// Ports `common_chat_format` (chat.h:264 @1579b0254).
 pub const Format = enum(c_int) {
     content_only,
     peg_simple,
@@ -762,7 +762,7 @@ pub const Format = enum(c_int) {
     peg_gemma4,
     peg_minimax_m3,
 
-    /// Ports `common_chat_format_name` (chat.cpp:1111 @171527522). Every
+    /// Ports `common_chat_format_name` (chat.cpp:1123 @1579b0254). Every
     /// value has a name, so the C++'s `default:` throw is unreachable.
     pub fn name(self: Format) []const u8 {
         return switch (self) {
@@ -775,10 +775,10 @@ pub const Format = enum(c_int) {
     }
 };
 
-/// Ports `common_chat_continuation` (chat.h:278 @171527522).
+/// Ports `common_chat_continuation` (chat.h:278 @1579b0254).
 pub const Continuation = enum(c_int) { none, auto, reasoning, content };
 
-/// Ports `common_chat_continuation_parse` (chat.cpp:749 @171527522): null
+/// Ports `common_chat_continuation_parse` (chat.cpp:749 @1579b0254): null
 /// and false are none, true is auto; anything but those and the two
 /// field names throws `invalid_argument`.
 pub fn continuationParse(value: *const json.Value) mod.exception.Error!Continuation {
@@ -791,14 +791,14 @@ pub fn continuationParse(value: *const json.Value) mod.exception.Error!Continuat
     return mod.exception.throw(error.InvalidArgument, "Invalid continue_final_message: expected a boolean, \"content\" or \"reasoning_content\"", .{});
 }
 
-/// Ports `common_reasoning_format` (common/common.h:447 @171527522).
+/// Ports `common_reasoning_format` (common/common.h:448 @1579b0254).
 pub const ReasoningFormat = enum(c_int) {
     none,
     auto,
     deepseek_legacy,
     deepseek,
 
-    /// Ports `common_reasoning_format_name` (chat.cpp:1128 @171527522).
+    /// Ports `common_reasoning_format_name` (chat.cpp:1140 @1579b0254).
     pub fn name(self: ReasoningFormat) []const u8 {
         return switch (self) {
             .none => "none",
@@ -808,7 +808,7 @@ pub const ReasoningFormat = enum(c_int) {
         };
     }
 
-    /// Ports `common_reasoning_format_from_name` (chat.cpp:1143 @171527522).
+    /// Ports `common_reasoning_format_from_name` (chat.cpp:1155 @1579b0254).
     pub fn fromName(format: []const u8) mod.exception.Error!ReasoningFormat {
         if (std.mem.eql(u8, format, "none")) return .none;
         if (std.mem.eql(u8, format, "auto")) return .auto;
@@ -833,7 +833,7 @@ fn isString(v: *const json.Value, s: []const u8) bool {
     return v.* == .string and std.mem.eql(u8, v.string, s);
 }
 
-/// Ports `common_chat_msgs_parse_oaicompat` (chat.cpp:404 @171527522).
+/// Ports `common_chat_msgs_parse_oaicompat` (chat.cpp:404 @1579b0254).
 ///
 /// Return: owned by the caller; free each message with `deinit(gpa)`.
 pub fn msgsParseOaicompat(gpa: std.mem.Allocator, messages: *json.Value) mod.exception.Error!std.ArrayList(Msg) {
@@ -961,7 +961,7 @@ fn msgsParseInner(gpa: std.mem.Allocator, messages: *json.Value, msgs: *std.Arra
     }
 }
 
-/// The block of `common_chat_msgs_parse_oaicompat` (chat.cpp:404 @171527522)
+/// The block of `common_chat_msgs_parse_oaicompat` (chat.cpp:404 @1579b0254)
 /// that keeps a message's keys beyond OpenAI's in `extra_json`, a tool call's
 /// beyond its own under `__tool_call_extras`.
 fn collectExtraJson(gpa: std.mem.Allocator, message: *json.Value, has_tool_calls: bool, msg: *Msg) mod.exception.Error!void {
@@ -1024,7 +1024,7 @@ pub const ContentCaps = struct {
     supports_typed_content: bool = true,
 };
 
-/// Ports `messages_inp_normalizer`'s `concat_content_parts` (chat.cpp:581 @171527522).
+/// Ports `messages_inp_normalizer`'s `concat_content_parts` (chat.cpp:581 @1579b0254).
 fn concatContentParts(gpa: std.mem.Allocator, parts: *json.Value) mod.exception.Error![]u8 {
     var text: std.ArrayList(u8) = .empty;
     errdefer text.deinit(gpa);
@@ -1050,7 +1050,7 @@ fn concatContentParts(gpa: std.mem.Allocator, parts: *json.Value) mod.exception.
     return text.toOwnedSlice(gpa);
 }
 
-/// Ports `messages_inp_normalizer`'s `normalize` (chat.cpp:553 @171527522): a
+/// Ports `messages_inp_normalizer`'s `normalize` (chat.cpp:553 @1579b0254): a
 /// message's content turned into the one form the template takes, when it
 /// takes only one.
 ///
@@ -1086,7 +1086,7 @@ pub fn normalizeMessages(gpa: std.mem.Allocator, caps: ContentCaps, messages: *c
     return normalized;
 }
 
-/// Ports `render_message_to_json` (chat.cpp:608 @171527522).
+/// Ports `render_message_to_json` (chat.cpp:608 @1579b0254).
 ///
 /// Return: owned by the caller.
 pub fn renderMessagesToJson(gpa: std.mem.Allocator, msgs: []const Msg, caps: ContentCaps) mod.exception.Error!json.Value {
@@ -1099,7 +1099,7 @@ pub fn renderMessagesToJson(gpa: std.mem.Allocator, msgs: []const Msg, caps: Con
     return normalizeMessages(gpa, caps, &messages);
 }
 
-/// Ports `render_message_to_json_deepseek_v4_1` (chat.cpp:622 @171527522):
+/// Ports `render_message_to_json_deepseek_v4_1` (chat.cpp:622 @1579b0254):
 /// DeepSeek V4.1 reads non-OpenAI message keys and joins content blocks with
 /// "\n\n" around images, so media markers stay separate text parts and the
 /// extra keys are restored.
@@ -1157,14 +1157,14 @@ pub fn renderMessagesToJsonDeepseekV41(gpa: std.mem.Allocator, msgs: []const Msg
     return normalizeMessages(gpa, caps, &messages);
 }
 
-/// Ports `common_chat_msgs_to_json_oaicompat` (chat.cpp:665 @171527522).
+/// Ports `common_chat_msgs_to_json_oaicompat` (chat.cpp:665 @1579b0254).
 ///
 /// Return: owned by the caller.
 pub fn msgsToJsonOaicompat(gpa: std.mem.Allocator, msgs: []const Msg, concat_typed_text: bool) mod.exception.Error!json.Value {
     return renderMessagesToJson(gpa, msgs, .{ .supports_string_content = true, .supports_typed_content = !concat_typed_text });
 }
 
-/// Ports `common_chat_tools_to_json_oaicompat` (chat.cpp:672 @171527522).
+/// Ports `common_chat_tools_to_json_oaicompat` (chat.cpp:672 @1579b0254).
 ///
 /// Return: owned by the caller; null for no tools.
 pub fn toolsToJsonOaicompat(gpa: std.mem.Allocator, tools: []const Tool) mod.exception.Error!json.Value {
@@ -1189,7 +1189,7 @@ pub fn toolsToJsonOaicompat(gpa: std.mem.Allocator, tools: []const Tool) mod.exc
     return result;
 }
 
-/// Ports `common_chat_tool_parameters` (chat.cpp:695 @171527522): a
+/// Ports `common_chat_tool_parameters` (chat.cpp:695 @1579b0254): a
 /// function's parameters, or an empty object schema.
 ///
 /// Return: owned by the caller.
@@ -1205,7 +1205,7 @@ pub fn toolParameters(gpa: std.mem.Allocator, function: *const json.Value) mod.e
     return out;
 }
 
-/// Ports `common_chat_tools_parse_oaicompat` (chat.cpp:705 @171527522).
+/// Ports `common_chat_tools_parse_oaicompat` (chat.cpp:705 @1579b0254).
 ///
 /// Return: owned by the caller; free each tool with `deinit(gpa)`.
 pub fn toolsParseOaicompat(gpa: std.mem.Allocator, tools: *json.Value) mod.exception.Error!std.ArrayList(Tool) {

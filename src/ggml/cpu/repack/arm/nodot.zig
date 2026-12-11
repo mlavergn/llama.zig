@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.0
-//! (`171527522`), the `!__ARM_FEATURE_DOTPROD` arms of four kernels and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.1
+//! (`1579b0254`), the `!__ARM_FEATURE_DOTPROD` arms of four kernels and the
 //! static helpers above them. Each declaration below names the C++ it
 //! replaces and the line it began at.
 //!
@@ -45,7 +45,7 @@ inline fn load8(p: [*]const i8) ggml.cpu.quants.arch.neon.i8x8 {
     return @as(@Vector(8, i8), p[0..8].*);
 }
 
-/// Ports `ggml_q4_0x4_unpack` (arch/arm/repack.cpp:71 @171527522).
+/// Ports `ggml_q4_0x4_unpack` (arch/arm/repack.cpp:89 @1579b0254).
 ///
 /// Splits repacked `q4_0` bytes into sign-extended low and high nibbles:
 /// `vshrq_n_s8(vshlq_n_s8(b, 4), 4)` and `vshrq_n_s8(b, 4)`, both
@@ -55,7 +55,7 @@ fn q4_0x4Unpack(b: ggml.cpu.quants.arch.neon.i8x16) struct { ggml.cpu.quants.arc
     return .{ neon.shrN(neon.shlN(b, 4), 4), neon.shrN(b, 4) };
 }
 
-/// Ports `ggml_mla_2x8_s16` (arch/arm/repack.cpp:77 @171527522).
+/// Ports `ggml_mla_2x8_s16` (arch/arm/repack.cpp:95 @1579b0254).
 ///
 /// `w` holds 8 bytes of 2 columns, `a` the same 8 bytes twice:
 /// `acc[c] += column c * a`.
@@ -65,7 +65,7 @@ fn mla2x8S16(acc: *[2]ggml.cpu.quants.arch.neon.i16x8, w: ggml.cpu.quants.arch.n
     acc[1] = neon.mlal_high_s8(acc[1], w, a);
 }
 
-/// Ports `ggml_mla_2x2x8_s16` (arch/arm/repack.cpp:83 @171527522).
+/// Ports `ggml_mla_2x2x8_s16` (arch/arm/repack.cpp:101 @1579b0254).
 ///
 /// `w` holds 8 bytes of 2 columns, `a` 8 bytes of 2 rows:
 /// `r0[c] += column c * row 0`, `r1[c] += column c * row 1`.
@@ -79,7 +79,7 @@ fn mla2x2x8S16(r0: *[2]ggml.cpu.quants.arch.neon.i16x8, r1: *[2]ggml.cpu.quants.
     r0[1] = neon.mlal_high_s8(r0[1], w, as);
 }
 
-/// Ports `ggml_dot2_2x8_s32` (arch/arm/repack.cpp:93 @171527522):
+/// Ports `ggml_dot2_2x8_s32` (arch/arm/repack.cpp:111 @1579b0254):
 /// `mla2x8S16` for two chunks, widened to `i32`.
 fn dot2_2x8S32(
     acc: *[2]ggml.cpu.quants.arch.neon.i32x4,
@@ -99,7 +99,7 @@ fn dot2_2x8S32(
     acc[1] = neon.padalq_s16(acc[1], p1);
 }
 
-/// Ports `ggml_dot2_2x2x8_s32` (arch/arm/repack.cpp:105 @171527522):
+/// Ports `ggml_dot2_2x2x8_s32` (arch/arm/repack.cpp:123 @1579b0254):
 /// `mla2x2x8S16` for two chunks, widened to `i32`.
 fn dot2_2x2x8S32(
     r0: *[2]ggml.cpu.quants.arch.neon.i32x4,
@@ -121,7 +121,7 @@ fn dot2_2x2x8S32(
     r0[1] = neon.padalq_s16(r0[1], neon.mlal_high_s8(neon.mull_high_s8(w0, as0), w1, as1));
 }
 
-/// Ports `ggml_hsum_4x_s16` (arch/arm/repack.cpp:123 @171527522).
+/// Ports `ggml_hsum_4x_s16` (arch/arm/repack.cpp:141 @1579b0254).
 ///
 /// Sums each of four `i16` accumulators into one `i32` lane; the C requires
 /// the lanes below 16384.
@@ -130,7 +130,7 @@ fn hsum4xS16(acc: *const [4]ggml.cpu.quants.arch.neon.i16x8) ggml.cpu.quants.arc
     return neon.paddq_s32(neon.paddlq_s16(neon.paddq_s16(acc[0], acc[1])), neon.paddlq_s16(neon.paddq_s16(acc[2], acc[3])));
 }
 
-/// Ports `ggml_hsum_4x_s32` (arch/arm/repack.cpp:128 @171527522): sums each
+/// Ports `ggml_hsum_4x_s32` (arch/arm/repack.cpp:146 @1579b0254): sums each
 /// of four `i32` accumulators into one `i32` lane.
 fn hsum4xS32(acc: *const [4]ggml.cpu.quants.arch.neon.i32x4) ggml.cpu.quants.arch.neon.i32x4 {
     const neon = ggml.cpu.quants.arch.neon;
@@ -142,7 +142,7 @@ inline fn pair(comptime T: type, v: *[4]T, comptime i: usize) *[2]T {
     return v[i..][0..2];
 }
 
-/// Ports `ggml_gemv_q4_0_4x8_q8_0` (arch/arm/repack.cpp:355 @171527522),
+/// Ports `ggml_gemv_q4_0_4x8_q8_0` (arch/arm/repack.cpp:373 @1579b0254),
 /// its `!__ARM_FEATURE_DOTPROD` arm at line 419.
 ///
 /// Sums products in `i16` lanes: sign-extended nibbles allow eight products
@@ -199,7 +199,7 @@ pub fn gemvQ4_0_4x8(n: c_int, s_out: [*]f32, vx: *const anyopaque, vy: *const an
     }
 }
 
-/// Ports `ggml_gemv_q8_0_4x8_q8_0` (arch/arm/repack.cpp:1933 @171527522),
+/// Ports `ggml_gemv_q8_0_4x8_q8_0` (arch/arm/repack.cpp:2393 @1579b0254),
 /// its `!__ARM_FEATURE_DOTPROD` arm at line 2065.
 ///
 /// Two byte products fit an `i16` lane, then `sadalp` widens them to `i32`.
@@ -250,7 +250,7 @@ pub fn gemvQ8_0_4x8(n: c_int, s_out: [*]f32, vx: *const anyopaque, vy: *const an
     }
 }
 
-/// Ports `ggml_gemm_q4_0_4x8_q8_0` (arch/arm/repack.cpp:2711 @171527522),
+/// Ports `ggml_gemm_q4_0_4x8_q8_0` (arch/arm/repack.cpp:3171 @1579b0254),
 /// its `!__ARM_FEATURE_DOTPROD` arm at line 3130.
 ///
 /// As `gemvQ4_0_4x8`, with one `i16` accumulator per (row, column); the
@@ -317,7 +317,7 @@ pub fn gemmQ4_0_4x8(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *c
     }
 }
 
-/// Ports `ggml_gemm_q8_0_4x8_q8_0` (arch/arm/repack.cpp:5655 @171527522),
+/// Ports `ggml_gemm_q8_0_4x8_q8_0` (arch/arm/repack.cpp:6115 @1579b0254),
 /// its `!__ARM_FEATURE_DOTPROD` arm at line 5805.
 ///
 /// As `gemvQ8_0_4x8`, with one `i32` accumulator per (row, column).

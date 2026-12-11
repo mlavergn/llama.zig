@@ -2,14 +2,14 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/fill.cu` at v1.1.0
-//! (`171527522`). The kernel, `fill_kernel`, stays CUDA.
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/fill.cu` at v1.1.1
+//! (`1579b0254`). The kernel, `fill_kernel`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_FILL_BLOCK_SIZE` (fill.cu:4 @171527522).
+/// Ports `CUDA_FILL_BLOCK_SIZE` (fill.cu:4 @1579b0254).
 const block_size = 256;
 
-/// Ports `ggml_cuda_op_fill` (fill.cu:15 @171527522), which launches with
+/// Ports `ggml_cuda_op_fill` (fill.cu:15 @1579b0254), which launches with
 /// `<<<>>>`.
 pub fn opFill(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const dst_d: ?*anyopaque = dst.data;

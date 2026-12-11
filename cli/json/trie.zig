@@ -6,7 +6,7 @@
 //! Ports `common_trie` from `llama.cpp/common/trie.h` and
 //! `llama.cpp/common/trie.cpp`, and `common_parse_utf8_codepoint` and
 //! `common_unicode_cpt_to_utf8` from `llama.cpp/common/unicode.cpp`
-//! (llama.cpp v1.1.0, `171527522`). Each declaration names what it ports
+//! (llama.cpp v1.1.1, `1579b0254`). Each declaration names what it ports
 //! and the line it began at.
 //!
 //! # Scope
@@ -22,7 +22,7 @@
 
 const std = @import("std");
 
-/// Ports `utf8_parse_result` (common/unicode.h:10 @171527522). `bytes_consumed`
+/// Ports `utf8_parse_result` (common/unicode.h:10 @1579b0254). `bytes_consumed`
 /// is also set when decoding fails: it is then the
 /// length of the valid prefix, at least one byte, which the PEG `until`
 /// consumes as one invalid run.
@@ -34,7 +34,7 @@ pub const Utf8Parse = struct {
     status: Status,
 };
 
-/// Ports `common_parse_utf8_codepoint` (common/unicode.cpp:17 @171527522). It
+/// Ports `common_parse_utf8_codepoint` (common/unicode.cpp:17 @1579b0254). It
 /// checks the lead byte's shape and the continuation bytes' tags and nothing
 /// else: overlong forms, surrogates and lead bytes up to 0xF7 decode. A
 /// longer sequence is checked one byte at a time, so a bad continuation byte
@@ -91,7 +91,7 @@ fn checkContinuation(input: []const u8, offset: usize, n: usize) ?Utf8Parse {
     return null;
 }
 
-/// Ports `common_unicode_cpt_to_utf8` (common/unicode.cpp:99 @171527522).
+/// Ports `common_unicode_cpt_to_utf8` (common/unicode.cpp:99 @1579b0254).
 ///
 /// Parameters:
 /// - `cpt`: the code point.
@@ -126,9 +126,9 @@ pub fn cptToUtf8(cpt: u32, buf: *[4]u8) error{InvalidCodepoint}![]const u8 {
     return error.InvalidCodepoint;
 }
 
-/// Ports `common_trie` (trie.h:14 @171527522).
+/// Ports `common_trie` (trie.h:14 @1579b0254).
 pub const Trie = struct {
-    /// Ports `symbol` (trie.h:16 @171527522), a member of `common_trie`: a
+    /// Ports `symbol` (trie.h:16 @1579b0254), a member of `common_trie`: a
     /// code point or a token id, ordered kind first, as the `std::map` of
     /// a node's children orders them.
     pub const Symbol = struct {
@@ -159,7 +159,7 @@ pub const Trie = struct {
         }
     };
 
-    /// Ports `step` (trie.h:35 @171527522), a member of `common_trie`.
+    /// Ports `step` (trie.h:35 @1579b0254), a member of `common_trie`.
     pub const Step = struct {
         status: Utf8Parse.Status,
         symbol: Symbol,
@@ -169,7 +169,7 @@ pub const Trie = struct {
     /// One child edge: the symbol and the node it leads to.
     pub const Edge = struct { sym: Symbol, child: usize };
 
-    /// Ports `node` (trie.h:41 @171527522), a member of `common_trie`.
+    /// Ports `node` (trie.h:41 @1579b0254), a member of `common_trie`.
     pub const Node = struct {
         /// sorted by `sym`, as the `std::map` iterates
         children: std.ArrayList(Edge) = .empty,
@@ -190,7 +190,7 @@ pub const Trie = struct {
     tokens: std.ArrayList(i32) = .empty,
     n_patterns: i32 = 0,
 
-    /// Ports `common_trie` (trie.h:51 @171527522), the default constructor:
+    /// Ports `common_trie` (trie.h:51 @1579b0254), the default constructor:
     /// a root alone.
     ///
     /// Return: the trie, freed with `deinit`.
@@ -201,7 +201,7 @@ pub const Trie = struct {
         return t;
     }
 
-    /// Ports `common_trie` (trie.h:55 @171527522), the constructor taking
+    /// Ports `common_trie` (trie.h:55 @1579b0254), the constructor taking
     /// words: a root, then every word inserted in order.
     ///
     /// Parameters:
@@ -247,10 +247,10 @@ pub const Trie = struct {
         }.order) != null;
     }
 
-    /// Ports `match_result` (trie.h:61 @171527522), a member of `common_trie`.
+    /// Ports `match_result` (trie.h:61 @1579b0254), a member of `common_trie`.
     pub const MatchResult = enum { no_match, partial_match, complete_match };
 
-    /// Ports `next` (trie.cpp:7 @171527522), a member of `common_trie`: the
+    /// Ports `next` (trie.cpp:7 @1579b0254), a member of `common_trie`: the
     /// symbol at `pos` -- a whole token, up to the next token boundary, when
     /// a pattern uses the token that starts there, else one code point.
     ///
@@ -274,13 +274,13 @@ pub const Trie = struct {
         return .{ .status = r.status, .symbol = .codepoint(r.codepoint), .bytes_consumed = r.bytes_consumed };
     }
 
-    /// Ports `check_at` (trie.cpp:23 @171527522), the overload without
+    /// Ports `check_at` (trie.cpp:23 @1579b0254), the overload without
     /// tokens.
     pub fn checkAt(self: *const Trie, sv: []const u8, start_pos: usize) MatchResult {
         return self.checkAtTokens(sv, &.{}, start_pos);
     }
 
-    /// Ports `check_at` (trie.cpp:27 @171527522), the overload taking a
+    /// Ports `check_at` (trie.cpp:27 @1579b0254), the overload taking a
     /// token map: whether a pattern starts at `start_pos` -- complete as
     /// soon as one ends, partial when the input ends inside the trie. A code
     /// point that fails to decode ends the walk as the end of input does.
@@ -305,14 +305,14 @@ pub const Trie = struct {
         return .no_match;
     }
 
-    /// Ports `create_node` (trie.h:86 @171527522).
+    /// Ports `create_node` (trie.h:86 @1579b0254).
     fn createNode(self: *Trie) error{OutOfMemory}!usize {
         const index = self.nodes.items.len;
         try self.nodes.append(self.allocator, .{});
         return index;
     }
 
-    /// Ports `insert` (trie.cpp:64 @171527522), the overload taking a
+    /// Ports `insert` (trie.cpp:64 @1579b0254), the overload taking a
     /// string: its code points up to the first that fails to decode.
     ///
     /// Return: the word's pattern index.
@@ -329,7 +329,7 @@ pub const Trie = struct {
         return self.insertSymbols(symbols.items);
     }
 
-    /// Ports `insert` (trie.cpp:79 @171527522), the overload taking
+    /// Ports `insert` (trie.cpp:79 @1579b0254), the overload taking
     /// symbols.
     ///
     /// Return: the pattern index; a duplicate keeps the first one's.
@@ -341,7 +341,7 @@ pub const Trie = struct {
         return pattern;
     }
 
-    /// Ports `extend` (trie.cpp:91 @171527522): the child of `node` on
+    /// Ports `extend` (trie.cpp:91 @1579b0254): the child of `node` on
     /// `ch`, created when missing; a token symbol joins `tokens`.
     ///
     /// Return: the child's index.
@@ -361,7 +361,7 @@ pub const Trie = struct {
         return child;
     }
 
-    /// Ports `mark` (trie.cpp:104 @171527522): `node` ends a pattern valued
+    /// Ports `mark` (trie.cpp:104 @1579b0254): `node` ends a pattern valued
     /// `value`, unless it already ends one.
     ///
     /// Return: the value the node now holds.
@@ -371,7 +371,7 @@ pub const Trie = struct {
     }
 };
 
-/// Ports `common_aho_corasick` (trie.h:94 @171527522): the automaton over a
+/// Ports `common_aho_corasick` (trie.h:94 @1579b0254): the automaton over a
 /// trie's patterns, with failure links, the longest pattern ending at each
 /// state, and every symbol that has a transition.
 pub const AhoCorasick = struct {
@@ -385,7 +385,7 @@ pub const AhoCorasick = struct {
     /// every symbol with a transition, ascending, as `std::set` holds it
     alphabet: []Trie.Symbol,
 
-    /// Ports `common_aho_corasick` (trie.h:103 @171527522), the constructor
+    /// Ports `common_aho_corasick` (trie.h:103 @1579b0254), the constructor
     /// taking strings: the trie of `strings` and its automaton.
     ///
     /// Parameters:
@@ -397,7 +397,7 @@ pub const AhoCorasick = struct {
         return fromTrie(try Trie.init(allocator, strings));
     }
 
-    /// Ports `common_aho_corasick` (trie.cpp:111 @171527522), the
+    /// Ports `common_aho_corasick` (trie.cpp:111 @1579b0254), the
     /// constructor taking a trie, which it takes over.
     ///
     /// Return: the automaton, freed with `deinit`; the trie is freed on
@@ -474,22 +474,22 @@ pub const AhoCorasick = struct {
         self.t.deinit();
     }
 
-    /// Ports `num_states` (trie.h:106 @171527522).
+    /// Ports `num_states` (trie.h:106 @1579b0254).
     pub fn numStates(self: *const AhoCorasick) usize {
         return self.t.nodes.items.len;
     }
 
-    /// Ports `is_terminal` (trie.h:107 @171527522).
+    /// Ports `is_terminal` (trie.h:107 @1579b0254).
     pub fn isTerminal(self: *const AhoCorasick, s: usize) bool {
         return self.match[s] >= 0;
     }
 
-    /// Ports `match_pattern` (trie.h:110 @171527522).
+    /// Ports `match_pattern` (trie.h:110 @1579b0254).
     pub fn matchPattern(self: *const AhoCorasick, s: usize) i32 {
         return self.match[s];
     }
 
-    /// Ports `next` (trie.cpp:150 @171527522): the transition on `ch`,
+    /// Ports `next` (trie.cpp:150 @1579b0254): the transition on `ch`,
     /// following failure links until one exists.
     ///
     /// Return: the next state; the root when nothing matches.

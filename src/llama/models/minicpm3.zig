@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/minicpm3.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/minicpm3.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_minicpm3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_minicpm3`'s `load_arch_hparams` (models/minicpm3.cpp:3 @171527522).
+/// Ports `llama_model_minicpm3`'s `load_arch_hparams` (models/minicpm3.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -28,7 +28,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_minicpm3`'s `load_arch_tensors` (models/minicpm3.cpp:14 @171527522).
+/// Ports `llama_model_minicpm3`'s `load_arch_tensors` (models/minicpm3.cpp:14 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -80,13 +80,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_minicpm3`'s `build_arch_graph` (models/minicpm3.cpp:59 @171527522).
+/// Ports `llama_model_minicpm3`'s `build_arch_graph` (models/minicpm3.cpp:59 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_minicpm3`'s `graph`
-/// (models/minicpm3.cpp:63 @171527522).
+/// (models/minicpm3.cpp:63 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -126,14 +126,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         // Self-attention.
         {
             // `{n_embd, q_lora_rank} * {n_embd, n_tokens} -> {q_lora_rank, n_tokens}`.
-            var q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
+            var q: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq_a.?, cur);
             b.cb(q, "q", il);
 
             q = b.buildNorm(q, layer.attn_q_a_norm, null, .rms, il);
             b.cb(q, "q", il);
 
             // `{q_lora_rank, n_head * n_embd_head_k} * {q_lora_rank, n_tokens} -> {n_head * n_embd_head_k, n_tokens}`.
-            q = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_b, q);
+            q = b.buildLoraMm(layer.wq_b.?, q);
             b.cb(q, "q", il);
 
             // `{n_embd_head_k, n_head, n_tokens}`; RoPE is applied to the
@@ -142,7 +142,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(q, "q", il);
 
             // `{n_embd, kv_lora_rank + n_embd_head_qk_rope} * {n_embd, n_tokens} -> {kv_lora_rank + n_embd_head_qk_rope, n_tokens}`.
-            const kv_pe_compresseed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, cur);
+            const kv_pe_compresseed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
             b.cb(kv_pe_compresseed, "kv_pe_compresseed", il);
 
             // Split into `{kv_lora_rank, n_tokens}`.
@@ -157,7 +157,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(kv_compressed, "kv_compressed", il);
 
             // `{kv_lora_rank, n_head * (n_embd_head_qk_nope + n_embd_head_v)} * {kv_lora_rank, n_tokens} -> {n_head * (n_embd_head_qk_nope + n_embd_head_v), n_tokens}`.
-            const kv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_b, kv_compressed);
+            const kv: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_b.?, kv_compressed);
             b.cb(kv, "kv", il);
 
             // Split into `{n_head * n_embd_head_qk_nope, n_tokens}`.
@@ -185,7 +185,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             const k_states: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, k_nope, llama.impl.llama_c.ggml_repeat_4d(ctx, k_pe, n_embd_head_qk_rope, b.n_head, b.n_tokens, 1), 0);
             b.cb(k_states, "k_states", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, q_states, k_states, v_states, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, layer.wo, null, q_states, k_states, v_states, null, null, null, kq_scale, il);
         }
         if (il == b.n_layer - 1) {
             cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
@@ -205,7 +205,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
             b.cb(cur, "ffn_norm", il);
 
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         }
         // Scale the hidden states for the residual connection.
@@ -233,7 +233,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "lmhead_scaling", -1);
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

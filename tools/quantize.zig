@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/quantize/quantize.cpp` at v1.1.0
-//! (`171527522`). Each declaration names the C++ it replaces and the line it
+//! Ported from `llama.cpp/tools/quantize/quantize.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration names the C++ it replaces and the line it
 //! began at. The quantizing itself is libllama's `llama_model_quantize`,
 //! ported and gated by `testing/scripts/quant-diff`; this is the command line
 //! around it.
@@ -22,20 +22,20 @@ const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const tools_common = @import("tools_common");
 
-/// Mirrors `tensor_type_option` (quantize/quantize.cpp:23 @171527522).
+/// Mirrors `tensor_type_option` (quantize/quantize.cpp:24 @1579b0254).
 const TensorTypeOption = struct {
     name: [:0]u8,
     type: llama.impl.llama_c.ggml_type = llama.impl.llama_c.GGML_TYPE_COUNT,
 };
 
-/// Mirrors `quant_option` (quantize/quantize.cpp:28 @171527522).
+/// Mirrors `quant_option` (quantize/quantize.cpp:29 @1579b0254).
 const QuantOption = struct {
     name: []const u8,
     ftype: llama.impl.llama_c.llama_ftype,
     desc: [*:0]const u8,
 };
 
-/// Ports `QUANT_OPTIONS` (quantize/quantize.cpp:34 @171527522).
+/// Ports `QUANT_OPTIONS` (quantize/quantize.cpp:35 @1579b0254).
 const quant_options = [_]QuantOption{
     .{ .name = "Q1_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q1_0, .desc = " 1.125 bpw quantization" },
     .{ .name = "Q2_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_0, .desc = " 2.25 bpw quantization (group 64)" },
@@ -85,18 +85,18 @@ const type_line = "%-7.*s : %s\n";
 
 /// `LLM_KV_QUANTIZE_IMATRIX_FILE`, `LLM_KV_QUANTIZE_IMATRIX_DATASET`,
 /// `LLM_KV_QUANTIZE_IMATRIX_N_ENTRIES`, `LLM_KV_QUANTIZE_IMATRIX_N_CHUNKS`
-/// (quantize/quantize.cpp:77, 78, 79, 80 @171527522).
+/// (quantize/quantize.cpp:78, 79, 80, 81 @1579b0254).
 const kv_imatrix_file = "quantize.imatrix.file";
 const kv_imatrix_dataset = "quantize.imatrix.dataset";
 const kv_imatrix_n_entries = "quantize.imatrix.entries_count";
 const kv_imatrix_n_chunks = "quantize.imatrix.chunks_count";
 
-/// Ports `striequals` (quantize/quantize.cpp:82 @171527522).
+/// Ports `striequals` (quantize/quantize.cpp:83 @1579b0254).
 fn striequals(a: []const u8, b: []const u8) bool {
     return std.ascii.eqlIgnoreCase(a, b);
 }
 
-/// Ports `try_parse_ftype` (quantize/quantize.cpp:92 @171527522): a name, case
+/// Ports `try_parse_ftype` (quantize/quantize.cpp:93 @1579b0254): a name, case
 /// folded, or the ftype's number, the first option with it.
 fn tryParseFtype(arena: std.mem.Allocator, ftype_str_in: [:0]const u8, ftype: *llama.impl.llama_c.llama_ftype, ftype_str_out: *[]const u8) !bool {
     const ftype_str = try arena.dupeSentinel(u8, ftype_str_in, 0);
@@ -122,7 +122,7 @@ fn tryParseFtype(arena: std.mem.Allocator, ftype_str_in: [:0]const u8, ftype: *l
     return false;
 }
 
-/// Ports `usage` (quantize/quantize.cpp:122 @171527522).
+/// Ports `usage` (quantize/quantize.cpp:123 @1579b0254).
 fn usage(executable: [*:0]const u8) noreturn {
     tools_common.io.printf("usage: %s [--help] [--allow-requantize] [--leave-output-tensor] [--pure] [--imatrix] [--include-weights]\n", .{executable});
     tools_common.io.printf("       [--exclude-weights] [--output-tensor-type] [--token-embedding-type] [--tensor-type] [--tensor-type-file] [--prune-layers]\n", .{});
@@ -221,7 +221,7 @@ fn slotFor(a: std.mem.Allocator, map: *ImatrixData, name: []const u8) !*[]f32 {
     return gop.value_ptr;
 }
 
-/// Ports `load_imatrix` (quantize/quantize.cpp:197 @171527522).
+/// Ports `load_imatrix` (quantize/quantize.cpp:198 @1579b0254).
 fn loadImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_datasets: *std.ArrayList([]const u8), maps: *ImatrixMaps) !c_int {
     const func = "load_imatrix";
     var loaded = try tools_common.imatrix_loader.Imatrix.init(a);
@@ -334,7 +334,7 @@ fn keepMatching(a: std.mem.Allocator, tmp: *ImatrixData, map: *const ImatrixData
     }
 }
 
-/// Ports `prepare_imatrix` (quantize/quantize.cpp:308 @171527522).
+/// Ports `prepare_imatrix` (quantize/quantize.cpp:309 @1579b0254).
 fn prepareImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_dataset: *std.ArrayList([]const u8), included_weights: []const [:0]const u8, excluded_weights: []const [:0]const u8, maps: *ImatrixMaps) !c_int {
     var m_last_call: c_int = -1;
     if (imatrix_file.len != 0) m_last_call = try loadImatrix(a, imatrix_file, imatrix_dataset, maps);
@@ -361,7 +361,7 @@ fn prepareImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_data
     return m_last_call;
 }
 
-/// Ports `parse_ggml_type` (quantize/quantize.cpp:383 @171527522).
+/// Ports `parse_ggml_type` (quantize/quantize.cpp:384 @1579b0254).
 fn parseGgmlType(arg: [*:0]const u8) llama.impl.llama_c.ggml_type {
     var i: c_int = 0;
     while (i < llama.impl.llama_c.GGML_TYPE_COUNT) : (i += 1) {
@@ -373,7 +373,7 @@ fn parseGgmlType(arg: [*:0]const u8) llama.impl.llama_c.ggml_type {
     return llama.impl.llama_c.GGML_TYPE_COUNT;
 }
 
-/// Ports `parse_tensor_type` (quantize/quantize.cpp:395 @171527522).
+/// Ports `parse_tensor_type` (quantize/quantize.cpp:396 @1579b0254).
 fn parseTensorType(a: std.mem.Allocator, data: [:0]const u8, tensor_type: *std.ArrayList(TensorTypeOption)) !bool {
     const func = "parse_tensor_type";
     const sep_idx = std.mem.indexOfScalar(u8, data, '=') orelse {
@@ -404,7 +404,7 @@ fn parseTensorType(a: std.mem.Allocator, data: [:0]const u8, tensor_type: *std.A
     return true;
 }
 
-/// Ports `parse_tensor_type_file` (quantize/quantize.cpp:427 @171527522): each
+/// Ports `parse_tensor_type_file` (quantize/quantize.cpp:428 @1579b0254): each
 /// white-space-separated word of the file, as `file >> arg` reads them.
 fn parseTensorTypeFile(a: std.mem.Allocator, std_io: std.Io, filename: [:0]const u8, tensor_type: *std.ArrayList(TensorTypeOption)) !bool {
     const text = stdlib.file.readText(std_io, a, filename) catch |e| {
@@ -422,7 +422,7 @@ fn parseTensorTypeFile(a: std.mem.Allocator, std_io: std.Io, filename: [:0]const
     return true;
 }
 
-/// Ports `parse_layer_prune` (quantize/quantize.cpp:444 @171527522).
+/// Ports `parse_layer_prune` (quantize/quantize.cpp:445 @1579b0254).
 fn parseLayerPrune(a: std.mem.Allocator, data: [:0]const u8, prune_layers: *std.ArrayList(i32)) !bool {
     const func = "parse_layer_prune";
     var block_ids = try stdlib.strings.split(a, data, ',');
@@ -453,7 +453,7 @@ fn parseLayerPrune(a: std.mem.Allocator, data: [:0]const u8, prune_layers: *std.
     return true;
 }
 
-/// Ports `parse_target_bpw` (quantize/quantize.cpp:470 @171527522):
+/// Ports `parse_target_bpw` (quantize/quantize.cpp:471 @1579b0254):
 /// `std::stof`, its two throws caught alike.
 fn parseTargetBpw(data: [:0]const u8, target_bpw: *f32) bool {
     const func = "parse_target_bpw";
@@ -471,7 +471,7 @@ fn parseTargetBpw(data: [:0]const u8, target_bpw: *f32) bool {
     return true;
 }
 
-/// Ports `parse_target_size` (quantize/quantize.cpp:491 @171527522): a
+/// Ports `parse_target_size` (quantize/quantize.cpp:492 @1579b0254): a
 /// number of bytes with an optional unit.
 fn parseTargetSize(a: std.mem.Allocator, data: [:0]const u8, target_size: *i64) !bool {
     const func = "parse_target_size";
@@ -511,7 +511,7 @@ fn parseTargetSize(a: std.mem.Allocator, data: [:0]const u8, target_size: *i64) 
     return true;
 }
 
-/// Ports `parse_target_exclude` (quantize/quantize.cpp:532 @171527522): type
+/// Ports `parse_target_exclude` (quantize/quantize.cpp:533 @1579b0254): type
 /// names, case folded, or their ordinals; each kept once.
 fn parseTargetExclude(a: std.mem.Allocator, data: [:0]const u8, target_exclude: *std.ArrayList(llama.impl.llama_c.ggml_type)) !bool {
     const func = "parse_target_exclude";
@@ -550,7 +550,7 @@ fn parseTargetExclude(a: std.mem.Allocator, data: [:0]const u8, target_exclude: 
     return true;
 }
 
-/// Ports `get_ftype` (quantize/quantize.cpp:570 @171527522): the type of
+/// Ports `get_ftype` (quantize/quantize.cpp:571 @1579b0254): the type of
 /// the first `quant_bpw` key not below `bpw` (`std::map::lower_bound`).
 fn getFtype(bpw: f32) [:0]const u8 {
     const quant_bpw = [_]struct { f32, [:0]const u8 }{
@@ -576,11 +576,11 @@ fn getFtype(bpw: f32) [:0]const u8 {
     return quant_bpw[quant_bpw.len - 1][1];
 }
 
-/// Ports `interrupt_signal` (quantize/quantize.cpp:591 @171527522): the first
+/// Ports `interrupt_signal` (quantize/quantize.cpp:592 @1579b0254): the first
 /// signal that asked to stop, 0 for none.
 var interrupt_signal = std.atomic.Value(c_int).init(0);
 
-/// Ports `signal_handler` (quantize/quantize.cpp:595 @171527522): try to
+/// Ports `signal_handler` (quantize/quantize.cpp:596 @1579b0254): try to
 /// save the state checkpoint if interrupted while scoring.
 fn signalHandler(signo: c_int) void {
     _ = interrupt_signal.cmpxchgStrong(0, signo, .seq_cst, .seq_cst);
@@ -605,7 +605,7 @@ const win32 = struct {
     extern "kernel32" fn SetConsoleCtrlHandler(handler: ?*const fn (u32) callconv(.winapi) c_int, add: c_int) callconv(.winapi) c_int;
 };
 
-/// Ports `is_interrupted` (quantize/quantize.cpp:601 @171527522).
+/// Ports `is_interrupted` (quantize/quantize.cpp:602 @1579b0254).
 fn isInterrupted(_: ?*anyopaque) callconv(.c) bool {
     return interrupt_signal.load(.seq_cst) != 0;
 }
@@ -642,7 +642,7 @@ fn appendImatrixData(a: std.mem.Allocator, out: *std.ArrayList(llama.impl.llama_
     try out.append(a, .{ .name = null, .data = null, .size = 0 }); // array terminator
 }
 
-/// Ports `llama_quantize` (quantize/quantize.cpp:606 @171527522).
+/// Ports `llama_quantize` (quantize/quantize.cpp:607 @1579b0254).
 fn quantize(a: std.mem.Allocator, std_io: std.Io, argv_in: []const [:0]const u8) !u8 {
     const func = "llama_quantize";
     var argv = argv_in;
@@ -966,7 +966,7 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv_in: []const [:0]const u8)
     return 0;
 }
 
-/// Ports `main` (tools/quantize/main.cpp:3 @171527522).
+/// Ports `main` (tools/quantize/main.cpp:3 @1579b0254).
 pub fn main(init: std.process.Init) !u8 {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

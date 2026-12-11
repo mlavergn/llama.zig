@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/rwkv6-base.cpp` at v1.1.0
-//! (`171527522`): `llm_build_rwkv6_base`'s `build_rwkv6_channel_mix` and
+//! Ported from `llama.cpp/src/models/rwkv6-base.cpp` at v1.1.1
+//! (`1579b0254`): `llm_build_rwkv6_base`'s `build_rwkv6_channel_mix` and
 //! `build_rwkv6_time_mix`. Its constructor only stores the model, which the
 //! port passes to each function instead.
 
@@ -14,7 +14,7 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `llm_build_rwkv6_base`'s `build_rwkv6_channel_mix`
-/// (models/rwkv6-base.cpp:8 @171527522): the squared-ReLU feed-forward,
+/// (models/rwkv6-base.cpp:8 @1579b0254): the squared-ReLU feed-forward,
 /// gated by the receptance.
 pub fn buildRwkv6ChannelMix(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur_: *llama.impl.llama_c.ggml_tensor, x_prev: *llama.impl.llama_c.ggml_tensor, arch: llama.arch_table.Arch) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -25,9 +25,9 @@ pub fn buildRwkv6ChannelMix(b: *const llama.graph.Builder, layer: *const llama.m
             const xk: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, sx, layer.channel_mix_lerp_k), cur);
             const xr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, sx, layer.channel_mix_lerp_r), cur);
 
-            const r: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(layer.channel_mix_receptance.?, xr, null));
-            const k: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_sqr(ctx, llama.impl.llama_c.ggml_relu(ctx, b.buildLoraMm(layer.channel_mix_key.?, xk, null)));
-            cur = llama.impl.llama_c.ggml_mul(ctx, r, b.buildLoraMm(layer.channel_mix_value.?, k, null));
+            const r: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(layer.channel_mix_receptance.?, xr));
+            const k: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_sqr(ctx, llama.impl.llama_c.ggml_relu(ctx, b.buildLoraMm(layer.channel_mix_key.?, xk)));
+            cur = llama.impl.llama_c.ggml_mul(ctx, r, b.buildLoraMm(layer.channel_mix_value.?, k));
         },
         else => llama.impl.abort("models/rwkv6-base.cpp", 25, "fatal error"),
     }
@@ -35,7 +35,7 @@ pub fn buildRwkv6ChannelMix(b: *const llama.graph.Builder, layer: *const llama.m
 }
 
 /// Ports `llm_build_rwkv6_base`'s `build_rwkv6_time_mix`
-/// (models/rwkv6-base.cpp:30 @171527522): the WKV-6 recurrence, or for a
+/// (models/rwkv6-base.cpp:30 @1579b0254): the WKV-6 recurrence, or for a
 /// QRWKV model (one without `time_mix_first`) gated linear attention.
 pub fn buildRwkv6TimeMix(model: *const llama.model.Model, b: *const llama.graph.Builder, inp: *const llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, x_prev: *llama.impl.llama_c.ggml_tensor, ubatch: *const llama.batch.Ubatch, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -67,12 +67,12 @@ pub fn buildRwkv6TimeMix(model: *const llama.model.Model, b: *const llama.graph.
     var xxx: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, sx, layer.time_mix_lerp_x), cur);
 
     const w1 = layer.time_mix_w1.?;
-    xxx = llama.impl.llama_c.ggml_reshape_4d(ctx, llama.impl.llama_c.ggml_tanh(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, w1, xxx)), @divTrunc(w1.ne[1], 5), 1, 5, n_tokens);
+    xxx = llama.impl.llama_c.ggml_reshape_4d(ctx, llama.impl.llama_c.ggml_tanh(ctx, b.buildLoraMm(w1, xxx)), @divTrunc(w1.ne[1], 5), 1, 5, n_tokens);
 
     xxx = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, xxx, 0, 1, 3, 2));
 
     const w2 = layer.time_mix_w2.?;
-    xxx = llama.impl.llama_c.ggml_mul_mat(ctx, llama.impl.llama_c.ggml_reshape_4d(ctx, w2, w2.ne[0], w2.ne[1], 1, 5), xxx);
+    xxx = b.buildLoraMm(llama.impl.llama_c.ggml_reshape_4d(ctx, w2, w2.ne[0], w2.ne[1], 1, 5), xxx);
 
     var xw: *llama.impl.llama_c.ggml_tensor = undefined;
     var xk: *llama.impl.llama_c.ggml_tensor = undefined;
@@ -103,13 +103,13 @@ pub fn buildRwkv6TimeMix(model: *const llama.model.Model, b: *const llama.graph.
         xr = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_add(ctx, xr, layer.time_mix_lerp_r), sx), cur);
         xg = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_add(ctx, xg, layer.time_mix_lerp_g), sx), cur);
     }
-    var r = b.buildLoraMm(layer.time_mix_receptance.?, xr, null);
-    var k = b.buildLoraMm(layer.time_mix_key.?, xk, null);
-    var v = b.buildLoraMm(layer.time_mix_value.?, xv, null);
+    var r = b.buildLoraMm(layer.time_mix_receptance.?, xr);
+    var k = b.buildLoraMm(layer.time_mix_key.?, xk);
+    var v = b.buildLoraMm(layer.time_mix_value.?, xv);
     if (layer.time_mix_receptance_b) |bias| r = llama.impl.llama_c.ggml_add(ctx, r, bias);
     if (layer.time_mix_key_b) |bias| k = llama.impl.llama_c.ggml_add(ctx, k, bias);
     if (layer.time_mix_value_b) |bias| v = llama.impl.llama_c.ggml_add(ctx, v, bias);
-    var g = b.buildLoraMm(layer.time_mix_gate.?, xg, null);
+    var g = b.buildLoraMm(layer.time_mix_gate.?, xg);
     if (is_qrwkv) {
         g = llama.impl.llama_c.ggml_sigmoid(ctx, g);
     } else {
@@ -127,7 +127,7 @@ pub fn buildRwkv6TimeMix(model: *const llama.model.Model, b: *const llama.graph.
     v = llama.impl.llama_c.ggml_reshape_3d(ctx, v, head_size, n_head, n_tokens);
     r = llama.impl.llama_c.ggml_reshape_3d(ctx, r, head_size, n_head, n_tokens);
 
-    var w: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.time_mix_decay_w2, llama.impl.llama_c.ggml_tanh(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, layer.time_mix_decay_w1, xw)));
+    var w: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.time_mix_decay_w2.?, llama.impl.llama_c.ggml_tanh(ctx, b.buildLoraMm(layer.time_mix_decay_w1.?, xw)));
 
     w = llama.impl.llama_c.ggml_add(ctx, w, layer.time_mix_decay);
     w = llama.impl.llama_c.ggml_exp(ctx, llama.impl.llama_c.ggml_neg(ctx, llama.impl.llama_c.ggml_exp(ctx, w)));
@@ -167,7 +167,7 @@ pub fn buildRwkv6TimeMix(model: *const llama.model.Model, b: *const llama.graph.
         cur = llama.impl.llama_c.ggml_reshape_2d(ctx, cur, n_embd, n_tokens);
     }
     cur = llama.impl.llama_c.ggml_mul(ctx, cur, g);
-    cur = b.buildLoraMm(layer.time_mix_output.?, cur, null);
+    cur = b.buildLoraMm(layer.time_mix_output.?, cur);
 
     return llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd, n_seq_tokens, n_seqs);
 }

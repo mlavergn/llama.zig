@@ -482,7 +482,7 @@ fn parseScanned(comptime T: type, text: []const u8, hex: bool) T {
     return std.fmt.parseFloat(T, z) catch 0;
 }
 
-/// Ports `GGML_PAD` (ggml.h:94 @171527522): `(x + n - 1) & ~(n - 1)` in
+/// Ports `GGML_PAD` (ggml.h:94 @1579b0254): `(x + n - 1) & ~(n - 1)` in
 /// `T`'s own arithmetic, which wraps as the C's `size_t`, `uint32_t` and
 /// two's-complement `int64_t` do. A mask, so for an `n` that is not a power
 /// of two it is not a round-up, as in the C.

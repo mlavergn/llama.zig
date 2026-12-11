@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.1, `1579b0254`),
 //! the section beginning at line 1162. Each function names the C it replaces
 //! and the line it began at.
 //!
@@ -45,7 +45,7 @@ const stdlib = @import("stdlib");
 // -----------------------------------------------------------------------------
 // ggml_compute_forward_mul_mat
 
-/// Ports `ggml_deinterleave_f32` (ggml-cpu.c:1172 @171527522).
+/// Ports `ggml_deinterleave_f32` (ggml-cpu.c:1172 @1579b0254).
 ///
 /// Spreads a two-row kernel's output into `dst`: `src` holds, per pair of
 /// rows, the first column's two results and, 16 floats on, the second
@@ -67,7 +67,7 @@ inline fn deinterleaveF32(dst0: [*]f32, dst1: [*]f32, src: [*]const f32, n: i64,
     }
 }
 
-/// Ports `ggml_compute_forward_mul_mat_one_chunk` (ggml-cpu.c:1196 @171527522).
+/// Ports `ggml_compute_forward_mul_mat_one_chunk` (ggml-cpu.c:1196 @1579b0254).
 ///
 /// Computes the rectangle `[ir0_start, ir0_end) x [ir1_start, ir1_end)` of the
 /// result, tiling 16x16 so a tile of `dst` stays in cache across the inner
@@ -187,7 +187,79 @@ fn oneChunk(
     }
 }
 
-/// Ports `ggml_compute_forward_mul_mat` (ggml-cpu.c:1290 @171527522).
+/// Ports `ggml_cpu_bf16_to_vec_dot_type` (ggml-cpu.c:1291 @1579b0254).
+///
+/// Converts `n` BF16 values (whole blocks of `vec_dot_type`) into
+/// `vec_dot_type`: widened straight into F32, otherwise through F32 in chunks
+/// of at most 1024 values.
+fn bf16ToVecDotType(x: [*]const ggml.impl.ggml_c.ggml_bf16_t, y: [*]u8, n: i64, vec_dot_type: ggml.impl.ggml_c.enum_ggml_type) void {
+    if (vec_dot_type == ggml.impl.ggml_c.GGML_TYPE_F32) {
+        ggml.cpu.convert.ggml_cpu_bf16_to_fp32(x, @ptrCast(@alignCast(y)), n);
+        return;
+    }
+
+    const from_float = ggml.cpu.traits.table[@intCast(vec_dot_type)].from_float;
+    const bs = ggml.types.ggml_blck_size(vec_dot_type);
+
+    var tmp: [1024]f32 = undefined;
+    const chunk = @divTrunc(1024, bs) * bs;
+    var i: i64 = 0;
+    while (i < n) : (i += chunk) {
+        const nc = @min(chunk, n - i);
+        ggml.cpu.convert.ggml_cpu_bf16_to_fp32(x + @as(usize, @intCast(i)), &tmp, nc);
+        from_float.?(&tmp, y + @as(usize, @intCast(@divTrunc(i, bs))) * ggml.types.ggml_type_size(vec_dot_type), nc);
+    }
+}
+
+/// Ports `ggml_compute_forward_mul_mat_scale` (ggml-cpu.c:1310 @1579b0254).
+///
+/// Applies the scale of `a` (`src[2]`) that `ggml_mul_mat_ext` attached,
+/// broadcast over `dst`, after a barrier: every thread's rows must be
+/// written first. Does nothing, barrier included, without a scale.
+///
+/// Parameters:
+/// - `params`: this thread's index and count.
+/// - `dst`: the finished product, scaled in place.
+pub fn mulMatScale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+    const scale = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2] orelse return);
+
+    const ith = params.ith;
+    const nth = params.nth;
+
+    const ne0 = dst.ne[0];
+    const ne1 = dst.ne[1];
+    const ne2 = dst.ne[2];
+    const ne3 = dst.ne[3];
+    const nb1 = dst.nb[1];
+    const nb2 = dst.nb[2];
+    const nb3 = dst.nb[3];
+
+    ggml.cpu.threading.ggml_barrier(params.threadpool.?);
+
+    const sd: [*]const u8 = @ptrCast(scale.data.?);
+    const sne0 = scale.ne[0];
+    const sne1 = scale.ne[1];
+    const sne2 = scale.ne[2];
+    const sne3 = scale.ne[3];
+    const nr = ne1 * ne2 * ne3;
+    var ir: i64 = ith;
+    while (ir < nr) : (ir += nth) {
+        const j1 = @rem(ir, ne1);
+        const j2 = @rem(@divTrunc(ir, ne1), ne2);
+        const j3 = @divTrunc(ir, ne1 * ne2);
+        const dp: [*]f32 = @ptrCast(@alignCast(@as([*]u8, @ptrCast(dst.data.?)) +
+            @as(usize, @intCast(j1)) * nb1 + @as(usize, @intCast(j2)) * nb2 + @as(usize, @intCast(j3)) * nb3));
+        const so = @as(usize, @intCast(@rem(j1, sne1))) * scale.nb[1] +
+            @as(usize, @intCast(@rem(j2, sne2))) * scale.nb[2] +
+            @as(usize, @intCast(@rem(j3, sne3))) * scale.nb[3];
+        for (0..@intCast(ne0)) |j0| {
+            const sp: *align(1) const f32 = @ptrCast(sd + @as(usize, @intCast(@rem(@as(i64, @intCast(j0)), sne0))) * scale.nb[0] + so);
+            dp[j0] *= sp.*;
+        }
+    }
+}
+
+/// Ports `ggml_compute_forward_mul_mat` (ggml-cpu.c:1341 @1579b0254).
 ///
 /// Parameters:
 /// - `params`: this thread's index, count, and work buffer.
@@ -207,6 +279,7 @@ pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, 
 
     // If tiled is supported, it will execute the full op here and we return
     if (ggml.cpu.tiled.ggml_compute_forward_mul_mat_tiled(params, dst)) {
+        mulMatScale(params, dst);
         return;
     }
 
@@ -266,7 +339,10 @@ pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, 
                 }
             }
         }
-        if (ok) return;
+        if (ok) {
+            mulMatScale(params, dst);
+            return;
+        }
     }
 
     if (src1.type != vec_dot_type) {
@@ -278,11 +354,12 @@ pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, 
         const nbw3 = nbw2 * @as(usize, @intCast(l.ne12));
 
         std.debug.assert(params.wsize >= @as(usize, @intCast(l.ne13)) * nbw3);
-        // src1 is either packed from F32 into vec_dot_type, or widened from F16 or BF16 into the F32 work buffer
-        const widen = src1.type != ggml.impl.ggml_c.GGML_TYPE_F32;
-
-        ggml.impl.assert(!widen or vec_dot_type == ggml.impl.ggml_c.GGML_TYPE_F32, "!widen || vec_dot_type == GGML_TYPE_F32");
-        ggml.impl.assert(!widen or src1.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "!widen || src1->type == GGML_TYPE_F16 || src1->type == GGML_TYPE_BF16");
+        // src1 is either packed from F32 or BF16 into vec_dot_type, or widened from F16 or BF16 into the F32 work buffer
+        ggml.impl.assert(
+            src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or
+                (src1.type == ggml.impl.ggml_c.GGML_TYPE_F16 and vec_dot_type == ggml.impl.ggml_c.GGML_TYPE_F32),
+            "src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16 || (src1->type == GGML_TYPE_F16 && vec_dot_type == GGML_TYPE_F32)",
+        );
 
         // Every thread walks every row and converts its own slice of the
         // columns, rather than taking whole rows round-robin. Block-quantised
@@ -305,7 +382,7 @@ pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, 
                     if (src1.type == ggml.impl.ggml_c.GGML_TYPE_F16) {
                         ggml.cpu.convert.ggml_cpu_fp16_to_fp32(@ptrCast(@alignCast(src)), @ptrCast(@alignCast(dstw)), n_block);
                     } else if (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
-                        ggml.cpu.convert.ggml_cpu_bf16_to_fp32(@ptrCast(@alignCast(src)), @ptrCast(@alignCast(dstw)), n_block);
+                        bf16ToVecDotType(@ptrCast(@alignCast(src)), dstw, n_block, vec_dot_type);
                     } else {
                         from_float.?(@ptrCast(@alignCast(src)), dstw, n_block);
                     }
@@ -354,7 +431,10 @@ pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, 
                 }
             }
         }
-        if (ok) return;
+        if (ok) {
+            mulMatScale(params, dst);
+            return;
+        }
     }
 
     // The size of the result's first dimension, which the asserts above have
@@ -411,12 +491,14 @@ pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, 
 
         current_chunk = params.threadpool.?.current_chunk.fetchAdd(1, .monotonic);
     }
+
+    mulMatScale(params, dst);
 }
 
 // -----------------------------------------------------------------------------
 // ggml_compute_forward_mul_mat_id
 
-/// Ports `struct mmid_row_mapping` (ggml-cpu.c:1516 @171527522).
+/// Ports `struct mmid_row_mapping` (ggml-cpu.c:1570 @1579b0254).
 pub const RowMapping = extern struct {
     /// The selected expert's index within the row.
     i1: i32,
@@ -424,12 +506,12 @@ pub const RowMapping = extern struct {
     i2: i32,
 };
 
-/// Ports the `MMID_MATRIX_ROW` macro (ggml-cpu.c:1514 @171527522).
+/// Ports the `MMID_MATRIX_ROW` macro (ggml-cpu.c:1568 @1579b0254).
 inline fn matrixRow(matrix_rows: [*]RowMapping, ids: *const ggml.impl.ggml_c.ggml_tensor, row_id: i64, idx1: i64) *RowMapping {
     return &matrix_rows[@intCast(row_id * ids.ne[0] * ids.ne[1] + idx1)];
 }
 
-/// Ports `incr_ptr_aligned` (ggml-cpu.c:1584 @171527522).
+/// Ports `incr_ptr_aligned` (ggml-cpu.c:1638 @1579b0254).
 ///
 /// Carves a sub-allocation out of the work buffer and advances the cursor.
 /// Distinct from the identically named helper in `ggml.c`, which the graph
@@ -447,7 +529,7 @@ fn incrPtrAligned(p: *[*]u8, size: usize, alignment: usize) [*]u8 {
     return ptr;
 }
 
-/// Ports `ggml_compute_forward_mul_mat_id_one_chunk` (ggml-cpu.c:1521 @171527522).
+/// Ports `ggml_compute_forward_mul_mat_id_one_chunk` (ggml-cpu.c:1575 @1579b0254).
 ///
 /// The mul_mat_id counterpart of `oneChunk`. It takes more arguments because
 /// the expert grouping is computed once by thread zero and shared, rather than
@@ -534,7 +616,67 @@ fn idOneChunk(
     }
 }
 
-/// Ports `ggml_compute_forward_mul_mat_id` (ggml-cpu.c:1592 @171527522).
+/// Ports `ggml_compute_forward_mul_mat_id_scale` (ggml-cpu.c:1648 @1579b0254).
+///
+/// Applies the scale of `as` (`src[3]`) that `ggml_mul_mat_id_ext` attached:
+/// per tensor `[1]`, per expert `[n_expert]` or per channel per expert
+/// `[n_out, n_expert]`, each row's expert read from `ids`. Rows routed
+/// nowhere (a negative id) are left alone. Does nothing, barrier included,
+/// without a scale.
+///
+/// Parameters:
+/// - `params`: this thread's index and count.
+/// - `dst`: the finished product, scaled in place.
+pub fn mulMatIdScale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+    const scale = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[3] orelse return);
+
+    const ids = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+
+    const ith = params.ith;
+    const nth = params.nth;
+
+    const ne0 = dst.ne[0];
+    const ne1 = dst.ne[1];
+    const ne2 = dst.ne[2];
+    const ne02 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]).ne[2];
+    const nb1 = dst.nb[1];
+    const nb2 = dst.nb[2];
+
+    ggml.cpu.threading.ggml_barrier(params.threadpool.?);
+
+    const sd: [*]const u8 = @ptrCast(scale.data.?);
+    const per_ch_exp = scale.ne[0] == ne0 and scale.ne[1] == ne02;
+    const per_expert = ggml.types.ggml_nelements(scale) == ne02;
+    const nr = ne1 * ne2;
+    var ir: i64 = ith;
+    while (ir < nr) : (ir += nth) {
+        const j1 = @rem(ir, ne1);
+        const j2 = @divTrunc(ir, ne1);
+        const ep: *align(1) const i32 = @ptrCast(@as([*]const u8, @ptrCast(ids.data.?)) +
+            @as(usize, @intCast(j1)) * ids.nb[0] + @as(usize, @intCast(j2)) * ids.nb[1]);
+        const expert = ep.*;
+        if (expert < 0) {
+            continue;
+        }
+        const dp: [*]f32 = @ptrCast(@alignCast(@as([*]u8, @ptrCast(dst.data.?)) +
+            @as(usize, @intCast(j1)) * nb1 + @as(usize, @intCast(j2)) * nb2));
+        if (per_ch_exp) {
+            const sp = sd + @as(usize, @intCast(expert)) * scale.nb[1];
+            for (0..@intCast(ne0)) |j0| {
+                const v: *align(1) const f32 = @ptrCast(sp + j0 * scale.nb[0]);
+                dp[j0] *= v.*;
+            }
+        } else {
+            const v: *align(1) const f32 = @ptrCast(sd + (if (per_expert) @as(usize, @intCast(expert)) * scale.nb[0] else 0));
+            const sv = v.*;
+            for (0..@intCast(ne0)) |j0| {
+                dp[j0] *= sv;
+            }
+        }
+    }
+}
+
+/// Ports `ggml_compute_forward_mul_mat_id` (ggml-cpu.c:1693 @1579b0254).
 ///
 /// A mixture-of-experts product: `src[2]` names, per row of `src1`, which
 /// matrix in `src0`'s third dimension that row should be multiplied by.
@@ -624,7 +766,7 @@ pub fn computeForwardMulMatId(params: *const ggml.cpu.defs.ComputeParams, dst: *
         const nbw3 = nbw2 * @as(usize, @intCast(l.ne12));
 
         std.debug.assert(params.wsize >= @as(usize, @intCast(l.ne13)) * nbw3);
-        ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+        ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
 
         const bs = ggml.types.ggml_blck_size(vec_dot_type);
         const block_start = @divTrunc(@as(i64, ith) * @divTrunc(l.ne10, bs), nth);
@@ -638,7 +780,11 @@ pub fn computeForwardMulMatId(params: *const ggml.cpu.defs.ComputeParams, dst: *
                         @as(usize, @intCast(block_start * bs)) * l.nb10;
                     const dstw: [*]u8 = wdata + j13 * nbw3 + j12 * nbw2 + j11 * nbw1 +
                         @as(usize, @intCast(block_start)) * nbw0;
-                    from_float.?(@ptrCast(@alignCast(src)), dstw, (block_end - block_start) * bs);
+                    if (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+                        bf16ToVecDotType(@ptrCast(@alignCast(src)), dstw, (block_end - block_start) * bs, vec_dot_type);
+                    } else {
+                        from_float.?(@ptrCast(@alignCast(src)), dstw, (block_end - block_start) * bs);
+                    }
                 }
             }
         }
@@ -765,6 +911,8 @@ pub fn computeForwardMulMatId(params: *const ggml.cpu.defs.ComputeParams, dst: *
             current_chunk = counter.fetchAdd(1, .monotonic);
         }
     }
+
+    mulMatIdScale(params, dst);
 }
 
 /// The chunk counter for one expert, one cache line into the block reserved

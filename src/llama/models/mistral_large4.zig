@@ -5,15 +5,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/mistral-large4.cpp` at v1.1.0
-//! (`171527522`): `llama_model_mistral_large4`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/mistral-large4.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_mistral_large4`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_mistral_large4`'s `load_arch_hparams` (models/mistral-large4.cpp:6 @171527522).
+/// Ports `llama_model_mistral_large4`'s `load_arch_hparams` (models/mistral-large4.cpp:6 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -69,7 +69,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_mistral_large4`'s `load_arch_tensors` (models/mistral-large4.cpp:58 @171527522).
+/// Ports `llama_model_mistral_large4`'s `load_arch_tensors` (models/mistral-large4.cpp:58 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     _ = ml;
     const l = self.loadLocals();
@@ -171,7 +171,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // The graph
 
 /// Ports `llama_model_mistral_large4`'s `get_rope_params_indexer` (models/mistral-large4.cpp:151
-/// @171527522): the indexer keys rotate with the model's RoPE type and frequency factors.
+/// @1579b0254): the indexer keys rotate with the model's RoPE type and frequency factors.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -188,14 +188,14 @@ pub fn getRopeParamsIndexer(model: *const llama.model.Model, cparams: *const lla
     return res;
 }
 
-/// Ports `llama_model_mistral_large4`'s `build_arch_graph` (models/mistral-large4.cpp:160 @171527522).
+/// Ports `llama_model_mistral_large4`'s `build_arch_graph` (models/mistral-large4.cpp:160 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
     buildGraph(model, b);
 }
 
 /// `build_ssmax`, a lambda of the `graph` constructor
-/// (models/mistral-large4.cpp:164 @171527522): the per-head SSMax scale
+/// (models/mistral-large4.cpp:164 @1579b0254): the per-head SSMax scale
 /// `s * log(pos + 1) + b`, `{1, n_head, n_tokens}`.
 fn buildSsmax(b: *const llama.graph.Builder, ssmax_pos: *llama.impl.llama_c.ggml_tensor, s: ?*llama.impl.llama_c.ggml_tensor, bias: ?*llama.impl.llama_c.ggml_tensor, n_head_l: i64) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -205,7 +205,7 @@ fn buildSsmax(b: *const llama.graph.Builder, ssmax_pos: *llama.impl.llama_c.ggml
 }
 
 /// `pad_rope`, a lambda of the `graph` constructor
-/// (models/mistral-large4.cpp:164 @171527522): NoPE layers keep the cache
+/// (models/mistral-large4.cpp:164 @1579b0254): NoPE layers keep the cache
 /// layout of the RoPE layers by zero-filling the RoPE part.
 fn padRope(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -214,7 +214,7 @@ fn padRope(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor) *l
     return llama.impl.llama_c.ggml_concat(ctx, x, zeros, 0);
 }
 
-/// Ports the constructor of `llama_model_mistral_large4`'s `graph` (models/mistral-large4.cpp:164 @171527522).
+/// Ports the constructor of `llama_model_mistral_large4`'s `graph` (models/mistral-large4.cpp:164 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -287,7 +287,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 var indexer_q = b.buildNorm(cur, layer.indexer_q_norm, layer.indexer_q_norm_b, .norm, il);
                 b.cb(indexer_q, "indexer_q_norm", il);
 
-                indexer_q = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_attn_q_b, indexer_q);
+                indexer_q = b.buildLoraMm(layer.indexer_attn_q_b.?, indexer_q);
                 b.cb(indexer_q, "indexer_q", il);
 
                 // {n_embd_indexer_head, n_indexer_head, n_tokens}
@@ -295,7 +295,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 indexer_q = llama.impl.llama_c.ggml_mul(ctx, indexer_q, buildSsmax(b, ssmax_pos, layer.indexer_ssmax_s, layer.indexer_ssmax_b, n_indexer_head));
                 b.cb(indexer_q, "indexer_q_ssmax", il);
 
-                var indexer_k: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_attn_k, cur);
+                var indexer_k: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.indexer_attn_k.?, cur);
                 b.cb(indexer_k, "indexer_k", il);
 
                 indexer_k = b.buildNorm(indexer_k, layer.indexer_k_norm, layer.indexer_k_norm_b, .norm, il);
@@ -323,7 +323,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 const k_idxs_lid = inp_attn_dsa.getKIdxsLid();
                 llama.impl.llama_c.ggml_build_forward_expand(b.gf, mctx_lid.cpyK(ctx, indexer_k, k_idxs_lid, il));
 
-                var indexer_weights: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_proj, cur);
+                var indexer_weights: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.indexer_proj.?, cur);
                 b.cb(indexer_weights, "indexer_weights", il);
 
                 // The cached indexer keys.
@@ -353,7 +353,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 b.cb(top_k, "top_k", il);
             }
 
-            const q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq, cur);
+            const q: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq.?, cur);
             b.cb(q, "q", il);
 
             // {n_embd_head_qk_nope, n_head, n_tokens}
@@ -365,7 +365,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(q_nope, "q_nope_perm", il);
 
             // {n_embd_head_qk_nope, kv_lora_rank, n_head} x {n_embd_head_qk_nope, n_tokens, n_head}
-            var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+            var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wk_b.?, q_nope);
             b.cb(q_nope_absorbed, "q_nope_absorbed", il);
 
             // {kv_lora_rank, n_head, n_tokens}
@@ -394,7 +394,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             var Vcur: ?*llama.impl.llama_c.ggml_tensor = null;
 
             if (hp.hasKv(ilu)) {
-                const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, cur);
+                const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
                 b.cb(kv_cmpr_pe, "kv_cmpr_pe", il);
 
                 // {kv_lora_rank, n_tokens}
@@ -424,7 +424,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             }
 
             // MLA with the absorption optimization becomes MQA (GQA with one group).
-            cur = b.buildAttnDsa(inp_attn_dsa, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, layer.wv_b, top_k, kq_scale, il);
+            cur = b.buildAttnDsa(inp_attn_dsa, layer.wo, null, Qcur, Kcur, Vcur, null, null, layer.wv_b, top_k, kq_scale, il);
         }
 
         if (il == b.n_layer - 1 and !extract_last) {
@@ -439,7 +439,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "ffn_norm", il);
 
         if (ilu < hp.n_layer_dense_lead) {
-            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             const moe_out = b.buildMoeFfn(cur, .{
@@ -457,7 +457,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             }, il);
             b.cb(moe_out, "ffn_moe_out", il);
 
-            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .silu, .par, il);
+            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
             b.cb(ffn_shexp, "ffn_shexp", il);
 
             cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -482,7 +482,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = llama.impl.llama_c.ggml_mul_mat(ctx, model.output, cur);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     if (hp.f_final_logit_softcapping != 0.0) {
         cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
@@ -494,8 +494,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_logits = cur;
 }
 
-/// Ports `llama_model_mistral_large4`'s `lid_k_hdmd` (src/models/models.h:1741
-/// @171527522): whether the lightning indexer keys take a Hadamard
+/// Ports `llama_model_mistral_large4`'s `lid_k_hdmd` (src/models/models.h:1745
+/// @1579b0254): whether the lightning indexer keys take a Hadamard
 /// transform.
 ///
 /// Return: true.

@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/mmq.cu` and the host half of
-//! `llama.cpp/ggml/src/ggml-cuda/mmq.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/mmq.cuh` at v1.1.1 (`1579b0254`). The
 //! configuration tables of `mmq-config-{pascal,ampere,blackwell}.cuh` are
 //! generated into `mmq_config_table.zig`. The kernels, `mul_mat_q` and
 //! `mul_mat_q_stream_k_fixup`, stay CUDA, one instantiation set per type in
@@ -33,31 +33,31 @@ const std = @import("std");
 const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `MMQ_DP4A_MAX_BATCH_SIZE` (mmq.cuh:10 @171527522).
+/// Ports `MMQ_DP4A_MAX_BATCH_SIZE` (mmq.cuh:10 @1579b0254).
 const dp4a_max_batch_size = 64;
 
-/// Ports `MMQ_TILE_NE_K` (mmq.cuh:119 @171527522).
+/// Ports `MMQ_TILE_NE_K` (mmq.cuh:119 @1579b0254).
 const tile_ne_k = 32;
 
-/// Ports `QK8_1_MMQ` (mmq.cuh:28 @171527522).
+/// Ports `QK8_1_MMQ` (mmq.cuh:28 @1579b0254).
 pub const qk8_1_mmq = 4 * ggml.impl.ggml_c.QK8_1;
 
-/// Ports `QK_FP4_MMQ` (mmq.cuh:29 @171527522).
+/// Ports `QK_FP4_MMQ` (mmq.cuh:29 @1579b0254).
 pub const qk_fp4_mmq = 2 * qk8_1_mmq;
 
-/// `sizeof(block_q8_1)`: two halves and `QK8_1` bytes (ggml-common.h:269 @171527522).
+/// `sizeof(block_q8_1)`: two halves and `QK8_1` bytes (ggml-common.h:269 @1579b0254).
 pub const sizeof_block_q8_1 = 2 * 2 + ggml.impl.ggml_c.QK8_1;
 
-/// The size of `block_q8_1_mmq` (mmq.cuh:60 @171527522): `QK8_1_MMQ + 4*sizeof(half2)`.
+/// The size of `block_q8_1_mmq` (mmq.cuh:60 @1579b0254): `QK8_1_MMQ + 4*sizeof(half2)`.
 pub const sizeof_block_q8_1_mmq = qk8_1_mmq + 4 * 4;
 
-/// The size of `block_fp4_mmq` (mmq.cuh:62 @171527522), equal to `block_q8_1_mmq`'s.
+/// The size of `block_fp4_mmq` (mmq.cuh:62 @1579b0254), equal to `block_q8_1_mmq`'s.
 pub const sizeof_block_fp4_mmq = sizeof_block_q8_1_mmq;
 
-/// Ports `mmq_q8_1_ds_layout` (mmq.cuh:22 @171527522).
+/// Ports `mmq_q8_1_ds_layout` (mmq.cuh:22 @1579b0254).
 pub const Q8_1DsLayout = enum(c_int) { d4 = 0, ds4 = 1, d2s6 = 2 };
 
-/// Ports `mmq_get_q8_1_ds_layout` (mmq.cuh:64 @171527522).
+/// Ports `mmq_get_q8_1_ds_layout` (mmq.cuh:64 @1579b0254).
 pub fn getQ8_1DsLayout(type_x: ggml.impl.ggml_c.enum_ggml_type) Q8_1DsLayout {
     return switch (type_x) {
         ggml.impl.ggml_c.GGML_TYPE_Q1_0, ggml.impl.ggml_c.GGML_TYPE_Q2_0 => .d4,
@@ -77,10 +77,10 @@ pub fn getQ8_1DsLayout(type_x: ggml.impl.ggml_c.enum_ggml_type) Q8_1DsLayout {
     };
 }
 
-/// Ports `ggml_cuda_mmq_sram_layout` (mmq.cuh:125 @171527522).
+/// Ports `ggml_cuda_mmq_sram_layout` (mmq.cuh:125 @1579b0254).
 pub const SramLayout = enum { q8_0, q8_1, q2_k, q3_k, q6_k, fp4, nvfp4 };
 
-/// Ports `ggml_cuda_mmq_get_sram_stride` (mmq.cuh:135 @171527522): the
+/// Ports `ggml_cuda_mmq_get_sram_stride` (mmq.cuh:135 @1579b0254): the
 /// padded SRAM tile length, in 32-bit elements.
 fn getSramStride(layout: SramLayout) c_int {
     return switch (layout) {
@@ -94,7 +94,7 @@ fn getSramStride(layout: SramLayout) c_int {
     };
 }
 
-/// Ports `ggml_cuda_mmq_config` (mmq.cuh:168 @171527522).
+/// Ports `ggml_cuda_mmq_config` (mmq.cuh:168 @1579b0254).
 pub const Config = struct {
     type: ggml.impl.ggml_c.enum_ggml_type,
     nthreads: c_int,
@@ -106,7 +106,7 @@ pub const Config = struct {
     stream_k: bool,
     fallback: bool,
 
-    /// Ports `ggml_cuda_mmq_config`'s `use_mma_data_layout` (mmq.cuh:192 @171527522).
+    /// Ports `ggml_cuda_mmq_config`'s `use_mma_data_layout` (mmq.cuh:192 @1579b0254).
     fn useMmaDataLayout(self: Config, x: c_int) bool {
         _ = self;
         return ggml.cuda.common.turingMmaAvailable(x);
@@ -121,7 +121,7 @@ fn lookup(t: *const ggml.cuda.mmq_config_table.Table, ty: ggml.impl.ggml_c.enum_
     return lookup(t.fallthrough.?, ty, J, fallback);
 }
 
-/// Ports the host `ggml_cuda_mmq_get_config` (mmq.cuh:233 @171527522),
+/// Ports the host `ggml_cuda_mmq_get_config` (mmq.cuh:233 @1579b0254),
 /// NVIDIA arms. The AMD arms -- GCN, CDNA, RDNA2/3/3.5/4 and RDNA4_M -- are taken only
 /// for an AMD compute capability, which a CUDA device never has.
 /// `prec_src1` has no default: every caller passes it (#30168).
@@ -138,17 +138,17 @@ pub fn getConfig(ty: ggml.impl.ggml_c.enum_ggml_type, J: c_int, fallback: bool, 
     return lookup(&ggml.cuda.mmq_config_table.pascal_older, ty, J, fallback);
 }
 
-/// Ports `ggml_cuda_mmq_needs_fallback` (mmq.cuh:380 @171527522): whether the rows of
+/// Ports `ggml_cuda_mmq_needs_fallback` (mmq.cuh:380 @1579b0254): whether the rows of
 /// `x` need the bounds-checked kernels.
 pub fn needsFallback(nrows_x: i64) bool {
     return @rem(nrows_x, 128) != 0;
 }
 
-/// Ports `tile_x_sizes` (mmq.cuh:106 @171527522).
+/// Ports `tile_x_sizes` (mmq.cuh:106 @1579b0254).
 const TileXSizes = struct { qs: c_int, dm: c_int, sc: c_int };
 
-/// Ports `mmq_get_dp4a_tile_x_sizes` (mmq.cuh:399 @171527522) with the
-/// `MMQ_DP4A_TXS_*` macros, from `MMQ_DP4A_TXS_Q4_0` (mmq.cuh:388 @171527522).
+/// Ports `mmq_get_dp4a_tile_x_sizes` (mmq.cuh:399 @1579b0254) with the
+/// `MMQ_DP4A_TXS_*` macros, from `MMQ_DP4A_TXS_Q4_0` (mmq.cuh:388 @1579b0254).
 fn getDp4aTileXSizes(ty: ggml.impl.ggml_c.enum_ggml_type, I: c_int) TileXSizes {
     const K = tile_ne_k;
     const q4_0: TileXSizes = .{ .qs = I * K + I, .dm = @divTrunc(I * K, ggml.cuda.common.q.QI4_0) + @divTrunc(I, ggml.cuda.common.q.QI4_0), .sc = 0 };
@@ -182,7 +182,7 @@ fn getDp4aTileXSizes(ty: ggml.impl.ggml_c.enum_ggml_type, I: c_int) TileXSizes {
     };
 }
 
-/// Ports `ggml_cuda_mmq_get_nbytes_shared_x` (mmq.cuh:428 @171527522).
+/// Ports `ggml_cuda_mmq_get_nbytes_shared_x` (mmq.cuh:428 @1579b0254).
 fn getNbytesSharedX(config: Config, x: c_int) c_int {
     if (config.useMmaDataLayout(x)) {
         return config.I * getSramStride(config.sram_layout) * 4;
@@ -191,7 +191,7 @@ fn getNbytesSharedX(config: Config, x: c_int) c_int {
     return (txs.qs + txs.dm + txs.sc) * 4;
 }
 
-/// Ports `mmq_get_nbytes_shared` (mmq.cuh:1475 @171527522).
+/// Ports `mmq_get_nbytes_shared` (mmq.cuh:1475 @1579b0254).
 fn getNbytesShared(config: Config, x: c_int) usize {
     const nbs_ids: usize = @as(usize, @intCast(config.J)) * @sizeOf(c_int);
     const nbs_x: usize = @intCast(getNbytesSharedX(config, x));
@@ -199,13 +199,13 @@ fn getNbytesShared(config: Config, x: c_int) usize {
     return nbs_ids + nbs_x + stdlib.num.pad(usize, nbs_y, @as(usize, @intCast(config.nthreads)) * @sizeOf(c_int));
 }
 
-/// Ports `ggml_cuda_mmq_fusion_supported` (mmq.cuh:439 @171527522): the weight types with a fused gate/up/GLU path.
+/// Ports `ggml_cuda_mmq_fusion_supported` (mmq.cuh:439 @1579b0254): the weight types with a fused gate/up/GLU path.
 pub fn fusionSupported(ty: ggml.impl.ggml_c.enum_ggml_type) bool {
     return ty == ggml.impl.ggml_c.GGML_TYPE_Q4_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q5_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q6_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q8_0 or ty == ggml.impl.ggml_c.GGML_TYPE_IQ4_XS or
         ty == ggml.impl.ggml_c.GGML_TYPE_NVFP4;
 }
 
-/// Ports `mmq_args` (mmq.cuh:1464 @171527522). It carries the tile specs instead of the expert
+/// Ports `mmq_args` (mmq.cuh:1464 @1579b0254). It carries the tile specs instead of the expert
 /// bounds, and the number of column tiles, `ntj`, instead of the widest
 /// column count.
 pub const Args = struct {
@@ -289,7 +289,7 @@ fn u32Of(x: i64) u32 {
     return @truncate(@as(u64, @bitCast(x)));
 }
 
-/// Ports `launch_mul_mat_q` (mmq.cuh:1483 @171527522). With `has_fusion`
+/// Ports `launch_mul_mat_q` (mmq.cuh:1483 @1579b0254). With `has_fusion`
 /// the kernel always tiles: it needs the whole K range of a tile in one
 /// block, and writes the GLU of `I/2` up rows and `I/2` gate rows per tile.
 /// Column tiles are innermost, grid x, so that the concurrently
@@ -406,7 +406,7 @@ fn launchMulMatQ(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime J: compt
     });
 }
 
-/// Ports `mul_mat_q_switch_J` (mmq.cuh:1608 @171527522): the dispatch on
+/// Ports `mul_mat_q_switch_J` (mmq.cuh:1608 @1579b0254): the dispatch on
 /// `args.J_best`, which the caller chose.
 fn mulMatQSwitchJ(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime fallback: bool, comptime prec_src1: ggml.impl.ggml_c.enum_ggml_prec, comptime has_fusion: bool, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (args.J_best) {
@@ -418,7 +418,7 @@ fn mulMatQSwitchJ(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime fallbac
     }
 }
 
-/// Ports `mul_mat_q_switch_fusion` (mmq.cuh:1665 @171527522):
+/// Ports `mul_mat_q_switch_fusion` (mmq.cuh:1665 @1579b0254):
 /// a fused kernel exists only without the fallback and for the types
 /// `fusionSupported` names.
 fn mulMatQSwitchFusion(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime fallback: bool, comptime prec_src1: ggml.impl.ggml_c.enum_ggml_prec, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
@@ -432,7 +432,7 @@ fn mulMatQSwitchFusion(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime fa
     mulMatQSwitchJ(ty, fallback, prec_src1, false, ctx, args, stream);
 }
 
-/// Ports `mul_mat_q_case` (mmq.cuh:1677 @171527522). The `GGML_PREC_Q4`
+/// Ports `mul_mat_q_case` (mmq.cuh:1677 @1579b0254). The `GGML_PREC_Q4`
 /// instantiation exists for MXFP4 and NVFP4 only (`DECL_MMQ_CASE_W4A4`).
 fn mulMatQCase(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime prec_src1: ggml.impl.ggml_c.enum_ggml_prec, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (needsFallback(args.nrows_x)) {
@@ -442,7 +442,7 @@ fn mulMatQCase(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime prec_src1:
     }
 }
 
-/// Ports `ggml_cuda_mul_mat_q_switch_type` (mmq.cu:8 @171527522). It
+/// Ports `ggml_cuda_mul_mat_q_switch_type` (mmq.cu:8 @1579b0254). It
 /// spells `GGML_PREC_Q8` at every case.
 fn mulMatQSwitchType(ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t, prec_src1: ggml.impl.ggml_c.enum_ggml_prec) void {
     switch (args.type_x) {
@@ -480,7 +480,7 @@ fn mulMatQSwitchType(ctx: *ggml.cuda.common.Context, args: *const Args, stream: 
 }
 
 /// `ggml_cuda_mmq_get_prec_env`'s `static const` in
-/// `ggml_cuda_mmq_get_prec_src1`: read once per process.
+/// `ggml_cuda_mmq_get_prec`: read once per process.
 const PrecEnv = struct {
     var value: ggml.impl.ggml_c.enum_ggml_prec = ggml.impl.ggml_c.GGML_PREC_UNDEFINED;
     fn run() void {
@@ -489,7 +489,7 @@ const PrecEnv = struct {
     const once = ggml.cuda.common.Once(run);
 };
 
-/// Ports `ggml_cuda_mmq_get_prec_env` (mmq.cu:94 @171527522):
+/// Ports `ggml_cuda_mmq_get_prec_env` (mmq.cu:94 @1579b0254):
 /// `GGML_CUDA_MMQ_PREC` overrides the `src1` precision the graph
 /// asks for; "auto" (or anything unknown, with a warning) keeps it.
 fn getPrecEnv() ggml.impl.ggml_c.enum_ggml_prec {
@@ -510,22 +510,46 @@ fn getPrecEnv() ggml.impl.ggml_c.enum_ggml_prec {
     return ggml.impl.ggml_c.GGML_PREC_UNDEFINED;
 }
 
-/// Ports `ggml_cuda_mmq_get_prec_src1` (mmq.cu:117 @171527522):
+/// Ports `ggml_cuda_mmq_get_prec` (mmq.cu:116 @1579b0254):
+/// `GGML_CUDA_MMQ_PREC` if set, else the `src1` precision requested by the
+/// graph.
+fn getPrec(prec_requested: ggml.impl.ggml_c.enum_ggml_prec) ggml.impl.ggml_c.enum_ggml_prec {
+    PrecEnv.once.call();
+    const prec_env = PrecEnv.value;
+    return if (prec_env != ggml.impl.ggml_c.GGML_PREC_UNDEFINED) prec_env else prec_requested;
+}
+
+/// Ports `ggml_cuda_mmq_prec_src1_supported` (mmq.cu:121 @1579b0254):
+/// whether MMQ takes this `src1` precision request -- UNDEFINED, Q8 or Q4
+/// after the `GGML_CUDA_MMQ_PREC` override.
+///
+/// Parameters:
+///   prec_requested: the `src1` precision the graph requests.
+///
+/// Return: whether `getPrecSrc1` accepts it.
+pub fn precSrc1Supported(prec_requested: ggml.impl.ggml_c.enum_ggml_prec) bool {
+    const prec = getPrec(prec_requested);
+    return prec == ggml.impl.ggml_c.GGML_PREC_UNDEFINED or prec == ggml.impl.ggml_c.GGML_PREC_Q8 or prec == ggml.impl.ggml_c.GGML_PREC_Q4;
+}
+
+/// Ports `ggml_cuda_mmq_get_prec_src1` (mmq.cu:128 @1579b0254):
 /// `src1` is quantized to Q8_1 unless the FP4 types can use 4-bit
 /// activations, in which case they default to the native W4A4 instructions
 /// on Blackwell. It takes the type and the requested precision
-/// rather than reading them off the tensors, so the fused paths can ask.
-fn getPrecSrc1(ty: ggml.impl.ggml_c.enum_ggml_type, prec_requested: ggml.impl.ggml_c.enum_ggml_prec, x: c_int) ggml.impl.ggml_c.enum_ggml_prec {
-    PrecEnv.once.call();
-    const prec_env = PrecEnv.value;
-
-    var prec = prec_env;
-    if (prec == ggml.impl.ggml_c.GGML_PREC_UNDEFINED) {
-        prec = prec_requested;
-    }
+/// rather than reading them off the tensors, so the fused paths and
+/// few-row MMQ can ask.
+///
+/// Parameters:
+///   ty: `src0`'s type.
+///   prec_requested: must pass `precSrc1Supported` (asserted).
+///   x: the device's compute capability.
+///
+/// Return: `GGML_PREC_Q4` or `GGML_PREC_Q8`.
+pub fn getPrecSrc1(ty: ggml.impl.ggml_c.enum_ggml_type, prec_requested: ggml.impl.ggml_c.enum_ggml_prec, x: c_int) ggml.impl.ggml_c.enum_ggml_prec {
+    ggml.impl.assert(precSrc1Supported(prec_requested), "ggml_cuda_mmq_prec_src1_supported(prec_requested)");
+    const prec = getPrec(prec_requested);
 
     // Q4 only for the FP4 types on Blackwell
-    ggml.impl.assert(prec == ggml.impl.ggml_c.GGML_PREC_UNDEFINED or prec == ggml.impl.ggml_c.GGML_PREC_Q8 or prec == ggml.impl.ggml_c.GGML_PREC_Q4, "prec == GGML_PREC_UNDEFINED || prec == GGML_PREC_Q8 || prec == GGML_PREC_Q4");
     const can_use_q4 = (ty == ggml.impl.ggml_c.GGML_TYPE_NVFP4 or ty == ggml.impl.ggml_c.GGML_TYPE_MXFP4) and ggml.cuda.common.blackwellMmaAvailable(x);
     if (prec == ggml.impl.ggml_c.GGML_PREC_Q8 or !can_use_q4) {
         return ggml.impl.ggml_c.GGML_PREC_Q8;
@@ -533,7 +557,7 @@ fn getPrecSrc1(ty: ggml.impl.ggml_c.enum_ggml_type, prec_requested: ggml.impl.gg
     return ggml.impl.ggml_c.GGML_PREC_Q4;
 }
 
-/// Ports `ggml_cuda_mmq_get_J_best` (mmq.cu:135 @171527522):
+/// Ports `ggml_cuda_mmq_get_J_best` (mmq.cu:141 @1579b0254):
 /// the tile width in ne11 (dense) / ne12 (MoE) direction with the fewest
 /// tiles that fits into shared memory, 0 if there is none.
 fn getJBest(ty: ggml.impl.ggml_c.enum_ggml_type, ncols: i64, fallback: bool, x: c_int, smpbo: usize, prec_src1: ggml.impl.ggml_c.enum_ggml_prec, nthreads_best: ?*c_int) c_int {
@@ -556,21 +580,22 @@ fn getJBest(ty: ggml.impl.ggml_c.enum_ggml_type, ncols: i64, fallback: bool, x: 
     return J_best;
 }
 
-/// Ports `ggml_cuda_mul_mat_q` (mmq.cu:164 @171527522) (#29953).
+/// Ports `ggml_cuda_mul_mat_q` (mmq.cu:170 @1579b0254) (#29953).
 /// It chooses the tile width `J_best` itself,
 /// and pads `src1`'s quantized copy and `ids_dst` by what one tile of that
 /// width can read past the end. With `fusion` (gate/up/GLU) `src0` is the
 /// up weight and `dst` the GLU output, with `ids` too for MoE.
 /// The fusion may carry NVFP4 weight scales, with or without a
-/// gate (without, `dst` is the `MUL` applying the scale), and its
+/// gate (without, `dst` is the `MUL_MAT` whose attached weight scale it
+/// applies), and its
 /// `prec_src1`; and the MoE path takes the linearized tile specs.
 pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, ids: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, fusion: ?*const ggml.cuda.common.MmFusionArgsHost) void {
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
     ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        dst->type  == GGML_TYPE_F32");
     ggml.impl.assert(ids == null or ids.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!ids || ids->type  == GGML_TYPE_I32");
 
     // Fused gate/up/GLU: src0 is the up weight, dst the GLU output.
-    // Fused scale (no gate): dst is the MUL that applies the weight scale to the MUL_MAT.
+    // Fused scale (no gate): dst is the MUL_MAT whose attached weight scale is applied.
     const gate: ?*const ggml.impl.ggml_c.ggml_tensor = if (fusion) |f| f.gate else null;
     var fusion_device: ggml.cuda.common.MmFusionArgsDevice = .{};
     if (fusion) |f| {
@@ -626,7 +651,6 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
     ggml.impl.assert(ids == null or ids.?.nb[0] == ggml.types.ggml_type_size(ids.?.type), "!ids || ids->nb[0] == ggml_type_size(ids->type)");
 
     const src0_d: ?*const anyopaque = src0.data;
-    const src1_d: ?*const f32 = @ptrCast(@alignCast(src1.data));
     const dst_d: ?*f32 = @ptrCast(@alignCast(dst.data));
 
     // If src0 (or the fused gate weight) is a temporary compute buffer, clear any potential padding.
@@ -654,7 +678,7 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
 
     const fallback = needsFallback(ne01);
 
-    // With fusion dst is the GLU output or the scale node, not a MUL_MAT; the src1 precision requested by the fused MUL_MATs is in the fusion args.
+    // With fusion dst can be the GLU output, not a MUL_MAT; the src1 precision requested by the fused MUL_MATs is in the fusion args.
     const prec_src1: ggml.impl.ggml_c.enum_ggml_prec = getPrecSrc1(src0.type, if (fusion) |f| f.prec_src1 else ggml.ops.ggml_prec_get_src(dst, 1), x);
 
     const use_native_fp4 = prec_src1 == ggml.impl.ggml_c.GGML_PREC_Q4;
@@ -690,7 +714,7 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
         var src1_scale = ggml.cuda.common.PoolAlloc(f32).init(ctx.pool());
         defer src1_scale.deinit();
         if (src0.type == ggml.impl.ggml_c.GGML_TYPE_NVFP4 and use_native_fp4) {
-            _ = src1_scale.alloc(@intCast(ne13 * ne12 * ne11));
+            _ = src1_scale.alloc(@intCast(ne13 * ne12 * ne11 + J_best - 1)); // Needs to be padded for unconditional memory access.
         }
 
         {
@@ -700,9 +724,9 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
             if (use_native_fp4) {
                 const align_float8 = 32;
                 const use_aligned_float8 = ggml.cuda.common.isAligned(src1, align_float8);
-                ggml.cuda.quantize.quantizeMmqFp4(src1_d, null, src1_q8_1.get(), firstOf(f32, src1_scale.ptr), src0.type, use_aligned_float8, ne10, s11, s12, s13, ne10_padded, ne11, ne12, ne13, stream);
+                ggml.cuda.quantize.quantizeMmqFp4(src1.data, src1.type, null, src1_q8_1.get(), firstOf(f32, src1_scale.ptr), src0.type, use_aligned_float8, ne10, s11, s12, s13, ne10_padded, ne11, ne12, ne13, stream);
             } else {
-                ggml.cuda.quantize.quantizeMmqQ8_1(src1_d, null, src1_q8_1.get(), src0.type, ne10, s11, s12, s13, ne10_padded, ne11, ne12, ne13, stream);
+                ggml.cuda.quantize.quantizeMmqQ8_1(src1.data, src1.type, null, src1_q8_1.get(), src0.type, ne10, s11, s12, s13, ne10_padded, ne11, ne12, ne13, stream);
             }
             ggml.cuda.common.cudaCheck(ggml.cuda.common.cuda_c.cudaGetLastError(), "cudaGetLastError()", @src());
         }
@@ -785,7 +809,7 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
     var src1_scale = ggml.cuda.common.PoolAlloc(f32).init(ctx.pool());
     defer src1_scale.deinit();
     if (src0.type == ggml.impl.ggml_c.GGML_TYPE_NVFP4 and use_native_fp4) {
-        _ = src1_scale.alloc(@intCast(ne12 * n_expert_used));
+        _ = src1_scale.alloc(@intCast(ne12 * n_expert_used + J_best - 1)); // Needs to be padded for unconditional memory access.
     }
 
     const ne11_flat = ne12 * n_expert_used;
@@ -801,14 +825,14 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
             const align_float8 = 32;
             const use_aligned_float8 = ggml.cuda.common.isAligned(src1, align_float8);
             if (dedup_bcast) {
-                ggml.cuda.quantize.quantizeScatterMmqFp4(src1_d, firstOf(i32, ids_src1.ptr), src1_q8_1.get(), firstOf(f32, src1_scale.ptr), src0.type, use_aligned_float8, ne10, s12, ne10_padded, ne12, ne11_flat, i32Of(n_expert_used), stream);
+                ggml.cuda.quantize.quantizeScatterMmqFp4(src1.data, src1.type, firstOf(i32, ids_src1.ptr), src1_q8_1.get(), firstOf(f32, src1_scale.ptr), src0.type, use_aligned_float8, ne10, s12, ne10_padded, ne12, ne11_flat, i32Of(n_expert_used), stream);
             } else {
-                ggml.cuda.quantize.quantizeMmqFp4(src1_d, firstOf(i32, ids_src1.ptr), src1_q8_1.get(), firstOf(f32, src1_scale.ptr), src0.type, use_aligned_float8, ne10, s11, s12, s13, ne10_padded, ne11_flat, ne12_flat, ne13_flat, stream);
+                ggml.cuda.quantize.quantizeMmqFp4(src1.data, src1.type, firstOf(i32, ids_src1.ptr), src1_q8_1.get(), firstOf(f32, src1_scale.ptr), src0.type, use_aligned_float8, ne10, s11, s12, s13, ne10_padded, ne11_flat, ne12_flat, ne13_flat, stream);
             }
         } else if (dedup_bcast) {
-            ggml.cuda.quantize.quantizeScatterMmqQ8_1(src1_d, firstOf(i32, ids_src1.ptr), src1_q8_1.get(), src0.type, ne10, s12, ne10_padded, ne12, ne11_flat, i32Of(n_expert_used), stream);
+            ggml.cuda.quantize.quantizeScatterMmqQ8_1(src1.data, src1.type, firstOf(i32, ids_src1.ptr), src1_q8_1.get(), src0.type, ne10, s12, ne10_padded, ne12, ne11_flat, i32Of(n_expert_used), stream);
         } else {
-            ggml.cuda.quantize.quantizeMmqQ8_1(src1_d, firstOf(i32, ids_src1.ptr), src1_q8_1.get(), src0.type, ne10, s11, s12, s13, ne10_padded, ne11_flat, ne12_flat, ne13_flat, stream);
+            ggml.cuda.quantize.quantizeMmqQ8_1(src1.data, src1.type, firstOf(i32, ids_src1.ptr), src1_q8_1.get(), src0.type, ne10, s11, s12, s13, ne10_padded, ne11_flat, ne12_flat, ne13_flat, stream);
         }
         ggml.cuda.common.cudaCheck(ggml.cuda.common.cuda_c.cudaGetLastError(), "cudaGetLastError()", @src());
     }
@@ -857,7 +881,7 @@ fn firstOf(comptime T: type, p: ?[*]T) ?*T {
     return if (p) |x| &x[0] else null;
 }
 
-/// Ports `ggml_cuda_should_use_mmq` (mmq.cu:395 @171527522), NVIDIA arms
+/// Ports `ggml_cuda_should_use_mmq` (mmq.cu:400 @1579b0254), NVIDIA arms
 /// (the RDNA4_M arms are AMD).
 /// The `cc == GGML_CUDA_CC_PH1` refusal is a Moore Threads arm, which
 /// no CUDA device's compute capability reaches.
@@ -915,7 +939,7 @@ pub fn shouldUseMmq(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, ne11: i64, n_
     return ne11 < dp4a_max_batch_size;
 }
 
-/// Ports `ggml_cuda_mmq_fusion_is_efficient` (mmq.cu:529 @171527522):
+/// Ports `ggml_cuda_mmq_fusion_is_efficient` (mmq.cu:534 @1579b0254):
 /// the fused kernel needs one block per tile, with no stream-k
 /// split, so it is only worth taking if the tiling is efficient. It
 /// takes the requested `src1` precision.

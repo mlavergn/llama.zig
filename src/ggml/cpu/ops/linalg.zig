@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # `out_prod` accumulates through `ggml_vec_mad_f32`
@@ -39,7 +39,7 @@ fn zeroDstAndSync(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.gg
     ggml.cpu.threading.ggml_barrier(@ptrCast(@alignCast(params.threadpool.?)));
 }
 
-/// Ports `ggml_compute_forward_out_prod_f32` (ops.cpp:4725 @171527522), the
+/// Ports `ggml_compute_forward_out_prod_f32` (ops.cpp:4725 @1579b0254), the
 /// `GGML_VEC_MAD_UNROLL > 2` arm.
 fn outProdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -145,8 +145,8 @@ fn outProdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_compute_forward_out_prod_q_f32` (ops.cpp:4846 @171527522) and
-/// `ggml_compute_forward_out_prod_f16_f32` (ops.cpp:4935 @171527522).
+/// Ports `ggml_compute_forward_out_prod_q_f32` (ops.cpp:4846 @1579b0254) and
+/// `ggml_compute_forward_out_prod_f16_f32` (ops.cpp:4935 @1579b0254).
 ///
 /// The two differ in how a `src0` row is widened into the per-thread scratch
 /// row — the type's `to_float`, or `ggml_fp16_to_fp32_row` — and in their
@@ -242,7 +242,7 @@ fn outProdWiden(comptime is_f16: bool, params: *const ggml.cpu.defs.ComputeParam
     }
 }
 
-/// Ports `ggml_compute_forward_out_prod` (ops.cpp:4999 @171527522).
+/// Ports `ggml_compute_forward_out_prod` (ops.cpp:4999 @1579b0254).
 pub fn ggml_compute_forward_out_prod(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -280,7 +280,7 @@ pub fn ggml_compute_forward_out_prod(params: *const ggml.cpu.defs.ComputeParams,
     }
 }
 
-/// Ports `ggml_compute_forward_scale_f32` (ops.cpp:5052 @171527522).
+/// Ports `ggml_compute_forward_scale_f32` (ops.cpp:5052 @1579b0254).
 ///
 /// Rows need only be contiguous within themselves, so each flat
 /// row index is split into `i1`, `i2`, `i3` and every row addressed through
@@ -336,7 +336,7 @@ fn scaleF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
     }
 }
 
-/// Ports `ggml_compute_forward_scale_half` (ops.cpp:5105 @171527522), for
+/// Ports `ggml_compute_forward_scale_half` (ops.cpp:5105 @1579b0254), for
 /// `ggml_fp16_t` and `ggml_bf16_t` through `type_conversion_table`.
 ///
 /// Unlike `scaleF32` there is no `b == 0` split: every element is
@@ -389,7 +389,7 @@ fn scaleHalf(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: 
     }
 }
 
-/// Ports `ggml_compute_forward_scale` (ops.cpp:5149 @171527522).
+/// Ports `ggml_compute_forward_scale` (ops.cpp:5149 @1579b0254).
 pub fn ggml_compute_forward_scale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -401,8 +401,8 @@ pub fn ggml_compute_forward_scale(params: *const ggml.cpu.defs.ComputeParams, ds
     }
 }
 
-/// Ports `ggml_compute_forward_set_f32` (ops.cpp:5177 @171527522) and
-/// `ggml_compute_forward_set_i32` (ops.cpp:5248 @171527522).
+/// Ports `ggml_compute_forward_set_f32` (ops.cpp:5177 @1579b0254) and
+/// `ggml_compute_forward_set_i32` (ops.cpp:5248 @1579b0254).
 ///
 /// Identical but for the element type and the `ggml_vec_cpy_*` they call.
 fn setT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -484,7 +484,7 @@ fn setT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml
     }
 }
 
-/// Ports `ggml_compute_forward_set` (ops.cpp:5319 @171527522).
+/// Ports `ggml_compute_forward_set` (ops.cpp:5319 @1579b0254).
 pub fn ggml_compute_forward_set(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

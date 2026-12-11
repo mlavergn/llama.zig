@@ -3,16 +3,16 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/count-equal.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/count-equal.cuh` at v1.1.0 (`171527522`).
+//! `llama.cpp/ggml/src/ggml-cuda/count-equal.cuh` at v1.1.1 (`1579b0254`).
 //! The kernel, `count_equal<int>`, stays CUDA.
 
 const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `CUDA_COUNT_EQUAL_CHUNK_SIZE` (count-equal.cuh:3 @171527522).
+/// Ports `CUDA_COUNT_EQUAL_CHUNK_SIZE` (count-equal.cuh:3 @1579b0254).
 const chunk_size = 128;
 
-/// Ports `ggml_cuda_count_equal` (count-equal.cu:28 @171527522), which
+/// Ports `ggml_cuda_count_equal` (count-equal.cu:28 @1579b0254), which
 /// launches with `<<<>>>`.
 pub fn opCountEqual(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);

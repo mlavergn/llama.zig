@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.0
-//! (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.1
+//! (`1579b0254`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -34,7 +34,7 @@ fn dstAddr(dst: *const ggml.impl.ggml_c.ggml_tensor) u64 {
     return buf.bda_addr + ggml.vulkan.buffer.tensorOffset(dst) + dst.view_offs;
 }
 
-/// Ports `ggml_vk_im2col` (ggml-vulkan.cpp:12919 @171527522).
+/// Ports `ggml_vk_im2col` (ggml-vulkan.cpp:13777 @1579b0254).
 pub fn im2col(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const is_2D = dst.op_params[6] == 1;
     const IC = src1.ne[if (is_2D) 2 else 1];
@@ -74,7 +74,7 @@ pub fn im2col(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, null, null, dst, ggml.impl.ggml_c.GGML_OP_IM2COL, pc);
 }
 
-/// Ports `ggml_vk_im2col_3d` (ggml-vulkan.cpp:12959 @171527522).
+/// Ports `ggml_vk_im2col_3d` (ggml-vulkan.cpp:13817 @1579b0254).
 pub fn im2col3d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const IC = param(dst, 9);
     const N = @divTrunc(src1.ne[3], IC);
@@ -122,7 +122,7 @@ pub fn im2col3d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submi
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, null, null, dst, ggml.impl.ggml_c.GGML_OP_IM2COL_3D, pc);
 }
 
-/// Ports `ggml_vk_timestep_embedding` (ggml-vulkan.cpp:13025 @171527522).
+/// Ports `ggml_vk_timestep_embedding` (ggml-vulkan.cpp:13883 @1579b0254).
 pub fn timestepEmbedding(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     var pc = std.mem.zeroes(ggml.vulkan.push.TimestepEmbedding);
     set(&pc, "nb1", @intCast(dst.nb[1] / ggml.types.ggml_type_size(dst.type)));
@@ -131,7 +131,7 @@ pub fn timestepEmbedding(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vul
     ggml.vulkan.ops.opF32(ctx, subctx, src0, null, null, null, dst, ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING, pc);
 }
 
-/// Ports `ggml_vk_conv_transpose_1d` (ggml-vulkan.cpp:13035 @171527522).
+/// Ports `ggml_vk_conv_transpose_1d` (ggml-vulkan.cpp:13893 @1579b0254).
 /// src0 is the kernel (K, Cout, Cin), src1 the input (L, Cin).
 pub fn convTranspose1d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
@@ -154,7 +154,7 @@ pub fn convTranspose1d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulka
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, null, null, dst, ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_1D, p);
 }
 
-/// Ports `ggml_vk_col2im_1d` (ggml-vulkan.cpp:13066 @171527522): src0 is
+/// Ports `ggml_vk_col2im_1d` (ggml-vulkan.cpp:13924 @1579b0254): src0 is
 /// [K_OC, T_in] columns from a matmul, dst [T_out, OC].
 pub fn col2im1d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const K_OC = ggml.vulkan.ops.u32Of(src0.ne[0]);
@@ -170,7 +170,7 @@ pub fn col2im1d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submi
     ggml.vulkan.ops.opF32(ctx, subctx, src0, null, null, null, dst, ggml.impl.ggml_c.GGML_OP_COL2IM_1D, p);
 }
 
-/// Ports `ggml_vk_pool_1d` (ggml-vulkan.cpp:13127 @171527522).
+/// Ports `ggml_vk_pool_1d` (ggml-vulkan.cpp:13985 @1579b0254).
 pub fn pool1d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const u = ggml.vulkan.ops.u32Of;
     const N = u(dst.ne[3] *% dst.ne[2]);
@@ -188,7 +188,7 @@ pub fn pool1d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.
     ggml.vulkan.ops.opF32(ctx, subctx, src0, null, null, null, dst, ggml.impl.ggml_c.GGML_OP_POOL_1D, p);
 }
 
-/// Ports `ggml_vk_pool_2d` (ggml-vulkan.cpp:13150 @171527522).
+/// Ports `ggml_vk_pool_2d` (ggml-vulkan.cpp:14008 @1579b0254).
 pub fn pool2d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const u = ggml.vulkan.ops.u32Of;
     const N = u(dst.ne[3]);
@@ -234,7 +234,7 @@ fn convStrides(p: anytype, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *con
     set(p, "nb3", @intCast(dst.nb[3] / dst.nb[0]));
 }
 
-/// Ports `ggml_vk_conv_2d` (ggml-vulkan.cpp:13178 @171527522), forward and
+/// Ports `ggml_vk_conv_2d` (ggml-vulkan.cpp:14036 @1579b0254), forward and
 /// transposed.
 pub fn conv2d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     convAsserts(src0, src1, dst);
@@ -255,8 +255,20 @@ pub fn conv2d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, null, null, dst, dst.op, p);
 }
 
-/// Ports `ggml_vk_conv_3d` (ggml-vulkan.cpp:13218 @171527522).
+/// Ports `ggml_vk_conv_3d` (ggml-vulkan.cpp:14076 @1579b0254). An empty
+/// kernel zero-fills dst instead of dispatching.
 pub fn conv3d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16");
+    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
+
+    if (ggml.types.ggml_is_empty(src0)) {
+        const dst_buf = ggml.vulkan.context.tensorSubbuffer(ctx, dst, true);
+        const size = ggml.types.ggml_nbytes(dst);
+        ggml.vulkan.common.dispatch.vkCmdFillBuffer.?(subctx.cmd(), dst_buf.buffer.?.buffer, dst_buf.offset + dst_buf.size - size, size, 0);
+        return;
+    }
+
     convAsserts(src0, src1, dst);
 
     var p = std.mem.zeroes(ggml.vulkan.push.Conv3d);
@@ -282,7 +294,7 @@ pub fn conv3d(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, null, null, dst, ggml.impl.ggml_c.GGML_OP_CONV_3D, p);
 }
 
-/// Ports `ggml_vk_conv_2d_dw` (ggml-vulkan.cpp:13263 @171527522).
+/// Ports `ggml_vk_conv_2d_dw` (ggml-vulkan.cpp:14128 @1579b0254).
 pub fn conv2dDw(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     var p = std.mem.zeroes(ggml.vulkan.push.Conv2dDw);
     set(&p, "ne", ggml.types.ggml_nelements(dst));
@@ -305,7 +317,7 @@ pub fn conv2dDw(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submi
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, null, null, dst, ggml.impl.ggml_c.GGML_OP_CONV_2D_DW, p);
 }
 
-/// Ports `ggml_vk_leaky_relu` (ggml-vulkan.cpp:13287 @171527522).
+/// Ports `ggml_vk_leaky_relu` (ggml-vulkan.cpp:14152 @1579b0254).
 pub fn leakyRelu(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     var p = ggml.vulkan.ops.unaryPushConstantsInit(src0, dst, 0);
     p.param1 = @bitCast(dst.op_params[0]);

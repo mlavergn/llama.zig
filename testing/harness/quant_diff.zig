@@ -278,6 +278,12 @@ const tt_embd = [_]llama.impl.llama_c.struct_llama_model_tensor_override{
     .{ .pattern = "^token_embd", .type = llama.impl.llama_c.GGML_TYPE_Q6_K },
     .{ .pattern = null, .type = 0 },
 };
+// a type that needs a weight scale, which llama-quantize does not compute:
+// `llama_model_quantize_impl` refuses it (llama-quant.cpp:3425 @1579b0254)
+const tt_scaled = [_]llama.impl.llama_c.struct_llama_model_tensor_override{
+    .{ .pattern = "ffn_up", .type = llama.impl.llama_c.GGML_TYPE_F8_E4M3 },
+    .{ .pattern = null, .type = 0 },
+};
 const tt_same = [_]llama.impl.llama_c.struct_llama_model_tensor_override{
     .{ .pattern = "ffn_up", .type = llama.impl.llama_c.GGML_TYPE_Q4_K },
     .{ .pattern = "nothing-matches-this", .type = llama.impl.llama_c.GGML_TYPE_Q2_K },
@@ -1002,6 +1008,9 @@ fn fileRuns(dir: []const u8, quick: bool) void {
         fn ttBad(p: *llama.impl.llama_c.llama_model_quantize_params) void {
             p.tt_overrides = &tt_bad;
         }
+        fn ttScaled(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+            p.tt_overrides = &tt_scaled;
+        }
         fn kv(p: *llama.impl.llama_c.llama_model_quantize_params) void {
             p.kv_overrides = &kv_overrides;
         }
@@ -1045,6 +1054,7 @@ fn fileRuns(dir: []const u8, quick: bool) void {
         .{ .name = "onlyCopy", .edit = E.onlyCopy },
         .{ .name = "tt", .edit = E.tt },
         .{ .name = "ttBad", .edit = E.ttBad },
+        .{ .name = "ttScaled", .edit = E.ttScaled },
         .{ .name = "kv", .edit = E.kv },
         .{ .name = "pruneMid", .edit = E.pruneMid },
         .{ .name = "pruneMid-noim", .edit = E.pruneMid, .imatrix = false },

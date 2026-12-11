@@ -516,7 +516,7 @@ static struct ggml_tensor * build_mmid_q4_k_8(struct ggml_context * c, struct gg
 static struct ggml_tensor * build_mmid_q4_k_9(struct ggml_context * c, struct ggml_tensor ** t) { return build_mmid(c, t, GGML_TYPE_Q4_K, 9); }
 
 /* MUL_MAT at one column (MMVQ) at the K where `get_vdr_mmvq`'s value
- * decides `should_halve_iters` (mmvq.cu:1263 @171527522) and the doubled
+ * decides `should_halve_iters` (mmvq.cu:1274 @1579b0254) and the doubled
  * block has real work: on the GB10 (`MMVQ_PARAMETERS_GB10`, four warps)
  * that doubles the warps per row, which splits the K sum differently. The
  * other choice `vdr` feeds, `should_use_small_k`, only moves rows between
@@ -541,18 +541,18 @@ MMVQ_K(q5_K, GGML_TYPE_Q5_K, 2304)
 MMVQ_K(q6_K, GGML_TYPE_Q6_K, 2304)
 MMVQ_K(iq4_nl, GGML_TYPE_IQ4_NL, 2080)
 
-/* The per-tensor weight-scale fusions (`ggml_cuda_get_mul_mat_scale`):
- * a MUL_MAT whose output a one-element F32 tensor scales. Upstream's
- * MUL_MAT_FUSION lane scales are per row, which that pattern never
- * matches, and its scaled gate/up cases force GGML_PREC_Q8 (W4A8), so
- * none reaches MMVF's FP8 scale, cuBLASLt's FP8 A-scale, the scale-only
- * NVFP4 MMQ or the scaled NVFP4 gate/up MMQ at Blackwell's native FP4
- * activations. */
+/* The per-tensor weight scales of `ggml_mul_mat_ext` (`src[2]`): the
+ * scale folded into MMVQ/MMQ's epilogue (`ggml_cuda_mul_mat`'s
+ * `scale_fold`), cuBLASLt's FP8 A-scale, and `ggml_cuda_op_mul_mat_scale`
+ * where nothing folds it (FP8 through MMVF). Upstream's scaled cases force
+ * GGML_PREC_Q8 (W4A8), so none reaches cuBLASLt's FP8 A-scale, the
+ * scale-only NVFP4 MMQ or the scaled NVFP4 gate/up MMQ at Blackwell's
+ * native FP4 activations. */
 static struct ggml_tensor * build_scaled_mm(struct ggml_context * ctx, struct ggml_tensor ** cmp, enum ggml_type type, int64_t n) {
     struct ggml_tensor * a = ggml_new_tensor_2d(ctx, type, 256, 128);
     struct ggml_tensor * b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 256, n);
     struct ggml_tensor * s = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1);
-    return *cmp = ggml_mul(ctx, ggml_mul_mat(ctx, a, b), s);
+    return *cmp = ggml_mul_mat_ext(ctx, a, b, s, NULL);
 }
 static struct ggml_tensor * build_scaled_mm_f8_1(struct ggml_context * c, struct ggml_tensor ** t) { return build_scaled_mm(c, t, GGML_TYPE_F8_E4M3, 1); }
 static struct ggml_tensor * build_scaled_mm_f8_64(struct ggml_context * c, struct ggml_tensor ** t) { return build_scaled_mm(c, t, GGML_TYPE_F8_E4M3, 64); }
@@ -567,8 +567,8 @@ static struct ggml_tensor * build_scaled_glu(struct ggml_context * ctx, struct g
     struct ggml_tensor * b  = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 256, n);
     struct ggml_tensor * sg = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1);
     struct ggml_tensor * su = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1);
-    struct ggml_tensor * gate = ggml_mul(ctx, ggml_mul_mat(ctx, wg, b), sg);
-    struct ggml_tensor * up   = ggml_mul(ctx, ggml_mul_mat(ctx, wu, b), su);
+    struct ggml_tensor * gate = ggml_mul_mat_ext(ctx, wg, b, sg, NULL);
+    struct ggml_tensor * up   = ggml_mul_mat_ext(ctx, wu, b, su, NULL);
     return *cmp = ggml_swiglu_split(ctx, gate, up);
 }
 static struct ggml_tensor * build_scaled_glu_f8_1(struct ggml_context * c, struct ggml_tensor ** t) { return build_scaled_glu(c, t, GGML_TYPE_F8_E4M3, 1); }

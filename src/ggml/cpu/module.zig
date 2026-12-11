@@ -7,7 +7,7 @@
 //! directory up.
 //!
 //! Everything it gathers is a port of
-//! `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` at v1.1.0 (`171527522`), split
+//! `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` at v1.1.1 (`1579b0254`), split
 //! seven ways:
 //!
 //! - `defs.zig`      — the structs and constants the rest share

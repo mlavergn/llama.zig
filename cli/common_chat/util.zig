@@ -7,7 +7,7 @@
 //! lets one exception type propagate through another layer's code; the
 //! string helpers port `string_starts_with`, `string_ends_with` and
 //! `string_replace_all` from `llama.cpp/common/common.h` and
-//! `llama.cpp/common/common.cpp` (llama.cpp v1.1.0, `171527522`), each
+//! `llama.cpp/common/common.cpp` (llama.cpp v1.1.1, `1579b0254`), each
 //! cited where it is defined.
 
 const std = @import("std");
@@ -56,7 +56,7 @@ pub fn fromSchema(e: json.schema.Error) mod.exception.Error {
     };
 }
 
-/// Ports `regex_escape` (common/common.cpp:545 @171527522): every one of
+/// Ports `regex_escape` (common/common.cpp:545 @1579b0254): every one of
 /// `.^$|()*+?[]{}\` behind a backslash. `std::regex_replace` over that one
 /// character class does exactly this, byte by byte.
 ///

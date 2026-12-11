@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # What lives here and what does not
@@ -76,14 +76,14 @@ fn gegluQuickF32(n: i64, y: [*]f32, x: [*]const f32, g: [*]const f32) void {
 // gelu, gelu_erf, gelu_quick, silu
 
 /// Ports `ggml_compute_forward_gelu_f32` and `ggml_compute_forward_gelu_f16`
-/// (ops.cpp:2055, 2102 @171527522), and with them
+/// (ops.cpp:2055, 2102 @1579b0254), and with them
 /// `ggml_compute_forward_gelu_erf_f32`, `ggml_compute_forward_gelu_erf_f16`,
 /// `ggml_compute_forward_gelu_quick_f32`,
 /// `ggml_compute_forward_gelu_quick_f16`, `ggml_compute_forward_silu_f32`
 /// and `ggml_compute_forward_silu_f16`
-/// (ops.cpp:2314, 2361, 2443, 2490, 2572, 2619 @171527522), which are the
+/// (ops.cpp:2314, 2361, 2443, 2490, 2572, 2619 @1579b0254), which are the
 /// same body over a different `ggml_vec_*`, and
-/// `ggml_compute_forward_unary_bf16_rows` (ops.cpp:2015 @171527522), the C's
+/// `ggml_compute_forward_unary_bf16_rows` (ops.cpp:2015 @1579b0254), the C's
 /// template for the BF16 arms, whose body is this one over `ggml_bf16_t`.
 ///
 /// Rows are split across threads; within a row the kernel runs over `nc`
@@ -145,26 +145,26 @@ fn unaryByType(
     }
 }
 
-/// Ports `ggml_compute_forward_gelu` (ops.cpp:2156 @171527522) and
-/// `ggml_compute_forward_gelu_bf16` (ops.cpp:2150 @171527522).
+/// Ports `ggml_compute_forward_gelu` (ops.cpp:2156 @1579b0254) and
+/// `ggml_compute_forward_gelu_bf16` (ops.cpp:2150 @1579b0254).
 fn gelu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     unaryByType(ggml.cpu.ops.vecinline.gelu_f32, ggml.cpu.ops.vecinline.gelu_f16, ggml.cpu.ops.vecinline.gelu_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_gelu_erf` (ops.cpp:2415 @171527522) and
-/// `ggml_compute_forward_gelu_erf_bf16` (ops.cpp:2409 @171527522).
+/// Ports `ggml_compute_forward_gelu_erf` (ops.cpp:2415 @1579b0254) and
+/// `ggml_compute_forward_gelu_erf_bf16` (ops.cpp:2409 @1579b0254).
 fn geluErf(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     unaryByType(ggml.cpu.ops.vecinline.gelu_erf_f32, ggml.cpu.ops.vecinline.gelu_erf_f16, ggml.cpu.ops.vecinline.gelu_erf_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_gelu_quick` (ops.cpp:2544 @171527522) and
-/// `ggml_compute_forward_gelu_quick_bf16` (ops.cpp:2538 @171527522).
+/// Ports `ggml_compute_forward_gelu_quick` (ops.cpp:2544 @1579b0254) and
+/// `ggml_compute_forward_gelu_quick_bf16` (ops.cpp:2538 @1579b0254).
 fn geluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     unaryByType(geluQuickF32, ggml.cpu.ops.vecinline.gelu_quick_f16, ggml.cpu.ops.vecinline.gelu_quick_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_silu` (ops.cpp:2673 @171527522) and
-/// `ggml_compute_forward_silu_bf16` (ops.cpp:2667 @171527522).
+/// Ports `ggml_compute_forward_silu` (ops.cpp:2673 @1579b0254) and
+/// `ggml_compute_forward_silu_bf16` (ops.cpp:2667 @1579b0254).
 ///
 /// The `f32` arm reaches `ggml_vec_silu_f32`, exported by `cpu/vec.zig` with
 /// its NEON polynomial `exp`; the `f16` and `bf16` arms are the scalar
@@ -178,7 +178,7 @@ fn silu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_
 // leaky_relu
 
 /// Ports `ggml_compute_forward_leaky_relu_f32` and
-/// `ggml_compute_forward_leaky_relu_half` (ops.cpp:2700, 2731 @171527522).
+/// `ggml_compute_forward_leaky_relu_half` (ops.cpp:2700, 2731 @1579b0254).
 ///
 /// The half variant converts through `type_conversion_table` inline, where
 /// the f32 one calls `ggml_vec_leaky_relu_f32`; `pos + ns * neg` is one
@@ -217,7 +217,7 @@ fn leakyReluRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_leaky_relu` (ops.cpp:2764 @171527522).
+/// Ports `ggml_compute_forward_leaky_relu` (ops.cpp:2764 @1579b0254).
 pub fn ggml_compute_forward_leaky_relu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -233,7 +233,7 @@ pub fn ggml_compute_forward_leaky_relu(params: *const ggml.cpu.defs.ComputeParam
 // silu_back
 
 /// Ports `ggml_compute_forward_silu_back_f32` and
-/// `ggml_compute_forward_silu_back_f16` (ops.cpp:2792, 2835 @171527522).
+/// `ggml_compute_forward_silu_back_f16` (ops.cpp:2792, 2835 @1579b0254).
 ///
 /// Note the operand order: `src[0]` is the incoming gradient and `src[1]` the
 /// forward input, and the row count comes from `src[1]`.
@@ -268,7 +268,7 @@ fn siluBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, ds
     }
 }
 
-/// Ports `ggml_compute_forward_silu_back` (ops.cpp:2879 @171527522).
+/// Ports `ggml_compute_forward_silu_back` (ops.cpp:2879 @1579b0254).
 pub fn ggml_compute_forward_silu_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -283,7 +283,7 @@ pub fn ggml_compute_forward_silu_back(params: *const ggml.cpu.defs.ComputeParams
 // sigmoid_back
 
 /// Ports `ggml_compute_forward_sigmoid_back_f32` and
-/// `ggml_compute_forward_sigmoid_back_f16` (ops.cpp:2904, 2947 @171527522).
+/// `ggml_compute_forward_sigmoid_back_f16` (ops.cpp:2904, 2947 @1579b0254).
 ///
 /// As `siluBackRows`: `src[0]` is the incoming gradient, `src[1]` the
 /// forward input, and the row count comes from `src[1]`. The `#ifndef
@@ -325,7 +325,7 @@ fn sigmoidBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams,
     }
 }
 
-/// Ports `ggml_compute_forward_sigmoid_back` (ops.cpp:2991 @171527522).
+/// Ports `ggml_compute_forward_sigmoid_back` (ops.cpp:2991 @1579b0254).
 ///
 /// Parameters:
 /// - `params`: this thread's index, count and scratch.
@@ -425,16 +425,16 @@ const GluRows = struct {
 };
 
 /// Ports `ggml_compute_forward_reglu_f32` and `ggml_compute_forward_reglu_f16`
-/// (ops.cpp:3068, 3127 @171527522), and with them
+/// (ops.cpp:3068, 3127 @1579b0254), and with them
 /// `ggml_compute_forward_geglu_f32`, `ggml_compute_forward_geglu_f16`,
 /// `ggml_compute_forward_swiglu_f32`, `ggml_compute_forward_swiglu_f16`,
 /// `ggml_compute_forward_geglu_erf_f32`,
 /// `ggml_compute_forward_geglu_erf_f16`,
 /// `ggml_compute_forward_geglu_quick_f32` and
 /// `ggml_compute_forward_geglu_quick_f16`
-/// (ops.cpp:3221, 3280, 3374, 3433, 3827, 3886, 3980, 4039 @171527522),
+/// (ops.cpp:3221, 3280, 3374, 3433, 3827, 3886, 3980, 4039 @1579b0254),
 /// which differ from it only in the `ggml_vec_*` called, and
-/// `ggml_compute_forward_glu_bf16_rows` (ops.cpp:3017 @171527522), the C's
+/// `ggml_compute_forward_glu_bf16_rows` (ops.cpp:3017 @1579b0254), the C's
 /// template for the BF16 arms: the same body and assertions over
 /// `ggml_bf16_t`.
 fn gluRows(
@@ -471,38 +471,38 @@ fn gluByType(
     }
 }
 
-/// Ports `ggml_compute_forward_reglu` (ops.cpp:3193 @171527522) and
-/// `ggml_compute_forward_reglu_bf16` (ops.cpp:3187 @171527522).
+/// Ports `ggml_compute_forward_reglu` (ops.cpp:3193 @1579b0254) and
+/// `ggml_compute_forward_reglu_bf16` (ops.cpp:3187 @1579b0254).
 fn reglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(ggml.cpu.ops.vecinline.reglu_f32, ggml.cpu.ops.vecinline.reglu_f16, ggml.cpu.ops.vecinline.reglu_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_geglu` (ops.cpp:3346 @171527522) and
-/// `ggml_compute_forward_geglu_bf16` (ops.cpp:3340 @171527522).
+/// Ports `ggml_compute_forward_geglu` (ops.cpp:3346 @1579b0254) and
+/// `ggml_compute_forward_geglu_bf16` (ops.cpp:3340 @1579b0254).
 fn geglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(ggml.cpu.ops.vecinline.geglu_f32, ggml.cpu.ops.vecinline.geglu_f16, ggml.cpu.ops.vecinline.geglu_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_swiglu` (ops.cpp:3499 @171527522) and
-/// `ggml_compute_forward_swiglu_bf16` (ops.cpp:3493 @171527522).
+/// Ports `ggml_compute_forward_swiglu` (ops.cpp:3499 @1579b0254) and
+/// `ggml_compute_forward_swiglu_bf16` (ops.cpp:3493 @1579b0254).
 fn swiglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(swigluF32, ggml.cpu.ops.vecinline.swiglu_f16, ggml.cpu.ops.vecinline.swiglu_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_geglu_erf` (ops.cpp:3952 @171527522) and
-/// `ggml_compute_forward_geglu_erf_bf16` (ops.cpp:3946 @171527522).
+/// Ports `ggml_compute_forward_geglu_erf` (ops.cpp:3952 @1579b0254) and
+/// `ggml_compute_forward_geglu_erf_bf16` (ops.cpp:3946 @1579b0254).
 fn gegluErf(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(ggml.cpu.ops.vecinline.geglu_erf_f32, ggml.cpu.ops.vecinline.geglu_erf_f16, ggml.cpu.ops.vecinline.geglu_erf_bf16, params, dst);
 }
 
-/// Ports `ggml_compute_forward_geglu_quick` (ops.cpp:4105 @171527522) and
-/// `ggml_compute_forward_geglu_quick_bf16` (ops.cpp:4099 @171527522).
+/// Ports `ggml_compute_forward_geglu_quick` (ops.cpp:4105 @1579b0254) and
+/// `ggml_compute_forward_geglu_quick_bf16` (ops.cpp:4099 @1579b0254).
 fn gegluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     gluByType(gegluQuickF32, ggml.cpu.ops.vecinline.geglu_quick_f16, ggml.cpu.ops.vecinline.geglu_quick_bf16, params, dst);
 }
 
 /// Ports `ggml_compute_forward_swiglu_oai_f32` and
-/// `ggml_compute_forward_swiglu_oai_half` (ops.cpp:3527, 3595 @171527522).
+/// `ggml_compute_forward_swiglu_oai_half` (ops.cpp:3527, 3595 @1579b0254).
 ///
 /// The clamped SwiGLU of gpt-oss: the value is capped at `limit` from above
 /// only, the gate on both sides, and the sigmoid is scaled by `alpha`. No
@@ -539,7 +539,7 @@ fn swigluOaiRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_swiglu_oai` (ops.cpp:3662 @171527522).
+/// Ports `ggml_compute_forward_swiglu_oai` (ops.cpp:3662 @1579b0254).
 fn swigluOai(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -552,7 +552,7 @@ fn swigluOai(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
 }
 
 /// Ports `ggml_compute_forward_swiglu_clamp_f32` and
-/// `ggml_compute_forward_swiglu_clamp_half` (ops.cpp:3690, 3750 @171527522).
+/// `ggml_compute_forward_swiglu_clamp_half` (ops.cpp:3690, 3750 @1579b0254).
 ///
 /// SwiGLU with the gate capped at `limit` from above and the value clamped
 /// on both sides; unlike `swiglu_oai` the sigmoid is unscaled and the value
@@ -585,7 +585,7 @@ fn swigluClampRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams,
     }
 }
 
-/// Ports `ggml_compute_forward_swiglu_clamp` (ops.cpp:3809 @171527522).
+/// Ports `ggml_compute_forward_swiglu_clamp` (ops.cpp:3809 @1579b0254).
 fn swigluClamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -600,7 +600,7 @@ fn swigluClamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
 // -----------------------------------------------------------------------------
 // The dispatchers
 
-/// Ports `ggml_compute_forward_unary` (ops.cpp:10512 @171527522).
+/// Ports `ggml_compute_forward_unary` (ops.cpp:10537 @1579b0254).
 pub fn ggml_compute_forward_unary(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const op = ggml.types.ggml_get_unary_op(dst);
 
@@ -631,7 +631,7 @@ pub fn ggml_compute_forward_unary(params: *const ggml.cpu.defs.ComputeParams, ds
     }
 }
 
-/// Ports `ggml_compute_forward_glu` (ops.cpp:10616 @171527522).
+/// Ports `ggml_compute_forward_glu` (ops.cpp:10641 @1579b0254).
 pub fn ggml_compute_forward_glu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const op = ggml.types.ggml_get_glu_op(dst);
 

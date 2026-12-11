@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/convert.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/convert.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/convert.cuh` at v1.1.1 (`1579b0254`). The
 //! `dequantize_block*`, `convert_unary` and `convert_unary_cont_vec4`
 //! kernels stay CUDA.
 //!
@@ -16,17 +16,23 @@
 //! the kernel, so the pointer type erases it (`?*anyopaque`).
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_DEQUANTIZE_BLOCK_SIZE` (convert.cuh:4 @171527522).
+/// Ports `CUDA_DEQUANTIZE_BLOCK_SIZE` (convert.cuh:4 @1579b0254).
 const dequantize_block_size = 256;
 
-/// Ports `CUDA_Q8_0_NE_ALIGN` (convert.cu:6 @171527522).
+/// Ports `CUDA_Q8_0_NE_ALIGN` (convert.cu:6 @1579b0254).
 const q8_0_ne_align = 2048;
 
-/// Ports `to_t_cuda_t` (convert.cuh:7 @171527522), with the element type erased.
+/// Ports `to_t_cuda_t` (convert.cuh:7 @1579b0254), with the element type erased.
 pub const ToFn = *const fn (x: ?*const anyopaque, y: ?*anyopaque, k: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void;
 
-/// Ports `to_t_nc_cuda_t` (convert.cuh:22 @171527522), with the element type erased.
+/// Ports `to_t_nc_cuda_t` (convert.cuh:22 @1579b0254), with the element type erased.
 pub const ToNcFn = *const fn (x: ?*const anyopaque, y: ?*anyopaque, ne00: i64, ne01: i64, ne02: i64, ne03: i64, s01: i64, s02: i64, s03: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void;
+
+/// Ports `to_fp16_rows_cuda_t` (convert.cuh:35 @1579b0254): for `ne01`
+/// contiguous rows of `ne00` elements, converts only the rows in
+/// `rows[0..n_rows)` and row 0; negative entries are skipped. `y` is a
+/// `half *`.
+pub const ToFp16RowsFn = *const fn (x: ?*const anyopaque, y: ?*anyopaque, ne00: i64, ne01: i64, rows: ?*const i32, n_rows: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void;
 
 /// The `dequantize_kernel_t` a `dequantize_block` is instantiated with:
 /// its name and its `qk`/`qr`.
@@ -44,7 +50,7 @@ fn i32Of(x: i64) c_int {
     return @truncate(x);
 }
 
-/// Ports `dequantize_block_cuda` (convert.cu:252 @171527522).
+/// Ports `dequantize_block_cuda` (convert.cu:261 @1579b0254).
 fn DequantizeBlock(comptime d: Deq, comptime T: type) type {
     return struct {
         const k = ggml.cuda.kernels.get("convert", ggml.cuda.kernels.tmpl("dequantize_block", &.{ ggml.cuda.kernels.int(d.qk), ggml.cuda.kernels.int(d.qr), "&" ++ d.name, ggml.cuda.kernels.typeName(T) }));
@@ -63,21 +69,51 @@ fn DequantizeBlock(comptime d: Deq, comptime T: type) type {
             }, .{ vx, y, ne00, ne01, ne0203, ne02_fdv, s01, s02, s03 });
         }
 
-        /// Ports `dequantize_block_cont_cuda` (convert.cu:263 @171527522).
+        /// Ports `dequantize_block_cont_cuda` (convert.cu:272 @1579b0254).
         fn cont(vx: ?*const anyopaque, y: ?*anyopaque, kk: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
             nc(vx, y, kk, 1, 1, 1, @divTrunc(kk, d.qk), @divTrunc(kk, d.qk), @divTrunc(kk, d.qk), stream);
         }
     };
 }
 
-/// Ports `dequantize_block_q8_0_f16_cuda` (convert.cu:267 @171527522).
+/// Ports `dequantize_block_q8_0_f16_cuda` (convert.cu:276 @1579b0254).
 fn dequantizeBlockQ8_0F16(vx: ?*const anyopaque, y: ?*anyopaque, k: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: c_int = @truncate(@divTrunc(k + q8_0_ne_align - 1, q8_0_ne_align));
     const p: ggml.cuda.kernels.LaunchParams = .{ .grid = .{ .x = @bitCast(num_blocks) }, .block = .{ .x = ggml.cuda.common.warp_size }, .stream = stream };
+    const args = .{ vx, y, k, @as(?*const i32, null), @as(i64, 0) };
     if (@rem(k, q8_0_ne_align) == 0) {
-        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("convert", "dequantize_block_q8_0_f16<(bool)0>"), p, .{ vx, y, k });
+        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("convert", "dequantize_block_q8_0_f16<(bool)0, (bool)0>"), p, args);
     } else {
-        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("convert", "dequantize_block_q8_0_f16<(bool)1>"), p, .{ vx, y, k });
+        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("convert", "dequantize_block_q8_0_f16<(bool)1, (bool)0>"), p, args);
+    }
+}
+
+/// Ports `dequantize_block_q8_0_f16_rows_cuda` (convert.cu:288 @1579b0254):
+/// for `ne01` contiguous rows of `ne00` elements, converts only the rows in
+/// `rows[0..n_rows)` and row 0 -- or all of the data where that needs no
+/// more blocks (not elements), so this never launches more blocks than the
+/// full conversion.
+fn dequantizeBlockQ8_0F16Rows(vx: ?*const anyopaque, y: ?*anyopaque, ne00: i64, ne01: i64, rows: ?*const i32, n_rows: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+    const nparts = @divTrunc(ne00 + q8_0_ne_align - 1, q8_0_ne_align);
+    const nparts_all = @divTrunc(ne00 * ne01 + q8_0_ne_align - 1, q8_0_ne_align);
+    // convert all of the data if that needs fewer blocks (not elements), so this never launches more blocks than the full conversion
+    // the kernel reads int so a row has to start at a multiple of sizeof(int)
+    if ((n_rows + 1) * nparts >= nparts_all or nparts > 65535 or
+        (@as(usize, @intCast(@divTrunc(ne00, ggml.impl.ggml_c.QK8_0))) * ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_Q8_0)) % @sizeOf(c_int) != 0)
+    {
+        dequantizeBlockQ8_0F16(vx, y, ne00 * ne01, stream);
+        return;
+    }
+    const p: ggml.cuda.kernels.LaunchParams = .{
+        .grid = .{ .x = @truncate(@as(u64, @bitCast(n_rows + 1))), .y = @truncate(@as(u64, @bitCast(nparts))), .z = 1 },
+        .block = .{ .x = ggml.cuda.common.warp_size },
+        .stream = stream,
+    };
+    const args = .{ vx, y, ne00, rows, n_rows };
+    if (@rem(ne00, q8_0_ne_align) == 0) {
+        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("convert", "dequantize_block_q8_0_f16<(bool)0, (bool)1>"), p, args);
+    } else {
+        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("convert", "dequantize_block_q8_0_f16<(bool)1, (bool)1>"), p, args);
     }
 }
 
@@ -95,9 +131,9 @@ const RowGrid = enum {
 };
 
 /// Ports the `dequantize_row_*_cuda` launchers from `dequantize_row_q2_K_cuda`
-/// (convert.cu:279 @171527522) to `dequantize_row_mxfp4_cuda` (convert.cu:378
-/// @171527522): one `<<<nb, threads>>>` launch of `dequantize_block_<name>`.
-/// `dequantize_row_iq4_nl_cuda` (convert.cu:359 @171527522) passes its
+/// (convert.cu:309 @1579b0254) to `dequantize_row_mxfp4_cuda` (convert.cu:408
+/// @1579b0254): one `<<<nb, threads>>>` launch of `dequantize_block_<name>`.
+/// `dequantize_row_iq4_nl_cuda` (convert.cu:389 @1579b0254) passes its
 /// block count, so the kernel can stop at a row's end.
 fn DequantizeRow(comptime name: []const u8, comptime threads: comptime_int, comptime grid: RowGrid, comptime T: type) type {
     return struct {
@@ -128,7 +164,7 @@ fn DequantizeRow(comptime name: []const u8, comptime threads: comptime_int, comp
     };
 }
 
-/// Ports `dequantize_row_nvfp4_cuda` (convert.cu:413 @171527522): eight
+/// Ports `dequantize_row_nvfp4_cuda` (convert.cu:443 @1579b0254): eight
 /// blocks of `QK_NVFP4` values per CUDA block, one warp each.
 fn DequantizeRowNvfp4(comptime T: type) type {
     return struct {
@@ -142,11 +178,11 @@ fn DequantizeRowNvfp4(comptime T: type) type {
     };
 }
 
-/// Ports `convert_unary_cuda` (convert.cu:472 @171527522) and
-/// `convert_unary_cont_cuda` (convert.cu:483 @171527522). A contiguous
+/// Ports `convert_unary_cuda` (convert.cu:502 @1579b0254) and
+/// `convert_unary_cont_cuda` (convert.cu:513 @1579b0254). A contiguous
 /// conversion whose length is a multiple of four and whose two buffers are
-/// aligned to four elements (`alignof(cvt_vec4<T>)`, convert.cu:448
-/// @171527522) moves four elements per thread.
+/// aligned to four elements (`alignof(cvt_vec4<T>)`, convert.cu:478
+/// @1579b0254) moves four elements per thread.
 fn ConvertUnary(comptime S: type, comptime T: type) type {
     return struct {
         const k = ggml.cuda.kernels.get("convert", ggml.cuda.kernels.tmpl("convert_unary", &.{ ggml.cuda.kernels.typeName(S), ggml.cuda.kernels.typeName(T) }));
@@ -217,7 +253,7 @@ fn quantizedTo(comptime T: type, t: ggml.impl.ggml_c.enum_ggml_type) ?ToFn {
     };
 }
 
-/// Ports `ggml_get_to_bf16_cuda` (convert.cu:496 @171527522). Every getter
+/// Ports `ggml_get_to_bf16_cuda` (convert.cu:526 @1579b0254). Every getter
 /// below takes `F8_E4M3`.
 pub fn getToBf16(t: ggml.impl.ggml_c.enum_ggml_type) ?ToFn {
     return switch (t) {
@@ -228,7 +264,7 @@ pub fn getToBf16(t: ggml.impl.ggml_c.enum_ggml_type) ?ToFn {
     };
 }
 
-/// Ports `ggml_get_to_fp16_cuda` (convert.cu:555 @171527522).
+/// Ports `ggml_get_to_fp16_cuda` (convert.cu:585 @1579b0254).
 pub fn getToFp16(t: ggml.impl.ggml_c.enum_ggml_type) ?ToFn {
     return switch (t) {
         ggml.impl.ggml_c.GGML_TYPE_Q8_0 => if (ggml.cuda.common.fp16Available(ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc))
@@ -242,7 +278,21 @@ pub fn getToFp16(t: ggml.impl.ggml_c.enum_ggml_type) ?ToFn {
     };
 }
 
-/// Ports `ggml_get_to_fp32_cuda` (convert.cu:617 @171527522).
+/// Ports `ggml_get_to_fp16_rows_cuda` (convert.cu:706 @1579b0254): the
+/// row-selecting fp16 conversion, Q8_0 on fp16 hardware only.
+///
+/// Parameters:
+///   t: the source type.
+///
+/// Return: the converter, or null where there is none.
+pub fn getToFp16Rows(t: ggml.impl.ggml_c.enum_ggml_type) ?ToFp16RowsFn {
+    if (t == ggml.impl.ggml_c.GGML_TYPE_Q8_0 and ggml.cuda.common.fp16Available(ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc)) {
+        return dequantizeBlockQ8_0F16Rows;
+    }
+    return null;
+}
+
+/// Ports `ggml_get_to_fp32_cuda` (convert.cu:647 @1579b0254).
 pub fn getToFp32(t: ggml.impl.ggml_c.enum_ggml_type) ?ToFn {
     return switch (t) {
         ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 => ConvertUnary(ggml.cuda.kernels.fp8_e4m3, f32).cont,
@@ -266,7 +316,7 @@ fn quantizedNcTo(comptime T: type, t: ggml.impl.ggml_c.enum_ggml_type) ?ToNcFn {
     };
 }
 
-/// Ports `ggml_get_to_fp16_nc_cuda` (convert.cu:676 @171527522).
+/// Ports `ggml_get_to_fp16_nc_cuda` (convert.cu:713 @1579b0254).
 pub fn getToFp16Nc(t: ggml.impl.ggml_c.enum_ggml_type) ?ToNcFn {
     return switch (t) {
         ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 => ConvertUnary(ggml.cuda.kernels.fp8_e4m3, ggml.cuda.kernels.half).nc,
@@ -276,7 +326,7 @@ pub fn getToFp16Nc(t: ggml.impl.ggml_c.enum_ggml_type) ?ToNcFn {
     };
 }
 
-/// Ports `ggml_get_to_bf16_nc_cuda` (convert.cu:703 @171527522).
+/// Ports `ggml_get_to_bf16_nc_cuda` (convert.cu:740 @1579b0254).
 pub fn getToBf16Nc(t: ggml.impl.ggml_c.enum_ggml_type) ?ToNcFn {
     return switch (t) {
         ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 => ConvertUnary(ggml.cuda.kernels.fp8_e4m3, ggml.cuda.kernels.bf16).nc,
@@ -286,7 +336,7 @@ pub fn getToBf16Nc(t: ggml.impl.ggml_c.enum_ggml_type) ?ToNcFn {
     };
 }
 
-/// Ports `ggml_get_to_fp32_nc_cuda` (convert.cu:730 @171527522).
+/// Ports `ggml_get_to_fp32_nc_cuda` (convert.cu:767 @1579b0254).
 pub fn getToFp32Nc(t: ggml.impl.ggml_c.enum_ggml_type) ?ToNcFn {
     return switch (t) {
         ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 => ConvertUnary(ggml.cuda.kernels.fp8_e4m3, f32).nc,

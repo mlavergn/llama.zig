@@ -5,9 +5,8 @@ Guidance for agents working in this repository.
 ## Purpose
 
 - **A Zig port of llama.cpp**: ggml, libllama, libmtmd, `llama-cli`, `llama-server` and upstream's smaller tools, pure Zig apart from GPU kernels and the two Metal Objective-C files.
-- **Kept in sync with upstream one release at a time** (`SYNC.md`) until a working `../zigggml` can be swapped in.
-- **No idiomatic rewrite here.** That is `../zigggml` (began as `src/ggml/`, must stay a drop-in: same C symbols). The pre-move rewrite is on branch `ggml-rework` (`d4d1922`).
-- **zigggml's A/B gates run this repository's harnesses** (`testing/harness/`, `llama.cpp.zmake`, `cuda-ref`, `vk-ref`, `testing/scripts/win-run`, `testing/harness/port_links.zig`). After changing any of them, run zigggml's matching `make ab-*` group.
+- **Kept in sync with upstream one release at a time** (`SYNC.md`).
+- **No idiomatic rewrite here.** An earlier rewrite of `src/ggml/` is on branch `ggml-rework` (`d4d1922`).
 
 ## Root files
 
@@ -74,7 +73,7 @@ Exactly four markdown files. Never add another.
 - **Metal kernels, CUDA kernels and Vulkan shaders are never ported**; they travel as embedded data.
 - **A newly ported file goes into `module.zig`.**
 - **Ported code calls ported code through `@import`, never an `extern` of its C name**: the definition's type checks the call. Per-architecture definitions resolve by `builtin.cpu.arch`; an `arch-fallback.h` rename is an `@export` plus a `pub const` of the same name in that architecture's `fallback.zig`. `extern` stays only where something else may define the symbol: `impl.zig`'s `ggml_log_internal` and `backend_meta.zig` (compiled alone against upstream's C by `meta-diff`, `opt-diff`, `blas-node-diff`), the Objective-C, CUB shims, Accelerate, and the CUDA/Vulkan registrations (`-D<backend>-port`).
-- **A harness reaches both sides by name at link time**, so zigggml can link its library in place of ours; write it `@extern(*const T, .{ .name = ... })` with one shared `T` (`repack_diff.zig`'s `ours`/`reference`), never a hand-typed signature per symbol.
+- **A harness reaches both sides by name at link time**: write it `@extern(*const T, .{ .name = ... })` with one shared `T` (`repack_diff.zig`'s `ours`/`reference`), never a hand-typed signature per symbol.
 - **Locks are `stdlib.sync.Mutex` and `stdlib.sync.Condition`** (`stdlib/sync/`): futexes, no C library, no `std.Io`. Never `pthread_mutex_t`, `pthread_cond_t`, SRW locks, `std.Io.Mutex` or a per-file wrapper. A module that imports `stdlib` and compiles beside libllama takes libllama's instance (`llamacpp.stdlibOf`); a gate script that declares modules by hand passes `--dep stdlib` and `-Mstdlib=stdlib/module.zig`.
 - **Platform helpers live only in `stdlib/`**: file reads and writes, the file system and `std::filesystem` paths, clocks and sleeps, the environment, `errno` text, C's number conversions, every C library declaration (`libc.zig`; a file never declares one itself; a function std declares is an alias of `std.c`'s, an `extern` only where std lacks it or types it stricter than C, as `mlock` and `setlocale`), libm declarations and clang's rewrites of them (`libm.sinCos`, `math_errno`), libc++'s algorithms, RNG and `random_device`, the CPU count, the C streams, `exit`. Never a local copy, never a function that only forwards. Where upstream does two different things, `stdlib` has one function per idiom (`file.readStream` keeps what came before a read error, `Dir.readFileAlloc` fails whole); a call site uses the one upstream's code there uses. A port of an upstream function that upstream defines twice keeps its citation where upstream put it and delegates. Where std already does the job (`std.ascii`, `std.mem.sliceTo`, `Dir.readFileAlloc`, `Dir.writeFile`), call std.
 
@@ -119,7 +118,7 @@ Exactly four markdown files. Never add another.
 | Gate | What only it sees |
 |---|---|
 | `graph-diff` | Constructor output (op, shape, strides, `op_params`, `src`); a halved softmax scale |
-| `backend-ops` (`--diff`) | 29,137 op configs, Metal vs CPU at a tolerance; crashes and missing kernels, not values |
+| `backend-ops` (`--diff`) | 30,010 op configs, Metal vs CPU at a tolerance; crashes and missing kernels, not values |
 | goldens (`vecdot-`, `vec-`, `quants-golden`) | Unreachable `_generic` dot products and float reductions, exact bits; `generic` siblings |
 | `ops-diff` | Every CPU op on bits, 1 and 3 threads, amplitudes 1 and 30; reference writes quantized blocks, port replays |
 | `repack-diff` | The 36 repack kernels and 12 converters, 4 and 20 rows |

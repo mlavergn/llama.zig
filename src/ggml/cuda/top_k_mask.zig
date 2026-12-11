@@ -5,11 +5,11 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/top-k-mask.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/top-k-mask.cuh` at v1.1.0 (`171527522`).
+//! `llama.cpp/ggml/src/ggml-cuda/top-k-mask.cuh` at v1.1.1 (`1579b0254`).
 //! The kernel, `top_k_mask_kernel`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_TOP_K_MASK_BLOCK_SIZE` (top-k-mask.cu:4 @171527522).
+/// Ports `CUDA_TOP_K_MASK_BLOCK_SIZE` (top-k-mask.cu:4 @1579b0254).
 const block_size = 512;
 
 /// `sizeof(int4)`: the kernel's vectorized store.
@@ -26,7 +26,7 @@ fn data(t: ?*const ggml.impl.ggml_c.ggml_tensor) ?*const anyopaque {
     return if (t) |x| x.data else null;
 }
 
-/// Ports `top_k_mask_cuda` (top-k-mask.cu:86 @171527522), its element type
+/// Ports `top_k_mask_cuda` (top-k-mask.cu:86 @1579b0254), its element type
 /// `T` comptime: `f32` or `kernels.half`.
 fn topKMaskCuda(comptime T: type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const mask = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -97,7 +97,7 @@ fn topKMaskCuda(comptime T: type, ctx: *ggml.cuda.common.Context, dst: *ggml.imp
     });
 }
 
-/// Ports `ggml_cuda_op_top_k_mask` (top-k-mask.cu:130 @171527522).
+/// Ports `ggml_cuda_op_top_k_mask` (top-k-mask.cu:130 @1579b0254).
 pub fn opTopKMask(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     switch (dst.type) {
         ggml.impl.ggml_c.GGML_TYPE_F16 => topKMaskCuda(ggml.cuda.kernels.half, ctx, dst),

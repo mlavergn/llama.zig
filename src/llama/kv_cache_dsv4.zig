@@ -21,7 +21,7 @@
 //! - `llama.cpp/src/llama-kv-cache-dsv4.cpp` -- their bodies and the static
 //!   planners
 //!
-//! All at v1.1.0 (`171527522`).
+//! All at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const mod = @import("module.zig");
@@ -33,31 +33,31 @@ fn oom() noreturn {
     mod.impl.abort(file, 0, "out of memory");
 }
 
-/// `DSV4_CSA_RATIO` (llama-kv-cache-dsv4.cpp:18 @171527522).
+/// `DSV4_CSA_RATIO` (llama-kv-cache-dsv4.cpp:18 @1579b0254).
 pub const csa_ratio: u32 = 4;
-/// `DSV4_HCA_RATIO` (llama-kv-cache-dsv4.cpp:19 @171527522).
+/// `DSV4_HCA_RATIO` (llama-kv-cache-dsv4.cpp:19 @1579b0254).
 pub const hca_ratio: u32 = 128;
 
-/// `DSV4_STATE_MAGIC` (llama-kv-cache-dsv4.cpp:21 @171527522): "DSV4".
+/// `DSV4_STATE_MAGIC` (llama-kv-cache-dsv4.cpp:21 @1579b0254): "DSV4".
 const state_magic: u32 = 0x34565344;
-/// `DSV4_STATE_VERSION` (llama-kv-cache-dsv4.cpp:22 @171527522).
+/// `DSV4_STATE_VERSION` (llama-kv-cache-dsv4.cpp:22 @1579b0254).
 const state_version: u32 = 1;
-/// `DSV4_STATE_MODE_FULL` (llama-kv-cache-dsv4.cpp:23 @171527522).
+/// `DSV4_STATE_MODE_FULL` (llama-kv-cache-dsv4.cpp:23 @1579b0254).
 const state_mode_full: u32 = 0;
-/// `DSV4_STATE_MODE_PARTIAL` (llama-kv-cache-dsv4.cpp:24 @171527522).
+/// `DSV4_STATE_MODE_PARTIAL` (llama-kv-cache-dsv4.cpp:24 @1579b0254).
 const state_mode_partial: u32 = 1;
-/// `DSV4_K_CACHE_STATE_VER` (llama-kv-cache-dsv4.cpp:25 @171527522).
+/// `DSV4_K_CACHE_STATE_VER` (llama-kv-cache-dsv4.cpp:25 @1579b0254).
 const k_cache_state_ver: u32 = 2;
-/// `DSV4_COMP_STATE_VER` (llama-kv-cache-dsv4.cpp:26 @171527522).
+/// `DSV4_COMP_STATE_VER` (llama-kv-cache-dsv4.cpp:26 @1579b0254).
 const comp_state_ver: u32 = 1;
 
-/// Ports `dsv4_comp_size` (llama-kv-cache-dsv4.cpp:28 @171527522): the
+/// Ports `dsv4_comp_size` (llama-kv-cache-dsv4.cpp:28 @1579b0254): the
 /// compressed rows `kv_size` tokens make, at least one.
 fn compSize(kv_size: u32, ratio: u32) u32 {
     return @max(1, (kv_size +% ratio -% 1) / ratio);
 }
 
-/// Ports `dsv4_clear_tensor_stream` (llama-kv-cache-dsv4.cpp:32 @171527522):
+/// Ports `dsv4_clear_tensor_stream` (llama-kv-cache-dsv4.cpp:32 @1579b0254):
 /// zero one stream's plane of a contiguous 3-D tensor.
 fn clearTensorStream(tensor: *mod.impl.llama_c.ggml_tensor, stream: u32) void {
     mod.impl.assert(mod.impl.llama_c.ggml_is_contiguous(tensor), file, 33, "ggml_is_contiguous(tensor)");
@@ -68,7 +68,7 @@ fn clearTensorStream(tensor: *mod.impl.llama_c.ggml_tensor, stream: u32) void {
     mod.impl.llama_c.ggml_backend_tensor_memset(tensor, 0, stream * stream_size, stream_size);
 }
 
-/// Ports `dsv4_state_n_used_k_rows` (llama-kv-cache-dsv4.cpp:41 @171527522):
+/// Ports `dsv4_state_n_used_k_rows` (llama-kv-cache-dsv4.cpp:41 @1579b0254):
 /// the compressed rows a sequence ending at `pos_max` has completed.
 fn stateNUsedKRows(pos_max: i32, ratio: u32, kv_size: u32) u32 {
     if (pos_max < 0) return 0;
@@ -76,7 +76,7 @@ fn stateNUsedKRows(pos_max: i32, ratio: u32, kv_size: u32) u32 {
     return @intCast(@min(@as(u64, kv_size), n_rows));
 }
 
-/// Ports `dsv4_stream_offset` (llama-kv-cache-dsv4.cpp:51 @171527522): where
+/// Ports `dsv4_stream_offset` (llama-kv-cache-dsv4.cpp:51 @1579b0254): where
 /// a sequence's stream starts, in rows of `size`. Its only callers plan a
 /// batch, where the C++'s exception escapes `llama_decode` uncaught.
 fn streamOffset(n_stream: u32, seq_id: i32, size: u32) i64 {
@@ -87,7 +87,7 @@ fn streamOffset(n_stream: u32, seq_id: i32, size: u32) i64 {
     return @as(i64, seq_id) * size;
 }
 
-/// Ports `dsv4_ubatch_has_coupled` (llama-kv-cache-dsv4.cpp:62 @171527522):
+/// Ports `dsv4_ubatch_has_coupled` (llama-kv-cache-dsv4.cpp:62 @1579b0254):
 /// whether a token belongs to several sequences at once.
 fn ubatchHasCoupled(ubatch: *const mod.batch.Ubatch) bool {
     for (0..ubatch.n_tokens) |i| {
@@ -96,7 +96,7 @@ fn ubatchHasCoupled(ubatch: *const mod.batch.Ubatch) bool {
     return false;
 }
 
-/// Ports `dsv4_token_has_seq` (llama-kv-cache-dsv4.cpp:72 @171527522).
+/// Ports `dsv4_token_has_seq` (llama-kv-cache-dsv4.cpp:72 @1579b0254).
 fn tokenHasSeq(ubatch: *const mod.batch.Ubatch, i: usize, seq_id: i32) bool {
     var s: usize = 0;
     while (s < @as(usize, @intCast(ubatch.n_seq_id[i]))) : (s += 1) {
@@ -106,7 +106,7 @@ fn tokenHasSeq(ubatch: *const mod.batch.Ubatch, i: usize, seq_id: i32) bool {
 }
 
 /// Ports `dsv4_build_raw_write_ubatch` (llama-kv-cache-dsv4.cpp:82
-/// @171527522): a coupled ubatch, with tokens shared between sequences,
+/// @1579b0254): a coupled ubatch, with tokens shared between sequences,
 /// unrolled into one copy of each token per sequence, so the raw cache
 /// writes each sequence's stream separately.
 ///
@@ -193,12 +193,12 @@ fn buildRawWriteUbatch(ubatch: *const mod.batch.Ubatch) mod.batch.Ubatch {
         .seq_id_unq = data.seq_id_unq.items.ptr,
         .seq_idx = data.seq_idx.items.ptr,
         .output = data.output.items.ptr,
-        // `type`, `decision_order` and `decision_group` stay null
+        // `type`, `span`, `span_type` and `attn_scope` stay null
         .data = data,
     };
 }
 
-/// Ports `dsv4_build_raw_write_ubatches` (llama-kv-cache-dsv4.cpp:179 @171527522).
+/// Ports `dsv4_build_raw_write_ubatches` (llama-kv-cache-dsv4.cpp:180 @1579b0254).
 ///
 /// Return: one raw-write ubatch per ubatch, the caller's to release.
 fn buildRawWriteUbatches(ubatches: []const mod.batch.Ubatch) std.ArrayList(mod.batch.Ubatch) {
@@ -208,7 +208,7 @@ fn buildRawWriteUbatches(ubatches: []const mod.batch.Ubatch) std.ArrayList(mod.b
     return res;
 }
 
-/// Ports `dsv4_batch_has_coupled` (llama-kv-cache-dsv4.cpp:188 @171527522).
+/// Ports `dsv4_batch_has_coupled` (llama-kv-cache-dsv4.cpp:189 @1579b0254).
 fn batchHasCoupled(b: *const mod.impl.llama_c.llama_batch) bool {
     if (b.n_seq_id == null) return false;
     var i: i32 = 0;
@@ -218,7 +218,7 @@ fn batchHasCoupled(b: *const mod.impl.llama_c.llama_batch) bool {
     return false;
 }
 
-/// Ports `dsv4_comp_graph_n_stream` (llama-kv-cache-dsv4.cpp:202 @171527522):
+/// Ports `dsv4_comp_graph_n_stream` (llama-kv-cache-dsv4.cpp:203 @1579b0254):
 /// coupled sequence sets must stay in one graph stream because their
 /// compressed state is shared; independent per-sequence state can fan out.
 fn compGraphNStream(ubatch: *const mod.batch.Ubatch, n_stream: u32) i64 {
@@ -226,8 +226,8 @@ fn compGraphNStream(ubatch: *const mod.batch.Ubatch, n_stream: u32) i64 {
     return ubatch.n_seqs_unq;
 }
 
-/// Ports `dsv4_state_src_stream_range` (llama-kv-cache-dsv4.cpp:212
-/// @171527522): the streams a state write saves.
+/// Ports `dsv4_state_src_stream_range` (llama-kv-cache-dsv4.cpp:213
+/// @1579b0254): the streams a state write saves.
 fn stateSrcStreamRange(n_stream: u32, seq_id: i32, s0: *u32, ns: *u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
     if (seq_id >= 0 and n_stream > 1) {
         if (@as(u32, @bitCast(seq_id)) >= n_stream) {
@@ -241,8 +241,8 @@ fn stateSrcStreamRange(n_stream: u32, seq_id: i32, s0: *u32, ns: *u32, exc: *mod
     ns.* = if (seq_id >= 0) 1 else n_stream;
 }
 
-/// Ports `dsv4_state_dst_stream_range` (llama-kv-cache-dsv4.cpp:231
-/// @171527522): the first stream a state read restores into.
+/// Ports `dsv4_state_dst_stream_range` (llama-kv-cache-dsv4.cpp:232
+/// @1579b0254): the first stream a state read restores into.
 fn stateDstStreamRange(n_stream: u32, seq_id: i32, ns: u32, s0: *u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
     if (seq_id >= 0) {
         if (ns != 1) return exc.throw(.runtime_error, "DSV4 sequence state stream count mismatch", .{});
@@ -256,8 +256,8 @@ fn stateDstStreamRange(n_stream: u32, seq_id: i32, ns: u32, s0: *u32, exc: *mod.
     s0.* = 0;
 }
 
-/// Ports `dsv4_state_write_tensor_streams` (llama-kv-cache-dsv4.cpp:255
-/// @171527522): a tensor's metadata, then the first `n_rows` rows of each
+/// Ports `dsv4_state_write_tensor_streams` (llama-kv-cache-dsv4.cpp:256
+/// @1579b0254): a tensor's metadata, then the first `n_rows` rows of each
 /// stream -- `stream_ids`' streams when given, else `ns` from `s0`.
 fn stateWriteTensorStreams(w: mod.io.Writer, tensor: *mod.impl.llama_c.ggml_tensor, tensor_rows: u32, n_rows: u32, s0: u32, ns: u32, stream_ids: ?[]const u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
     const type_i: i32 = @intCast(tensor.type);
@@ -288,7 +288,7 @@ fn stateWriteTensorStreams(w: mod.io.Writer, tensor: *mod.impl.llama_c.ggml_tens
     }
 }
 
-/// Ports `dsv4_state_read_tensor_streams` (llama-kv-cache-dsv4.cpp:297 @171527522).
+/// Ports `dsv4_state_read_tensor_streams` (llama-kv-cache-dsv4.cpp:298 @1579b0254).
 fn stateReadTensorStreams(r: mod.io.Reader, tensor: *mod.impl.llama_c.ggml_tensor, tensor_rows: u32, n_rows: u32, s0: u32, ns: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
     const type_i_ref = try r.readValue(i32, exc);
     const ne0_ref = try r.readValue(u64, exc);
@@ -315,8 +315,8 @@ fn stateReadTensorStreams(r: mod.io.Reader, tensor: *mod.impl.llama_c.ggml_tenso
     }
 }
 
-/// Ports `dsv4_k_cache_state_layers` (llama-kv-cache-dsv4.cpp:339
-/// @171527522): the serialized compressed-KV layers, all except per-device
+/// Ports `dsv4_k_cache_state_layers` (llama-kv-cache-dsv4.cpp:340
+/// @1579b0254): the serialized compressed-KV layers, all except per-device
 /// mirrors (`kv_src[il] != il`), refilled from their source before the
 /// next graph after a read (`refill_comp_mirrors`).
 ///
@@ -331,8 +331,8 @@ fn kCacheStateLayers(kv: *const mod.kv_cache.KvCache, kv_src: []const i32) std.A
     return res;
 }
 
-/// Ports `dsv4_state_write_k_cache` (llama-kv-cache-dsv4.cpp:349
-/// @171527522): a compressed cache's first `n_rows` rows, layer by layer.
+/// Ports `dsv4_state_write_k_cache` (llama-kv-cache-dsv4.cpp:350
+/// @1579b0254): a compressed cache's first `n_rows` rows, layer by layer.
 fn stateWriteKCache(w: mod.io.Writer, kv: *const mod.kv_cache.KvCache, seq_id: i32, flags: u32, n_rows: u32, kv_src: []const i32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
     _ = flags;
 
@@ -360,7 +360,7 @@ fn stateWriteKCache(w: mod.io.Writer, kv: *const mod.kv_cache.KvCache, seq_id: i
     }
 }
 
-/// Ports `dsv4_state_read_k_cache` (llama-kv-cache-dsv4.cpp:383 @171527522).
+/// Ports `dsv4_state_read_k_cache` (llama-kv-cache-dsv4.cpp:384 @1579b0254).
 fn stateReadKCache(r: mod.io.Reader, kv: *mod.kv_cache.KvCache, seq_id: i32, flags: u32, kv_src: []const i32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
     _ = flags;
 
@@ -395,7 +395,7 @@ fn stateReadKCache(r: mod.io.Reader, kv: *mod.kv_cache.KvCache, seq_id: i32, fla
     }
 }
 
-/// Ports `dsv4_plan_positions` (llama-kv-cache-dsv4.cpp:434 @171527522):
+/// Ports `dsv4_plan_positions` (llama-kv-cache-dsv4.cpp:435 @1579b0254):
 /// `[a, b, c]`, for the debug log.
 ///
 /// Return: the text, NUL-terminated, the caller's to free.
@@ -411,14 +411,14 @@ pub fn planPositions(values: []const i32) [:0]u8 {
 }
 
 /// `LLAMA_DSV4_COMPRESS_DEBUG`, read into `dsv4_build_comp_plan`'s static
-/// `debug` (llama-kv-cache-dsv4.cpp:739 @171527522).
+/// `debug` (llama-kv-cache-dsv4.cpp:740 @1579b0254).
 pub fn compressDebug() bool {
     const env = stdlib.env.getenv("LLAMA_DSV4_COMPRESS_DEBUG") orelse return false;
     return stdlib.num.atoiC(env) > 0;
 }
 
 /// Mirrors `llama_kv_cache_dsv4_context`'s `comp_plan` (llama-kv-cache-dsv4.h:294
-/// @171527522): the per-ubatch recipe for updating a compressor state,
+/// @1579b0254): the per-ubatch recipe for updating a compressor state,
 /// committing completed compressed rows, and masking the compressed
 /// attention source.
 pub const CompPlan = struct {
@@ -485,8 +485,8 @@ fn push(comptime T: type, list: *std.ArrayList(T), v: T) void {
     list.append(std.heap.c_allocator, v) catch oom();
 }
 
-/// The planner's `state_source_idx` lambda (llama-kv-cache-dsv4.cpp:494
-/// @171527522): a state source's row in the graph-local `[persistent_state
+/// The planner's `state_source_idx` lambda (llama-kv-cache-dsv4.cpp:495
+/// @1579b0254): a state source's row in the graph-local `[persistent_state
 /// | current_ubatch_scratch | zero]` tensor.
 const SourceIdx = struct {
     const Key = struct { seq: i32, pos: i32 };
@@ -512,7 +512,7 @@ const SourceIdx = struct {
     }
 };
 
-/// Ports `dsv4_build_comp_plan` (llama-kv-cache-dsv4.cpp:447 @171527522).
+/// Ports `dsv4_build_comp_plan` (llama-kv-cache-dsv4.cpp:448 @1579b0254).
 ///
 /// `n_stream` is the persistent cache and state layout; `plan.n_stream` is
 /// the graph's view for this ubatch, which can be a subset of those
@@ -628,7 +628,7 @@ fn buildCompPlan(ubatch: *const mod.batch.Ubatch, ratio: u32, overlap: bool, pad
             n_stream: u32,
             kv_size: u32,
 
-            /// The planner's `append_dummy_block` lambda (llama-kv-cache-dsv4.cpp:572 @171527522).
+            /// The planner's `append_dummy_block` lambda (llama-kv-cache-dsv4.cpp:573 @1579b0254).
             fn append(d: @This(), seq_id: i32, i: usize) void {
                 const cache_off = streamOffset(d.n_stream, seq_id, d.kv_size);
                 const source_idx = d.src.at(seq_id, d.ubatch.pos[i]);
@@ -807,7 +807,7 @@ fn buildCompPlan(ubatch: *const mod.batch.Ubatch, ratio: u32, overlap: bool, pad
     return plan;
 }
 
-/// Ports `dsv4_build_comp_plans` (llama-kv-cache-dsv4.cpp:760 @171527522):
+/// Ports `dsv4_build_comp_plans` (llama-kv-cache-dsv4.cpp:761 @1579b0254):
 /// one plan per ubatch; the first ubatch touching a sequence consumes its
 /// rollback restore.
 ///
@@ -834,7 +834,7 @@ fn freePlans(list: *std.ArrayList(CompPlan)) void {
     list.deinit(std.heap.c_allocator);
 }
 
-/// Ports `dsv4_build_comp_sinfos` (llama-kv-cache-dsv4.cpp:789 @171527522):
+/// Ports `dsv4_build_comp_sinfos` (llama-kv-cache-dsv4.cpp:790 @1579b0254):
 /// a compressed cache's view per ubatch -- its streams, with a dummy index,
 /// since compressed rows are graph outputs, not token writes.
 ///
@@ -873,8 +873,8 @@ fn buildCompSinfos(ubatches: []const mod.batch.Ubatch, n_stream: u32) std.ArrayL
     return sinfos;
 }
 
-/// Ports `dsv4_build_raw_read_sinfos` (llama-kv-cache-dsv4.cpp:826
-/// @171527522): the raw cache's read view per ubatch -- the write slots,
+/// Ports `dsv4_build_raw_read_sinfos` (llama-kv-cache-dsv4.cpp:827
+/// @1579b0254): the raw cache's read view per ubatch -- the write slots,
 /// except that a coupled ubatch reads its first sequence's stream alone.
 ///
 /// Return: the slots, the caller's to free.
@@ -910,8 +910,8 @@ fn buildRawReadSinfos(sinfos_write: []const mod.kv_cache.SlotInfo, ubatches: []c
     return sinfos;
 }
 
-/// Ports `dsv4_build_reserve_comp_plan` (llama-kv-cache-dsv4.cpp:864
-/// @171527522): the worst-case plan a reserve graph is sized by, its
+/// Ports `dsv4_build_reserve_comp_plan` (llama-kv-cache-dsv4.cpp:865
+/// @1579b0254): the worst-case plan a reserve graph is sized by, its
 /// indices all zero.
 ///
 /// Return: the plan, the caller's to `deinit`.
@@ -947,7 +947,7 @@ fn buildReserveCompPlan(ubatch: *const mod.batch.Ubatch, ratio: u32, overlap: bo
     return plan;
 }
 
-/// Ports `dsv4_make_k_only` (llama-kv-cache-dsv4.cpp:905 @171527522):
+/// Ports `dsv4_make_k_only` (llama-kv-cache-dsv4.cpp:906 @1579b0254):
 /// `llama_kv_cache` allocates K-only storage when `is_mla()`.
 fn makeKOnly(hparams: *mod.hparams.Hparams) void {
     hparams.n_embd_head_k_mla_impl = hparams.nEmbdHeadK(0);
@@ -957,7 +957,7 @@ fn makeKOnly(hparams: *mod.hparams.Hparams) void {
 // -----------------------------------------------------------------------------
 // llama_dsv4_comp_state
 
-/// `llama_dsv4_comp_state`'s `layer` (llama-kv-cache-dsv4.h:55 @171527522).
+/// `llama_dsv4_comp_state`'s `layer` (llama-kv-cache-dsv4.h:55 @1579b0254).
 const CompLayer = struct {
     il: u32,
     kv: *mod.impl.llama_c.ggml_tensor,
@@ -966,7 +966,7 @@ const CompLayer = struct {
     score_stream: std.ArrayList(*mod.impl.llama_c.ggml_tensor) = .empty,
 };
 
-/// Ports `llama_dsv4_comp_state` (llama-kv-cache-dsv4.h:11 @171527522): a
+/// Ports `llama_dsv4_comp_state` (llama-kv-cache-dsv4.h:11 @1579b0254): a
 /// compressor's running state per layer -- `state_size` rows of the
 /// pending window's projected K and gate scores, per stream, with
 /// `n_rs_seq` rollback snapshot planes after the current one.
@@ -988,7 +988,7 @@ pub const CompState = struct {
     map_layer_ids: std.AutoHashMapUnmanaged(i32, i32) = .empty,
 
     /// Ports the constructor of `llama_dsv4_comp_state`
-    /// (llama-kv-cache-dsv4.cpp:915 @171527522).
+    /// (llama-kv-cache-dsv4.cpp:916 @1579b0254).
     ///
     /// Parameters mirror the C++'s; `name` names the state in its tensors
     /// and logs, and `filter` selects its layers.
@@ -1107,13 +1107,13 @@ pub const CompState = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `clear` (llama-kv-cache-dsv4.cpp:1019
-    /// @171527522): one sequence's planes, or every buffer.
+    /// Ports `llama_dsv4_comp_state`'s `clear` (llama-kv-cache-dsv4.cpp:1020
+    /// @1579b0254): one sequence's planes, or every buffer.
     pub fn clear(self: *CompState, seq_id: i32, data: bool) void {
         if (!data) return;
 
         if (seq_id >= 0) {
-            mod.impl.assert(@as(u32, @bitCast(seq_id)) < self.n_stream, file, 1025, "(uint32_t) seq_id < n_stream");
+            mod.impl.assert(@as(u32, @bitCast(seq_id)) < self.n_stream, file, 1026, "(uint32_t) seq_id < n_stream");
 
             for (self.layers.items) |*layer| {
                 var d: u32 = 0;
@@ -1129,12 +1129,12 @@ pub const CompState = struct {
         for (self.ctxs_bufs.bufs.items) |e| mod.impl.llama_c.ggml_backend_buffer_clear(e.buf, 0);
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `seq_cp` (llama-kv-cache-dsv4.cpp:1042
-    /// @171527522): clear the destination now and queue the stream copy for
+    /// Ports `llama_dsv4_comp_state`'s `seq_cp` (llama-kv-cache-dsv4.cpp:1043
+    /// @1579b0254): clear the destination now and queue the stream copy for
     /// the next update.
     pub fn seqCp(self: *CompState, seq_id_src: i32, seq_id_dst: i32) void {
-        mod.impl.assert(seq_id_src >= 0 and @as(u32, @bitCast(seq_id_src)) < self.n_stream, file, 1043, "seq_id_src >= 0 && (uint32_t) seq_id_src < n_stream");
-        mod.impl.assert(seq_id_dst >= 0 and @as(u32, @bitCast(seq_id_dst)) < self.n_stream, file, 1044, "seq_id_dst >= 0 && (uint32_t) seq_id_dst < n_stream");
+        mod.impl.assert(seq_id_src >= 0 and @as(u32, @bitCast(seq_id_src)) < self.n_stream, file, 1044, "seq_id_src >= 0 && (uint32_t) seq_id_src < n_stream");
+        mod.impl.assert(seq_id_dst >= 0 and @as(u32, @bitCast(seq_id_dst)) < self.n_stream, file, 1045, "seq_id_dst >= 0 && (uint32_t) seq_id_dst < n_stream");
 
         if (seq_id_src == seq_id_dst) return;
 
@@ -1144,7 +1144,7 @@ pub const CompState = struct {
         self.sc_info.sdst.append(std.heap.c_allocator, @bitCast(seq_id_dst)) catch oom();
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `apply_copies` (llama-kv-cache-dsv4.cpp:1056 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `apply_copies` (llama-kv-cache-dsv4.cpp:1057 @1579b0254).
     pub fn applyCopies(self: *const CompState, sc_info: *const mod.kv_cache.StreamCopyInfo) void {
         for (sc_info.ssrc.items, sc_info.sdst.items) |ssrc, sdst| {
             for (self.layers.items) |*layer| {
@@ -1154,45 +1154,45 @@ pub const CompState = struct {
         }
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `get_ratio` (llama-kv-cache-dsv4.cpp:1068 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `get_ratio` (llama-kv-cache-dsv4.cpp:1069 @1579b0254).
     pub fn getRatio(self: *const CompState) u32 {
         return self.ratio;
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `is_overlap` (llama-kv-cache-dsv4.cpp:1072
-    /// @171527522): V4 CSA, whose state holds 2*ratio rows of 2x width.
+    /// Ports `llama_dsv4_comp_state`'s `is_overlap` (llama-kv-cache-dsv4.cpp:1073
+    /// @1579b0254): V4 CSA, whose state holds 2*ratio rows of 2x width.
     pub fn isOverlap(self: *const CompState) bool {
         return self.state_size == 2 * self.ratio;
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `get_state_size` (llama-kv-cache-dsv4.cpp:1076 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `get_state_size` (llama-kv-cache-dsv4.cpp:1077 @1579b0254).
     pub fn getStateSize(self: *const CompState) u32 {
         return self.state_size;
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `get_n_stream` (llama-kv-cache-dsv4.cpp:1080 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `get_n_stream` (llama-kv-cache-dsv4.cpp:1081 @1579b0254).
     pub fn getNStream(self: *const CompState) u32 {
         return self.n_stream;
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `get_n_rs_seq` (llama-kv-cache-dsv4.cpp:1084 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `get_n_rs_seq` (llama-kv-cache-dsv4.cpp:1085 @1579b0254).
     pub fn getNRsSeq(self: *const CompState) u32 {
         return self.n_rs_seq;
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `get_n_rows` (llama-kv-cache-dsv4.cpp:1088
-    /// @171527522): the current plane's rows across every stream.
+    /// Ports `llama_dsv4_comp_state`'s `get_n_rows` (llama-kv-cache-dsv4.cpp:1089
+    /// @1579b0254): the current plane's rows across every stream.
     pub fn getNRows(self: *const CompState) u32 {
         return self.state_size *% self.n_stream;
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `memory_breakdown` (llama-kv-cache-dsv4.cpp:1092 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `memory_breakdown` (llama-kv-cache-dsv4.cpp:1093 @1579b0254).
     pub fn memoryBreakdown(self: *const CompState, out: *std.ArrayList(mod.memory.BuftSize)) void {
         self.ctxs_bufs.memoryBreakdown(out);
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `state_write` (llama-kv-cache-dsv4.cpp:1096
-    /// @171527522): each saved stream's plane is the one its pending
+    /// Ports `llama_dsv4_comp_state`'s `state_write` (llama-kv-cache-dsv4.cpp:1097
+    /// @1579b0254): each saved stream's plane is the one its pending
     /// rollback, if any, points at.
     pub fn stateWrite(self: *const CompState, w: mod.io.Writer, seq_id: i32, flags: u32, rs_idx: []const u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         _ = flags;
@@ -1229,7 +1229,7 @@ pub const CompState = struct {
         }
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `state_read` (llama-kv-cache-dsv4.cpp:1134 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `state_read` (llama-kv-cache-dsv4.cpp:1135 @1579b0254).
     pub fn stateRead(self: *CompState, r: mod.io.Reader, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         _ = flags;
 
@@ -1263,45 +1263,45 @@ pub const CompState = struct {
         return &self.layers.items[@intCast(ids)];
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `get_kv_all` (llama-kv-cache-dsv4.cpp:1176
-    /// @171527522): every plane of every stream, as rows.
+    /// Ports `llama_dsv4_comp_state`'s `get_kv_all` (llama-kv-cache-dsv4.cpp:1177
+    /// @1579b0254): every plane of every stream, as rows.
     pub fn getKvAll(self: *const CompState, ctx: *mod.impl.llama_c.ggml_context, il: i32) *mod.impl.llama_c.ggml_tensor {
         const state = self.layerAt(il).kv;
         return mod.impl.llama_c.ggml_view_2d(ctx, state, state.ne[0], @as(i64, self.getNRows()) * (1 + self.n_rs_seq), state.nb[1], 0);
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `get_score_all` (llama-kv-cache-dsv4.cpp:1183 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `get_score_all` (llama-kv-cache-dsv4.cpp:1184 @1579b0254).
     pub fn getScoreAll(self: *const CompState, ctx: *mod.impl.llama_c.ggml_context, il: i32) *mod.impl.llama_c.ggml_tensor {
         const state = self.layerAt(il).score;
         return mod.impl.llama_c.ggml_view_2d(ctx, state, state.ne[0], @as(i64, self.getNRows()) * (1 + self.n_rs_seq), state.nb[1], 0);
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `get_kv` (llama-kv-cache-dsv4.cpp:1190
-    /// @171527522): the current plane alone.
+    /// Ports `llama_dsv4_comp_state`'s `get_kv` (llama-kv-cache-dsv4.cpp:1191
+    /// @1579b0254): the current plane alone.
     pub fn getKv(self: *const CompState, ctx: *mod.impl.llama_c.ggml_context, il: i32) *mod.impl.llama_c.ggml_tensor {
         const state: *mod.impl.llama_c.ggml_tensor = self.getKvAll(ctx, il);
         const row_size = mod.impl.llama_c.ggml_row_size(state.type, state.ne[0]);
         return mod.impl.llama_c.ggml_view_2d(ctx, state, state.ne[0], self.getNRows(), state.nb[1], 0 * row_size);
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `get_score` (llama-kv-cache-dsv4.cpp:1197 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `get_score` (llama-kv-cache-dsv4.cpp:1198 @1579b0254).
     pub fn getScore(self: *const CompState, ctx: *mod.impl.llama_c.ggml_context, il: i32) *mod.impl.llama_c.ggml_tensor {
         const state: *mod.impl.llama_c.ggml_tensor = self.getScoreAll(ctx, il);
         const row_size = mod.impl.llama_c.ggml_row_size(state.type, state.ne[0]);
         return mod.impl.llama_c.ggml_view_2d(ctx, state, state.ne[0], self.getNRows(), state.nb[1], 0 * row_size);
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `cpy_kv` (llama-kv-cache-dsv4.cpp:1204 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `cpy_kv` (llama-kv-cache-dsv4.cpp:1205 @1579b0254).
     pub fn cpyKv(self: *const CompState, ctx: *mod.impl.llama_c.ggml_context, cur: *mod.impl.llama_c.ggml_tensor, idxs: *mod.impl.llama_c.ggml_tensor, il: i32) *mod.impl.llama_c.ggml_tensor {
         return mod.impl.llama_c.ggml_set_rows(ctx, self.getKvAll(ctx, il), cur, idxs);
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `cpy_score` (llama-kv-cache-dsv4.cpp:1208 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `cpy_score` (llama-kv-cache-dsv4.cpp:1209 @1579b0254).
     pub fn cpyScore(self: *const CompState, ctx: *mod.impl.llama_c.ggml_context, cur: *mod.impl.llama_c.ggml_tensor, idxs: *mod.impl.llama_c.ggml_tensor, il: i32) *mod.impl.llama_c.ggml_tensor {
         return mod.impl.llama_c.ggml_set_rows(ctx, self.getScoreAll(ctx, il), cur, idxs);
     }
 
-    /// Ports `llama_dsv4_comp_state`'s `total_size` (llama-kv-cache-dsv4.cpp:1212 @171527522).
+    /// Ports `llama_dsv4_comp_state`'s `total_size` (llama-kv-cache-dsv4.cpp:1213 @1579b0254).
     pub fn totalSize(self: *const CompState) usize {
         var size: usize = 0;
         for (self.ctxs_bufs.bufs.items) |e| size += mod.impl.llama_c.ggml_backend_buffer_get_size(e.buf);
@@ -1312,8 +1312,8 @@ pub const CompState = struct {
 // -----------------------------------------------------------------------------
 // llama_kv_cache_dsv4
 
-/// The constructor's `filter_raw` lambda (llama-kv-cache-dsv4.cpp:1250
-/// @171527522): the caller's filter alone. It lives on the constructor's
+/// The constructor's `filter_raw` lambda (llama-kv-cache-dsv4.cpp:1251
+/// @1579b0254): the caller's filter alone. It lives on the constructor's
 /// stack, as the C++'s by-reference captures do; the caches read their
 /// filters only while they are built.
 const FilterRaw = struct {
@@ -1331,8 +1331,8 @@ const FilterRaw = struct {
 };
 
 /// The constructor's `filter_csa`, `filter_hca`, `filter_csa_state`,
-/// `filter_hca_state` and `filter_lid` lambdas (llama-kv-cache-dsv4.cpp:1343,
-/// 1351, 1359, 1363, 1367 @171527522): the caller's filter, then the
+/// `filter_hca_state` and `filter_lid` lambdas (llama-kv-cache-dsv4.cpp:1344,
+/// 1352, 1360, 1364, 1368 @1579b0254): the caller's filter, then the
 /// layer's compression ratio and whether it owns the rows.
 const FilterComp = struct {
     outer: mod.memory.LayerFilter,
@@ -1397,8 +1397,8 @@ fn historyTokAt(in_batch: []const HistoryEntry, kv: ?*const mod.kv_cache.KvCache
     return if (kv) |k| k.getCells(seq_id).seqPosTokLe(seq_id, p) else mod.impl.llama_c.LLAMA_TOKEN_NULL;
 }
 
-/// Ports `dsv41_shared_history_ok` (llama-kv-cache-dsv4.cpp:1427
-/// @171527522): Engram hashes the n-gram ending at each token, so a token
+/// Ports `dsv41_shared_history_ok` (llama-kv-cache-dsv4.cpp:1428
+/// @1579b0254): Engram hashes the n-gram ending at each token, so a token
 /// shared by several sequences (llama-batched prompt) is well-defined only
 /// if all of them agree on its predecessors.
 ///
@@ -1456,7 +1456,7 @@ fn dsv41SharedHistoryOk(b: *const mod.impl.llama_c.llama_batch, kv: ?*const mod.
     return true;
 }
 
-/// Ports `llama_kv_cache_dsv4` (llama-kv-cache-dsv4.h:90 @171527522): the
+/// Ports `llama_kv_cache_dsv4` (llama-kv-cache-dsv4.h:90 @1579b0254): the
 /// raw iSWA token cache, the three compressed K-only caches and their
 /// compressor states, driven as one memory.
 ///
@@ -1498,7 +1498,7 @@ pub const KvCacheDsv4 = struct {
     lid_state: ?*CompState = null,
 
     /// Ports the constructor of `llama_kv_cache_dsv4`
-    /// (llama-kv-cache-dsv4.cpp:1226 @171527522).
+    /// (llama-kv-cache-dsv4.cpp:1227 @1579b0254).
     ///
     /// Parameters mirror the C++'s; `filter` and `reuse` may be empty.
     ///
@@ -1677,8 +1677,8 @@ pub const KvCacheDsv4 = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `init_batch` (llama-kv-cache-dsv4.cpp:1484
-    /// @171527522): an equal split, so independent sequences can share an
+    /// Ports `llama_kv_cache_dsv4`'s `init_batch` (llama-kv-cache-dsv4.cpp:1485
+    /// @1579b0254): an equal split, so independent sequences can share an
     /// equal-length ubatch -- or a sequence split, for coupled sequence
     /// sets, which serialize until DSV4 has explicit shared-state handling
     /// for compressed streams.
@@ -1721,8 +1721,8 @@ pub const KvCacheDsv4 = struct {
         return Dsv4Context.createStatus(.failed_prepare);
     }
 
-    /// `init_batch`'s `make_context` lambda (llama-kv-cache-dsv4.cpp:1499
-    /// @171527522): place the raw writes in both halves of the raw cache.
+    /// `init_batch`'s `make_context` lambda (llama-kv-cache-dsv4.cpp:1500
+    /// @1579b0254): place the raw writes in both halves of the raw cache.
     /// Takes `ubatches`, and releases them when they do not fit.
     fn makeContext(self: *KvCacheDsv4, ubatches_: std.ArrayList(mod.batch.Ubatch)) ?*Dsv4Context {
         var ubatches = ubatches_;
@@ -1760,13 +1760,13 @@ pub const KvCacheDsv4 = struct {
         return Dsv4Context.createBatch(self, sinfos_base, sinfos_swa, sinfos_swa_read, ubatches, ubatches_raw);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `init_full` (llama-kv-cache-dsv4.cpp:1558 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `init_full` (llama-kv-cache-dsv4.cpp:1559 @1579b0254).
     pub fn initFull(self: *KvCacheDsv4) *Dsv4Context {
         return Dsv4Context.createFull(self);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `init_update` (llama-kv-cache-dsv4.cpp:1562
-    /// @171527522): the context takes the compressor states' queued copies.
+    /// Ports `llama_kv_cache_dsv4`'s `init_update` (llama-kv-cache-dsv4.cpp:1563
+    /// @1579b0254): the context takes the compressor states' queued copies.
     pub fn initUpdate(self: *KvCacheDsv4, lctx: *anyopaque, optimize: bool) *Dsv4Context {
         const sc_csa = self.getCsaState().sc_info;
         self.getCsaState().sc_info = .{};
@@ -1777,8 +1777,8 @@ pub const KvCacheDsv4 = struct {
         return Dsv4Context.createUpdate(self, lctx, optimize, sc_csa, sc_hca, sc_lid);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_can_shift` (llama-kv-cache-dsv4.cpp:1572
-    /// @171527522): compressed rows carry block-derived positions, so
+    /// Ports `llama_kv_cache_dsv4`'s `get_can_shift` (llama-kv-cache-dsv4.cpp:1573
+    /// @1579b0254): compressed rows carry block-derived positions, so
     /// shifting stays off until DSV4's compressed-cache shift semantics are
     /// wired.
     pub fn getCanShift(self: *const KvCacheDsv4) bool {
@@ -1786,16 +1786,16 @@ pub const KvCacheDsv4 = struct {
         return false;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `clear` (llama-kv-cache-dsv4.cpp:1578
-    /// @171527522): the compressed buffers are cleared with their data
+    /// Ports `llama_kv_cache_dsv4`'s `clear` (llama-kv-cache-dsv4.cpp:1579
+    /// @1579b0254): the compressed buffers are cleared with their data
     /// always, so they never expose stale or uninitialized rows.
     pub fn clear(self: *KvCacheDsv4, data: bool) void {
         self.getRaw().clear(data);
         self.clearCompressed(-1, true);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `seq_rm` (llama-kv-cache-dsv4.cpp:1583
-    /// @171527522): only a tail can go. Past a sequence's end every cache
+    /// Ports `llama_kv_cache_dsv4`'s `seq_rm` (llama-kv-cache-dsv4.cpp:1584
+    /// @1579b0254): only a tail can go. Past a sequence's end every cache
     /// drops it; within the last `n_rs_seq` positions the compressor states
     /// roll back to a snapshot on the next ubatch; from the start the whole
     /// sequence goes.
@@ -1841,10 +1841,10 @@ pub const KvCacheDsv4 = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `seq_cp` (llama-kv-cache-dsv4.cpp:1632
-    /// @171527522): whole sequences only.
+    /// Ports `llama_kv_cache_dsv4`'s `seq_cp` (llama-kv-cache-dsv4.cpp:1633
+    /// @1579b0254): whole sequences only.
     pub fn seqCp(self: *KvCacheDsv4, seq_id_src: i32, seq_id_dst: i32, p0: i32, p1: i32) void {
-        mod.impl.assert(p0 <= 0 and p1 < 0, file, 1633, "p0 <= 0 && p1 < 0 && \"DSV4 only supports full sequence copies\"");
+        mod.impl.assert(p0 <= 0 and p1 < 0, file, 1634, "p0 <= 0 && p1 < 0 && \"DSV4 only supports full sequence copies\"");
 
         self.getRaw().seqCp(seq_id_src, seq_id_dst, p0, p1);
         self.getCsa().seqCp(seq_id_src, seq_id_dst, -1, -1);
@@ -1861,9 +1861,9 @@ pub const KvCacheDsv4 = struct {
         }
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `seq_keep` (llama-kv-cache-dsv4.cpp:1650 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `seq_keep` (llama-kv-cache-dsv4.cpp:1651 @1579b0254).
     pub fn seqKeep(self: *KvCacheDsv4, seq_id: i32) void {
-        mod.impl.assert(seq_id >= 0 and @as(u32, @bitCast(seq_id)) < self.n_seq_max, file, 1651, "seq_id >= 0 && (uint32_t) seq_id < n_seq_max");
+        mod.impl.assert(seq_id >= 0 and @as(u32, @bitCast(seq_id)) < self.n_seq_max, file, 1652, "seq_id >= 0 && (uint32_t) seq_id < n_seq_max");
 
         self.getRaw().seqKeep(seq_id);
 
@@ -1876,18 +1876,18 @@ pub const KvCacheDsv4 = struct {
         }
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `seq_add` (llama-kv-cache-dsv4.cpp:1665 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `seq_add` (llama-kv-cache-dsv4.cpp:1666 @1579b0254).
     pub fn seqAdd(self: *KvCacheDsv4, seq_id: i32, p0: i32, p1: i32, shift: i32) void {
         self.getRaw().seqAdd(seq_id, p0, p1, shift);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `seq_div` (llama-kv-cache-dsv4.cpp:1669 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `seq_div` (llama-kv-cache-dsv4.cpp:1670 @1579b0254).
     pub fn seqDiv(self: *KvCacheDsv4, seq_id: i32, p0: i32, p1: i32, d: c_int) void {
         self.getRaw().seqDiv(seq_id, p0, p1, d);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `seq_pos_min` (llama-kv-cache-dsv4.cpp:1673
-    /// @171527522): the raw SWA cache may hold a wider window, but the
+    /// Ports `llama_kv_cache_dsv4`'s `seq_pos_min` (llama-kv-cache-dsv4.cpp:1674
+    /// @1579b0254): the raw SWA cache may hold a wider window, but the
     /// compressed state cannot roll back within it, so only the current
     /// boundary is reported, and the server uses checkpoints for rollback.
     pub fn seqPosMin(self: *const KvCacheDsv4, seq_id: i32) i32 {
@@ -1895,13 +1895,13 @@ pub const KvCacheDsv4 = struct {
         return self.getRaw().seqPosMax(seq_id);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `seq_pos_max` (llama-kv-cache-dsv4.cpp:1684 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `seq_pos_max` (llama-kv-cache-dsv4.cpp:1685 @1579b0254).
     pub fn seqPosMax(self: *const KvCacheDsv4, seq_id: i32) i32 {
         if (seq_id < 0 or @as(u32, @bitCast(seq_id)) >= self.n_seq_max) return -1;
         return self.getRaw().seqPosMax(seq_id);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `memory_breakdown` (llama-kv-cache-dsv4.cpp:1692 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `memory_breakdown` (llama-kv-cache-dsv4.cpp:1693 @1579b0254).
     pub fn memoryBreakdown(self: *const KvCacheDsv4, out: *std.ArrayList(mod.memory.BuftSize)) void {
         self.getRaw().memoryBreakdown(out);
         self.getCsa().memoryBreakdown(out);
@@ -1912,8 +1912,8 @@ pub const KvCacheDsv4 = struct {
         self.getLidState().memoryBreakdown(out);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `state_write` (llama-kv-cache-dsv4.cpp:1715
-    /// @171527522): a header, the raw cache, the used rows of the compressed
+    /// Ports `llama_kv_cache_dsv4`'s `state_write` (llama-kv-cache-dsv4.cpp:1716
+    /// @1579b0254): a header, the raw cache, the used rows of the compressed
     /// caches unless partial, then the compressor states.
     pub fn stateWrite(self: *const KvCacheDsv4, w: mod.io.Writer, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         const partial_only = flags & mod.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY != 0;
@@ -1947,8 +1947,8 @@ pub const KvCacheDsv4 = struct {
         try self.getLidState().stateWrite(w, seq_id, flags, self.rs_idx.items, exc);
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `state_read` (llama-kv-cache-dsv4.cpp:1749
-    /// @171527522): a restored sequence has no rollback pending.
+    /// Ports `llama_kv_cache_dsv4`'s `state_read` (llama-kv-cache-dsv4.cpp:1750
+    /// @1579b0254): a restored sequence has no rollback pending.
     pub fn stateRead(self: *KvCacheDsv4, r: mod.io.Reader, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         const magic = try r.readValue(u32, exc);
         const version = try r.readValue(u32, exc);
@@ -1983,7 +1983,7 @@ pub const KvCacheDsv4 = struct {
         try self.getLidState().stateRead(r, seq_id, flags, exc);
 
         if (seq_id >= 0) {
-            mod.impl.assert(@as(u32, @bitCast(seq_id)) < self.n_seq_max, file, 1792, "(uint32_t) seq_id < n_seq_max");
+            mod.impl.assert(@as(u32, @bitCast(seq_id)) < self.n_seq_max, file, 1793, "(uint32_t) seq_id < n_seq_max");
             self.rs_idx.items[@intCast(seq_id)] = 0;
             self.rs_max.items[@intCast(seq_id)] = 0;
         } else {
@@ -1992,60 +1992,60 @@ pub const KvCacheDsv4 = struct {
         }
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_comp_read_layer` (llama-kv-cache-dsv4.cpp:1829
-    /// @171527522): the layer whose compressed-KV storage `il` reads, -1 =
+    /// Ports `llama_kv_cache_dsv4`'s `get_comp_read_layer` (llama-kv-cache-dsv4.cpp:1830
+    /// @1579b0254): the layer whose compressed-KV storage `il` reads, -1 =
     /// no compressed KV.
     pub fn getCompReadLayer(self: *const KvCacheDsv4, il: i32) i32 {
         return self.comp_read.items[@intCast(il)];
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_raw` (llama-kv-cache-dsv4.cpp:1801 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `get_raw` (llama-kv-cache-dsv4.cpp:1802 @1579b0254).
     pub fn getRaw(self: *const KvCacheDsv4) *mod.kv_cache_iswa.KvCacheIswa {
         return self.kv_raw.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_csa` (llama-kv-cache-dsv4.cpp:1805 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `get_csa` (llama-kv-cache-dsv4.cpp:1806 @1579b0254).
     pub fn getCsa(self: *const KvCacheDsv4) *mod.kv_cache.KvCache {
         return self.kv_csa.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_hca` (llama-kv-cache-dsv4.cpp:1809 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `get_hca` (llama-kv-cache-dsv4.cpp:1810 @1579b0254).
     pub fn getHca(self: *const KvCacheDsv4) *mod.kv_cache.KvCache {
         return self.kv_hca.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_lid` (llama-kv-cache-dsv4.cpp:1813 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `get_lid` (llama-kv-cache-dsv4.cpp:1814 @1579b0254).
     pub fn getLid(self: *const KvCacheDsv4) *mod.kv_cache.KvCache {
         return self.kv_lid.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_csa_state` (llama-kv-cache-dsv4.cpp:1817 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `get_csa_state` (llama-kv-cache-dsv4.cpp:1818 @1579b0254).
     pub fn getCsaState(self: *const KvCacheDsv4) *CompState {
         return self.csa_state.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_hca_state` (llama-kv-cache-dsv4.cpp:1821 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `get_hca_state` (llama-kv-cache-dsv4.cpp:1822 @1579b0254).
     pub fn getHcaState(self: *const KvCacheDsv4) *CompState {
         return self.hca_state.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_lid_state` (llama-kv-cache-dsv4.cpp:1825 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `get_lid_state` (llama-kv-cache-dsv4.cpp:1826 @1579b0254).
     pub fn getLidState(self: *const KvCacheDsv4) *CompState {
         return self.lid_state.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_n_rs_seq` (llama-kv-cache-dsv4.cpp:1833 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `get_n_rs_seq` (llama-kv-cache-dsv4.cpp:1834 @1579b0254).
     pub fn getNRsSeq(self: *const KvCacheDsv4) u32 {
         return self.n_rs_seq;
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `get_rs_idx` (llama-kv-cache-dsv4.cpp:1837 @171527522).
+    /// Ports `llama_kv_cache_dsv4`'s `get_rs_idx` (llama-kv-cache-dsv4.cpp:1838 @1579b0254).
     pub fn getRsIdx(self: *const KvCacheDsv4) []const u32 {
         return self.rs_idx.items;
     }
 
     /// Ports `llama_kv_cache_dsv4`'s `update_rs_for_ubatches`
-    /// (llama-kv-cache-dsv4.cpp:1841 @171527522): a ubatch that touches a
+    /// (llama-kv-cache-dsv4.cpp:1842 @1579b0254): a ubatch that touches a
     /// sequence consumes its pending rollback and leaves snapshots for its
     /// own tokens only.
     pub fn updateRsForUbatches(self: *KvCacheDsv4, ubatches: []const mod.batch.Ubatch) void {
@@ -2075,7 +2075,7 @@ pub const KvCacheDsv4 = struct {
     }
 
     /// Ports `llama_kv_cache_dsv4`'s `refill_comp_mirrors`
-    /// (llama-kv-cache-dsv4.cpp:1870 @171527522): after a state read, copy
+    /// (llama-kv-cache-dsv4.cpp:1871 @1579b0254): after a state read, copy
     /// the sources into their mirrors; a mirror gets the same rows as its
     /// source, so a whole copy is exact.
     pub fn refillCompMirrors(self: *KvCacheDsv4) void {
@@ -2096,22 +2096,22 @@ pub const KvCacheDsv4 = struct {
 
                 const t_src = kv.getKStorage(src);
                 const t_dst = kv.getKStorage(@intCast(il));
-                mod.impl.assert(t_src.type == t_dst.type and mod.impl.llama_c.ggml_are_same_shape(t_src, t_dst), file, 1887, "t_src->type == t_dst->type && ggml_are_same_shape(t_src, t_dst)");
+                mod.impl.assert(t_src.type == t_dst.type and mod.impl.llama_c.ggml_are_same_shape(t_src, t_dst), file, 1888, "t_src->type == t_dst->type && ggml_are_same_shape(t_src, t_dst)");
 
                 mod.impl.llama_c.ggml_backend_tensor_copy(t_src, t_dst);
             }
         }
     }
 
-    /// Ports `llama_kv_cache_dsv4`'s `clear_compressed` (llama-kv-cache-dsv4.cpp:1894
-    /// @171527522): every compressed cache and state, or one sequence's.
+    /// Ports `llama_kv_cache_dsv4`'s `clear_compressed` (llama-kv-cache-dsv4.cpp:1895
+    /// @1579b0254): every compressed cache and state, or one sequence's.
     fn clearCompressed(self: *KvCacheDsv4, seq_id: i32, data: bool) void {
         if (seq_id < 0) {
             self.getCsa().clear(data);
             self.getHca().clear(data);
             self.getLid().clear(data);
         } else {
-            mod.impl.assert(@as(u32, @bitCast(seq_id)) < self.n_seq_max, file, 1900, "(uint32_t) seq_id < n_seq_max");
+            mod.impl.assert(@as(u32, @bitCast(seq_id)) < self.n_seq_max, file, 1901, "(uint32_t) seq_id < n_seq_max");
 
             for ([_]*mod.kv_cache.KvCache{ self.getCsa(), self.getHca(), self.getLid() }) |kv| {
                 _ = kv.seqRm(seq_id, -1, -1);
@@ -2258,7 +2258,7 @@ fn retainedCopy(list: []const mod.batch.Ubatch) std.ArrayList(mod.batch.Ubatch) 
 // -----------------------------------------------------------------------------
 // llama_kv_cache_dsv4_raw_context
 
-/// Ports `dsv4_build_full_sinfo` (llama-kv-cache-dsv4.cpp:1935 @171527522):
+/// Ports `dsv4_build_full_sinfo` (llama-kv-cache-dsv4.cpp:1936 @1579b0254):
 /// every stream, with a dummy index.
 fn buildFullSinfo(kv: *const mod.kv_cache.KvCache) mod.kv_cache.SlotInfo {
     const n_stream = kv.getNStream();
@@ -2275,7 +2275,7 @@ fn buildFullSinfo(kv: *const mod.kv_cache.KvCache) mod.kv_cache.SlotInfo {
 }
 
 /// Ports `llama_kv_cache_dsv4_raw_context` (llama-kv-cache-dsv4.h:199
-/// @171527522): DSV4's raw attention uses only the SWA half of the raw
+/// @1579b0254): DSV4's raw attention uses only the SWA half of the raw
 /// cache. The base half is kept for the iSWA cache's bookkeeping, but has
 /// no DSV4 layers to expose.
 pub const RawContext = struct {
@@ -2296,7 +2296,7 @@ pub const RawContext = struct {
     status: mod.memory.Status,
 
     /// Ports the full-cache constructor of `llama_kv_cache_dsv4_raw_context`
-    /// (llama-kv-cache-dsv4.cpp:1950 @171527522).
+    /// (llama-kv-cache-dsv4.cpp:1951 @1579b0254).
     pub fn createFull(kv: *mod.kv_cache_iswa.KvCacheIswa) *RawContext {
         const self = std.heap.c_allocator.create(RawContext) catch oom();
         self.* = .{ .kv_swa = kv.getSwa(), .status = .success };
@@ -2307,7 +2307,7 @@ pub const RawContext = struct {
     }
 
     /// Ports the update constructor of `llama_kv_cache_dsv4_raw_context`
-    /// (llama-kv-cache-dsv4.cpp:1960 @171527522).
+    /// (llama-kv-cache-dsv4.cpp:1961 @1579b0254).
     pub fn createUpdate(kv: *mod.kv_cache_iswa.KvCacheIswa, lctx: *anyopaque, optimize: bool) *RawContext {
         const self = std.heap.c_allocator.create(RawContext) catch oom();
         const b = kv.getBase().initUpdate(lctx, optimize);
@@ -2318,7 +2318,7 @@ pub const RawContext = struct {
     }
 
     /// Ports the batch constructor of `llama_kv_cache_dsv4_raw_context`
-    /// (llama-kv-cache-dsv4.cpp:1971 @171527522): the base half places the
+    /// (llama-kv-cache-dsv4.cpp:1972 @1579b0254): the base half places the
     /// raw writes through an ordinary KV cache context; the SWA half's are
     /// applied here, so its reads can differ from its writes.
     pub fn createBatch(
@@ -2354,7 +2354,7 @@ pub const RawContext = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `next` (llama-kv-cache-dsv4.cpp:1990 @171527522).
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `next` (llama-kv-cache-dsv4.cpp:1991 @1579b0254).
     pub fn next(self: *RawContext) bool {
         if (self.ubatches.items.len == 0) return true;
 
@@ -2364,7 +2364,7 @@ pub const RawContext = struct {
         return self.i_next < self.ubatches.items.len;
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `apply` (llama-kv-cache-dsv4.cpp:2006 @171527522).
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `apply` (llama-kv-cache-dsv4.cpp:2007 @1579b0254).
     pub fn apply(self: *RawContext) bool {
         var res = true;
 
@@ -2384,36 +2384,36 @@ pub const RawContext = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_status` (llama-kv-cache-dsv4.cpp:2023 @171527522).
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_status` (llama-kv-cache-dsv4.cpp:2024 @1579b0254).
     pub fn getStatus(self: *const RawContext) mod.memory.Status {
         return self.status;
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_ubatch` (llama-kv-cache-dsv4.cpp:2027 @171527522).
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_ubatch` (llama-kv-cache-dsv4.cpp:2028 @1579b0254).
     pub fn getUbatch(self: *const RawContext) *const mod.batch.Ubatch {
         std.debug.assert(self.status == .success);
         return &self.ubatches.items[self.i_next];
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_n_kv` (llama-kv-cache-dsv4.cpp:2033 @171527522).
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_n_kv` (llama-kv-cache-dsv4.cpp:2034 @1579b0254).
     pub fn getNKv(self: *const RawContext) u32 {
         return self.n_kv;
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_n_write` (llama-kv-cache-dsv4.cpp:2037
-    /// @171527522): the current ubatch's raw writes.
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_n_write` (llama-kv-cache-dsv4.cpp:2038
+    /// @1579b0254): the current ubatch's raw writes.
     pub fn getNWrite(self: *const RawContext) u32 {
         if (self.ubatches_write.items.len == 0) return 0;
         return self.ubatches_write.items[self.i_next].n_tokens;
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_k` (llama-kv-cache-dsv4.cpp:2045 @171527522).
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_k` (llama-kv-cache-dsv4.cpp:2046 @1579b0254).
     pub fn getK(self: *const RawContext, ctx: *mod.impl.llama_c.ggml_context, il: i32) *mod.impl.llama_c.ggml_tensor {
         return self.kv_swa.getK(ctx, il, self.n_kv, &self.sinfos_read.items[self.i_next]);
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `cpy_k` (llama-kv-cache-dsv4.cpp:2049
-    /// @171527522): `k_idxs` may be expanded to one block per stream while
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `cpy_k` (llama-kv-cache-dsv4.cpp:2050
+    /// @1579b0254): `k_idxs` may be expanded to one block per stream while
     /// `k_cur` is the token block alone; each copy then gets a zero
     /// dependency on the others, so every write executes.
     pub fn cpyK(self: *const RawContext, ctx: *mod.impl.llama_c.ggml_context, k_cur: *mod.impl.llama_c.ggml_tensor, k_idxs: *mod.impl.llama_c.ggml_tensor, il: i32) *mod.impl.llama_c.ggml_tensor {
@@ -2423,9 +2423,9 @@ pub const RawContext = struct {
 
         const n_fanout: i64 = @intCast(sinfo.size() * sinfo.nStream());
 
-        mod.impl.assert(sinfo.nStream() > 1, file, 2060, "sinfo.n_stream() > 1");
-        mod.impl.assert(k_cur.ne[2] == @as(i64, @intCast(sinfo.size())), file, 2061, "k_cur->ne[2] == (int64_t) sinfo.size()");
-        mod.impl.assert(k_idxs.ne[0] == n_fanout, file, 2062, "k_idxs->ne[0] == n_fanout");
+        mod.impl.assert(sinfo.nStream() > 1, file, 2061, "sinfo.n_stream() > 1");
+        mod.impl.assert(k_cur.ne[2] == @as(i64, @intCast(sinfo.size())), file, 2062, "k_cur->ne[2] == (int64_t) sinfo.size()");
+        mod.impl.assert(k_idxs.ne[0] == n_fanout, file, 2063, "k_idxs->ne[0] == n_fanout");
 
         var res: ?*mod.impl.llama_c.ggml_tensor = null;
         for (0..sinfo.nStream()) |s| {
@@ -2441,7 +2441,7 @@ pub const RawContext = struct {
     }
 
     /// Ports `llama_kv_cache_dsv4_raw_context`'s `build_input_k_idxs`
-    /// (llama-kv-cache-dsv4.cpp:2078 @171527522): one index per raw write.
+    /// (llama-kv-cache-dsv4.cpp:2079 @1579b0254): one index per raw write.
     pub fn buildInputKIdxs(self: *const RawContext, ctx: *mod.impl.llama_c.ggml_context, ubatch: *const mod.batch.Ubatch) *mod.impl.llama_c.ggml_tensor {
         const n_tokens: u32 = if (self.ubatches_write.items.len == 0) ubatch.n_tokens else self.ubatches_write.items[self.i_next].n_tokens;
 
@@ -2450,23 +2450,23 @@ pub const RawContext = struct {
         return k_idxs;
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_k_rot` (llama-kv-cache-dsv4.cpp:2087 @171527522).
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_k_rot` (llama-kv-cache-dsv4.cpp:2088 @1579b0254).
     pub fn getKRot(self: *const RawContext) []const ?*mod.impl.llama_c.ggml_tensor {
         return self.kv_swa.getKRot();
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `set_input_k_idxs` (llama-kv-cache-dsv4.cpp:2091 @171527522).
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `set_input_k_idxs` (llama-kv-cache-dsv4.cpp:2092 @1579b0254).
     pub fn setInputKIdxs(self: *const RawContext, dst: *mod.impl.llama_c.ggml_tensor) void {
         self.kv_swa.setInputKIdxs(dst, &self.ubatches_write.items[self.i_next], &self.sinfos_write.items[self.i_next]);
     }
 
-    /// Ports `llama_kv_cache_dsv4_raw_context`'s `set_input_attn_mask` (llama-kv-cache-dsv4.cpp:2095 @171527522).
+    /// Ports `llama_kv_cache_dsv4_raw_context`'s `set_input_attn_mask` (llama-kv-cache-dsv4.cpp:2096 @1579b0254).
     pub fn setInputAttnMask(self: *const RawContext, attn_mask: *const mod.graph.AttnMask, ubatch: *const mod.batch.Ubatch, causal_attn: bool) void {
         self.kv_swa.setInputAttnMask(attn_mask, ubatch, causal_attn);
     }
 
     /// Ports `llama_kv_cache_dsv4_raw_context`'s `get_prev_tokens`
-    /// (llama-kv-cache-dsv4.cpp:2099 @171527522): the token history of the
+    /// (llama-kv-cache-dsv4.cpp:2100 @1579b0254): the token history of the
     /// raw (window) cells, for host-side n-gram hashing (deepseek41 Engram).
     pub fn getPrevTokens(self: *const RawContext, ubatch: *const mod.batch.Ubatch, n: u32, res: *std.ArrayList(i32)) void {
         self.kv_swa.getPrevTokens(ubatch, n, res);
@@ -2477,7 +2477,7 @@ pub const RawContext = struct {
 // llama_kv_cache_dsv4_comp_context
 
 /// Ports `llama_kv_cache_dsv4_comp_context` (llama-kv-cache-dsv4.h:259
-/// @171527522): compressed rows are graph outputs, not token writes, so
+/// @1579b0254): compressed rows are graph outputs, not token writes, so
 /// this exposes a compressed cache's K without `apply` semantics.
 pub const CompContext = struct {
     kv: *mod.kv_cache.KvCache,
@@ -2487,7 +2487,7 @@ pub const CompContext = struct {
     n_kv: u32,
 
     /// Ports the full-cache constructor of `llama_kv_cache_dsv4_comp_context`
-    /// (llama-kv-cache-dsv4.cpp:2108 @171527522).
+    /// (llama-kv-cache-dsv4.cpp:2109 @1579b0254).
     pub fn createFull(kv: *mod.kv_cache.KvCache) *CompContext {
         const self = std.heap.c_allocator.create(CompContext) catch oom();
         self.* = .{ .kv = kv, .n_kv = kv.getSize() };
@@ -2505,7 +2505,7 @@ pub const CompContext = struct {
     }
 
     /// Ports the batch constructor of `llama_kv_cache_dsv4_comp_context`
-    /// (llama-kv-cache-dsv4.cpp:2121 @171527522): takes both lists.
+    /// (llama-kv-cache-dsv4.cpp:2122 @1579b0254): takes both lists.
     pub fn createBatch(kv: *mod.kv_cache.KvCache, sinfos: std.ArrayList(mod.kv_cache.SlotInfo), ubatches: std.ArrayList(mod.batch.Ubatch)) *CompContext {
         const self = std.heap.c_allocator.create(CompContext) catch oom();
         self.* = .{ .kv = kv, .sinfos = sinfos, .ubatches = ubatches, .n_kv = kv.getSize() };
@@ -2519,29 +2519,29 @@ pub const CompContext = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache_dsv4_comp_context`'s `next` (llama-kv-cache-dsv4.cpp:2131 @171527522).
+    /// Ports `llama_kv_cache_dsv4_comp_context`'s `next` (llama-kv-cache-dsv4.cpp:2132 @1579b0254).
     pub fn next(self: *CompContext) bool {
         if (self.ubatches.items.len == 0) return true;
         self.i_cur += 1;
         return self.i_cur < self.ubatches.items.len;
     }
 
-    /// Ports `llama_kv_cache_dsv4_comp_context`'s `get_n_kv` (llama-kv-cache-dsv4.cpp:2143 @171527522).
+    /// Ports `llama_kv_cache_dsv4_comp_context`'s `get_n_kv` (llama-kv-cache-dsv4.cpp:2144 @1579b0254).
     pub fn getNKv(self: *const CompContext) u32 {
         return self.n_kv;
     }
 
-    /// Ports `llama_kv_cache_dsv4_comp_context`'s `get_k` (llama-kv-cache-dsv4.cpp:2147 @171527522).
+    /// Ports `llama_kv_cache_dsv4_comp_context`'s `get_k` (llama-kv-cache-dsv4.cpp:2148 @1579b0254).
     pub fn getK(self: *const CompContext, ctx: *mod.impl.llama_c.ggml_context, il: i32) *mod.impl.llama_c.ggml_tensor {
         return self.kv.getK(ctx, il, self.n_kv, &self.sinfos.items[self.i_cur]);
     }
 
-    /// Ports `llama_kv_cache_dsv4_comp_context`'s `cpy_k` (llama-kv-cache-dsv4.cpp:2151 @171527522).
+    /// Ports `llama_kv_cache_dsv4_comp_context`'s `cpy_k` (llama-kv-cache-dsv4.cpp:2152 @1579b0254).
     pub fn cpyK(self: *const CompContext, ctx: *mod.impl.llama_c.ggml_context, k_cur: *mod.impl.llama_c.ggml_tensor, k_idxs: *mod.impl.llama_c.ggml_tensor, il: i32) *mod.impl.llama_c.ggml_tensor {
         return self.kv.cpyK(ctx, k_cur, k_idxs, il, &self.sinfos.items[self.i_cur]);
     }
 
-    /// Ports `llama_kv_cache_dsv4_comp_context`'s `get_k_rot` (llama-kv-cache-dsv4.cpp:2155 @171527522).
+    /// Ports `llama_kv_cache_dsv4_comp_context`'s `get_k_rot` (llama-kv-cache-dsv4.cpp:2156 @1579b0254).
     pub fn getKRot(self: *const CompContext) []const ?*mod.impl.llama_c.ggml_tensor {
         return self.kv.getKRot();
     }
@@ -2553,7 +2553,7 @@ pub const CompContext = struct {
 /// The empty plan `get_csa_plan` and its siblings return without ubatches.
 const empty_plan: CompPlan = .{};
 
-/// Ports `llama_kv_cache_dsv4_context` (llama-kv-cache-dsv4.h:289 @171527522):
+/// Ports `llama_kv_cache_dsv4_context` (llama-kv-cache-dsv4.h:289 @1579b0254):
 /// the DSV4 memory's view for one batch -- the raw context, a view of each
 /// compressed cache, the compressor states, and a plan per ubatch for each.
 pub const Dsv4Context = struct {
@@ -2594,7 +2594,7 @@ pub const Dsv4Context = struct {
     kv: ?*KvCacheDsv4 = null,
 
     /// Ports the status constructor of `llama_kv_cache_dsv4_context`
-    /// (llama-kv-cache-dsv4.cpp:2163 @171527522).
+    /// (llama-kv-cache-dsv4.cpp:2164 @1579b0254).
     pub fn createStatus(status: mod.memory.Status) *Dsv4Context {
         const self = std.heap.c_allocator.create(Dsv4Context) catch oom();
         self.* = .{ .status = status };
@@ -2602,7 +2602,7 @@ pub const Dsv4Context = struct {
     }
 
     /// Ports the full-cache constructor of `llama_kv_cache_dsv4_context`
-    /// (llama-kv-cache-dsv4.cpp:2165 @171527522): the reserve graph's view,
+    /// (llama-kv-cache-dsv4.cpp:2166 @1579b0254): the reserve graph's view,
     /// with worst-case plans.
     pub fn createFull(kv: *KvCacheDsv4) *Dsv4Context {
         const self = std.heap.c_allocator.create(Dsv4Context) catch oom();
@@ -2629,7 +2629,7 @@ pub const Dsv4Context = struct {
     }
 
     /// Ports the update constructor of `llama_kv_cache_dsv4_context`
-    /// (llama-kv-cache-dsv4.cpp:2184 @171527522): an update when any of the
+    /// (llama-kv-cache-dsv4.cpp:2185 @1579b0254): an update when any of the
     /// caches has one, or any compressor state has queued copies.
     pub fn createUpdate(kv: *KvCacheDsv4, lctx: *anyopaque, optimize: bool, sc_info_csa: mod.kv_cache.StreamCopyInfo, sc_info_hca: mod.kv_cache.StreamCopyInfo, sc_info_lid: mod.kv_cache.StreamCopyInfo) *Dsv4Context {
         const self = std.heap.c_allocator.create(Dsv4Context) catch oom();
@@ -2660,7 +2660,7 @@ pub const Dsv4Context = struct {
     }
 
     /// Ports the batch constructor of `llama_kv_cache_dsv4_context`
-    /// (llama-kv-cache-dsv4.cpp:2210 @171527522): plans every ubatch for
+    /// (llama-kv-cache-dsv4.cpp:2211 @1579b0254): plans every ubatch for
     /// each compressor, then consumes the rollbacks the ubatches touch and
     /// records the snapshots they leave.
     /// Takes every list.
@@ -2718,7 +2718,7 @@ pub const Dsv4Context = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `next` (llama-kv-cache-dsv4.cpp:2259 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `next` (llama-kv-cache-dsv4.cpp:2260 @1579b0254).
     pub fn next(self: *Dsv4Context) bool {
         std.debug.assert(self.status == .success);
 
@@ -2731,8 +2731,8 @@ pub const Dsv4Context = struct {
         return self.i_next < self.ubatches.items.len;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `apply` (llama-kv-cache-dsv4.cpp:2274
-    /// @171527522): without ubatches, an update, which also applies the
+    /// Ports `llama_kv_cache_dsv4_context`'s `apply` (llama-kv-cache-dsv4.cpp:2275
+    /// @1579b0254): without ubatches, an update, which also applies the
     /// compressor states' queued stream copies; then the mirrors a state
     /// read left stale are refilled.
     pub fn apply(self: *Dsv4Context) bool {
@@ -2763,79 +2763,79 @@ pub const Dsv4Context = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_status` (llama-kv-cache-dsv4.cpp:2298 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_status` (llama-kv-cache-dsv4.cpp:2299 @1579b0254).
     pub fn getStatus(self: *const Dsv4Context) mod.memory.Status {
         return self.status;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_ubatch` (llama-kv-cache-dsv4.cpp:2302 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_ubatch` (llama-kv-cache-dsv4.cpp:2303 @1579b0254).
     pub fn getUbatch(self: *const Dsv4Context) *const mod.batch.Ubatch {
         std.debug.assert(self.status == .success);
         return &self.ubatches.items[self.i_next];
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_raw` (llama-kv-cache-dsv4.cpp:2308 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_raw` (llama-kv-cache-dsv4.cpp:2309 @1579b0254).
     pub fn getRaw(self: *const Dsv4Context) *const RawContext {
         std.debug.assert(self.status == .success);
         return self.ctx_raw.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_csa` (llama-kv-cache-dsv4.cpp:2314 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_csa` (llama-kv-cache-dsv4.cpp:2315 @1579b0254).
     pub fn getCsa(self: *const Dsv4Context) *const CompContext {
         std.debug.assert(self.status == .success);
         return self.ctx_csa.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_hca` (llama-kv-cache-dsv4.cpp:2320 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_hca` (llama-kv-cache-dsv4.cpp:2321 @1579b0254).
     pub fn getHca(self: *const Dsv4Context) *const CompContext {
         std.debug.assert(self.status == .success);
         return self.ctx_hca.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_lid` (llama-kv-cache-dsv4.cpp:2326 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_lid` (llama-kv-cache-dsv4.cpp:2327 @1579b0254).
     pub fn getLid(self: *const Dsv4Context) *const CompContext {
         std.debug.assert(self.status == .success);
         return self.ctx_lid.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_csa_state` (llama-kv-cache-dsv4.cpp:2332 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_csa_state` (llama-kv-cache-dsv4.cpp:2333 @1579b0254).
     pub fn getCsaState(self: *const Dsv4Context) *const CompState {
         std.debug.assert(self.status == .success);
         return self.csa_state.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_hca_state` (llama-kv-cache-dsv4.cpp:2338 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_hca_state` (llama-kv-cache-dsv4.cpp:2339 @1579b0254).
     pub fn getHcaState(self: *const Dsv4Context) *const CompState {
         std.debug.assert(self.status == .success);
         return self.hca_state.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_lid_state` (llama-kv-cache-dsv4.cpp:2344 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_lid_state` (llama-kv-cache-dsv4.cpp:2345 @1579b0254).
     pub fn getLidState(self: *const Dsv4Context) *const CompState {
         std.debug.assert(self.status == .success);
         return self.lid_state.?;
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_comp_read_layer` (llama-kv-cache-dsv4.cpp:2350 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_comp_read_layer` (llama-kv-cache-dsv4.cpp:2351 @1579b0254).
     pub fn getCompReadLayer(self: *const Dsv4Context, il: i32) i32 {
         return self.kv.?.getCompReadLayer(il);
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_csa_plan` (llama-kv-cache-dsv4.cpp:2354 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_csa_plan` (llama-kv-cache-dsv4.cpp:2355 @1579b0254).
     pub fn getCsaPlan(self: *const Dsv4Context) *const CompPlan {
         std.debug.assert(self.status == .success);
         if (self.plans_csa.items.len == 0) return &empty_plan;
         return &self.plans_csa.items[self.i_next];
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_hca_plan` (llama-kv-cache-dsv4.cpp:2365 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_hca_plan` (llama-kv-cache-dsv4.cpp:2366 @1579b0254).
     pub fn getHcaPlan(self: *const Dsv4Context) *const CompPlan {
         std.debug.assert(self.status == .success);
         if (self.plans_hca.items.len == 0) return &empty_plan;
         return &self.plans_hca.items[self.i_next];
     }
 
-    /// Ports `llama_kv_cache_dsv4_context`'s `get_lid_plan` (llama-kv-cache-dsv4.cpp:2376 @171527522).
+    /// Ports `llama_kv_cache_dsv4_context`'s `get_lid_plan` (llama-kv-cache-dsv4.cpp:2377 @1579b0254).
     pub fn getLidPlan(self: *const Dsv4Context) *const CompPlan {
         std.debug.assert(self.status == .success);
         if (self.plans_lid.items.len == 0) return &empty_plan;
@@ -2843,7 +2843,7 @@ pub const Dsv4Context = struct {
     }
 
     /// Ports the overload of `llama_kv_cache_dsv4_context`'s `get_csa_plan`
-    /// that takes a ubatch (llama-kv-cache-dsv4.cpp:2387 @171527522): the
+    /// that takes a ubatch (llama-kv-cache-dsv4.cpp:2388 @1579b0254): the
     /// reserve graph's worst case, rebuilt for `ubatch`, else the current
     /// plan. The returned plan is valid until the next call.
     pub fn getCsaPlanFor(self: *const Dsv4Context, ubatch: *const mod.batch.Ubatch) *const CompPlan {
@@ -2857,7 +2857,7 @@ pub const Dsv4Context = struct {
     }
 
     /// Ports the overload of `llama_kv_cache_dsv4_context`'s `get_hca_plan`
-    /// that takes a ubatch (llama-kv-cache-dsv4.cpp:2401 @171527522).
+    /// that takes a ubatch (llama-kv-cache-dsv4.cpp:2402 @1579b0254).
     pub fn getHcaPlanFor(self: *const Dsv4Context, ubatch: *const mod.batch.Ubatch) *const CompPlan {
         std.debug.assert(self.status == .success);
         if (!self.reserve_plans) return self.getHcaPlan();
@@ -2869,7 +2869,7 @@ pub const Dsv4Context = struct {
     }
 
     /// Ports the overload of `llama_kv_cache_dsv4_context`'s `get_lid_plan`
-    /// that takes a ubatch (llama-kv-cache-dsv4.cpp:2415 @171527522).
+    /// that takes a ubatch (llama-kv-cache-dsv4.cpp:2416 @1579b0254).
     pub fn getLidPlanFor(self: *const Dsv4Context, ubatch: *const mod.batch.Ubatch) *const CompPlan {
         std.debug.assert(self.status == .success);
         if (!self.reserve_plans) return self.getLidPlan();

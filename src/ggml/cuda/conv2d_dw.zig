@@ -3,14 +3,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/conv2d-dw.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/conv2d-dw.cuh` at v1.1.0 (`171527522`).
+//! `llama.cpp/ggml/src/ggml-cuda/conv2d-dw.cuh` at v1.1.1 (`1579b0254`).
 //! The kernel, `conv2d_dw_kernel`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_CONV2D_DW_BLOCK_SIZE` (conv2d-dw.cuh:4 @171527522).
+/// Ports `CUDA_CONV2D_DW_BLOCK_SIZE` (conv2d-dw.cuh:4 @1579b0254).
 const block_size = 256;
 
-/// Ports `ggml_cuda_op_conv2d_dw` (conv2d-dw.cu:120 @171527522). The
+/// Ports `ggml_cuda_op_conv2d_dw` (conv2d-dw.cu:120 @1579b0254). The
 /// kernel may be F16; the input and output stay F32.
 pub fn opConv2dDw(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const kernel = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);

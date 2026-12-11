@@ -8,7 +8,7 @@
 //! - `llama.cpp/ggml/src/ggml-cpu/common.h`       — `type_conversion_table`
 //!                                                  and `get_thread_range`
 //!
-//! Both at v1.1.0 (`171527522`). Each declaration below names the C++ it
+//! Both at v1.1.1 (`1579b0254`). Each declaration below names the C++ it
 //! replaces and the line it began at. This file exports the same four C
 //! symbols with the same signatures, so `ops.cpp` and the ported `ggml-cpu.c`
 //! dispatch into it unchanged.
@@ -59,7 +59,7 @@ extern fn vDSP_vdiv(a: [*]const f32, ia: Stride, b: [*]const f32, ib: Stride, ds
 // The scalar operations
 
 /// Ports `op_add`, `op_sub`, `op_mul` and `op_div`
-/// (binary-ops.cpp:9, 13, 17, 21 @171527522).
+/// (binary-ops.cpp:9, 13, 17, 21 @1579b0254).
 ///
 /// The C++ passes these as function-pointer template arguments, which is how
 /// it both selects the arithmetic and, under Accelerate, identifies which vDSP
@@ -105,7 +105,7 @@ const use_accelerate = @import("builtin").os.tag.isDarwin();
 // -----------------------------------------------------------------------------
 // The kernels
 
-/// Ports `vec_binary_op_contiguous` (binary-ops.cpp:26 @171527522).
+/// Ports `vec_binary_op_contiguous` (binary-ops.cpp:26 @1579b0254).
 inline fn vecBinaryOpContiguous(
     comptime op: Op,
     comptime Src0: type,
@@ -122,7 +122,7 @@ inline fn vecBinaryOpContiguous(
     }
 }
 
-/// Ports `vec_binary_op_non_contiguous` (binary-ops.cpp:37 @171527522).
+/// Ports `vec_binary_op_non_contiguous` (binary-ops.cpp:37 @1579b0254).
 ///
 /// `y` is indexed modulo `ne10` and by byte stride `nb10`, which is how a row
 /// of `src1` broadcasts across a longer row of `src0`.
@@ -151,7 +151,7 @@ inline fn vecBinaryOpNonContiguous(
     }
 }
 
-/// Ports `apply_binary_op` (binary-ops.cpp:50 @171527522).
+/// Ports `apply_binary_op` (binary-ops.cpp:50 @1579b0254).
 ///
 /// Walks this thread's rows of `src0`, broadcasting `src1` across the trailing
 /// dimensions by modulo.
@@ -235,7 +235,7 @@ fn applyBinaryOp(
     }
 }
 
-/// Ports `binary_op` (binary-ops.cpp:116 @171527522).
+/// Ports `binary_op` (binary-ops.cpp:116 @1579b0254).
 ///
 /// The seven supported type triples, in the C's order. Anything else aborts,
 /// as the C does — the TODO above it in the C++ about using the traits table
@@ -270,22 +270,22 @@ fn binaryOp(comptime op: Op, params: *const ggml.cpu.defs.ComputeParams, dst: *g
     }
 }
 
-/// Ports `ggml_compute_forward_add_non_quantized` (binary-ops.cpp:140 @171527522).
+/// Ports `ggml_compute_forward_add_non_quantized` (binary-ops.cpp:140 @1579b0254).
 pub fn ggml_compute_forward_add_non_quantized(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     binaryOp(.add, params, dst);
 }
 
-/// Ports `ggml_compute_forward_sub` (binary-ops.cpp:144 @171527522).
+/// Ports `ggml_compute_forward_sub` (binary-ops.cpp:144 @1579b0254).
 pub fn ggml_compute_forward_sub(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     binaryOp(.sub, params, dst);
 }
 
-/// Ports `ggml_compute_forward_mul` (binary-ops.cpp:148 @171527522).
+/// Ports `ggml_compute_forward_mul` (binary-ops.cpp:148 @1579b0254).
 pub fn ggml_compute_forward_mul(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     binaryOp(.mul, params, dst);
 }
 
-/// Ports `ggml_compute_forward_div` (binary-ops.cpp:152 @171527522).
+/// Ports `ggml_compute_forward_div` (binary-ops.cpp:152 @1579b0254).
 pub fn ggml_compute_forward_div(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     binaryOp(.div, params, dst);
 }

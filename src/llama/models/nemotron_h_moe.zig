@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/nemotron-h-moe.cpp` at v1.1.0
-//! (`171527522`): `llama_model_nemotron_h_moe`'s `build_arch_graph` and its
+//! Ported from `llama.cpp/src/models/nemotron-h-moe.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_nemotron_h_moe`'s `build_arch_graph` and its
 //! `graph_mtp`. It reuses `llama_model_nemotron_h`'s loading and `graph`,
 //! in `nemotron_h.zig`.
 
@@ -14,7 +14,7 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `llama_model_nemotron_h_moe`'s `build_arch_graph`
-/// (models/nemotron-h-moe.cpp:3 @171527522): the MTP draft head for that
+/// (models/nemotron-h-moe.cpp:3 @1579b0254): the MTP draft head for that
 /// graph type, Nemotron-H's graph otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -22,7 +22,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_nemotron_h_moe`'s `graph_mtp`
-/// (models/nemotron-h-moe.cpp:11 @171527522): the MTP draft head.
+/// (models/nemotron-h-moe.cpp:11 @1579b0254): the MTP draft head.
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -77,7 +77,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const concat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0);
     b.cb(concat, "mtp_concat", il);
 
-    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat, layer.nextn.eh_proj_s);
+    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat);
     b.cb(cur, "mtp_eh_proj", il);
 
     // The dense NoPE attention sub-layer (mtp.layers.0).
@@ -88,7 +88,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     {
         const qkv = b.buildQkv(layer, cur, n_embd_head, hp.nHead(@intCast(il)), hp.nHeadKv(@intCast(il)), il);
         const kq_scale: f32 = if (hp.f_attention_scale == 0.0) 1.0 / stdlib.libm.sqrtfInt(n_embd_head) else hp.f_attention_scale;
-        cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, qkv.q, qkv.k, qkv.v, null, null, null, kq_scale, il);
+        cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, qkv.q, qkv.k, qkv.v, null, null, null, kq_scale, il);
         b.cb(cur, "mtp_attn_out", il);
     }
 
@@ -107,14 +107,14 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_attn_post_norm", il);
 
     {
-        const router_logits = b.buildLoraMm(layer.ffn_gate_inp.?, cur, null);
+        const router_logits = b.buildLoraMm(layer.ffn_gate_inp.?, cur);
         b.cb(router_logits, "mtp_ffn_moe_logits", il);
 
-        const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, null, null, null, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .relu_sqr, .par, il);
+        const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, null, layer.ffn_down_shexp, null, null, .relu_sqr, .par, il);
         b.cb(ffn_shexp, "mtp_ffn_shexp", il);
 
         if (layer.ffn_latent_down) |w| {
-            cur = llama.impl.llama_c.ggml_mul_mat(ctx, w, cur);
+            cur = b.buildLoraMm(w, cur);
         }
 
         var moe_out = b.buildMoeFfn(cur, .{
@@ -135,7 +135,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
         b.cb(moe_out, "mtp_ffn_moe_out", il);
 
         if (layer.ffn_latent_up) |w| {
-            moe_out = llama.impl.llama_c.ggml_mul_mat(ctx, w, moe_out);
+            moe_out = b.buildLoraMm(w, moe_out);
         }
 
         cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -158,9 +158,8 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 
     // The LM head.
     const head_w = layer.nextn.shared_head_head orelse model.output;
-    const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
-    llama.impl.assert(head_w != null, "models/nemotron-h-moe.cpp", 149, "head_w != nullptr && \"NEMOTRON_H_MOE MTP requires an output projection\"");
-    cur = b.buildLoraMm(head_w.?, cur, head_s);
+    llama.impl.assert(head_w != null, "models/nemotron-h-moe.cpp", 148, "head_w != nullptr && \"NEMOTRON_H_MOE MTP requires an output projection\"");
+    cur = b.buildLoraMm(head_w.?, cur);
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;

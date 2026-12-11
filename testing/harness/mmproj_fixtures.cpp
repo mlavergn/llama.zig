@@ -251,9 +251,12 @@ static constexpr int N_TEXT = 256; // every text fixture's n_embd
 
 // the Fish DAC decoder drama-3 and Fish S2 share (models/drama3-gen.cpp's
 // build_codec): NCB codebooks, the first one V rows, the residual ones 48;
-// 8 transformer layers of 16 heads, 2 upsample blocks, 4 DAC blocks
+// 8 transformer layers of 16 heads, 2 upsample blocks, 4 DAC blocks.
+// Every attention head is 4 F32 values, 16 bytes: since v1.1.1
+// ggml_flash_attn_ext asserts that Q's row strides are multiples of 16
+// (ggml.c:5535 @1579b0254), and the loader fixes these codecs at 16 heads.
 static void fish_dac_codec(G & g, int NCB, int V) {
-    const int C1 = 32, dht = 2, Ft = 64, Vr = 48;
+    const int C1 = 32, dht = 4, Ft = 64, Vr = 48;
     g.t(fmt(TN_A_GEN_WAV_QUANT_FIRST_CB, "weight"), {C1, V}, 0.5f);
     g.t(fmt(TN_A_GEN_WAV_QUANT_REST_CB, "weight"), {C1, Vr, NCB - 1}, 0.5f);
     for (int il = 0; il < 8; il++) {
@@ -520,12 +523,14 @@ static void fish_s2_spkenc_tensors(G & g) {
         g.t(fmt(TN_A_CODEC_ENC_CONV, il, "weight"), {strides[il] * C, C, 2}, 0.05f); // kernel 2 x stride
         g.bias(fmt(TN_A_CODEC_ENC_CONV, il, "bias"), C);
     }
+    // 16 heads of 4 F32 values, wider than C (fish_dac_codec says why)
+    const int dh = 4;
     for (int il = 0; il < 12; il++) {
         const char * p = "a";
-        g.w(fmt(TN_ATTN_Q, p, il, "weight"), C, C);
-        g.w(fmt(TN_ATTN_K, p, il, "weight"), C, C);
-        g.w(fmt(TN_ATTN_V, p, il, "weight"), C, C);
-        g.w(fmt(TN_ATTN_OUTPUT, p, il, "weight"), C, C);
+        g.w(fmt(TN_ATTN_Q, p, il, "weight"), C, 16 * dh);
+        g.w(fmt(TN_ATTN_K, p, il, "weight"), C, 16 * dh);
+        g.w(fmt(TN_ATTN_V, p, il, "weight"), C, 16 * dh);
+        g.w(fmt(TN_ATTN_OUTPUT, p, il, "weight"), 16 * dh, C);
         g.norm(fmt(TN_LN_1, p, il, "weight"), C);
         g.norm(fmt(TN_LN_2, p, il, "weight"), C);
         g.t(fmt(TN_LS_1, p, il, "weight"), {C}, 0.05f, 0.1f);
@@ -1109,10 +1114,9 @@ static std::vector<Fixture> fixtures() {
     f.push_back({"qwen2.5vl_merger", "qwen2vl", "vision", "img:64x64,128x80", [qwen2vl_like](G & g) {
         qwen2vl_like(g, "qwen2.5vl_merger", true, 2);
     }});
-    f.push_back({"qwen3vl_merger", "qwen3vl-ds1", "vision", "img:64x64,96x48", [](G & g) {
-        // one deepstack layer: the text model reads 2 x 256 per token
+    // one deepstack layer: the text model reads 2 x 256 per token
+    auto qwen3vl_ds1_tensors = [](G & g) {
         const int E = 64, P = 8, H = 128;
-        vision(g, "qwen3vl_merger", 64, P);
         hp(g, "vision", E, 128, 4, 2, N_TEXT);
         g.u32(KEY_SPATIAL_MERGE_SIZE, 2);
         patch_embd(g, P, E, 8 * 8);
@@ -1130,6 +1134,10 @@ static std::vector<Fixture> fixtures() {
         g.bias(fmt(TN_LLAVA_PROJ, 0, "bias"), H);
         g.w(fmt(TN_LLAVA_PROJ, 2, "weight"), H, N_TEXT);
         g.bias(fmt(TN_LLAVA_PROJ, 2, "bias"), N_TEXT);
+    };
+    f.push_back({"qwen3vl_merger", "qwen3vl-ds1", "vision", "img:64x64,96x48", [qwen3vl_ds1_tensors](G & g) {
+        vision(g, "qwen3vl_merger", 64, 8);
+        qwen3vl_ds1_tensors(g);
     }});
 
     f.push_back({"exaone4_5", "qwen2vl", "vision", "img:64x64,96x48", [](G & g) {
@@ -1842,10 +1850,9 @@ static std::vector<Fixture> fixtures() {
         g.w(fmt(TN_MM_AUDIO_FC, "weight"), 32, N_TEXT);
         g.bias(fmt(TN_MM_AUDIO_FC, "bias"), N_TEXT);
     }});
-    f.push_back({"qwen3a", "qwen3", "audio", AUD, [](G & g) {
-        // three stride-2 conv2d over 100-frame chunks: 13 tokens a chunk
+    // three stride-2 conv2d over 100-frame chunks: 13 tokens a chunk
+    auto qwen3a_tensors = [](G & g) {
         const int E = 64, C = 16, NM = 32, H = 128;
-        audio(g, "qwen3a", NM);
         hp(g, "audio", E, 128, 4, 2, N_TEXT);
         g.t(fmt(TN_CONV2D, 1, "weight"), {3, 3, 1, C}, 0.3f);
         g.bias(fmt(TN_CONV2D, 1, "bias"), C);
@@ -1860,6 +1867,27 @@ static std::vector<Fixture> fixtures() {
         g.bias(fmt(TN_MM_AUDIO_MLP, 1, "bias"), H);
         g.w(fmt(TN_MM_AUDIO_MLP, 2, "weight"), H, N_TEXT);
         g.bias(fmt(TN_MM_AUDIO_MLP, 2, "bias"), N_TEXT);
+    };
+    f.push_back({"qwen3a", "qwen3", "audio", AUD, [qwen3a_tensors](G & g) {
+        audio(g, "qwen3a", 32);
+        qwen3a_tensors(g);
+    }});
+    // qwen3-omni: Qwen3-VL's deepstack vision and Qwen3's audio in one file
+    // (v1.1.1 f6d944f6d): the vision rows are twice the audio's, and the
+    // audio rows are zero-padded to them
+    f.push_back({"qwen3-omni", "qwen3vl-ds1", "vision+audio", "img:64x64,96x48;aud:16000,3000", [qwen3vl_ds1_tensors, qwen3a_tensors](G & g) {
+        g.b(KEY_HAS_VISION_ENC, true);
+        g.b(KEY_HAS_AUDIO_ENC, true);
+        g.str(KEY_VISION_PROJ_TYPE, "qwen3vl_merger");
+        g.str(KEY_AUDIO_PROJ_TYPE, "qwen3a");
+        g.u32(KEY_IMAGE_SIZE, 64);
+        g.u32(KEY_PATCH_SIZE, 8);
+        g.af32(KEY_IMAGE_MEAN, {0.5f, 0.45f, 0.4f});
+        g.af32(KEY_IMAGE_STD, {0.25f, 0.26f, 0.27f});
+        g.b(KEY_USE_GELU, true);
+        g.u32(KEY_A_NUM_MEL_BINS, 32);
+        qwen3vl_ds1_tensors(g);
+        qwen3a_tensors(g);
     }});
     f.push_back({"dots3note_a", "qwen3", "audio", AUD, [](G & g) {
         // qwen3a's conv stack over the whole clip, then a rope'd RMS ViT
@@ -2296,8 +2324,10 @@ static std::vector<Fixture> fixtures() {
 
         // code2wav: the dimensions the loader hardcodes are layer and head
         // counts (8 layers, 16 heads, 2 upsample blocks, 4 DAC blocks of 3
-        // residual units); every width comes from the tensors
-        const int Dc = 16, Hq = 32, C1 = 32, Ht = 32, dht = 2, Ft = 64;
+        // residual units); every width comes from the tensors. The head width
+        // is 4 F32 values, 16 bytes: since v1.1.1 ggml_flash_attn_ext asserts
+        // that Q's row strides are multiples of 16 (ggml.c:5535 @1579b0254)
+        const int Dc = 16, Hq = 32, C1 = 32, Ht = 32, dht = 4, Ft = 64;
         g.w(fmt(TN_A_GEN_WAV_QUANT_FIRST_IN, "weight"), Hq, Dc);
         g.w(fmt(TN_A_GEN_WAV_QUANT_FIRST_OUT, "weight"), Dc, Hq);
         g.t(fmt(TN_A_GEN_WAV_QUANT_FIRST_CB, "weight"), {Dc, V0}, 0.5f);
@@ -2410,8 +2440,9 @@ static std::vector<Fixture> fixtures() {
         g.t(fmt(TN_A_GEN_CODE_HEAD, "weight"), {D, Vh, NHEAD}, 0.3f);
         g.t(fmt(TN_A_GEN_CODE_OUT_EMBD, "weight"), {N_TEXT, V}, 0.05f, 0.0f, H16);
 
-        // codec: codebook rows straight into the transformer (8 layers, 16 heads)
-        const int C1 = 32, dht = 2, Ft = 64, Vr = 48;
+        // codec: codebook rows straight into the transformer (8 layers, 16 heads
+        // of 4 F32 values: fish_dac_codec says why)
+        const int C1 = 32, dht = 4, Ft = 64, Vr = 48;
         g.t(fmt(TN_A_GEN_WAV_QUANT_FIRST_CB, "weight"), {C1, V}, 0.5f);
         g.t(fmt(TN_A_GEN_WAV_QUANT_REST_CB, "weight"), {C1, Vr, NCB - 1}, 0.5f);
         for (int il = 0; il < 8; il++) {

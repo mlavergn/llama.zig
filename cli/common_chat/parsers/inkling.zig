@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/inkling.cpp` (llama.cpp v1.1.0,
-//! `171527522`): `is_inkling_template`, `inkling_split_media` and
+//! Ports `llama.cpp/common/parsers/inkling.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`): `is_inkling_template`, `inkling_split_media` and
 //! `common_chat_params_init_inkling`. The parser is built in the order clang
 //! evaluates the C++ expressions, left to right, since a parser's id is its
 //! position.
@@ -22,12 +22,12 @@ const TEXT = "<|content_text|>";
 const TOOL_JSON = "<|content_invoke_tool_json|>";
 const END = "<|end_message|>";
 
-/// Ports `is_inkling_template` (parsers/inkling.cpp:3 @171527522).
+/// Ports `is_inkling_template` (parsers/inkling.cpp:3 @1579b0254).
 pub fn isInklingTemplate(src: []const u8) bool {
     return common_chat.util.contains(src, "<|message_user|>") and common_chat.util.contains(src, "<|content_image|>");
 }
 
-/// Ports `inkling_split_media` (parsers/inkling.cpp:10 @171527522): the
+/// Ports `inkling_split_media` (parsers/inkling.cpp:10 @1579b0254): the
 /// template makes one message block per content part, but a media marker
 /// comes inside the text of a message, so each marker gets a block of its
 /// own:
@@ -171,7 +171,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_inkling` (parsers/inkling.cpp:52 @171527522).
+/// Ports `common_chat_params_init_inkling` (parsers/inkling.cpp:52 @1579b0254).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {

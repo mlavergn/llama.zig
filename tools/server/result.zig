@@ -9,8 +9,8 @@
 //! `llama.cpp/tools/server/server-task.cpp` and
 //! `llama.cpp/tools/server/server-task.h`, and
 //! `server_chat_msg_diff_to_json_oaicompat` from
-//! `llama.cpp/tools/server/server-chat.cpp` (llama.cpp v1.1.0,
-//! `171527522`). Each declaration names what it ports and the line it
+//! `llama.cpp/tools/server/server-chat.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`). Each declaration names what it ports and the line it
 //! began at.
 //!
 //! # One type for the class hierarchy
@@ -36,7 +36,7 @@ const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
 
-/// Ports `llama_build_info` (build-info.cpp.in:27 @171527522): `b<number>-<commit>`.
+/// Ports `llama_build_info` (build-info.cpp.in:27 @1579b0254): `b<number>-<commit>`.
 pub const build_info = std.fmt.comptimePrint("b{d}-{s}", .{ tools_common.build_info.build_number, tools_common.build_info.commit });
 
 /// `{"event": name, "data": data}`, the shape every streamed event has.
@@ -48,7 +48,7 @@ fn event(a: std.mem.Allocator, name: []const u8, data: json.Value) common_chat.e
     return o.done();
 }
 
-/// Ports `server_chat_msg_diff_to_json_oaicompat` (server-chat.cpp:690 @171527522):
+/// Ports `server_chat_msg_diff_to_json_oaicompat` (server-chat.cpp:690 @1579b0254):
 /// one OpenAI chat delta.
 ///
 /// Return: owned by `a`.
@@ -91,7 +91,7 @@ pub fn chatMsgDiffToJsonOaicompat(a: std.mem.Allocator, diff: *const common_chat
 // -----------------------------------------------------------------------------
 // the subclasses' members
 
-/// Ports `server_task_result_cmpl_final` (server-task.h:412 @171527522).
+/// Ports `server_task_result_cmpl_final` (server-task.h:412 @1579b0254).
 /// `content` is in the result's arena.
 pub const CmplFinal = struct {
     content: common_chat.input.Input = .{ .gpa = std.heap.c_allocator },
@@ -133,7 +133,7 @@ pub const CmplFinal = struct {
     oai_resp_message_id: []const u8 = "",
 };
 
-/// Ports `server_task_result_cmpl_partial` (server-task.h:487 @171527522).
+/// Ports `server_task_result_cmpl_partial` (server-task.h:487 @1579b0254).
 /// `content` is in the result's arena.
 pub const CmplPartial = struct {
     content: common_chat.input.Input = .{ .gpa = std.heap.c_allocator },
@@ -175,7 +175,7 @@ pub const CmplPartial = struct {
     anthropic_has_reasoning: bool = false,
 };
 
-/// Ports `server_task_result_embd` (server-task.h:547 @171527522).
+/// Ports `server_task_result_embd` (server-task.h:547 @1579b0254).
 pub const Embd = struct {
     embedding: []const []const f32 = &.{},
 
@@ -185,7 +185,7 @@ pub const Embd = struct {
     res_type: mod.task.ResponseType = .none,
 };
 
-/// Ports `server_task_result_realtime` (server-task.h:563 @171527522): one
+/// Ports `server_task_result_realtime` (server-task.h:563 @1579b0254): one
 /// event of a realtime conversation: text (with its tokens) and audio of the
 /// response being generated, or its end. `content` and `audio` are in the
 /// result's arena.
@@ -197,7 +197,7 @@ pub const Realtime = struct {
     n_decoded: i32 = 0,
 };
 
-/// Ports `server_task_result_tts` (server-task.h:577 @171527522). `audio` is
+/// Ports `server_task_result_tts` (server-task.h:577 @1579b0254). `audio` is
 /// in the result's arena.
 pub const Tts = struct {
     audio: []const u8 = "", // raw bytes for this chunk (WAV or PCM, per request's out_type)
@@ -205,21 +205,21 @@ pub const Tts = struct {
     final: bool = false, // true for the last chunk of a request
 };
 
-/// Ports `server_task_result_rerank` (server-task.h:587 @171527522).
+/// Ports `server_task_result_rerank` (server-task.h:587 @1579b0254).
 pub const Rerank = struct {
     score: f32 = -1e6,
 
     n_tokens: i32 = 0,
 };
 
-/// Ports `server_task_result_decision` (server-task.h:595 @171527522).
+/// Ports `server_task_result_decision` (server-task.h:595 @1579b0254).
 pub const Decision = struct {
     scores: []const f32 = &.{}, // one raw model output per option
 
     n_tokens: i32 = 0,
 };
 
-/// Ports `server_task_result_error` (server-task.h:603 @171527522).
+/// Ports `server_task_result_error` (server-task.h:603 @1579b0254).
 pub const ErrorResult = struct {
     err_type: mod.common.ErrorType = .server,
     err_msg: []const u8 = "",
@@ -229,7 +229,7 @@ pub const ErrorResult = struct {
     n_ctx: i32 = 0,
 };
 
-/// Ports `server_task_result_metrics` (server-task.h:619 @171527522): used by
+/// Ports `server_task_result_metrics` (server-task.h:619 @1579b0254): used by
 /// `/metrics`.
 pub const MetricsResult = struct {
     // these are immediate stats, not accumulated (server_metrics is cumulative)
@@ -239,14 +239,14 @@ pub const MetricsResult = struct {
     metrics: mod.common.Metrics = .{},
 };
 
-/// Ports `server_task_result_metrics`'s `metric_item` (server-task.h:628 @171527522).
+/// Ports `server_task_result_metrics`'s `metric_item` (server-task.h:628 @1579b0254).
 pub const MetricItem = struct {
     name: []const u8,
     description: []const u8,
     value: f64, // prometheus values are always float64
 };
 
-/// Ports `server_task_result_slots` (server-task.h:637 @171527522): used by `/slots`.
+/// Ports `server_task_result_slots` (server-task.h:637 @1579b0254): used by `/slots`.
 pub const Slots = struct {
     n_idle_slots: c_int = 0,
 
@@ -255,7 +255,7 @@ pub const Slots = struct {
     slots_data: json.Value = .{ .array = .empty },
 };
 
-/// Ports `server_task_result_slot_save_load` (server-task.h:647 @171527522).
+/// Ports `server_task_result_slot_save_load` (server-task.h:647 @1579b0254).
 pub const SlotSaveLoad = struct {
     filename: []const u8 = "",
     is_save: bool = false, // true = save, false = load
@@ -265,20 +265,20 @@ pub const SlotSaveLoad = struct {
     t_ms: f64 = 0,
 };
 
-/// Ports `server_task_result_slot_erase` (server-task.h:658 @171527522).
+/// Ports `server_task_result_slot_erase` (server-task.h:658 @1579b0254).
 pub const SlotErase = struct {
     n_erased: usize = 0,
 };
 
-/// Ports `server_task_result_control` (server-task.h:664 @171527522).
+/// Ports `server_task_result_control` (server-task.h:664 @1579b0254).
 pub const Control = struct {
     success: bool = false,
     message: []const u8 = "", // optional detail when success is false
 };
 
-/// Ports `server_task_result_get_lora` (server-task.h:677 @171527522).
+/// Ports `server_task_result_get_lora` (server-task.h:677 @1579b0254).
 pub const GetLora = struct {
-    /// Ports `server_task_result_get_lora`'s `lora` (server-task.h:678 @171527522).
+    /// Ports `server_task_result_get_lora`'s `lora` (server-task.h:678 @1579b0254).
     pub const Lora = struct {
         info: tools_common.params.LoraInfo,
         alora_invocation_string: []const u8 = "",
@@ -287,7 +287,7 @@ pub const GetLora = struct {
     loras: []const Lora = &.{},
 };
 
-/// Ports `server_task_result_router` (server-task.h:693 @171527522): used
+/// Ports `server_task_result_router` (server-task.h:693 @1579b0254): used
 /// exclusively by router mode.
 pub const Router = struct {
     data: json.Value = .null,
@@ -296,7 +296,7 @@ pub const Router = struct {
 // -----------------------------------------------------------------------------
 // server_task_result
 
-/// Ports `server_task_result` (server-task.h:363 @171527522) and its
+/// Ports `server_task_result` (server-task.h:363 @1579b0254) and its
 /// subclasses, as one type (see the file's doc comment).
 pub const Result = struct {
     id: c_int = -1,
@@ -337,6 +337,20 @@ pub const Result = struct {
         return r;
     }
 
+    /// `make_result_terminated`'s result (server-queue.cpp:432 @1579b0254),
+    /// for `queue.Response`: the error a reader gets once the queue was
+    /// terminated.
+    ///
+    /// Return: owned by the caller (`destroy` with `gpa`).
+    pub fn makeTerminated(gpa: std.mem.Allocator, id: i32) common_chat.exception.Error!*Result {
+        const res = try create(gpa, .err);
+        errdefer res.destroy(gpa);
+        res.id = id;
+        res.kind.err.err_type = .unavailable;
+        res.kind.err.err_msg = try res.alloc().dupe(u8, "server is shutting down");
+        return res;
+    }
+
     /// The result's arena: everything set into it should be allocated here.
     pub fn alloc(self: *Result) std.mem.Allocator {
         return self.arena.allocator();
@@ -348,12 +362,12 @@ pub const Result = struct {
         gpa.destroy(self);
     }
 
-    /// Ports `is_error` (server-task.h:370 @171527522), a virtual member of `server_task_result`.
+    /// Ports `is_error` (server-task.h:370 @1579b0254), a virtual member of `server_task_result`.
     pub fn isError(self: *Result) bool {
         return self.kind == .err;
     }
 
-    /// Ports `is_stop` (server-task.h:374 @171527522), a virtual member of
+    /// Ports `is_stop` (server-task.h:374 @1579b0254), a virtual member of
     /// `server_task_result`: in stream mode a final result is a stop, a
     /// partial one is not.
     pub fn isStop(self: *Result) bool {
@@ -365,7 +379,7 @@ pub const Result = struct {
         };
     }
 
-    /// Ports `update` (server-task.h:378 @171527522), a virtual member of
+    /// Ports `update` (server-task.h:378 @1579b0254), a virtual member of
     /// `server_task_result`: a completion result parses the text it carries
     /// into the task's chat state.
     pub fn update(self: *Result, state: *mod.task.TaskResultState) common_chat.exception.Error!void {
@@ -376,7 +390,7 @@ pub const Result = struct {
         }
     }
 
-    /// Ports `clone` (server-task.h:383 @171527522), a virtual member of
+    /// Ports `clone` (server-task.h:383 @1579b0254), a virtual member of
     /// `server_task_result`: only router results copy.
     pub fn clone(self: *Result, gpa: std.mem.Allocator) common_chat.exception.Error!*Result {
         switch (self.kind) {
@@ -396,7 +410,7 @@ pub const Result = struct {
         }
     }
 
-    /// Ports `to_json` (server-task.h:668 @171527522), a pure virtual member of
+    /// Ports `to_json` (server-task.h:668 @1579b0254), a pure virtual member of
     /// `server_task_result`, through each subclass's.
     ///
     /// Return: owned by `a`.
@@ -424,7 +438,7 @@ pub const Result = struct {
     // -------------------------------------------------------------------------
     // server_task_result_cmpl_final
 
-    /// Ports `server_task_result_cmpl_final`'s `update` (server-task.h:457 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `update` (server-task.h:457 @1579b0254).
     fn updateFinal(self: *Result, state: *mod.task.TaskResultState) common_chat.exception.Error!void {
         const ar = self.alloc();
         const f = &self.kind.cmpl_final;
@@ -437,7 +451,7 @@ pub const Result = struct {
         f.oai_resp_message_id = try ar.dupe(u8, state.oai_resp_message_id);
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json` (server-task.cpp:312 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json` (server-task.cpp:312 @1579b0254).
     fn finalToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         tools_common.ggml.ggmlAssert(f.is_updated, "server-task.cpp", 313, "is_updated && \"update() must be called before to_json()\"");
@@ -455,7 +469,7 @@ pub const Result = struct {
         };
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json_non_oaicompat` (server-task.cpp:332 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json_non_oaicompat` (server-task.cpp:332 @1579b0254).
     fn finalNonOaicompat(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         var res = mod.common.Obj.init(a);
@@ -485,7 +499,7 @@ pub const Result = struct {
         return mod.common.jsonGetNestedValues(a, f.response_fields, &full);
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `usage_json_oaicompat` (server-task.cpp:357 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `usage_json_oaicompat` (server-task.cpp:357 @1579b0254).
     fn finalUsageJsonOaicompat(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         var o = mod.common.Obj.init(a);
@@ -500,7 +514,7 @@ pub const Result = struct {
         return o.done();
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat` (server-task.cpp:366 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat` (server-task.cpp:366 @1579b0254).
     fn finalOaicompat(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         const t = stdlib.clock.timeSeconds();
@@ -558,7 +572,7 @@ pub const Result = struct {
         return .{ .role = "assistant", .content = f.content.text.items };
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_chat` (server-task.cpp:406 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_chat` (server-task.cpp:406 @1579b0254).
     fn finalOaicompatChat(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         var finish_reason: []const u8 = "length";
@@ -635,7 +649,7 @@ pub const Result = struct {
         return o.done();
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_chat_stream` (server-task.cpp:454 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_chat_stream` (server-task.cpp:454 @1579b0254).
     fn finalOaicompatChatStream(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         const t = stdlib.clock.timeSeconds();
@@ -731,7 +745,7 @@ pub const Result = struct {
         return u.done();
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_resp` (server-task.cpp:520 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_resp` (server-task.cpp:520 @1579b0254).
     fn finalOaicompatResp(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         const msg = finalMsg(f);
@@ -803,7 +817,7 @@ pub const Result = struct {
         return event(a, "response.output_item.done", d.done());
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_resp_stream` (server-task.cpp:591 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_resp_stream` (server-task.cpp:591 @1579b0254).
     fn finalOaicompatRespStream(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         var server_sent_events = json.Value.emptyArray();
@@ -907,7 +921,7 @@ pub const Result = struct {
         return server_sent_events;
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_asr` (server-task.cpp:719 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json_oaicompat_asr` (server-task.cpp:719 @1579b0254).
     fn finalOaicompatAsr(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         var usage = mod.common.Obj.init(a);
@@ -932,7 +946,7 @@ pub const Result = struct {
         return if (stopping_word.len == 0) .null else json.Value.initString(a, stopping_word);
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json_anthropic` (server-task.cpp:734 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json_anthropic` (server-task.cpp:734 @1579b0254).
     fn finalAnthropic(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         var stop_reason: []const u8 = "max_tokens";
@@ -997,6 +1011,10 @@ pub const Result = struct {
         try res.put("stop_sequence", try stopSequence(a, f.stopping_word));
         try res.put("usage", usage.done());
 
+        if (f.stats.isSet()) {
+            try res.put("timings", try f.stats.toJson(a));
+        }
+
         return res.done();
     }
 
@@ -1046,7 +1064,7 @@ pub const Result = struct {
         return o.done();
     }
 
-    /// Ports `server_task_result_cmpl_final`'s `to_json_anthropic_stream` (server-task.cpp:800 @171527522).
+    /// Ports `server_task_result_cmpl_final`'s `to_json_anthropic_stream` (server-task.cpp:804 @1579b0254).
     fn finalAnthropicStream(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const f = &self.kind.cmpl_final;
         var events = json.Value.emptyArray();
@@ -1138,6 +1156,9 @@ pub const Result = struct {
             try d.put("type", "message_delta");
             try d.put("delta", delta.done());
             try d.put("usage", usage.done());
+            if (f.stats.isSet()) {
+                try d.put("timings", try f.stats.toJson(a));
+            }
             try events.pushBack(a, try event(a, "message_delta", d.done()));
         }
 
@@ -1154,7 +1175,7 @@ pub const Result = struct {
     // -------------------------------------------------------------------------
     // server_task_result_cmpl_partial
 
-    /// Ports `server_task_result_cmpl_partial`'s `update` (server-task.cpp:991 @171527522): the
+    /// Ports `server_task_result_cmpl_partial`'s `update` (server-task.cpp:999 @1579b0254): the
     /// state as it was before this chunk is copied in, then advanced for
     /// the next one.
     fn updatePartial(self: *Result, state: *mod.task.TaskResultState) common_chat.exception.Error!void {
@@ -1197,10 +1218,10 @@ pub const Result = struct {
         }
     }
 
-    /// Ports `server_task_result_cmpl_partial`'s `to_json` (server-task.cpp:1029 @171527522).
+    /// Ports `server_task_result_cmpl_partial`'s `to_json` (server-task.cpp:1037 @1579b0254).
     fn partialToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const p = &self.kind.cmpl_partial;
-        tools_common.ggml.ggmlAssert(p.is_updated, "server-task.cpp", 1030, "is_updated && \"update() must be called before to_json()\"");
+        tools_common.ggml.ggmlAssert(p.is_updated, "server-task.cpp", 1038, "is_updated && \"update() must be called before to_json()\"");
         if (p.is_begin) {
             return .null; // simply signal to HTTP handler to send the headers and status code
         }
@@ -1212,13 +1233,13 @@ pub const Result = struct {
             .oai_asr => self.partialOaicompatAsr(a),
             .anthropic => self.partialAnthropic(a),
             else => {
-                tools_common.ggml.ggmlAssert(false, "server-task.cpp", 1048, "false && \"Invalid task_response_type\"");
+                tools_common.ggml.ggmlAssert(false, "server-task.cpp", 1056, "false && \"Invalid task_response_type\"");
                 unreachable;
             },
         };
     }
 
-    /// Ports `server_task_result_cmpl_partial`'s `to_json_non_oaicompat` (server-task.cpp:1052 @171527522).
+    /// Ports `server_task_result_cmpl_partial`'s `to_json_non_oaicompat` (server-task.cpp:1060 @1579b0254).
     fn partialNonOaicompat(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const p = &self.kind.cmpl_partial;
         // non-OAI-compat JSON
@@ -1244,7 +1265,7 @@ pub const Result = struct {
         return res.done();
     }
 
-    /// Ports `server_task_result_cmpl_partial`'s `to_json_oaicompat` (server-task.cpp:1076 @171527522).
+    /// Ports `server_task_result_cmpl_partial`'s `to_json_oaicompat` (server-task.cpp:1084 @1579b0254).
     fn partialOaicompat(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const p = &self.kind.cmpl_partial;
         const t = stdlib.clock.timeSeconds();
@@ -1290,7 +1311,7 @@ pub const Result = struct {
         return res.done();
     }
 
-    /// Ports `server_task_result_cmpl_partial`'s `to_json_oaicompat_chat` (server-task.cpp:1114 @171527522).
+    /// Ports `server_task_result_cmpl_partial`'s `to_json_oaicompat_chat` (server-task.cpp:1122 @1579b0254).
     fn partialOaicompatChat(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const p = &self.kind.cmpl_partial;
         const first = p.n_decoded == 1;
@@ -1313,7 +1334,7 @@ pub const Result = struct {
 
         if (!deltas.empty()) {
             const last_json = try deltas.back();
-            tools_common.ggml.ggmlAssert((try last_json.at("choices")).size() >= 1, "server-task.cpp", 1150, "last_json.at(\"choices\").size() >= 1");
+            tools_common.ggml.ggmlAssert((try last_json.at("choices")).size() >= 1, "server-task.cpp", 1158, "last_json.at(\"choices\").size() >= 1");
 
             if (p.prob_output.probs.len > 0) {
                 var o = mod.common.Obj.init(a);
@@ -1352,7 +1373,7 @@ pub const Result = struct {
         return @as(usize, if (p.anthropic_has_reasoning) 1 else 0) +% @as(usize, if (p.text_block_started) 1 else 0) +% diff.tool_call_index;
     }
 
-    /// Ports `server_task_result_cmpl_partial`'s `to_json_oaicompat_resp` (server-task.cpp:1169 @171527522).
+    /// Ports `server_task_result_cmpl_partial`'s `to_json_oaicompat_resp` (server-task.cpp:1177 @1579b0254).
     fn partialOaicompatResp(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const p = &self.kind.cmpl_partial;
         var events = json.Value.emptyArray();
@@ -1482,7 +1503,7 @@ pub const Result = struct {
         return events;
     }
 
-    /// Ports `server_task_result_cmpl_partial`'s `to_json_oaicompat_asr` (server-task.cpp:1329 @171527522).
+    /// Ports `server_task_result_cmpl_partial`'s `to_json_oaicompat_asr` (server-task.cpp:1337 @1579b0254).
     fn partialOaicompatAsr(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const p = &self.kind.cmpl_partial;
         // only the parsed content is the transcript, e.g. the "language XXX" prefix of Qwen3-ASR is reasoning
@@ -1496,7 +1517,7 @@ pub const Result = struct {
         return events;
     }
 
-    /// Ports `server_task_result_cmpl_partial`'s `to_json_anthropic` (server-task.cpp:1343 @171527522).
+    /// Ports `server_task_result_cmpl_partial`'s `to_json_anthropic` (server-task.cpp:1351 @1579b0254).
     fn partialAnthropic(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const p = &self.kind.cmpl_partial;
         var events = json.Value.emptyArray();
@@ -1580,26 +1601,26 @@ pub const Result = struct {
     // -------------------------------------------------------------------------
     // the others
 
-    /// Ports `server_task_result_embd`'s `to_json` (server-task.cpp:1485 @171527522)
+    /// Ports `server_task_result_embd`'s `to_json` (server-task.cpp:1493 @1579b0254)
     /// and its two formatters.
     fn embdToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const e = &self.kind.embd;
         var o = mod.common.Obj.init(a);
         errdefer o.deinit();
         if (e.res_type == .oai_embd) {
-            // `to_json_oaicompat` (server-task.cpp:1498 @171527522)
+            // `to_json_oaicompat` (server-task.cpp:1506 @1579b0254)
             try o.put("index", self.index);
             try o.put("embedding", e.embedding[0]);
             try o.put("tokens_evaluated", e.n_tokens);
         } else {
-            // `to_json_non_oaicompat` (server-task.cpp:1491 @171527522)
+            // `to_json_non_oaicompat` (server-task.cpp:1499 @1579b0254)
             try o.put("index", self.index);
             try o.put("embedding", e.embedding);
         }
         return o.done();
     }
 
-    /// Ports `server_task_result_rerank`'s `to_json` (server-task.cpp:1509 @171527522).
+    /// Ports `server_task_result_rerank`'s `to_json` (server-task.cpp:1517 @1579b0254).
     fn rerankToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const r = &self.kind.rerank;
         var o = mod.common.Obj.init(a);
@@ -1610,7 +1631,7 @@ pub const Result = struct {
         return o.done();
     }
 
-    /// Ports `server_task_result_realtime`'s `to_json` (server-task.cpp:1520 @171527522).
+    /// Ports `server_task_result_realtime`'s `to_json` (server-task.cpp:1528 @1579b0254).
     fn realtimeToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const r = &self.kind.realtime;
         var o = mod.common.Obj.init(a);
@@ -1623,7 +1644,7 @@ pub const Result = struct {
         return o.done();
     }
 
-    /// Ports `server_task_result_tts`'s `to_json` (server-task.cpp:1530 @171527522).
+    /// Ports `server_task_result_tts`'s `to_json` (server-task.cpp:1538 @1579b0254).
     fn ttsToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const r = &self.kind.tts;
         var o = mod.common.Obj.init(a);
@@ -1634,7 +1655,7 @@ pub const Result = struct {
         return o.done();
     }
 
-    /// Ports `server_task_result_decision`'s `to_json` (server-task.cpp:1541 @171527522).
+    /// Ports `server_task_result_decision`'s `to_json` (server-task.cpp:1549 @1579b0254).
     fn decisionToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const r = &self.kind.decision;
         var o = mod.common.Obj.init(a);
@@ -1645,7 +1666,7 @@ pub const Result = struct {
         return o.done();
     }
 
-    /// Ports `server_task_result_error`'s `to_json` (server-task.cpp:1552 @171527522).
+    /// Ports `server_task_result_error`'s `to_json` (server-task.cpp:1560 @1579b0254).
     fn errorToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const e = &self.kind.err;
         var res = try mod.common.formatErrorResponse(a, e.err_msg, e.err_type);
@@ -1657,7 +1678,7 @@ pub const Result = struct {
         return res;
     }
 
-    /// Ports `server_task_result_metrics`'s `to_metrics` (server-task.cpp:1574 @171527522): the
+    /// Ports `server_task_result_metrics`'s `to_metrics` (server-task.cpp:1582 @1579b0254): the
     /// Prometheus text for `/metrics`.
     ///
     /// Return: owned by `a`.
@@ -1714,7 +1735,7 @@ pub const Result = struct {
         }
     }
 
-    /// Ports `server_task_result_slot_save_load`'s `to_json` (server-task.cpp:1673 @171527522).
+    /// Ports `server_task_result_slot_save_load`'s `to_json` (server-task.cpp:1681 @1579b0254).
     fn slotSaveLoadToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const s = &self.kind.slot_save_load;
         var timings = mod.common.Obj.init(a);
@@ -1730,7 +1751,7 @@ pub const Result = struct {
         return o.done();
     }
 
-    /// Ports `server_task_result_slot_erase`'s `to_json` (server-task.cpp:1700 @171527522).
+    /// Ports `server_task_result_slot_erase`'s `to_json` (server-task.cpp:1708 @1579b0254).
     fn slotEraseToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         var o = mod.common.Obj.init(a);
         errdefer o.deinit();
@@ -1739,7 +1760,7 @@ pub const Result = struct {
         return o.done();
     }
 
-    /// Ports `server_task_result_control`'s `to_json` (server-task.h:668 @171527522).
+    /// Ports `server_task_result_control`'s `to_json` (server-task.h:668 @1579b0254).
     fn controlToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         const ctl = &self.kind.control;
         var out = mod.common.Obj.init(a);
@@ -1751,7 +1772,7 @@ pub const Result = struct {
         return out.done();
     }
 
-    /// Ports `server_task_result_get_lora`'s `to_json` (server-task.cpp:1711 @171527522).
+    /// Ports `server_task_result_get_lora`'s `to_json` (server-task.cpp:1719 @1579b0254).
     fn getLoraToJson(self: *Result, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         var result = json.Value.emptyArray();
         errdefer result.deinit(a);
@@ -1772,7 +1793,7 @@ pub const Result = struct {
         return result;
     }
 
-    /// Ports `server_task_result_apply_lora`'s `to_json` (server-task.cpp:1735 @171527522).
+    /// Ports `server_task_result_apply_lora`'s `to_json` (server-task.cpp:1743 @1579b0254).
     fn applyLoraToJson(a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         var o = mod.common.Obj.init(a);
         errdefer o.deinit();

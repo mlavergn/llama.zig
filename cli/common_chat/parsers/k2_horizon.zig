@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/k2-horizon.cpp` (llama.cpp v1.1.0,
-//! `171527522`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/k2-horizon.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -31,6 +31,7 @@ const Build = struct {
     a: std.mem.Allocator,
     inputs: *const common_chat.template.GenerationParams,
     data: *const common_chat.params.ChatParams,
+    think_closers: []const []const u8,
     think_start: []const u8,
     call_format: []const u8,
     has_tools: bool,
@@ -48,11 +49,13 @@ const Build = struct {
     required_args: std.ArrayList(peg.ParserId) = .empty,
     optional_args: std.ArrayList(peg.ParserId) = .empty,
 
-    /// `think_block`: `body` up to an end tag, after the start tag.
+    /// `think_block`: `body` after the start tag, up to an end tag or a
+    /// tool call section's start.
     fn thinkBlock(self: *Build, body: peg.ParserId) peg.Error!peg.ParserId {
         const b = &self.cb.b;
-        const head = try b.litPlus(self.think_start, try b.space());
-        return b.optional(try b.plus(head, try b.throughOne(body, self.think_end)));
+        const head = try b.plus(try b.litPlus(self.think_start, try b.space()), body);
+        // Peek only, because the tool call rule will consume <ifm|tool_calls>
+        return b.optional(try b.plus(head, try b.orr(self.think_end, try b.peek(try b.literal(SECTION_START)))));
     }
 
     fn parser(self: *Build, p: *common_chat.chat_peg.ChatBuilder) peg.Error!peg.ParserId {
@@ -61,7 +64,7 @@ const Build = struct {
         const generation_prompt = try b.literal(GEN_PREFIX);
 
         self.think_end = try b.choiceEmpty();
-        for (self.data.thinking_end_tags.items) |tag| {
+        for (self.think_closers) |tag| {
             try b.orAssign(&self.think_end, try b.literal(tag));
         }
         const think_body = try b.untilOneOf(self.data.thinking_end_tags.items);
@@ -186,7 +189,7 @@ const Build = struct {
 };
 
 /// Ports `common_chat_params_init_k2_horizon` (parsers/k2-horizon.cpp:8
-/// @171527522).
+/// @1579b0254).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -250,6 +253,10 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
     const extract_reasoning = inputs.reasoning_format != .none;
     const include_grammar = has_response_format or (has_tools and inputs.tool_choice.mode != .none);
 
+    // A tool call may start before the thought is closed, the real closers stay first, the budget sampler forces them
+    const think_closers = try a.dupe([]const u8, data.thinking_end_tags.items);
+    try data.thinking_end_tags.append(a, SECTION_START);
+
     if (inputs.hasContinuation()) {
         const m = &inputs.continue_msg;
 
@@ -271,6 +278,7 @@ pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, in
         .a = a,
         .inputs = inputs,
         .data = &data,
+        .think_closers = think_closers,
         .think_start = THINK_START,
         .call_format = call_format,
         .has_tools = has_tools,

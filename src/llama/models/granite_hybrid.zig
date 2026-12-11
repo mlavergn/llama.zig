@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/granite-hybrid.cpp` at v1.1.0
-//! (`171527522`): `llama_model_granite_hybrid`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/granite-hybrid.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_granite_hybrid`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` with
 //! `build_attention_layer` and `build_layer_ffn`.
 
@@ -15,7 +15,7 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `llama_model_granite_hybrid`'s `load_arch_hparams`
-/// (models/granite-hybrid.cpp:3 @171527522).
+/// (models/granite-hybrid.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -59,7 +59,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_granite_hybrid`'s `load_arch_tensors`
-/// (models/granite-hybrid.cpp:41 @171527522).
+/// (models/granite-hybrid.cpp:41 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -155,13 +155,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_granite_hybrid`'s `build_arch_graph`
-/// (models/granite-hybrid.cpp:131 @171527522).
+/// (models/granite-hybrid.cpp:131 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_granite_hybrid`'s `graph`
-/// (models/granite-hybrid.cpp:135 @171527522).
+/// (models/granite-hybrid.cpp:135 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -220,7 +220,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     // Granite scales the logits.
     if (hp.f_logit_scale != 0.0) {
@@ -231,7 +231,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports `llama_model_granite_hybrid::graph`'s `build_attention_layer`
-/// (models/granite-hybrid.cpp:202 @171527522).
+/// (models/granite-hybrid.cpp:202 @1579b0254).
 fn buildAttentionLayer(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, inp_pos: ?*llama.impl.llama_c.ggml_tensor, inp_attn: *llama.graph.InpAttnKv, n_embd_head: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const hp = b.hparams;
     const layer = &model.layers[@intCast(il)];
@@ -250,13 +250,13 @@ fn buildAttentionLayer(model: *const llama.model.Model, b: *const llama.graph.Bu
     b.cb(Vcur, "Vcur", il);
 
     const kq_scale: f32 = if (hp.f_attention_scale == 0.0) 1.0 / stdlib.libm.sqrtfInt(n_embd_head) else hp.f_attention_scale;
-    const cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+    const cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
     b.cb(cur, "attn_out", il);
     return cur;
 }
 
 /// Ports `llama_model_granite_hybrid::graph`'s `build_layer_ffn`
-/// (models/granite-hybrid.cpp:225 @171527522).
+/// (models/granite-hybrid.cpp:225 @1579b0254).
 fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, inpSA: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -275,7 +275,7 @@ fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder,
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_up_s, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_gate_s, layer.ffn_down, layer.ffn_down_b, layer.ffn_down_s, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_down, layer.ffn_down_b, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
     } else {
         // The MoE branch.
@@ -298,7 +298,7 @@ fn buildLayerFfn(model: *const llama.model.Model, b: *const llama.graph.Builder,
 
         // For Granite MoE Shared.
         if (hp.n_ff_shexp > 0) {
-            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .silu, .par, il);
+            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
             b.cb(ffn_shexp, "ffn_shexp", il);
 
             cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);

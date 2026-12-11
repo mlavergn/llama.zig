@@ -624,6 +624,161 @@ static void narrowing_cases(void) {
     printf("table gelu_quick hash=%016llx\n", (unsigned long long) fnv1a(ggml_table_gelu_quick_f16, sizeof ggml_table_gelu_quick_f16));
 }
 
+/* A scale for `ggml_mul_mat_ext` when the type needs one (NVFP4, F8_E4M3),
+ * none otherwise: since v1.1.1 `ggml_mul_mat` refuses the former. */
+static struct ggml_tensor * scale_if_needed(enum ggml_type t) {
+    return ggml_needs_scale(t) ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1) : NULL;
+}
+
+/* The scale of `as` (and of `b`) through the CPU_REPACK buffer type: the
+ * kernel runs as an extra-buffer op, and `ggml_compute_forward` applies the
+ * scale after it (v1.1.1). Plain and expert-routed, with routed-out slots. */
+static void repack_scale_cases(void) {
+    ggml_backend_t backend = ggml_backend_cpu_init();
+    ggml_backend_cpu_set_n_threads(backend, n_threads);
+    ggml_backend_dev_t dev = ggml_backend_get_device(backend);
+    ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+    ggml_backend_buffer_type_t * (*get_extra)(ggml_backend_dev_t) =
+        (ggml_backend_buffer_type_t * (*)(ggml_backend_dev_t)) ggml_backend_reg_get_proc_address(reg, "ggml_backend_dev_get_extra_bufts");
+    ggml_backend_buffer_type_t repack = NULL;
+    for (ggml_backend_buffer_type_t * b = get_extra ? get_extra(dev) : NULL; b && *b; b++) {
+        if (strcmp(ggml_backend_buft_name(*b), "CPU_REPACK") == 0) repack = *b;
+    }
+    if (repack == NULL) {
+        puts("scale repack: no CPU_REPACK buffer type");
+        ggml_backend_free(backend);
+        return;
+    }
+
+    static const enum ggml_type rtypes[] = { GGML_TYPE_Q4_0, GGML_TYPE_Q8_0, GGML_TYPE_Q4_K };
+    for (size_t ti = 0; ti < sizeof rtypes / sizeof rtypes[0]; ti++) {
+        for (int id = 0; id < 2; id++) {
+            const int64_t k = 512, n = 16, n_as = 4, n_used = 3, n_tok = 9;
+
+            struct ggml_init_params wp = { 16u * 1024u * 1024u, NULL, true };
+            struct ggml_context * wctx = ggml_init(wp);
+            struct ggml_context * ictx = ggml_init(wp);
+            struct ggml_tensor * as = id ? ggml_new_tensor_3d(wctx, rtypes[ti], k, n, n_as) : ggml_new_tensor_2d(wctx, rtypes[ti], k, n);
+            struct ggml_tensor * b  = id ? ggml_new_tensor_3d(ictx, GGML_TYPE_F32, k, 1, n_tok) : ggml_new_tensor_2d(ictx, GGML_TYPE_F32, k, n_tok);
+            struct ggml_tensor * ids = ggml_new_tensor_2d(ictx, GGML_TYPE_I32, n_used, n_tok);
+            struct ggml_tensor * sa = id ? ggml_new_tensor_2d(ictx, GGML_TYPE_F32, n, n_as) : ggml_new_tensor_1d(ictx, GGML_TYPE_F32, n);
+            struct ggml_tensor * sb = ggml_new_tensor_1d(ictx, GGML_TYPE_F32, 1);
+            struct ggml_tensor * out = id ? ggml_mul_mat_id_ext(ictx, as, b, ids, sa, sb) : ggml_mul_mat_ext(ictx, as, b, sa, sb);
+
+            ggml_backend_buffer_t wbuf = ggml_backend_alloc_ctx_tensors_from_buft(wctx, repack);
+            ggml_backend_buffer_t ibuf = ggml_backend_alloc_ctx_tensors_from_buft(ictx, ggml_backend_cpu_buffer_type());
+
+            if (as->extra == NULL) {
+                printf("scale repack %-8s id=%d not selected on this target\n", ggml_type_name(rtypes[ti]), id);
+            } else {
+                struct ggml_tensor * qs = id ? ggml_new_tensor_3d(ctx, rtypes[ti], k, n, n_as) : ggml_new_tensor_2d(ctx, rtypes[ti], k, n);
+                fill_amp = 1.0f;
+                lcg_state = 1;
+                fill_leaf(qs, 0);
+                ggml_backend_tensor_set(as, qs->data, 0, ggml_nbytes(as));
+                struct ggml_tensor * leaves[3] = { b, sa, sb };
+                for (int l = 0; l < 3; l++) {
+                    struct ggml_tensor * f = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, leaves[l]->ne);
+                    fill_leaf(f, 0);
+                    ggml_backend_tensor_set(leaves[l], f->data, 0, ggml_nbytes(leaves[l]));
+                }
+                struct ggml_tensor * is = named(ggml_new_tensor_2d(ctx, GGML_TYPE_I32, n_used, n_tok), "skip:%d", (int) n_as);
+                fill_leaf(is, 0);
+                ggml_backend_tensor_set(ids, is->data, 0, ggml_nbytes(ids));
+
+                memset(out->data, 0xA5, ggml_nbytes(out));
+
+                struct ggml_cgraph * gf = ggml_new_graph(ictx);
+                ggml_build_forward_expand(gf, out);
+                const enum ggml_status st = ggml_backend_graph_compute(backend, gf);
+                printf("scale repack %-8s id=%d status=%d hash=%016llx\n", ggml_type_name(rtypes[ti]), id,
+                       (int) st, (unsigned long long) fnv1a(out->data, ggml_nbytes(out)));
+            }
+
+            ggml_backend_buffer_free(wbuf);
+            ggml_backend_buffer_free(ibuf);
+            ggml_free(wctx);
+            ggml_free(ictx);
+        }
+    }
+    ggml_backend_free(backend);
+}
+
+/* ggml-cpu.cpp's supports_op, op by op and type by type. The nodes are
+ * built by hand -- op, type and sources set directly -- because the
+ * predicate reads nothing else and a constructor would refuse half the
+ * combinations; each line is one op, a digit per (src0, src1, result) type. */
+static void cpu_supports_op_cases(void) {
+    ggml_backend_dev_t dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+    struct ggml_init_params ip = { 4u * 1024u * 1024u, NULL, true };
+    struct ggml_context * sctx = ggml_init(ip);
+    static const enum ggml_op ops[] = {
+        GGML_OP_FLASH_ATTN_EXT, GGML_OP_CPY, GGML_OP_MUL_MAT, GGML_OP_MUL_MAT_ID, GGML_OP_OUT_PROD,
+        GGML_OP_CONV_2D, GGML_OP_CONV_TRANSPOSE_1D, GGML_OP_CONV_TRANSPOSE_2D, GGML_OP_CONV_2D_DW, GGML_OP_CONV_3D,
+        GGML_OP_IM2COL, GGML_OP_IM2COL_3D, GGML_OP_IM2COL_BACK, GGML_OP_SSM_SCAN, GGML_OP_ADD, GGML_OP_SUB, GGML_OP_MUL, GGML_OP_DIV,
+        GGML_OP_RMS_NORM, GGML_OP_SOFT_MAX, GGML_OP_ARGSORT, GGML_OP_TOP_K, GGML_OP_SUM_ROWS, GGML_OP_MEAN,
+        GGML_OP_ARGMAX, GGML_OP_REPEAT_BACK, GGML_OP_NORM, GGML_OP_GROUP_NORM, GGML_OP_L2_NORM, GGML_OP_PAD,
+        GGML_OP_ROLL, GGML_OP_TIMESTEP_EMBEDDING, GGML_OP_ADD_REL_POS, GGML_OP_ADD_ID, GGML_OP_SET, GGML_OP_COUNT_EQUAL,
+        GGML_OP_SILU_BACK, GGML_OP_SIGMOID_BACK, GGML_OP_POOL_1D, GGML_OP_POOL_2D, GGML_OP_POOL_2D_BACK,
+        GGML_OP_GET_REL_POS, GGML_OP_RWKV_WKV6, GGML_OP_GATED_LINEAR_ATTN, GGML_OP_RWKV_WKV7, GGML_OP_RMS_NORM_BACK,
+        GGML_OP_SSM_CONV, GGML_OP_CROSS_ENTROPY_LOSS, GGML_OP_CROSS_ENTROPY_LOSS_BACK, GGML_OP_OPT_STEP_ADAMW,
+        GGML_OP_OPT_STEP_SGD, GGML_OP_GET_ROWS, GGML_OP_SCALE, GGML_OP_SOFT_MAX_BACK, GGML_OP_GET_ROWS_BACK,
+    };
+    static const enum ggml_type ts[] = { GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16, GGML_TYPE_Q8_0, GGML_TYPE_Q8_K, GGML_TYPE_I32 };
+    enum { n_ts = sizeof ts / sizeof ts[0] };
+    for (size_t oi = 0; oi < sizeof ops / sizeof ops[0]; oi++) {
+        for (int hint = 0; hint < 3; hint++) {
+            if (hint > 0 && ops[oi] != GGML_OP_MUL_MAT && ops[oi] != GGML_OP_POOL_2D_BACK && ops[oi] != GGML_OP_SSM_SCAN) continue;
+            ggml_reset(sctx);
+            printf("supports %-22s %d ", ggml_op_name(ops[oi]), hint);
+            for (int i0 = 0; i0 < n_ts; i0++) {
+                for (int i1 = 0; i1 < n_ts; i1++) {
+                    for (int io = 0; io < 3; io++) {
+                        struct ggml_tensor * t = ggml_new_tensor_2d(sctx, ts[io], 256, 4);
+                        t->op = ops[oi];
+                        t->src[0] = ggml_new_tensor_2d(sctx, ts[i0], 256, 4);
+                        t->src[1] = ggml_new_tensor_2d(sctx, ts[i1], 256, 4);
+                        for (int s = 2; s < 6; s++) t->src[s] = ggml_new_tensor_2d(sctx, GGML_TYPE_F32, 256, 4);
+                        if (ops[oi] == GGML_OP_MUL_MAT && hint == 1) ((int32_t *) t->op_params)[1] = GGML_HINT_SRC0_IS_HADAMARD;
+                        if (ops[oi] == GGML_OP_POOL_2D_BACK) ((int32_t *) t->op_params)[0] = hint == 1 ? GGML_OP_POOL_AVG : GGML_OP_POOL_MAX;
+                        if (ops[oi] == GGML_OP_SSM_SCAN && hint > 0) {
+                            t->src[1 + hint] = ggml_new_tensor_2d(sctx, GGML_TYPE_BF16, 256, 4);   /* one of src[2..5] */
+                        }
+                        if (ops[oi] == GGML_OP_SSM_SCAN) ((int32_t *) t->op_params)[0] = 1;
+                        printf("%d", ggml_backend_dev_supports_op(dev, t));
+                    }
+                }
+                printf(" ");
+            }
+            printf("\n");
+        }
+    }
+    ggml_reset(sctx);
+    {
+        /* FLASH_ATTN_EXT's bias: none, indexed, dense (src[6] alone). */
+        struct ggml_tensor * fa = ggml_new_tensor_2d(sctx, GGML_TYPE_F32, 64, 4);
+        fa->op = GGML_OP_FLASH_ATTN_EXT;
+        for (int s = 0; s < 4; s++) fa->src[s] = ggml_new_tensor_2d(sctx, s == 0 ? GGML_TYPE_F32 : GGML_TYPE_F16, 64, 4);
+        printf("supports fa bias none=%d", ggml_backend_dev_supports_op(dev, fa));
+        fa->src[6] = ggml_new_tensor_2d(sctx, GGML_TYPE_F32, 5, 4);
+        fa->src[7] = ggml_new_tensor_2d(sctx, GGML_TYPE_I32, 4, 4);
+        printf(" indexed=%d", ggml_backend_dev_supports_op(dev, fa));
+        fa->src[7] = NULL;
+        printf(" dense=%d\n", ggml_backend_dev_supports_op(dev, fa));
+    }
+    {
+        /* CUSTOM: a user function, an internal op the CPU has, one it lacks. */
+        static const char saxpy[] = "ggml_internal_saxpy";
+        static const char nosuch[] = "ggml_internal_nosuch";
+        struct ggml_tensor * args[1] = { ggml_new_tensor_1d(sctx, GGML_TYPE_F32, 8) };
+        printf("supports custom user=%d saxpy=%d nosuch=%d\n",
+               ggml_backend_dev_supports_op(dev, ggml_custom_4d(sctx, GGML_TYPE_F32, 8, 1, 1, 1, args, 1, custom_fn, 1, NULL)),
+               ggml_backend_dev_supports_op(dev, ggml_custom_4d(sctx, GGML_TYPE_F32, 8, 1, 1, 1, args, 1, NULL, 1, (void *) saxpy)),
+               ggml_backend_dev_supports_op(dev, ggml_custom_4d(sctx, GGML_TYPE_F32, 8, 1, 1, 1, args, 1, NULL, 1, (void *) nosuch)));
+    }
+    ggml_free(sctx);
+}
+
 int main(int argc, char ** argv) {
     {
         const char * env = getenv("OPS_THREADS");
@@ -843,8 +998,8 @@ int main(int argc, char ** argv) {
                 const int nc = ncols[ci];
                 char label[96];
                 snprintf(label, sizeof label, "mul_mat %s x f32 [512 x 16] x %d", ggml_type_name(qtypes[qi]), nc);
-                run_amp(label, ggml_mul_mat(ctx, ggml_new_tensor_2d(ctx, qtypes[qi], 512, 16),
-                                                 ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 512, nc)), 0, 1.0f);
+                run_amp(label, ggml_mul_mat_ext(ctx, ggml_new_tensor_2d(ctx, qtypes[qi], 512, 16),
+                                                 ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 512, nc), scale_if_needed(qtypes[qi]), NULL), 0, 1.0f);
             }
         }
     }
@@ -1415,13 +1570,13 @@ int main(int argc, char ** argv) {
             for (int ci = 0; ci < 3; ci++) {
                 char label[96];
                 snprintf(label, sizeof label, "mul_mat f8_e4m3 x f32 [%d x 9] x %d", lens[li], ncols[ci]);
-                run_amp(label, ggml_mul_mat(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F8_E4M3, lens[li], 9),
-                                                 ggml_new_tensor_2d(ctx, GGML_TYPE_F32, lens[li], ncols[ci])), 0, 1.0f);
+                run_amp(label, ggml_mul_mat_ext(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F8_E4M3, lens[li], 9),
+                                                 ggml_new_tensor_2d(ctx, GGML_TYPE_F32, lens[li], ncols[ci]), scale_if_needed(GGML_TYPE_F8_E4M3), NULL), 0, 1.0f);
             }
             char label[96];
             snprintf(label, sizeof label, "mul_mat f8_e4m3 x f32 [%d x 9] x 3 amp30", lens[li]);
-            run_amp(label, ggml_mul_mat(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F8_E4M3, lens[li], 9),
-                                             ggml_new_tensor_2d(ctx, GGML_TYPE_F32, lens[li], 3)), 0, 30.0f);
+            run_amp(label, ggml_mul_mat_ext(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F8_E4M3, lens[li], 9),
+                                             ggml_new_tensor_2d(ctx, GGML_TYPE_F32, lens[li], 3), scale_if_needed(GGML_TYPE_F8_E4M3), NULL), 0, 30.0f);
         }
         /* An f8 value has 4 significant bits and the fill's f32 values at
          * most 16, so every product above is exact in f32 and a fused and an
@@ -1432,8 +1587,9 @@ int main(int argc, char ** argv) {
             for (int nc = 1; nc <= 2; nc++) {
                 char label[96];
                 snprintf(label, sizeof label, "mul_mat f8_e4m3 x f32/3 [%d x 9] x %d", lens[li], nc);
-                run_amp(label, ggml_mul_mat(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F8_E4M3, lens[li], 9),
-                                                 ggml_scale(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, lens[li], nc), 1.0f / 3.0f)), 0, 1.0f);
+                run_amp(label, ggml_mul_mat_ext(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F8_E4M3, lens[li], 9),
+                                                 ggml_scale(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, lens[li], nc), 1.0f / 3.0f),
+                                                 scale_if_needed(GGML_TYPE_F8_E4M3), NULL), 0, 1.0f);
             }
         }
         const enum ggml_type ft[] = { GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16 };
@@ -1711,6 +1867,101 @@ int main(int argc, char ** argv) {
                     ggml_gated_delta_net_ext(ctx, q, k, v, g, beta, state, pk, pv, pgb, nr, keep), np + 1, 1.0f);
         }
     }
+
+    puts("=== v1.1.1 ops ===");
+    {
+        /* ggml_mul_mat_ext's scale of a: scalar and per output channel,
+         * applied after every path the product can take -- vec_dot, the
+         * llamafile sgemm on a contiguous src1 and on a converted one,
+         * broadcast batches -- and the scale of b, which the CPU leaves to
+         * the caller. */
+        static const enum ggml_type at[] = { GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_Q8_0, GGML_TYPE_Q4_K, GGML_TYPE_F8_E4M3, GGML_TYPE_NVFP4 };
+        for (size_t ai = 0; ai < sizeof at / sizeof at[0]; ai++) {
+            for (int sk = 0; sk < 3; sk++) {
+                char label[96];
+                struct ggml_tensor * sa = sk == 0 ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1) : ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 40);
+                struct ggml_tensor * sb = sk == 2 ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1) : NULL;
+                snprintf(label, sizeof label, "mul_mat_ext %s scale %s%s", ggml_type_name(at[ai]), sk == 0 ? "scalar" : "per-row", sk == 2 ? " +b" : "");
+                run_amp(label, ggml_mul_mat_ext(ctx, ggml_new_tensor_2d(ctx, at[ai], 256, 40), ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 256, 7), sa, sb), 0, 1.0f);
+                snprintf(label, sizeof label, "mul_mat_ext %s scale %s%s 4d", ggml_type_name(at[ai]), sk == 0 ? "scalar" : "per-row", sk == 2 ? " +b" : "");
+                run_amp(label, ggml_mul_mat_ext(ctx, ggml_new_tensor_4d(ctx, at[ai], 256, 40, 2, 1), ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 256, 33, 4, 3), sa, sb), 0, 1.0f);
+            }
+        }
+        /* ggml_mul_mat_id_ext: per tensor, per expert, per channel per expert,
+         * over routed-out slots, whose rows the scale must leave alone. */
+        static const enum ggml_type it[] = { GGML_TYPE_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q4_K, GGML_TYPE_F8_E4M3 };
+        for (size_t ai = 0; ai < sizeof it / sizeof it[0]; ai++) {
+            for (int sk = 0; sk < 3; sk++) {
+                char label[96];
+                struct ggml_tensor * sa = sk == 0 ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1)
+                                        : sk == 1 ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4)
+                                                  : ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 24, 4);
+                for (int nb11 = 1; nb11 <= 3; nb11 += 2) {
+                    snprintf(label, sizeof label, "mul_mat_id_ext %s scale %d b=[%d, 9]", ggml_type_name(it[ai]), sk, nb11);
+                    run_amp(label, ggml_mul_mat_id_ext(ctx, ggml_new_tensor_3d(ctx, it[ai], 256, 24, 4),
+                                                       ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 256, nb11, 9),
+                                                       named(ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 3, 9), "skip:%d", 4),
+                                                       sa, sk == 1 ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4) : NULL), 0, 1.0f);
+                }
+            }
+        }
+        /* A BF16 src1, converted to each src0's vec_dot_type: widened to F32,
+         * narrowed to F16, quantized to Q8_0 or Q8_K -- through F32 in
+         * chunks of 1024, so a row of 2304 crosses two chunk boundaries and
+         * a thread's share starts mid-chunk. */
+        static const enum ggml_type bt[] = { GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16, GGML_TYPE_Q4_0, GGML_TYPE_Q8_0, GGML_TYPE_Q4_K, GGML_TYPE_Q6_K, GGML_TYPE_IQ4_NL };
+        for (size_t bi = 0; bi < sizeof bt / sizeof bt[0]; bi++) {
+            static const int kl[] = { 256, 2304 };
+            for (int ki = 0; ki < 2; ki++) {
+                for (int nc = 1; nc <= 7; nc += 6) {
+                    char label[96];
+                    snprintf(label, sizeof label, "mul_mat %s x bf16 [%d x 12] x %d", ggml_type_name(bt[bi]), kl[ki], nc);
+                    run_amp(label, ggml_mul_mat(ctx, ggml_new_tensor_2d(ctx, bt[bi], kl[ki], 12), ggml_new_tensor_3d(ctx, GGML_TYPE_BF16, kl[ki], nc, 2)), 0, 1.0f);
+                }
+            }
+            char label[96];
+            snprintf(label, sizeof label, "mul_mat_id %s x bf16 b=[3, 9]", ggml_type_name(bt[bi]));
+            run_amp(label, ggml_mul_mat_id(ctx, ggml_new_tensor_3d(ctx, bt[bi], 2304, 16, 4),
+                                           ggml_new_tensor_3d(ctx, GGML_TYPE_BF16, 2304, 3, 9),
+                                           named(ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 3, 9), "skip:%d", 4)), 0, 1.0f);
+        }
+        run_amp("mul_mat_ext q8_0 x bf16 scaled", ggml_mul_mat_ext(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_Q8_0, 256, 12), ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, 256, 5),
+                                                                   ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 12), NULL), 0, 1.0f);
+
+        /* The internal saxpy, dst = a*x + y with a = 1/3: products that round,
+         * so whether the multiply-add is fused shows. */
+        {
+            static const char saxpy[] = "ggml_internal_saxpy";
+            static const int64_t n0[] = { 37, 1024 };
+            for (int ni = 0; ni < 2; ni++) {
+                for (int tasks = 0; tasks < 2; tasks++) {
+                    struct ggml_tensor * args[2] = { ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n0[ni], 5), ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n0[ni], 5) };
+                    struct ggml_tensor * o = ggml_custom_4d(ctx, GGML_TYPE_F32, n0[ni], 5, 1, 1, args, 2, NULL, tasks ? 2 : GGML_N_TASKS_MAX, (void *) saxpy);
+                    ((float *) o->op_params)[GGML_INTERNAL_OP_PARAMS] = 1.0f / 3.0f;
+                    char label[96];
+                    snprintf(label, sizeof label, "internal saxpy [%lld x 5] tasks=%d", (long long) n0[ni], tasks ? 2 : -1);
+                    run_amp(label, o, 0, 30.0f);
+                }
+            }
+        }
+
+        /* The renamed FA setters, the indexed bias through set_bias, and
+         * set_sinks replacing a sink already set. */
+        {
+            const int nb_ = 7;
+            struct ggml_tensor * q = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 64, 5, 4, 1);
+            struct ggml_tensor * k = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 32, 2, 1);
+            struct ggml_tensor * v = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 32, 2, 1);
+            struct ggml_tensor * m = ggml_cast(ctx, causal_mask(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 32, 5), 27), GGML_TYPE_F16);
+            struct ggml_tensor * o = ggml_flash_attn_ext(ctx, q, k, v, m, 0.125f, 8.0f, 0.0f);
+            ggml_flash_attn_ext_set_sinks(o, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4));
+            ggml_flash_attn_ext_set_sinks(o, ggml_scale(ctx, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4), 4.0f));
+            ggml_flash_attn_ext_set_bias(o, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, nb_, 4, 5), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 5));
+            run_amp("flash_attn_ext set_bias+set_sinks", o, nb_, 1.0f);
+        }
+    }
+    repack_scale_cases();
+    cpu_supports_op_cases();
 
     puts("=== training ===");
     {

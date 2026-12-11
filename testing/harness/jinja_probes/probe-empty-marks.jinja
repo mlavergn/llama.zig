@@ -1,0 +1,2 @@
+{#- a string of no parts (an empty trim, an empty block) is no longer all input: what is built from it is template text. -#}
+{%- for m in messages %}{% set e = m.content|trim %}a{{ e.replace('', 'R') }}b{{ (m.content ~ '   ')|trim|replace('', 'Q') }}c{{ ('   '|trim).replace('', 'T') }}d{{ m.content[0:0] }}e{{ (m.content|trim)[0:9] }}f{% set blk %}{% endset %}{{ blk.replace('', 'B') }}g{% endfor %}

@@ -5,15 +5,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/smallthinker.cpp` at v1.1.0
-//! (`171527522`): `llama_model_smallthinker`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/smallthinker.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_smallthinker`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph<iswa>`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_smallthinker`'s `load_arch_hparams` (models/smallthinker.cpp:3 @171527522).
+/// Ports `llama_model_smallthinker`'s `load_arch_hparams` (models/smallthinker.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -53,7 +53,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_smallthinker`'s `load_arch_tensors` (models/smallthinker.cpp:34 @171527522).
+/// Ports `llama_model_smallthinker`'s `load_arch_tensors` (models/smallthinker.cpp:34 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const nr = llama.loader.tensor_not_required;
@@ -93,7 +93,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_smallthinker`'s `build_arch_graph` (models/smallthinker.cpp:70 @171527522).
+/// Ports `llama_model_smallthinker`'s `build_arch_graph` (models/smallthinker.cpp:70 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     if (@as(llama.hparams.SwaType, @fromBackingInt(@intCast(model.hparams.swa_type))) == .standard) {
         buildGraph(true, model, b);
@@ -103,7 +103,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_smallthinker`'s `graph<iswa>`
-/// (models/smallthinker.cpp:79 @171527522).
+/// (models/smallthinker.cpp:79 @1579b0254).
 fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -126,7 +126,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
         const layer = &model.layers[@intCast(il)];
         var inpSA = inpL;
 
-        var probs: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.ffn_gate_inp.?, inpL, null); // [n_expert, n_tokens]
+        var probs: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.ffn_gate_inp.?, inpL); // [n_expert, n_tokens]
         b.cb(probs, "ffn_moe_logits", il);
 
         // Norm.
@@ -146,7 +146,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
             b.cb(Qcur, "Qcur", il);
             b.cb(Kcur, "Kcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         }
         if (il == b.n_layer - 1) {
             cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
@@ -192,7 +192,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }

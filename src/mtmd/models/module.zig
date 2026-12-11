@@ -1,6 +1,6 @@
 //! The per-model encoder graphs (`llama.cpp/tools/mtmd/models/`), and
-//! `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`, v1.1.0,
-//! `171527522`), which picks one by projector type, with
+//! `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`, v1.1.1,
+//! `1579b0254`), which picks one by projector type, with
 //! `list_gen_state_slots` and `list_enc_state_slots`
 //! (`llama.cpp/tools/mtmd/mtmd-subcontext.cpp`), which list the state slots
 //! of the builders that keep state between calls.

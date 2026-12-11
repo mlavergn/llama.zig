@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/fattn.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/fattn.cuh` at v1.1.0 (`171527522`); the
+//! `llama.cpp/ggml/src/ggml-cuda/fattn.cuh` at v1.1.1 (`1579b0254`); the
 //! sparse K/V path (`compactMask`, `mmaF16ShallUseSparse`) gives a query
 //! tile of `ncols1` queries one index list, the union of what its queries see. The
 //! families are in `fattn_mma.zig` (tensor cores), `fattn_tile.zig`
@@ -36,12 +36,12 @@ const config = @import("config");
 /// `sizeof(half)`.
 const sizeof_half = 2;
 
-/// Ports `ggml_cuda_flash_attn_ext_compact_mask` (fattn.cu:108 @171527522),
+/// Ports `ggml_cuda_flash_attn_ext_compact_mask` (fattn.cu:108 @1579b0254),
 /// the non-MUSA arm (HIP compiles it too, the kernel sized to
 /// the physical warp): for every group of `ncols1` queries, the
 /// indices of the mask columns any of them can see, at most `n_kv_max` of
 /// them, padded with -1, and in `counts` how many there are. The kernel,
-/// `flash_attn_mask_to_sparse_indices` (fattn.cu:13 @171527522), stays
+/// `flash_attn_mask_to_sparse_indices` (fattn.cu:13 @1579b0254), stays
 /// CUDA, a template over `ncols1` and `oob`, which is set when the last
 /// group is partial.
 /// It is in this translation unit whichever instance file's `launch_fattn`
@@ -74,7 +74,7 @@ pub fn compactMask(mask: *const ggml.impl.ggml_c.ggml_tensor, indices: ?[*]i32, 
     ggml.cuda.common.cudaCheck(ggml.cuda.common.cuda_c.cudaGetLastError(), "cudaGetLastError()", @src());
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse` (fattn.cu:130 @171527522),
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse` (fattn.cu:195 @1579b0254),
 /// the non-MUSA arm: whether a node takes the sparse-gather
 /// kernel at `ncols1` x `ncols2`, given an instantiation that has one
 /// (`fattn_mma.mayUseSparse`). The gather must beat the dense kernel, which
@@ -109,7 +109,7 @@ pub fn mmaF16ShallUseSparse(cc: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor,
         K.ne[1] >= @max(@as(i64, 4096), if (ggml.cuda.common.cc.isNvidia(cc)) 2 * n_gather else 2 * @as(i64, n_kv_max));
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_mma_f16_switch_ncols1` (fattn.cu:163 @171527522).
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16_switch_ncols1` (fattn.cu:228 @1579b0254).
 /// The sparse arm is under `!GGML_USE_MUSA` (HIP too).
 fn mmaF16SwitchNcols1(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols2: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const cc = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
@@ -170,18 +170,19 @@ fn gqaOpt(base: bool, Q: *const ggml.impl.ggml_c.ggml_tensor, K: *const ggml.imp
     return use_gqa_opt;
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_mma_f16_switch_ncols2` (fattn.cu:202 @171527522).
-/// Under `kv_rows` the K/V length is the mask's column count.
-fn mmaF16SwitchNcols2(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const cc = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16_get_ncols2` (fattn.cu:266 @1579b0254):
+/// the `ncols2` the MMA kernel takes for a node, which
+/// `ggml_cuda_get_best_fattn_kernel` also sizes its batch by. Under
+/// `kv_rows` the K/V length is the mask's column count.
+fn mmaF16GetNcols2(cc: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) c_int {
     const KQV = dst;
     const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
     const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
     const mask: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[3];
+    const kv_rows: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[5];
 
     // with kv_rows the kernel iterates over the mask columns
-    const kv_rows: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[5];
     const n_kv: i64 = if (kv_rows) |r| r.ne[0] else K.ne[1];
 
     const max_bias = ggml.impl.getOpParamsF32(KQV, 1);
@@ -191,75 +192,53 @@ fn mmaF16SwitchNcols2(comptime DKQ: comptime_int, comptime DV: comptime_int, com
     // a mask with a head dimension is not shared by the Q heads of a K/V head
     const use_gqa_opt = gqaOpt(mask != null and mask.?.ne[2] == 1 and max_bias == 0.0 and @rem(n_kv, ggml.cuda.fattn_common.kq_stride) == 0, Q, K, V, mask);
 
+    if (!use_gqa_opt) {
+        return 1;
+    }
+
     ggml.impl.assert(@rem(Q.ne[2], K.ne[2]) == 0, "Q->ne[2] % K->ne[2] == 0");
     const gqa_ratio: c_int = @truncate(@divTrunc(Q.ne[2], K.ne[2]));
 
-    // On Volta the GQA optimizations aren't as impactful vs. minimizing wasted compute:
-    if (cc == ggml.cuda.common.cc.volta) {
-        if (use_gqa_opt and @rem(gqa_ratio, 8) == 0) {
-            mmaF16SwitchNcols1(DKQ, DV, 8, type_K, type_V, ctx, dst);
-            return;
-        }
+    const ncols2_max: c_int = if (Q.ne[0] == 320) 32 else if (Q.ne[0] == 576 or Q.ne[0] == 192) 16 else 8;
 
-        if (use_gqa_opt and @rem(gqa_ratio, 4) == 0) {
-            mmaF16SwitchNcols1(DKQ, DV, 4, type_K, type_V, ctx, dst);
-            return;
+    // On Volta and RDNA it is preferable to minimize wasted compute vs. duplicate I/O for the mask:
+    if (cc == ggml.cuda.common.cc.volta or (ggml.cuda.fattn_common.amdWmmaAvailable(cc) and @rem(gqa_ratio, 2) == 0)) {
+        var ncols2: c_int = 1;
+        while (@rem(gqa_ratio, 2 * ncols2) == 0 and ncols2 < ncols2_max) {
+            ncols2 *= 2;
         }
+        return ncols2;
+    }
 
-        if (DKQ <= 256) {
-            if (use_gqa_opt and @rem(gqa_ratio, 2) == 0) {
-                mmaF16SwitchNcols1(DKQ, DV, 2, type_K, type_V, ctx, dst);
-                return;
+    var ncols2: c_int = 1;
+    while (gqa_ratio > ncols2 and ncols2 < ncols2_max) {
+        ncols2 *= 2;
+    }
+    return ncols2;
+}
+
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16_switch_ncols2` (fattn.cu:322 @1579b0254).
+fn mmaF16SwitchNcols2(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+    const cc = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
+
+    const ncols2 = mmaF16GetNcols2(cc, dst);
+
+    switch (ncols2) {
+        8 => mmaF16SwitchNcols1(DKQ, DV, 8, type_K, type_V, ctx, dst),
+        4 => mmaF16SwitchNcols1(DKQ, DV, 4, type_K, type_V, ctx, dst),
+        2 => mmaF16SwitchNcols1(DKQ, DV, 2, type_K, type_V, ctx, dst),
+        1 => {
+            if (DKQ <= 256) {
+                mmaF16SwitchNcols1(DKQ, DV, 1, type_K, type_V, ctx, dst);
+            } else {
+                ggml.impl.abort("fatal error");
             }
-
-            mmaF16SwitchNcols1(DKQ, DV, 1, type_K, type_V, ctx, dst);
-            return;
-        } else {
-            ggml.impl.abort("fatal error");
-        }
-    }
-
-    // On RDNA it is preferable to minimize wasted compute vs. duplicate I/O for the mask.
-    if (ggml.cuda.fattn_common.amdWmmaAvailable(cc)) {
-        if (use_gqa_opt and @rem(gqa_ratio, 8) == 0) {
-            mmaF16SwitchNcols1(DKQ, DV, 8, type_K, type_V, ctx, dst);
-            return;
-        }
-
-        if (use_gqa_opt and @rem(gqa_ratio, 4) == 0) {
-            mmaF16SwitchNcols1(DKQ, DV, 4, type_K, type_V, ctx, dst);
-            return;
-        }
-
-        if (use_gqa_opt and @rem(gqa_ratio, 2) == 0) {
-            mmaF16SwitchNcols1(DKQ, DV, 2, type_K, type_V, ctx, dst);
-            return;
-        }
-    }
-
-    if (use_gqa_opt and gqa_ratio > 4) {
-        mmaF16SwitchNcols1(DKQ, DV, 8, type_K, type_V, ctx, dst);
-        return;
-    }
-
-    if (use_gqa_opt and gqa_ratio > 2) {
-        mmaF16SwitchNcols1(DKQ, DV, 4, type_K, type_V, ctx, dst);
-        return;
-    }
-
-    if (use_gqa_opt and gqa_ratio > 1) {
-        mmaF16SwitchNcols1(DKQ, DV, 2, type_K, type_V, ctx, dst);
-        return;
-    }
-
-    if (DKQ <= 256) {
-        mmaF16SwitchNcols1(DKQ, DV, 1, type_K, type_V, ctx, dst);
-    } else {
-        ggml.impl.abort("fatal error");
+        },
+        else => ggml.impl.abort("fatal error"),
     }
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_mma_f16_switch_head_size` (fattn.cu:302 @171527522).
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16_switch_head_size` (fattn.cu:350 @1579b0254).
 /// Head sizes 40 and 72 are taken (#30285).
 fn mmaF16SwitchHeadSize(comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const cc = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
@@ -397,7 +376,7 @@ fn mmaF16SwitchHeadSize(comptime type_K: ggml.impl.ggml_c.enum_ggml_type, compti
     }
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_mma_f16` (fattn.cu:442 @171527522): the
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16` (fattn.cu:490 @1579b0254): the
 /// F16-F16 kernels when they were compiled (`GGML_CUDA_FA_F16_F16`, always:
 /// the build adds `f16-f16` to every `GGML_CUDA_FA_QUANTS`), else the same
 /// kernels with K and V converted to F16. Both arms take one instantiation.
@@ -470,7 +449,7 @@ pub fn faCompiled(comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime typ
     return false;
 }
 
-/// Ports `fattn_vec_case_t` (fattn.cu:469 @171527522).
+/// Ports `fattn_vec_case_t` (fattn.cu:517 @1579b0254).
 const VecCase = *const fn (ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void;
 
 /// `ggml_cuda_flash_attn_ext_vec_case<D, type_K, type_V>` as a function
@@ -483,8 +462,8 @@ fn vecCaseFn(comptime D: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_gg
     }.f;
 }
 
-/// Ports `ggml_cuda_get_fattn_vec_case` (fattn.cu:472 @171527522), with
-/// `FATTN_VEC_CASE` (fattn.cu:457 @171527522) unrolled over every K/V pair
+/// Ports `ggml_cuda_get_fattn_vec_case` (fattn.cu:520 @1579b0254), with
+/// `FATTN_VEC_CASE` (fattn.cu:505 @1579b0254) unrolled over every K/V pair
 /// and `FATTN_VEC_CASES_ALL_D`'s head sizes: the vector kernel for the given
 /// head size and K/V types, null if its template instance was not compiled.
 /// F32 K or V takes the F16 kernel; that is said once, here.
@@ -511,7 +490,7 @@ fn getFattnVecCase(head_size: i64, type_K_in: ggml.impl.ggml_c.enum_ggml_type, t
 /// `ggml_cuda_flash_attn_ext_vec`'s function-local `static bool warned`.
 var vec_warned = false;
 
-/// Ports `ggml_cuda_flash_attn_ext_vec` (fattn.cu:550 @171527522).
+/// Ports `ggml_cuda_flash_attn_ext_vec` (fattn.cu:598 @1579b0254).
 fn vec(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -530,7 +509,7 @@ fn vec(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void 
     vec_case.?(ctx, dst);
 }
 
-/// Ports `best_fattn_kernel` (fattn.cu:571 @171527522): the best
+/// Ports `best_fattn_kernel` (fattn.cu:619 @1579b0254): the best
 /// FlashAttention kernel for a specific GPU.
 const BestKernel = enum(c_int) {
     none = 0,
@@ -539,7 +518,7 @@ const BestKernel = enum(c_int) {
     mma_f16 = 400,
 };
 
-/// Ports `ggml_cuda_fattn_kv_type_supported` (fattn.cu:579 @171527522):
+/// Ports `ggml_cuda_fattn_kv_type_supported` (fattn.cu:627 @1579b0254):
 /// the K/V types for which there is a vector kernel template instance;
 /// other kernels convert these to f16.
 fn kvTypeSupported(t: ggml.impl.ggml_c.enum_ggml_type) bool {
@@ -558,20 +537,21 @@ fn kvTypeSupported(t: ggml.impl.ggml_c.enum_ggml_type) bool {
     };
 }
 
-/// Ports `ggml_cuda_get_best_fattn_kernel` (fattn.cu:596 @171527522). A node
-/// with `kv_rows` (`src[5]`, `ggml_flash_attn_ext_rows`) takes
-/// the MMA kernel or none; one with an indexed bias takes none.
+/// Ports `ggml_cuda_get_best_fattn_kernel` (fattn.cu:644 @1579b0254). A node
+/// with `kv_rows` (`src[5]`, `ggml_flash_attn_ext_rows`) takes the vector
+/// or MMA kernel, or none; one with an indexed bias the tile or vector
+/// kernel, for head size 128 (or 64 without softcap); any other bias none.
 fn getBestKernel(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) BestKernel {
-    if (ggml.ops.ggml_flash_attn_ext_has_indexed_bias(dst)) {
-        return .none;
-    }
-
     const KQV = dst;
     const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
     const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
     const mask: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[3];
     const kv_rows: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[5];
+
+    if (ggml.impl.flashAttnExtHasBias(dst) and !ggml.impl.flashAttnExtBiasIsIndexed(dst)) {
+        return .none;
+    }
 
     // with kv_rows the kernel iterates over the mask columns
     const n_kv: i64 = if (kv_rows) |r| r.ne[0] else K.ne[1];
@@ -633,6 +613,20 @@ fn getBestKernel(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) BestKe
         return .none;
     }
 
+    // the tile and vec kernels implement the indexed bias, the mma kernel does not
+    if (ggml.impl.flashAttnExtBiasIsIndexed(dst)) {
+        const logit_softcap = ggml.impl.getOpParamsF32(KQV, 2);
+        if (Q.ne[0] != 128 and !(Q.ne[0] == 64 and logit_softcap == 0.0)) {
+            return .none;
+        }
+        if (logit_softcap == 0.0 and Q.ne[1] == 1 and @rem(n_kv, ggml.cuda.fattn_common.kq_stride) == 0 and
+            getFattnVecCase(Q.ne[0], K.type, V.type) != null)
+        {
+            return .vec;
+        }
+        return .tile;
+    }
+
     if (mask != null and mask.?.ne[2] != 1) {
         // the kv_rows mask is compacted per sequence, it has no head dimension
         if (kv_rows != null) {
@@ -645,12 +639,22 @@ fn getBestKernel(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) BestKe
         }
     }
 
-    // only the MMA kernel reads K/V through kv_rows
+    // without a bias only the MMA and vec kernels read K/V through kv_rows
     if (kv_rows != null) {
-        return if (ggml.cuda.common.cc.isNvidia(cc) and ggml.cuda.common.turingMmaAvailable(cc) and mask != null and Q.ne[0] != 40 and Q.ne[0] != 72)
-            .mma_f16
-        else
-            .none;
+        if (!(ggml.cuda.common.cc.isNvidia(cc) and ggml.cuda.common.turingMmaAvailable(cc) and mask != null)) {
+            return .none;
+        }
+        const logit_softcap = ggml.impl.getOpParamsF32(KQV, 2);
+
+        // the vec kernel reads quantized/bf16/f8 K/V in place, the MMA kernel would convert the whole cache to f16
+        // only for K/V pairs with a compiled vec kernel, the f16 fallback of the vec kernel also converts the whole cache
+        const vec_rows = @rem(n_kv, ggml.cuda.fattn_common.kq_stride) == 0 and
+            (K.type != ggml.impl.ggml_c.GGML_TYPE_F16 or V.type != ggml.impl.ggml_c.GGML_TYPE_F16) and K.type != ggml.impl.ggml_c.GGML_TYPE_F32 and V.type != ggml.impl.ggml_c.GGML_TYPE_F32 and
+            Q.ne[1] == 1 and logit_softcap == 0.0 and getFattnVecCase(Q.ne[0], K.type, V.type) != null;
+        if (vec_rows) {
+            return .vec;
+        }
+        return if (Q.ne[0] != 40 and Q.ne[0] != 72) .mma_f16 else .none;
     }
 
     // For small batch sizes the vector kernel may be preferable over the kernels optimized for large batch sizes:
@@ -688,18 +692,17 @@ fn getBestKernel(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) BestKe
         return .mma_f16;
     }
 
-    const ncols2_max: c_int = if (Q.ne[0] == 320) 32 else if (Q.ne[0] == 576 or Q.ne[0] == 192) 16 else 8;
-    var gqa_ratio_eff: c_int = 1;
-    while (max_bias == 0.0 and (mask == null or mask.?.ne[2] == 1) and @rem(gqa_ratio, 2 * gqa_ratio_eff) == 0 and gqa_ratio_eff < ncols2_max) {
-        gqa_ratio_eff *= 2;
-    }
+    const ncols2 = mmaF16GetNcols2(cc, dst);
+
+    // the tile kernel for DKQ=576 only has the ncols2 = 4 and 16 variants
+    const tile_kernel: BestKernel = if (Q.ne[0] == 576 and @rem(gqa_ratio, 4) != 0) .none else .tile;
 
     if (ggml.cuda.common.voltaMmaAvailable(cc) and Q.ne[0] != 40 and Q.ne[0] != 72) {
-        if (can_use_vector_kernel and Q.ne[1] * gqa_ratio_eff <= 2) {
+        if (can_use_vector_kernel and Q.ne[1] * ncols2 <= 2) {
             return .vec;
         }
-        if (Q.ne[1] * gqa_ratio_eff <= 16) {
-            return .tile; // On Volta tensor cores are only faster for sufficiently large matrices.
+        if (Q.ne[1] * ncols2 <= 16) {
+            return tile_kernel; // On Volta tensor cores are only faster for sufficiently large matrices.
         }
         return .mma_f16;
     }
@@ -711,24 +714,30 @@ fn getBestKernel(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) BestKe
 
     // AMD MFMA needs a certain minimum batch size to outscale the tile kernel for large head sizes.
     if (ggml.cuda.fattn_common.amdMfmaAvailable(cc) and Q.ne[0] != 40 and Q.ne[0] != 72) {
-        if ((Q.ne[0] <= 64 and Q.ne[1] * gqa_ratio_eff > 8)) {
+        if ((Q.ne[0] <= 64 and Q.ne[1] * ncols2 > 8)) {
             return .mma_f16;
         }
-        if ((Q.ne[0] <= 128 and Q.ne[1] * gqa_ratio_eff > 16)) {
+        if ((Q.ne[0] <= 128 and Q.ne[1] * ncols2 > 16)) {
             return .mma_f16;
         }
-        if ((Q.ne[0] <= 256 and Q.ne[1] * gqa_ratio_eff > 64)) {
+        if ((Q.ne[0] <= 256 and Q.ne[1] * ncols2 > 64)) {
             return .mma_f16;
         }
-        if (Q.ne[0] > 256 and gqa_opt_applies and Q.ne[1] * gqa_ratio_eff > 128) {
+        if (Q.ne[0] > 256 and gqa_opt_applies and Q.ne[1] * ncols2 > 128) {
             return .mma_f16;
         }
     }
 
     // AMD WMMA is faster than the tile kernel if the wide tiles with high arithmetic intensity can be utilized.
     if ((ggml.cuda.fattn_common.amdWmmaAvailable(cc) and gqa_opt_applies and Q.ne[0] <= 256) and Q.ne[0] != 40 and Q.ne[0] != 72 and
-        Q.ne[1] * gqa_ratio_eff > @as(i64, if (Q.ne[0] <= 128) 8 else 16))
+        Q.ne[1] * ncols2 > @as(i64, if (Q.ne[0] <= 128) 8 else 16))
     {
+        return .mma_f16;
+    }
+
+    // Mask-less attention with many queries (e.g. vision encoders) cannot use the GQA tiles above.
+    // The WMMA kernel is still much faster than the tile kernel for this case:
+    if (ggml.cuda.fattn_common.amdWmmaAvailable(cc) and mask == null and Q.ne[0] <= 256 and Q.ne[1] >= 128) {
         return .mma_f16;
     }
 
@@ -746,10 +755,10 @@ fn getBestKernel(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) BestKe
             }
         }
     }
-    return .tile;
+    return tile_kernel;
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_get_alloc_size` (fattn.cu:806 @171527522):
+/// Ports `ggml_cuda_flash_attn_ext_get_alloc_size` (fattn.cu:886 @1579b0254):
 /// `dst`'s bytes plus room for the F16 copies of K and V the chosen kernel
 /// needs.
 ///
@@ -791,7 +800,7 @@ pub fn getAllocSize(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) usi
     return f16_extra.end -% @intFromPtr(dst.data);
 }
 
-/// Ports `ggml_cuda_flash_attn_ext` (fattn.cu:842 @171527522).
+/// Ports `ggml_cuda_flash_attn_ext` (fattn.cu:922 @1579b0254).
 pub fn flashAttnExt(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     ggml.cuda.common.setDevice(ctx.device);
     switch (getBestKernel(ggml.cuda.common.getDevice(), dst)) {
@@ -802,7 +811,7 @@ pub fn flashAttnExt(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_
     }
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_supported` (fattn.cu:859 @171527522).
+/// Ports `ggml_cuda_flash_attn_ext_supported` (fattn.cu:939 @1579b0254).
 pub fn supported(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return getBestKernel(device, dst) != .none;
 }

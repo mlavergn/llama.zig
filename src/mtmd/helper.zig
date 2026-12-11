@@ -5,7 +5,7 @@
 //!
 //! Ports `llama.cpp/tools/mtmd/mtmd-helper.cpp` and
 //! `llama.cpp/tools/mtmd/mtmd-helper-common.h`, plus the C types of
-//! `llama.cpp/tools/mtmd/mtmd-helper.h`, at v1.1.0 (`171527522`). Each
+//! `llama.cpp/tools/mtmd/mtmd-helper.h`, at v1.1.1 (`1579b0254`). Each
 //! declaration names what it ports and the line it began at.
 //!
 //! # The build ported
@@ -34,13 +34,13 @@ const seek_end: c_int = 2;
 // -----------------------------------------------------------------------------
 // mtmd-helper.h
 
-/// Ports `mtmd_helper_bitmap_wrapper` (mtmd-helper.h:78 @171527522).
+/// Ports `mtmd_helper_bitmap_wrapper` (mtmd-helper.h:78 @1579b0254).
 pub const BitmapWrapper = extern struct {
     bitmap: ?*mod.mtmd.Bitmap,
     video_ctx: ?*anyopaque,
 };
 
-/// Ports `mtmd_helper_embd_batch` (mtmd-helper.h:187 @171527522): one decoded sub-batch of embeddings, passed to
+/// Ports `mtmd_helper_embd_batch` (mtmd-helper.h:187 @1579b0254): one decoded sub-batch of embeddings, passed to
 /// `mtmd_helper_post_decode_callback`.
 pub const EmbdBatchView = extern struct {
     n_tokens: i32,
@@ -51,11 +51,11 @@ pub const EmbdBatchView = extern struct {
     seq_id: llama.impl.llama_c.llama_seq_id,
 };
 
-/// Ports `mtmd_helper_post_decode_callback` (mtmd-helper.h:196 @171527522):
+/// Ports `mtmd_helper_post_decode_callback` (mtmd-helper.h:196 @1579b0254):
 /// it takes the sub-batch's view, not a `llama_batch`.
 pub const PostDecodeCallback = ?*const fn (?*const EmbdBatchView, ?*anyopaque) callconv(.c) i32;
 
-/// Ports `mtmd_helper_video_info` (mtmd-helper.h:221 @171527522).
+/// Ports `mtmd_helper_video_info` (mtmd-helper.h:221 @1579b0254).
 pub const VideoInfo = extern struct {
     width: u32,
     height: u32,
@@ -63,7 +63,7 @@ pub const VideoInfo = extern struct {
     n_frames: i32,
 };
 
-/// Ports `mtmd_helper_video_stream_info` (mtmd-helper.h:26 @171527522):
+/// Ports `mtmd_helper_video_stream_info` (mtmd-helper.h:26 @1579b0254):
 /// what a video decoder reports when it opens a video.
 pub const VideoStreamInfo = extern struct {
     width: u32, // as displayed (rotation and pixel aspect ratio applied)
@@ -73,7 +73,7 @@ pub const VideoStreamInfo = extern struct {
     duration: f32, // in seconds, -1 if unknown
 };
 
-/// Ports `mtmd_helper_video_decoder` (mtmd-helper.h:36 @171527522): an
+/// Ports `mtmd_helper_video_decoder` (mtmd-helper.h:36 @1579b0254): an
 /// application's video decoder. Call order: open, start, read_audio,
 /// read_frame..., close.
 pub const VideoDecoder = extern struct {
@@ -93,7 +93,7 @@ pub const VideoDecoder = extern struct {
     user_data: ?*anyopaque,
 };
 
-/// Ports `mtmd_helper_video_init_params` (mtmd-helper.h:54 @171527522).
+/// Ports `mtmd_helper_video_init_params` (mtmd-helper.h:54 @1579b0254).
 pub const VideoInitParams = extern struct {
     fps_target: f32, // desired output fps; <= 0 means use the video's native fps, defaulted to 4.0f
     ffmpeg_bin_dir: ?[*:0]const u8, // directory containing ffmpeg/ffprobe binaries; NULL means search PATH
@@ -102,10 +102,10 @@ pub const VideoInitParams = extern struct {
     decoder: ?*const VideoDecoder, // NULL means ffmpeg (requires MTMD_VIDEO)
 };
 
-/// Ports `mtmd_helper_media_type` (mtmd-helper.h:110 @171527522).
+/// Ports `mtmd_helper_media_type` (mtmd-helper.h:110 @1579b0254).
 pub const MediaType = enum(c_int) { unknown, image, audio, video };
 
-/// Ports `mtmd_helper_media_meta` (mtmd-helper.h:117 @171527522).
+/// Ports `mtmd_helper_media_meta` (mtmd-helper.h:117 @1579b0254).
 pub const MediaMeta = extern struct {
     type: MediaType,
     width: u32, // image, video (frame size)
@@ -115,7 +115,7 @@ pub const MediaMeta = extern struct {
     n_frames: i32, // video: -1 if unknown
 };
 
-/// Ports `mtmd_helper_cap` (mtmd-helper.h:253 @171527522).
+/// Ports `mtmd_helper_cap` (mtmd-helper.h:253 @1579b0254).
 pub const Cap = extern struct {
     chat: bool, // false for tts-only models (no chat template) and realtime transcription models (token delay)
 
@@ -134,7 +134,7 @@ pub const Cap = extern struct {
     audio_gen_spk_ref: bool, // accepts a speaker reference audio for voice cloning
 };
 
-/// Ports `mtmd_helper_init_opt` (mtmd-helper.h:66 @171527522): the options
+/// Ports `mtmd_helper_init_opt` (mtmd-helper.h:66 @1579b0254): the options
 /// of `mtmd_helper_bitmap_init_from_*()`.
 pub const InitOpt = extern struct {
     video_params: VideoInitParams,
@@ -151,14 +151,14 @@ fn defaultCallback(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]cons
     _ = stdlib.libc.fflush(f);
 }
 
-/// Ports `mtmd_helper_logger` (mtmd-helper-common.h:21 @171527522): the
+/// Ports `mtmd_helper_logger` (mtmd-helper-common.h:21 @1579b0254): the
 /// helpers' logger, separate from libmtmd's.
 pub const Logger = struct {
     default_callback: llama.impl.llama_c.ggml_log_callback = defaultCallback,
     log_callback: llama.impl.llama_c.ggml_log_callback = defaultCallback,
     log_callback_user_data: ?*anyopaque = null,
 
-    /// `log` (mtmd-helper-common.h:52 @171527522): format into 128 bytes,
+    /// `log` (mtmd-helper-common.h:52 @1579b0254): format into 128 bytes,
     /// or a heap buffer when that is too short.
     pub fn log(self: *const Logger, level: llama.impl.llama_c.enum_ggml_log_level, comptime fmt: [*:0]const u8, args: anytype) void {
         var buffer: [128]u8 = undefined;
@@ -178,7 +178,7 @@ pub const Logger = struct {
     }
 };
 
-/// `g_logger` (mtmd-helper-common.h:61 @171527522): one instance for both
+/// `g_logger` (mtmd-helper-common.h:61 @1579b0254): one instance for both
 /// helper translation units.
 pub var g_logger: Logger = .{};
 
@@ -198,7 +198,7 @@ pub fn logErr(comptime fmt: [*:0]const u8, args: anytype) void {
 // -----------------------------------------------------------------------------
 // mtmd-helper-common.h: the embedding batch
 
-/// Ports `decode_embd_batch` (mtmd-helper-common.h:83 @171527522): precomputed
+/// Ports `decode_embd_batch` (mtmd-helper-common.h:83 @1579b0254): precomputed
 /// embeddings and their positions, rendered into a `llama_batch_ext` one
 /// sub-batch at a time.
 pub const EmbdBatch = struct {
@@ -213,7 +213,7 @@ pub const EmbdBatch = struct {
 
     batch: ?*llama.impl.llama_c.struct_llama_batch_ext = null, // rendered sub-batch, see render()
 
-    /// The constructor `decode_embd_batch` (mtmd-helper-common.h:95 @171527522).
+    /// The constructor `decode_embd_batch` (mtmd-helper-common.h:95 @1579b0254).
     /// Heap-allocated, as the callers hold it by pointer.
     pub fn create(embd: ?[*]const f32, n_tokens: i32, n_pos_per_embd: c_int, n_mmproj_embd: c_int) *EmbdBatch {
         mod.impl.ggmlAssert(n_tokens > 0 and n_pos_per_embd > 0 and n_mmproj_embd > 0, "mtmd-helper-common.h", 97, "n_tokens > 0 && n_pos_per_embd > 0 && n_mmproj_embd > 0");
@@ -234,7 +234,7 @@ pub const EmbdBatch = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// `set_position_normal` (mtmd-helper-common.h:102 @171527522).
+    /// `set_position_normal` (mtmd-helper-common.h:102 @1579b0254).
     pub fn setPositionNormal(self: *EmbdBatch, pos_0: llama.impl.llama_c.llama_pos, seq_id: llama.impl.llama_c.llama_seq_id) void {
         self.seq_id = seq_id;
         var i: i32 = 0;
@@ -243,7 +243,7 @@ pub const EmbdBatch = struct {
         }
     }
 
-    /// `set_position_mrope_2d` (mtmd-helper-common.h:110 @171527522): M-RoPE
+    /// `set_position_mrope_2d` (mtmd-helper-common.h:110 @1579b0254): M-RoPE
     /// for image.
     pub fn setPositionMrope2d(self: *EmbdBatch, rel_pos: []const mod.mtmd.DecoderPos, seq_id: llama.impl.llama_c.llama_seq_id) void {
         mod.impl.ggmlAssert(self.n_pos_per_embd == 4, "mtmd-helper-common.h", 111, "n_pos_per_embd == 4");
@@ -258,7 +258,7 @@ pub const EmbdBatch = struct {
         }
     }
 
-    /// `set_position_mrope_1d` (mtmd-helper-common.h:125 @171527522): M-RoPE
+    /// `set_position_mrope_1d` (mtmd-helper-common.h:125 @1579b0254): M-RoPE
     /// for audio.
     pub fn setPositionMrope1d(self: *EmbdBatch, pos_0: llama.impl.llama_c.llama_pos, seq_id: llama.impl.llama_c.llama_seq_id) void {
         mod.impl.ggmlAssert(self.n_pos_per_embd == 4, "mtmd-helper-common.h", 126, "n_pos_per_embd == 4");
@@ -273,7 +273,7 @@ pub const EmbdBatch = struct {
         }
     }
 
-    /// `get_view` (mtmd-helper-common.h:139 @171527522): describes the
+    /// `get_view` (mtmd-helper-common.h:139 @1579b0254): describes the
     /// entries `[offset, offset + n)` with section-major positions, copied
     /// into `pos_view`; valid until the next call.
     pub fn getView(self: *EmbdBatch, offset: c_int, n: c_int) EmbdBatchView {
@@ -297,7 +297,7 @@ pub const EmbdBatch = struct {
         };
     }
 
-    /// `render` (mtmd-helper-common.h:158 @171527522): the entries
+    /// `render` (mtmd-helper-common.h:158 @1579b0254): the entries
     /// `[offset, offset + n)` as a batch this object owns, ready for
     /// `llama_process`.
     pub fn render(self: *EmbdBatch, lctx: ?*llama.impl.llama_c.struct_llama_context, offset: c_int, n: c_int) ?*llama.impl.llama_c.struct_llama_batch_ext {
@@ -345,7 +345,7 @@ fn resizeZero(comptime T: type, list: *std.ArrayList(T), n: usize) void {
 // -----------------------------------------------------------------------------
 // mtmd-helper.cpp
 
-/// Ports `mtmd_helper_log_set` (mtmd-helper.cpp:49 @171527522): the
+/// Ports `mtmd_helper_log_set` (mtmd-helper.cpp:49 @1579b0254): the
 /// helpers' logger and libmtmd's together.
 pub fn mtmd_helper_log_set(log_callback_in: llama.impl.llama_c.ggml_log_callback, user_data: ?*anyopaque) callconv(.c) void {
     const log_callback = log_callback_in orelse g_logger.default_callback;
@@ -354,7 +354,7 @@ pub fn mtmd_helper_log_set(log_callback_in: llama.impl.llama_c.ggml_log_callback
     mod.mtmd.mtmd_log_set(log_callback, user_data);
 }
 
-/// Ports `mtmd_helper_get_n_tokens` (mtmd-helper.cpp:62 @171527522).
+/// Ports `mtmd_helper_get_n_tokens` (mtmd-helper.cpp:62 @1579b0254).
 pub fn mtmd_helper_get_n_tokens(chunks: *const mod.mtmd.InputChunks) callconv(.c) usize {
     var n_tokens: usize = 0;
     var i: usize = 0;
@@ -365,7 +365,7 @@ pub fn mtmd_helper_get_n_tokens(chunks: *const mod.mtmd.InputChunks) callconv(.c
     return n_tokens;
 }
 
-/// Ports `mtmd_helper_get_n_pos` (mtmd-helper.cpp:71 @171527522).
+/// Ports `mtmd_helper_get_n_pos` (mtmd-helper.cpp:71 @1579b0254).
 pub fn mtmd_helper_get_n_pos(chunks: *const mod.mtmd.InputChunks) callconv(.c) llama.impl.llama_c.llama_pos {
     var n_pos: llama.impl.llama_c.llama_pos = 0;
     var i: usize = 0;
@@ -376,15 +376,15 @@ pub fn mtmd_helper_get_n_pos(chunks: *const mod.mtmd.InputChunks) callconv(.c) l
     return n_pos;
 }
 
-/// Ports `mtmd_helper_image_get_decoder_pos` (mtmd-helper.cpp:80 @171527522).
+/// Ports `mtmd_helper_image_get_decoder_pos` (mtmd-helper.cpp:80 @1579b0254).
 pub fn mtmd_helper_image_get_decoder_pos(chunks: *const mod.mtmd.ImageTokens, pos_0: llama.impl.llama_c.llama_pos, out_pos: [*]mod.mtmd.DecoderPos) callconv(.c) void {
     const n_tokens = mod.mtmd.mtmd_image_tokens_get_n_tokens(chunks);
     for (0..n_tokens) |i| out_pos[i] = mod.mtmd.mtmd_image_tokens_get_decoder_pos(chunks, pos_0, i);
 }
 
-/// Ports `mtmd_helper_decode_image_chunk` (mtmd-helper.cpp:111 @171527522):
+/// Ports `mtmd_helper_decode_image_chunk` (mtmd-helper.cpp:111 @1579b0254):
 /// decodes media embeddings already computed, in batches of `n_batch`.
-/// `scope_non_causal` (mtmd-helper.cpp:88 @171527522) is the `defer`.
+/// `scope_non_causal` (mtmd-helper.cpp:88 @1579b0254) is the `defer`.
 pub fn mtmd_helper_decode_image_chunk(
     ctx: *mod.mtmd.Context,
     lctx: ?*llama.impl.llama_c.struct_llama_context,
@@ -475,7 +475,7 @@ pub fn mtmd_helper_decode_image_chunk(
     return 0;
 }
 
-/// Ports `mtmd_helper_eval_chunk_single` (mtmd-helper.cpp:195 @171527522):
+/// Ports `mtmd_helper_eval_chunk_single` (mtmd-helper.cpp:195 @1579b0254):
 /// a text chunk goes through a `llama_batch_ext`.
 pub fn mtmd_helper_eval_chunk_single(
     ctx: *mod.mtmd.Context,
@@ -549,7 +549,7 @@ pub fn mtmd_helper_eval_chunk_single(
     return 0;
 }
 
-/// Ports `mtmd_helper_eval_chunks` (mtmd-helper.cpp:263 @171527522).
+/// Ports `mtmd_helper_eval_chunks` (mtmd-helper.cpp:263 @1579b0254).
 pub fn mtmd_helper_eval_chunks(
     ctx: *mod.mtmd.Context,
     lctx: ?*llama.impl.llama_c.struct_llama_context,
@@ -582,7 +582,7 @@ pub fn mtmd_helper_eval_chunks(
     return 0;
 }
 
-/// Ports `is_audio_file` (mtmd-helper.cpp:294 @171527522), a member of `audio_helpers`.
+/// Ports `is_audio_file` (mtmd-helper.cpp:294 @1579b0254), a member of `audio_helpers`.
 fn isAudioFile(buf: []const u8) bool {
     if (buf.len < 12) return false;
 
@@ -597,13 +597,13 @@ fn isAudioFile(buf: []const u8) bool {
     return is_wav or is_mp3 or is_flac;
 }
 
-/// `decode_audio_from_buf` (mtmd-helper.cpp:313 @171527522), a member of `audio_helpers`,
+/// `decode_audio_from_buf` (mtmd-helper.cpp:313 @1579b0254), a member of `audio_helpers`,
 /// which is miniaudio's decoder, in `vendor/`.
 fn decodeAudioFromBuf(buf: []const u8, target_sample_rate: c_int, out: *std.ArrayList(f32)) bool {
     return mod.vendor.miniaudio.decodeAudioFromBuf(std.heap.c_allocator, buf, target_sample_rate, out);
 }
 
-/// Ports `mtmd_helper_resampler_init` (mtmd-helper.cpp:360 @171527522).
+/// Ports `mtmd_helper_resampler_init` (mtmd-helper.cpp:360 @1579b0254).
 pub fn mtmd_helper_resampler_init(rate_in: i32, rate_out: i32) callconv(.c) ?*mod.vendor.miniaudio.HelperResampler {
     if (rate_in <= 0 or rate_out <= 0) {
         logErr("%s: invalid sample rate %d -> %d\n", .{ "mtmd_helper_resampler_init", rate_in, rate_out });
@@ -616,20 +616,20 @@ pub fn mtmd_helper_resampler_init(rate_in: i32, rate_out: i32) callconv(.c) ?*mo
     };
 }
 
-/// Ports `mtmd_helper_resampler_free` (mtmd-helper.cpp:381 @171527522).
+/// Ports `mtmd_helper_resampler_free` (mtmd-helper.cpp:381 @1579b0254).
 pub fn mtmd_helper_resampler_free(ctx: ?*mod.vendor.miniaudio.HelperResampler) callconv(.c) void {
     const r = ctx orelse return;
     r.destroy(std.heap.c_allocator);
 }
 
-/// Ports `mtmd_helper_resampler_process` (mtmd-helper.cpp:391 @171527522):
+/// Ports `mtmd_helper_resampler_process` (mtmd-helper.cpp:391 @1579b0254):
 /// `*out` stays valid until the next call; returns the samples written.
 pub fn mtmd_helper_resampler_process(ctx: *mod.vendor.miniaudio.HelperResampler, in: ?[*]const f32, n_in: usize, out: *?[*]const f32) callconv(.c) i64 {
     return ctx.process(std.heap.c_allocator, in, n_in, out) catch oom();
 }
 
 /// SHA-256 of `buf` in lowercase hex: `hash_sha256_hex` (vendor/hash/hash.cpp:25
-/// @171527522), the standard digest.
+/// @1579b0254), the standard digest.
 fn sha256Hex(buf: []const u8) [64:0]u8 {
     var digest: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(buf, &digest, .{});
@@ -643,13 +643,13 @@ fn sha256Hex(buf: []const u8) [64:0]u8 {
     return out;
 }
 
-/// Ports `is_webp_file` (mtmd-helper.cpp:422 @171527522).
+/// Ports `is_webp_file` (mtmd-helper.cpp:422 @1579b0254).
 fn isWebpFile(buf: []const u8) bool {
     // WEBP ref: https://developers.google.com/speed/webp/docs/riff_container
     return buf.len >= 12 and std.mem.eql(u8, buf[0..4], "RIFF") and std.mem.eql(u8, buf[8..12], "WEBP");
 }
 
-/// Ports `mtmd_helper_bitmap_init_impl` (mtmd-helper.cpp:433 @171527522):
+/// Ports `mtmd_helper_bitmap_init_impl` (mtmd-helper.cpp:433 @1579b0254):
 /// audio by its magic bytes, else an image stb_image can read, else a webp
 /// or a video through the application's video decoder. The ID is the
 /// buffer's SHA-256 unless `placeholder`. `ctx` may be null, as the C's
@@ -717,12 +717,12 @@ fn bitmapInitImpl(ctx: ?*const mod.mtmd.Context, fname: ?[*:0]const u8, buf_ptr:
     return .{ .bitmap = result, .video_ctx = video_ctx };
 }
 
-/// Ports `mtmd_helper_bitmap_init_from_buf` (mtmd-helper.cpp:511 @171527522).
+/// Ports `mtmd_helper_bitmap_init_from_buf` (mtmd-helper.cpp:511 @1579b0254).
 pub fn mtmd_helper_bitmap_init_from_buf(ctx: ?*const mod.mtmd.Context, buf_ptr: ?[*]const u8, len: usize, placeholder: bool, opt: InitOpt) callconv(.c) BitmapWrapper {
     return bitmapInitImpl(ctx, null, buf_ptr, len, placeholder, opt);
 }
 
-/// Ports `mtmd_helper_bitmap_init_from_file` (mtmd-helper.cpp:516 @171527522).
+/// Ports `mtmd_helper_bitmap_init_from_file` (mtmd-helper.cpp:516 @1579b0254).
 pub fn mtmd_helper_bitmap_init_from_file(ctx: *const mod.mtmd.Context, fname: [*:0]const u8, placeholder: bool, opt: InitOpt) callconv(.c) BitmapWrapper {
     const f = openFile(fname) orelse return .{ .bitmap = null, .video_ctx = null };
 
@@ -778,7 +778,7 @@ fn openFile(fname: [*:0]const u8) ?*anyopaque {
 // -----------------------------------------------------------------------------
 // Video input helpers
 
-/// Ports `mtmd_strdup` (mtmd-helper.cpp:566 @171527522): a `malloc`ed copy,
+/// Ports `mtmd_strdup` (mtmd-helper.cpp:566 @1579b0254): a `malloc`ed copy,
 /// which mtmd frees with `free`; null when out of memory.
 fn mtmdStrdup(s: []const u8) ?[*:0]u8 {
     const p: [*]u8 = @ptrCast(std.c.malloc(s.len + 1) orelse return null);
@@ -808,8 +808,8 @@ fn toUsize(x: f64) usize {
     return @intFromFloat(x);
 }
 
-/// Ports `mtmd_helper_video_seq` (mtmd-helper.h:518 @171527522) and
-/// `mtmd_helper_video` (mtmd-helper.cpp:810 @171527522): a video read through
+/// Ports `mtmd_helper_video_seq` (mtmd-helper.h:518 @1579b0254) and
+/// `mtmd_helper_video` (mtmd-helper.cpp:810 @1579b0254): a video read through
 /// a decoder, served one frame or timestamp at a time; the C API's
 /// `mtmd_helper_video *`. Heap-allocated with `create`, freed with `destroy`.
 pub const Video = struct {
@@ -856,8 +856,8 @@ pub const Video = struct {
     }
 
     /// The destructors: that of `mtmd_helper_video` (mtmd-helper.cpp:814
-    /// @171527522) closes the decoder, then that of `mtmd_helper_video_seq`
-    /// (mtmd-helper.cpp:575 @171527522) frees the pending bitmaps.
+    /// @1579b0254) closes the decoder, then that of `mtmd_helper_video_seq`
+    /// (mtmd-helper.cpp:575 @1579b0254) frees the pending bitmaps.
     fn destroy(self: *Video) void {
         if (self.state != null) self.dec.close.?(self.state);
         mod.mtmd.mtmd_bitmap_free(self.pending_frame);
@@ -870,19 +870,19 @@ pub const Video = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `read_raw_frame` (mtmd-helper.cpp:820 @171527522), a member of
+    /// Ports `read_raw_frame` (mtmd-helper.cpp:820 @1579b0254), a member of
     /// `mtmd_helper_video`.
     fn readRawFrame(self: *Video) bool {
         return self.dec.read_frame.?(self.state, self.frame_buf.items.ptr, self.info.width, self.info.height);
     }
 
-    /// Ports `skip_raw_frame` (mtmd-helper.cpp:824 @171527522), a member of
+    /// Ports `skip_raw_frame` (mtmd-helper.cpp:824 @1579b0254), a member of
     /// `mtmd_helper_video`.
     fn skipRawFrame(self: *Video) bool {
         return self.dec.read_frame.?(self.state, null, self.info.width, self.info.height);
     }
 
-    /// Ports `start` (mtmd-helper.cpp:828 @171527522), a member of
+    /// Ports `start` (mtmd-helper.cpp:828 @1579b0254), a member of
     /// `mtmd_helper_video`.
     fn start(self: *Video, src: *const VideoStreamInfo, fps: f32) bool {
         var fps_picked = false;
@@ -896,7 +896,7 @@ pub const Video = struct {
         return true;
     }
 
-    /// Ports `load_soundtrack` (mtmd-helper.cpp:840 @171527522), a member of
+    /// Ports `load_soundtrack` (mtmd-helper.cpp:840 @1579b0254), a member of
     /// `mtmd_helper_video`.
     fn loadSoundtrack(self: *Video, mctx: *const mod.mtmd.Context) void {
         const rate = mod.mtmd.mtmd_get_audio_sample_rate(mctx);
@@ -907,13 +907,13 @@ pub const Video = struct {
         self.setSoundtrack(pcm, n, rate);
     }
 
-    /// Ports `ts_per_n_frames` (mtmd-helper.cpp:580 @171527522), a member of
+    /// Ports `ts_per_n_frames` (mtmd-helper.cpp:580 @1579b0254), a member of
     /// `mtmd_helper_video_seq`.
     fn tsPerNFrames(self: *const Video) i32 {
         return if (self.tmpl == .lfm3 or self.tmpl == .lfm3_omni or self.tmpl == .qwen3vl) 2 else 0;
     }
 
-    /// Ports `configure` (mtmd-helper.cpp:584 @171527522), a member of
+    /// Ports `configure` (mtmd-helper.cpp:584 @1579b0254), a member of
     /// `mtmd_helper_video_seq`.
     fn configure(self: *Video, cfg: mod.mtmd.VideoConfig, src: *const VideoStreamInfo, fps_target_arg: f32) void {
         self.tmpl = cfg.tmpl;
@@ -970,7 +970,7 @@ pub const Video = struct {
         resizeZero(u8, &self.frame_buf, @as(usize, width) * height * 3);
     }
 
-    /// Ports `sample_by_index` (mtmd-helper.cpp:633 @171527522), a member of
+    /// Ports `sample_by_index` (mtmd-helper.cpp:633 @1579b0254), a member of
     /// `mtmd_helper_video_seq`: pick the frames of `fps_target` by index,
     /// for a source that yields every frame.
     fn sampleByIndex(self: *Video, src: *const VideoStreamInfo) void {
@@ -995,7 +995,7 @@ pub const Video = struct {
         self.n_src_frames = n_src;
     }
 
-    /// Ports `set_soundtrack` (mtmd-helper.cpp:653 @171527522), a member of
+    /// Ports `set_soundtrack` (mtmd-helper.cpp:653 @1579b0254), a member of
     /// `mtmd_helper_video_seq`: `pcm` is mono, starting at the first frame.
     fn setSoundtrack(self: *Video, pcm: ?[*]const f32, n: usize, rate: c_int) void {
         if (pcm == null or n == 0) {
@@ -1009,7 +1009,7 @@ pub const Video = struct {
         self.soundtrack.appendSlice(std.heap.c_allocator, pcm.?[0..@min(n, len)]) catch oom();
     }
 
-    /// Ports `soundtrack_slice` (mtmd-helper.cpp:665 @171527522), a member of
+    /// Ports `soundtrack_slice` (mtmd-helper.cpp:665 @1579b0254), a member of
     /// `mtmd_helper_video_seq`: the soundtrack of the group of frames that
     /// ends with frame `idx`, null if the soundtrack has ended.
     fn soundtrackSlice(self: *const Video, idx: i32) ?*mod.mtmd.Bitmap {
@@ -1029,13 +1029,13 @@ pub const Video = struct {
         return slice;
     }
 
-    /// `soundtrack_slice`'s `group_start` lambda (mtmd-helper.cpp:669 @171527522).
+    /// `soundtrack_slice`'s `group_start` lambda (mtmd-helper.cpp:669 @1579b0254).
     fn groupStart(self: *const Video, g: i32) usize {
         const t = @as(f64, @floatFromInt(self.frame_indices.items[@intCast(g * self.tsPerNFrames())])) / self.src_fps;
         return @min(self.soundtrack.items.len, toUsize(nearbyint(t * @as(f64, @floatFromInt(self.audio_rate)))));
     }
 
-    /// Ports `read_next_frame` (mtmd-helper.cpp:685 @171527522), a member of
+    /// Ports `read_next_frame` (mtmd-helper.cpp:685 @1579b0254), a member of
     /// `mtmd_helper_video_seq`.
     fn readNextFrame(self: *Video) ?*mod.mtmd.Bitmap {
         if (!self.src_alive) return null;
@@ -1073,7 +1073,7 @@ pub const Video = struct {
         return frame;
     }
 
-    /// Ports `read_next` (mtmd-helper.cpp:720 @171527522), a member of
+    /// Ports `read_next` (mtmd-helper.cpp:720 @1579b0254), a member of
     /// `mtmd_helper_video_seq`.
     fn readNext(self: *Video, out_bitmap: *?*mod.mtmd.Bitmap, out_text: *?[*:0]u8) i32 {
         out_bitmap.* = null;
@@ -1161,13 +1161,13 @@ pub const Video = struct {
     }
 };
 
-/// Ports `video_builtin_decoder` (mtmd-helper.cpp:851 @171527522), its
+/// Ports `video_builtin_decoder` (mtmd-helper.cpp:851 @1579b0254), its
 /// `#else` arm: no built-in decoder without `MTMD_VIDEO`.
 fn videoBuiltinDecoder() ?*const VideoDecoder {
     return null;
 }
 
-/// Ports `video_open` (mtmd-helper.cpp:859 @171527522): the video opened by
+/// Ports `video_open` (mtmd-helper.cpp:859 @1579b0254): the video opened by
 /// the application's decoder (the built-in one is not compiled), `src`
 /// filled. The caller owns the result.
 fn videoOpen(path: ?[*:0]const u8, buf: ?[*]const u8, len: usize, params: *const VideoInitParams, src: *VideoStreamInfo) ?*Video {
@@ -1200,7 +1200,7 @@ fn videoOpen(path: ?[*:0]const u8, buf: ?[*]const u8, len: usize, params: *const
     return ctx;
 }
 
-/// Ports `video_init` (mtmd-helper.cpp:890 @171527522). `mctx` is read only
+/// Ports `video_init` (mtmd-helper.cpp:890 @1579b0254). `mctx` is read only
 /// once the decoder has opened the video, as in the C.
 fn videoInit(mctx_opt: ?*const mod.mtmd.Context, path: ?[*:0]const u8, buf: ?[*]const u8, len: usize, params: *const VideoInitParams) ?*Video {
     var src: VideoStreamInfo = undefined;
@@ -1218,7 +1218,7 @@ fn videoInit(mctx_opt: ?*const mod.mtmd.Context, path: ?[*:0]const u8, buf: ?[*]
     return ctx;
 }
 
-/// Ports `decode_still_image` (mtmd-helper.cpp:910 @171527522): one frame
+/// Ports `decode_still_image` (mtmd-helper.cpp:910 @1579b0254): one frame
 /// through the video decoder, for webp.
 fn decodeStillImage(path: ?[*:0]const u8, buf: ?[*]const u8, len: usize, placeholder: bool, params: *const VideoInitParams) ?*mod.mtmd.Bitmap {
     // an application's decoder may not read images, prefer the built-in one
@@ -1240,14 +1240,14 @@ fn decodeStillImage(path: ?[*:0]const u8, buf: ?[*]const u8, len: usize, placeho
     return frame;
 }
 
-/// Ports `mtmd_helper_video_set_id` (mtmd-helper.cpp:939 @171527522).
+/// Ports `mtmd_helper_video_set_id` (mtmd-helper.cpp:939 @1579b0254).
 fn videoSetId(vctx: *Video, id: []const u8) void {
     vctx.id.clearRetainingCapacity();
     vctx.id.appendSlice(std.heap.c_allocator, id) catch oom();
 }
 
 /// The lazy bitmap's callback in `mtmd_helper_bitmap_init_impl`
-/// (mtmd-helper.cpp:433 @171527522): the next chunk of the video.
+/// (mtmd-helper.cpp:433 @1579b0254): the next chunk of the video.
 fn videoLazyCallback(_: usize, user_data: ?*anyopaque, out_bitmap: *?*mod.mtmd.Bitmap, out_text: *?[*:0]u8) callconv(.c) c_int {
     var text: ?[*:0]u8 = null;
     const ret = mtmd_helper_video_read_next(user_data, out_bitmap, &text);
@@ -1255,7 +1255,7 @@ fn videoLazyCallback(_: usize, user_data: ?*anyopaque, out_bitmap: *?*mod.mtmd.B
     return ret;
 }
 
-/// Ports `mtmd_helper_get_media_meta` (mtmd-helper.cpp:943 @171527522): the
+/// Ports `mtmd_helper_get_media_meta` (mtmd-helper.cpp:943 @1579b0254): the
 /// metadata of a media file in a buffer, from its headers only.
 ///
 /// Parameters: `buf`/`len` the file, borrowed; `opt` the video decoder;
@@ -1306,46 +1306,46 @@ pub fn mtmd_helper_get_media_meta(buf_ptr: ?[*]const u8, len: usize, opt: InitOp
 }
 
 /// Ports `mtmd_helper_video_init_params_default` (mtmd-helper.cpp:991
-/// @171527522).
+/// @1579b0254).
 pub fn mtmd_helper_video_init_params_default() callconv(.c) VideoInitParams {
     return .{ .fps_target = 4.0, .ffmpeg_bin_dir = null, .timestamp_interval_ms = 5000, .no_soundtrack = false, .decoder = null };
 }
 
-/// Ports `mtmd_helper_init_opt_default` (mtmd-helper.cpp:1001 @171527522).
+/// Ports `mtmd_helper_init_opt_default` (mtmd-helper.cpp:1001 @1579b0254).
 pub fn mtmd_helper_init_opt_default() callconv(.c) InitOpt {
     return .{ .video_params = mtmd_helper_video_init_params_default() };
 }
 
-/// Ports `mtmd_helper_video_init` (mtmd-helper.cpp:1007 @171527522). The
+/// Ports `mtmd_helper_video_init` (mtmd-helper.cpp:1007 @1579b0254). The
 /// handle is a `Video`, opaque to C.
 pub fn mtmd_helper_video_init(mctx: ?*const mod.mtmd.Context, path: ?[*:0]const u8, params: VideoInitParams) callconv(.c) ?*anyopaque {
     return videoInit(mctx, path, null, 0, &params);
 }
 
-/// Ports `mtmd_helper_video_init_from_buf` (mtmd-helper.cpp:1014 @171527522).
+/// Ports `mtmd_helper_video_init_from_buf` (mtmd-helper.cpp:1014 @1579b0254).
 pub fn mtmd_helper_video_init_from_buf(mctx: ?*const mod.mtmd.Context, buf: ?[*]const u8, len: usize, params: VideoInitParams) callconv(.c) ?*anyopaque {
     return videoInit(mctx, null, buf, len, &params);
 }
 
-/// Ports `mtmd_helper_video_free` (mtmd-helper.cpp:1021 @171527522).
+/// Ports `mtmd_helper_video_free` (mtmd-helper.cpp:1021 @1579b0254).
 pub fn mtmd_helper_video_free(ctx: ?*anyopaque) callconv(.c) void {
     const v: *Video = @ptrCast(@alignCast(ctx orelse return));
     v.destroy();
 }
 
-/// Ports `mtmd_helper_video_get_info` (mtmd-helper.cpp:1025 @171527522).
+/// Ports `mtmd_helper_video_get_info` (mtmd-helper.cpp:1025 @1579b0254).
 pub fn mtmd_helper_video_get_info(ctx: ?*const anyopaque) callconv(.c) VideoInfo {
     const v: *const Video = @ptrCast(@alignCast(ctx.?));
     return v.info;
 }
 
-/// Ports `mtmd_helper_video_read_next` (mtmd-helper.cpp:1029 @171527522).
+/// Ports `mtmd_helper_video_read_next` (mtmd-helper.cpp:1029 @1579b0254).
 pub fn mtmd_helper_video_read_next(ctx: ?*anyopaque, out_bitmap: *?*mod.mtmd.Bitmap, out_text: *?[*:0]u8) callconv(.c) i32 {
     const v: *Video = @ptrCast(@alignCast(ctx orelse return -2));
     return v.readNext(out_bitmap, out_text);
 }
 
-/// Ports `mtmd_helper_get_capabilities` (mtmd-helper.cpp:1035 @171527522):
+/// Ports `mtmd_helper_get_capabilities` (mtmd-helper.cpp:1035 @1579b0254):
 /// `mctx` can be null (text-only model).
 pub fn mtmd_helper_get_capabilities(model: ?*const llama.impl.llama_c.struct_llama_model, mctx: ?*const mod.mtmd.Context) callconv(.c) Cap {
     var cap = std.mem.zeroes(Cap);
@@ -1370,12 +1370,12 @@ pub fn mtmd_helper_get_capabilities(model: ?*const llama.impl.llama_c.struct_lla
     return cap;
 }
 
-/// Ports `mtmd_helper_model_can_chat` (mtmd-helper.cpp:1061 @171527522).
+/// Ports `mtmd_helper_model_can_chat` (mtmd-helper.cpp:1061 @1579b0254).
 pub fn mtmd_helper_model_can_chat(lctx: ?*const llama.impl.llama_c.struct_llama_context, mctx: ?*const mod.mtmd.Context) callconv(.c) bool {
     return mtmd_helper_get_capabilities(llama.api.context.llama_get_model(lctx), mctx).chat;
 }
 
-/// Ports `mtmd_helper_support_video` (mtmd-helper.cpp:1065 @171527522): no
+/// Ports `mtmd_helper_support_video` (mtmd-helper.cpp:1065 @1579b0254): no
 /// built-in decoder in this build.
 pub fn mtmd_helper_support_video(ctx: ?*const mod.mtmd.Context) callconv(.c) bool {
     return mod.mtmd.mtmd_support_vision(ctx.?) and videoBuiltinDecoder() != null;

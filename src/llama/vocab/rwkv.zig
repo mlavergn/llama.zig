@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("../module.zig");
@@ -12,7 +12,7 @@ fn oom() noreturn {
     llama.impl.abort("llama-vocab.cpp", 0, "out of memory");
 }
 
-/// Ports `llama_unescape_rwkv_token` (llama-vocab.cpp:1368 @171527522):
+/// Ports `llama_unescape_rwkv_token` (llama-vocab.cpp:1368 @1579b0254):
 /// `\t`, `\n`, `\r`, `\xHH` and `\` before anything else. A hex digit is
 /// read as lowercase-or-digit with no check, as there.
 pub fn unescapeToken(escaped: []const u8, output: *std.ArrayList(u8)) void {
@@ -61,7 +61,7 @@ pub fn unescapeToken(escaped: []const u8, output: *std.ArrayList(u8)) void {
     }
 }
 
-/// Ports `llm_tokenizer_rwkv` (llama-vocab.cpp:1422 @171527522).
+/// Ports `llm_tokenizer_rwkv` (llama-vocab.cpp:1422 @1579b0254).
 pub const Tokenizer = struct {
     token_matcher: llama.vocab.trie.Trie,
 
@@ -87,7 +87,7 @@ pub const Tokenizer = struct {
 };
 
 /// Ports `llm_tokenizer_rwkv_session`'s `tokenize` (llama-vocab.cpp:1441
-/// @171527522). A byte with no token becomes UNK; otherwise the longest
+/// @1579b0254). A byte with no token becomes UNK; otherwise the longest
 /// valued prefix is taken. A path with no valued node yields token 0 and
 /// restarts at 0, as the C++ does.
 pub fn tokenize(vocab: *const llama.vocab.Vocab, tokenizer: *const Tokenizer, text: []const u8, output: *std.ArrayList(llama.vocab.Token)) void {

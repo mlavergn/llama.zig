@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/mean.cu` at v1.1.0
-//! (`171527522`). The kernels, `reduce_rows_f32<true>` and
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/mean.cu` at v1.1.1
+//! (`1579b0254`). The kernels, `reduce_rows_f32<true>` and
 //! `reduce_rows_f32_strided<true>` from `reduce_rows.cuh`, stay CUDA.
 //!
 //! A single long row (`nrows == 1` and more than 65536 columns, or more than
@@ -16,7 +16,7 @@ const kernel = ggml.cuda.kernels.get("mean", "reduce_rows_f32<(bool)1>");
 const kernel_strided = ggml.cuda.kernels.get("mean", "reduce_rows_f32_strided<(bool)1>");
 const divide_by_count = ggml.cuda.kernels.get("mean", "divide_by_count<float>");
 
-/// Ports `ggml_cuda_op_mean` (mean.cu:13 @171527522), the
+/// Ports `ggml_cuda_op_mean` (mean.cu:13 @1579b0254), the
 /// `GGML_CUDA_USE_CUB` and `USE_CUDA_GRAPH` arms. A source with contiguous
 /// rows but gaps between them takes the strided kernel.
 pub fn opMean(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {

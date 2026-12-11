@@ -5,8 +5,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
-//! (`171527522`). A device is created once per index and lives for the process, as
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.1
+//! (`1579b0254`). A device is created once per index and lives for the process, as
 //! the C++'s `vk_instance.devices[]` shared pointers do; the C++ destroys
 //! them from a static destructor at exit, which the port does not reproduce.
 
@@ -14,18 +14,18 @@ const std = @import("std");
 const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `mul_mat_vec_max_cols` and `p021_max_gqa_ratio` (ggml-vulkan-types.h:386, 388 @171527522).
+/// Ports `mul_mat_vec_max_cols` and `p021_max_gqa_ratio` (ggml-vulkan-types.h:393, 395 @1579b0254).
 pub const mul_mat_vec_max_cols = 8;
 pub const p021_max_gqa_ratio = 8;
 
-/// Ports `dmmv_wg_sizes` (ggml-vulkan-types.h:428 @171527522).
+/// Ports `dmmv_wg_sizes` (ggml-vulkan-types.h:435 @1579b0254).
 pub const DmmvWgSize = enum(u32) { subgroup, large };
 pub const dmmv_wg_size_count = 2;
 
-/// Ports `FaCodePath` (ggml-vulkan-types.h:434 @171527522).
+/// Ports `FaCodePath` (ggml-vulkan-types.h:441 @1579b0254).
 pub const FaCodePath = enum(u32) { scalar, coopmat1, coopmat2 };
 
-/// Ports `vk_fa_pipeline_state` (ggml-vulkan-types.h:440 @171527522). The C++
+/// Ports `vk_fa_pipeline_state` (ggml-vulkan-types.h:447 @1579b0254). The C++
 /// keys a `std::map` on it; only lookup and iteration are needed, so the
 /// port hashes it.
 pub const FaPipelineState = struct {
@@ -45,18 +45,27 @@ pub const FaPipelineState = struct {
     limit_occupancy_shmem: u32,
     k_type: ggml.impl.ggml_c.ggml_type,
     v_type: ggml.impl.ggml_c.ggml_type,
+    bias_bins: u32,
+    gqa_tok: u32,
 };
 
-/// Ports `vk_conv2d_pipeline_state` (ggml-vulkan-types.h:475 @171527522).
-pub const Conv2dPipelineState = struct { s0: u32, s1: u32, p0: u32, p1: u32, d0: u32, d1: u32, KW: u32, KH: u32, aligned: u32 };
+/// Ports `vk_conv_halo_key` (ggml-vulkan-types.h:487 @1579b0254): the halo
+/// shader's specialization values, in `ConvHaloParams.key`'s order.
+pub const ConvHaloKey = [12]u32;
 
-/// Ports `vk_conv3d_pipeline_state` (ggml-vulkan-types.h:489 @171527522).
+/// Ports `vk_conv2d_pipeline_state` (ggml-vulkan-types.h:489 @1579b0254).
+/// `aligned`: the shader can skip K/CRS/NPQ bounds checks and address clamps;
+/// `split_k`: the number of workgroups the CRS loop is split across (1 = no
+/// split).
+pub const Conv2dPipelineState = struct { s0: u32, s1: u32, p0: u32, p1: u32, d0: u32, d1: u32, KW: u32, KH: u32, aligned: u32, split_k: u32 };
+
+/// Ports `vk_conv3d_pipeline_state` (ggml-vulkan-types.h:505 @1579b0254).
 pub const Conv3dPipelineState = struct { s0: u32, s1: u32, s2: u32, p0: u32, p1: u32, p2: u32, d0: u32, d1: u32, d2: u32, KW: u32, KH: u32, KD: u32, aligned: u32, split_k: u32 };
 
-/// Ports `vk_solve_tri_pipeline_state` (ggml-vulkan-types.h:503 @171527522).
+/// Ports `vk_solve_tri_pipeline_state` (ggml-vulkan-types.h:519 @1579b0254).
 pub const SolveTriPipelineState = struct { N: u32, K: u32 };
 
-/// Ports `vk_xe_fa_pipeline_state` (ggml-vulkan-types.h:460 @171527522): the
+/// Ports `vk_xe_fa_pipeline_state` (ggml-vulkan-types.h:469 @1579b0254): the
 /// key of `pipeline_xe_fa_decode_dual_phases` and `pipeline_xe_fa_prefill`.
 /// The C++ orders a `std::map` on it; only lookup and iteration are needed,
 /// so the port hashes it, as it does `vk_fa_pipeline_state`.
@@ -70,9 +79,11 @@ pub const XeFaPipelineState = struct {
     unaligned_q: bool = false,
     partial_row_mask: bool = false,
     multi_head_mask: bool = false,
+    bias_bins: u32 = 0,
+    kv_rows: bool = false,
 };
 
-/// Ports `vk_xe_fa_tuning_params` (ggml-vulkan-types.h:1462 @171527522).
+/// Ports `vk_xe_fa_tuning_params` (ggml-vulkan-types.h:1504 @1579b0254).
 pub const XeFaTuningParams = struct {
     shmem_sz: usize = 0,
     workgroup_size: [2]u32 = .{ 0, 0 },
@@ -112,13 +123,13 @@ pub fn PipelineMap(comptime K: type) type {
 }
 
 /// Ports `num_argsort_pipelines`, `num_topk_moe_pipelines` and
-/// `num_topk_pipelines` (ggml-vulkan-types.h:522, 524, 526 @171527522).
+/// `num_topk_pipelines` (ggml-vulkan-types.h:538, 540, 542 @1579b0254).
 pub const num_argsort_pipelines = 11;
 pub const num_topk_moe_pipelines = 10;
 pub const num_topk_pipelines = 11;
 
 /// Ports `num_fwht_pipelines`, `fwht_max_subgroup_n`, `fwht_max_subgroup_el_w`
-/// and `fwht_rows` (ggml-vulkan-types.h:532, 533, 534, 535 @171527522): FWHT
+/// and `fwht_rows` (ggml-vulkan-types.h:548, 549, 550, 551 @1579b0254): FWHT
 /// block widths with a dedicated pipeline. The subgroup shader keeps
 /// n/subgroup_size values per invocation, so widths above
 /// fwht_max_subgroup_n, or a subgroup narrow enough to exceed
@@ -129,17 +140,17 @@ pub const fwht_max_subgroup_n = 512;
 pub const fwht_max_subgroup_el_w = 64;
 pub const fwht_rows = 4;
 
-/// Ports `CONV_SHAPE_COUNT` (ggml-vulkan-types.h:410 @171527522).
+/// Ports `CONV_SHAPE_COUNT` (ggml-vulkan-types.h:417 @1579b0254).
 pub const conv_shape_count = 5;
 
-/// Ports `vk_command_buffer` (ggml-vulkan-types.h:326 @171527522).
+/// Ports `vk_command_buffer` (ggml-vulkan-types.h:333 @1579b0254).
 pub const CommandBuffer = struct {
     buf: ggml.vulkan.common.vulkan_c.VkCommandBuffer = null,
     use_counter: u64 = 0,
     in_use: bool = false,
 };
 
-/// Ports `vk_command_pool` (ggml-vulkan-types.h:334 @171527522). The C++ keeps
+/// Ports `vk_command_pool` (ggml-vulkan-types.h:341 @1579b0254). The C++ keeps
 /// its buffers in a `std::deque` so pointers to them survive growth; here
 /// each is its own allocation.
 pub const CommandPool = struct {
@@ -147,7 +158,7 @@ pub const CommandPool = struct {
     cmd_buffers: std.ArrayList(*CommandBuffer) = .empty,
     q: ?*Queue = null,
 
-    /// Ports `vk_command_pool`'s `init` (ggml-vulkan-types.h:1081 @171527522).
+    /// Ports `vk_command_pool`'s `init` (ggml-vulkan-types.h:1118 @1579b0254).
     pub fn init(self: *CommandPool, device: *Device, q: *Queue) void {
         self.clearBuffers();
         self.q = q;
@@ -157,7 +168,7 @@ pub const CommandPool = struct {
         ggml.vulkan.common.checkOrAbort(ggml.vulkan.common.dispatch.vkCreateCommandPool.?(device.device, &info, null, &self.pool), "vk::Device::createCommandPool");
     }
 
-    /// Ports `vk_command_pool`'s `destroy` (ggml-vulkan-types.h:1091 @171527522).
+    /// Ports `vk_command_pool`'s `destroy` (ggml-vulkan-types.h:1128 @1579b0254).
     pub fn destroy(self: *CommandPool, device: ggml.vulkan.common.vulkan_c.VkDevice) void {
         ggml.vulkan.common.dispatch.vkDestroyCommandPool.?(device, self.pool, null);
         self.pool = null;
@@ -169,7 +180,7 @@ pub const CommandPool = struct {
         self.cmd_buffers.clearRetainingCapacity();
     }
 
-    /// Ports `vk_command_pool`'s `buffers_in_use` (ggml-vulkan-types.h:345 @171527522).
+    /// Ports `vk_command_pool`'s `buffers_in_use` (ggml-vulkan-types.h:352 @1579b0254).
     pub fn buffersInUse(self: *const CommandPool) usize {
         var n: usize = 0;
         for (self.cmd_buffers.items) |b| n += @intFromBool(b.in_use);
@@ -179,7 +190,7 @@ pub const CommandPool = struct {
 
 /// Ports `vk_queue_handle` with its two implementations,
 /// `vk_queue_handle_synchronized` and `vk_queue_handle_unsynchronized`
-/// (ggml-vulkan-types.h:351, 361, 369 @171527522): a queue that serialises its
+/// (ggml-vulkan-types.h:358, 368, 376 @1579b0254): a queue that serialises its
 /// own submissions unless the driver synchronises it internally.
 /// `device_submit_mutex`, set on NVIDIA, serialises submissions across
 /// every queue of the device, around a driver bug.
@@ -199,7 +210,7 @@ pub const QueueHandle = struct {
     }
 };
 
-/// Ports `vk_queue` (ggml-vulkan-types.h:375 @171527522).
+/// Ports `vk_queue` (ggml-vulkan-types.h:382 @1579b0254).
 pub const Queue = struct {
     queue_family_index: u32 = 0,
     handle: *QueueHandle,
@@ -236,7 +247,7 @@ pub const RecursiveMutex = struct {
     }
 };
 
-/// Ports `lightning_indexer_k_types` (ggml-vulkan-types.h:695 @171527522): the
+/// Ports `lightning_indexer_k_types` (ggml-vulkan-types.h:714 @1579b0254): the
 /// K types the lightning-indexer shader decodes.
 pub const lightning_indexer_k_types = [_]ggml.impl.ggml_c.ggml_type{
     ggml.impl.ggml_c.GGML_TYPE_F32,
@@ -250,14 +261,14 @@ pub const lightning_indexer_k_types = [_]ggml.impl.ggml_c.ggml_type{
     ggml.impl.ggml_c.GGML_TYPE_IQ4_NL,
 };
 
-/// Ports `ggml_vk_lightning_indexer_k_type_supported` (ggml-vulkan.cpp:146 @171527522).
+/// Ports `ggml_vk_lightning_indexer_k_type_supported` (ggml-vulkan.cpp:155 @1579b0254).
 pub fn lightningIndexerKTypeSupported(t: ggml.impl.ggml_c.ggml_type) bool {
     return std.mem.indexOfScalar(ggml.impl.ggml_c.ggml_type, &lightning_indexer_k_types, t) != null;
 }
 
 /// Ports `GGML_VK_GDN_CM_V`, `GGML_VK_GDN_CM2_V`, `GGML_VK_GDN_CM_D`,
-/// `GGML_VK_GDN_CM_PAD` and `GGML_VK_GDN_CM_LDP` (ggml-vulkan-types.h:239,
-/// 240, 241, 242, 243 @171527522): the chunked gated-delta-net shaders' value
+/// `GGML_VK_GDN_CM_PAD` and `GGML_VK_GDN_CM_LDP` (ggml-vulkan-types.h:246,
+/// 247, 248, 249, 250 @1579b0254): the chunked gated-delta-net shaders' value
 /// widths, key width and padded row stride.
 pub const gdn_cm_v: u32 = 64;
 pub const gdn_cm2_v: u32 = 32;
@@ -265,7 +276,7 @@ pub const gdn_cm_d: u32 = 128;
 pub const gdn_cm_pad: u32 = 8;
 pub const gdn_cm_ldp: u32 = gdn_cm_d + gdn_cm_pad;
 
-/// Ports `vk_device_struct` (ggml-vulkan-types.h:709 @171527522).
+/// Ports `vk_device_struct` (ggml-vulkan-types.h:728 @1579b0254).
 pub const Device = struct {
     mutex: RecursiveMutex = .{},
     queue_submit_mutex: stdlib.sync.Mutex = .{},
@@ -353,6 +364,7 @@ pub const Device = struct {
     coopmat_m1_per_element_ops: bool = false,
     coopmat_m1_get_coordinate: bool = false,
     coopmat_support_16x16x16_f16acc: bool = false,
+    coopmat_support_16x8x16_f16acc: bool = false,
     coopmat_support_16x16x16_f32acc: bool = false,
     coopmat1_fa_support: bool = false,
     coopmat_m: u32 = 0,
@@ -367,7 +379,9 @@ pub const Device = struct {
     coopmat2: bool = false,
     coopmat2_bf16_support: bool = false,
     coopmat2_gdn_support: bool = false,
+    coopmat2_ssm_support: bool = false,
     coopmat2_decode_vector: bool = false,
+    coopmat2_reserved_shmem: u32 = 0,
 
     dot2_f16: bool = false,
     ocp_fp4: bool = false,
@@ -411,10 +425,12 @@ pub const Device = struct {
 
     pipeline_matmul_split_k_reduce: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_matmul_stream_k_fixup: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_mul_mat_scale_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_quantize_q8_1_x4: ?*ggml.vulkan.pipeline.Pipeline = null,
 
     pipeline_dequant: [ggml.impl.ggml_c.GGML_TYPE_COUNT]?*ggml.vulkan.pipeline.Pipeline = @splat(null),
     pipeline_dequant_transpose: [ggml.impl.ggml_c.GGML_TYPE_COUNT]?*ggml.vulkan.pipeline.Pipeline = @splat(null),
+    pipeline_fa_kv_rows_copy: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_dequant_mul_mat_vec_f32_f32: [dmmv_wg_size_count][ggml.impl.ggml_c.GGML_TYPE_COUNT][mul_mat_vec_max_cols]?*ggml.vulkan.pipeline.Pipeline = @splat(@splat(@splat(null))),
     pipeline_dequant_mul_mat_vec_f16_f32: [dmmv_wg_size_count][ggml.impl.ggml_c.GGML_TYPE_COUNT][mul_mat_vec_max_cols]?*ggml.vulkan.pipeline.Pipeline = @splat(@splat(@splat(null))),
     pipeline_dequant_mul_mat_vec_id_f32: [dmmv_wg_size_count][ggml.impl.ggml_c.GGML_TYPE_COUNT]?*ggml.vulkan.pipeline.Pipeline = @splat(@splat(null)),
@@ -484,6 +500,8 @@ pub const Device = struct {
     pipeline_cpy_f32_bf16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cpy_bf16_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cpy_bf16_f16: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_cpy_8: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_cpy_f8_e4m3_f16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cpy_f32_i32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cpy_i32_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_contig_cpy_32: ?*ggml.vulkan.pipeline.Pipeline = null,
@@ -493,12 +511,15 @@ pub const Device = struct {
     pipeline_contig_cpy_f32_bf16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_contig_cpy_bf16_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_contig_cpy_bf16_f16: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_contig_cpy_8: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_contig_cpy_f8_e4m3_f16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_contig_cpy_f32_i32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_contig_cpy_i32_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cpy_f32_quant: [ggml.impl.ggml_c.GGML_TYPE_COUNT]?*ggml.vulkan.pipeline.Pipeline = @splat(null),
     pipeline_cpy_quant_f32: [ggml.impl.ggml_c.GGML_TYPE_COUNT]?*ggml.vulkan.pipeline.Pipeline = @splat(null),
     pipeline_cpy_transpose_16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cpy_transpose_32: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_cpy_transpose_f32_f16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cpy_transpose_02_16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cpy_transpose_02_32: ?*ggml.vulkan.pipeline.Pipeline = null,
     // [src0 0=fp32,1=fp16][dst]
@@ -544,6 +565,8 @@ pub const Device = struct {
     pipeline_silu_back_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_soft_max_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_soft_max_f32_f16: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_soft_max_short_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_soft_max_short_f32_f16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_soft_max_f32_wg512: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_soft_max_f32_f16_wg512: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_soft_max_back_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
@@ -572,6 +595,7 @@ pub const Device = struct {
     pipeline_topk_radix_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_topk_radix_qsa: ?*ggml.vulkan.pipeline.Pipeline = null, // qwen4 QSA indexer fusion (f16 mask)
     pipeline_sum_rows_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_sum_rows_short_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cross_entropy_loss_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cross_entropy_loss_f32_wg512: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_cross_entropy_loss_back_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
@@ -607,6 +631,7 @@ pub const Device = struct {
     pipeline_snake_f16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_snake_bf16: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_pool1d_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_pool1d_subgroup_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_pool2d_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_pool2d_subgroup_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_rwkv_wkv6_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
@@ -621,6 +646,11 @@ pub const Device = struct {
     pipeline_ssm_scan_f32_d96: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_ssm_scan_f32_d128: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_ssm_scan_f32_d256: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_ssm_scan_prefill_f32_d96: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_ssm_scan_prefill_f32_d128: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_ssm_scan_prefill_f32_d256: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_ssm_scan_cm2_f32_d96: ?*ggml.vulkan.pipeline.Pipeline = null,
+    pipeline_ssm_scan_cm2_f32_d128: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_ssm_conv_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_ssm_conv_silu_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_ssm_conv_bias_silu_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
@@ -628,6 +658,8 @@ pub const Device = struct {
     pipeline_opt_step_sgd_f32: ?*ggml.vulkan.pipeline.Pipeline = null,
     pipeline_conv2d_f32: [conv_shape_count]PipelineMap(Conv2dPipelineState) = @splat(.empty),
     pipeline_conv2d_f16_f32: [conv_shape_count]PipelineMap(Conv2dPipelineState) = @splat(.empty),
+    pipeline_conv2d_halo_f16_f32: PipelineMap(ConvHaloKey) = .empty,
+    pipeline_conv3d_halo_f16_f32: PipelineMap(ConvHaloKey) = .empty,
     pipeline_conv_transpose_2d_f32: [conv_shape_count]PipelineMap(Conv2dPipelineState) = @splat(.empty),
     pipeline_conv_transpose_2d_f16_f32: [conv_shape_count]PipelineMap(Conv2dPipelineState) = @splat(.empty),
     pipeline_conv3d_f32: [conv_shape_count]PipelineMap(Conv3dPipelineState) = @splat(.empty),
@@ -660,6 +692,8 @@ pub const Device = struct {
     fence: ggml.vulkan.common.vulkan_c.VkFence = null,
     sync_staging: ?*ggml.vulkan.buffer.Buffer = null,
 
+    iq_grid_buf: ?*ggml.vulkan.buffer.Buffer = null,
+
     buffer_type: ggml.impl.ggml_c.struct_ggml_backend_buffer_type = undefined,
 
     disable_fusion: bool = false,
@@ -689,7 +723,7 @@ pub const Device = struct {
     }
 };
 
-/// Ports `vk_instance_t`'s `devices` (ggml-vulkan-types.h:1419 @171527522).
+/// Ports `vk_instance_t`'s `devices` (ggml-vulkan-types.h:1460 @1579b0254).
 pub var devices: [ggml.vulkan.common.max_devices]?*Device = @splat(null);
 
 /// `std::make_shared<vk_device_struct>()`: every pipeline slot null.
@@ -714,7 +748,7 @@ pub fn matmulPipelines(device: *Device, key: ggml.vulkan.pipeline.MatmulPipeline
     return gop.value_ptr.*;
 }
 
-/// Ports `ggml_vk_find_queue_family_index` (ggml-vulkan.cpp:986 @171527522).
+/// Ports `ggml_vk_find_queue_family_index` (ggml-vulkan.cpp:1044 @1579b0254).
 fn findQueueFamilyIndex(props: []const ggml.vulkan.common.vulkan_c.VkQueueFamilyProperties, required: ggml.vulkan.common.vulkan_c.VkQueueFlags, avoid: ggml.vulkan.common.vulkan_c.VkQueueFlags, compute_index: i32, min_num_queues: u32) u32 {
     const qfsize: u32 = @intCast(props.len);
     const other = struct {
@@ -781,7 +815,7 @@ fn queueFlagsString(flags: ggml.vulkan.common.vulkan_c.VkQueueFlags, buf: []u8) 
     return buf[0..w.end :0];
 }
 
-/// Ports `ggml_vk_create_queue` (ggml-vulkan.cpp:1032 @171527522).
+/// Ports `ggml_vk_create_queue` (ggml-vulkan.cpp:1090 @1579b0254).
 fn createQueue(device: *Device, queue_family_index: u32, queue_index: u32, stage_flags: ggml.vulkan.common.vulkan_c.VkPipelineStageFlags, transfer_only: bool) *Queue {
     device.lock();
     defer device.unlock();
@@ -805,7 +839,7 @@ fn createQueue(device: *Device, queue_family_index: u32, queue_index: u32, stage
     return q;
 }
 
-/// Ports `ggml_vk_create_aliased_queue` (ggml-vulkan.cpp:1066 @171527522):
+/// Ports `ggml_vk_create_aliased_queue` (ggml-vulkan.cpp:1124 @1579b0254):
 /// a second queue record over the same `VkQueue`, with its own pool.
 fn createAliasedQueue(device: *Device, source: *const Queue) *Queue {
     device.lock();
@@ -821,7 +855,7 @@ fn createAliasedQueue(device: *Device, source: *const Queue) *Queue {
     return q;
 }
 
-/// Ports `ggml_vk_intel_shader_core_count` (ggml-vulkan.cpp:17681 @171527522).
+/// Ports `ggml_vk_intel_shader_core_count` (ggml-vulkan.cpp:18618 @1579b0254).
 fn intelShaderCoreCount(vkdev: ggml.vulkan.common.vulkan_c.VkPhysicalDevice) u32 {
     var props = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkPhysicalDeviceProperties2, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
     ggml.vulkan.common.dispatch.vkGetPhysicalDeviceProperties2.?(vkdev, &props);
@@ -870,7 +904,7 @@ fn link(last: **ggml.vulkan.common.vulkan_c.VkBaseOutStructure, next: anytype) v
 /// `ggml_vk_get_device`'s function-local `static std::mutex mutex`.
 var get_device_mutex: stdlib.sync.Mutex = .{};
 
-/// Ports `ggml_vk_get_device` (ggml-vulkan.cpp:4576 @171527522): creates
+/// Ports `ggml_vk_get_device` (ggml-vulkan.cpp:4862 @1579b0254): creates
 /// the logical device for index `idx` on first use, and returns it. One
 /// lock covers the whole construction, and the device is published only
 /// once it is fully built, so concurrent first calls build it once.
@@ -1451,8 +1485,8 @@ pub fn getDevice(idx: usize) *Device {
         device.mul_mat_id_s_int[i] = device.mul_mat_id_s[i];
     }
 
-    var dsl_binding: [ggml.vulkan.pipeline.max_parameter_count]ggml.vulkan.common.vulkan_c.VkDescriptorSetLayoutBinding = undefined;
-    var dsl_binding_flags: [ggml.vulkan.pipeline.max_parameter_count]ggml.vulkan.common.vulkan_c.VkDescriptorBindingFlags = @splat(0);
+    var dsl_binding: [ggml.vulkan.pipeline.num_descriptor_bindings]ggml.vulkan.common.vulkan_c.VkDescriptorSetLayoutBinding = undefined;
+    var dsl_binding_flags: [ggml.vulkan.pipeline.num_descriptor_bindings]ggml.vulkan.common.vulkan_c.VkDescriptorBindingFlags = @splat(0);
     for (&dsl_binding, 0..) |*b, i| {
         b.* = .{ .binding = @intCast(i), .descriptorType = ggml.vulkan.common.vulkan_c.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = ggml.vulkan.common.vulkan_c.VK_SHADER_STAGE_COMPUTE_BIT, .pImmutableSamplers = null };
     }
@@ -1490,6 +1524,8 @@ pub fn getDevice(idx: usize) *Device {
     var fence_info = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkFenceCreateInfo, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
     ggml.vulkan.common.checkOrAbort(ggml.vulkan.common.dispatch.vkCreateFence.?(device.device, &fence_info, null, &device.fence), "vk::Device::createFence");
 
+    initIqGrids(device);
+
     device.buffer_type = .{
         .iface = ggml.vulkan.buffer.buffer_type_iface,
         .device = ggml.backend.ggml_backend_reg_dev_get(ggml.vulkan.backend.reg(), idx),
@@ -1517,6 +1553,54 @@ pub fn getDevice(idx: usize) *Device {
     devices[idx] = device;
 
     return device;
+}
+
+/// Ports `vk_iq_grids` (ggml-vulkan.cpp:586 @1579b0254): the grid tables of
+/// the IQ1/IQ2/IQ3 types, read by the shaders at `IQ_GRID_BINDING`. The
+/// offsets must match the IQ*_GRID_OFFSET values in types.glsl (bytes).
+const IqGrids = extern struct {
+    iq1s: [ggml.impl.ggml_c.NGRID_IQ1S / 2]u32, // 2 bits per value (v & 3), two grid entries per uint32
+    iq1s_gpu: [ggml.impl.ggml_c.NGRID_IQ1S]u32, // 4 bits per value (v + 1), values 0-3 in the low nibbles
+    iq2xxs: [256]u64,
+    iq2xs: [512]u64,
+    iq2s: [1024]u64,
+    iq3xxs: [256]u32,
+    iq3s: [512]u32,
+
+    comptime {
+        std.debug.assert(@offsetOf(IqGrids, "iq1s_gpu") == 4096);
+        std.debug.assert(@offsetOf(IqGrids, "iq2xxs") == 12288);
+        std.debug.assert(@offsetOf(IqGrids, "iq2xs") == 14336);
+        std.debug.assert(@offsetOf(IqGrids, "iq2s") == 18432);
+        std.debug.assert(@offsetOf(IqGrids, "iq3xxs") == 26624);
+        std.debug.assert(@offsetOf(IqGrids, "iq3s") == 27648);
+    }
+};
+
+/// Ports `ggml_vk_init_iq_grids` (ggml-vulkan.cpp:602 @1579b0254): packs the
+/// grids once per device and uploads them to `iq_grid_buf`. A failed
+/// allocation aborts, as the C++'s rethrow out of `ggml_vk_get_device` does.
+fn initIqGrids(device: *Device) void {
+    const grids = std.heap.c_allocator.create(IqGrids) catch ggml.impl.abort("ggml_vulkan: out of memory");
+    defer std.heap.c_allocator.destroy(grids);
+    grids.* = std.mem.zeroes(IqGrids); // zero-initialized
+    for (0..ggml.impl.ggml_c.NGRID_IQ1S) |i| {
+        const g: *const [8]i8 = @ptrCast(&ggml.impl.ggml_c.iq1s_grid[i]);
+        var gpu: u32 = 0;
+        for (0..8) |j| {
+            grids.iq1s[i / 2] |= @as(u32, @bitCast(@as(i32, g[j]) & 3)) << @intCast(16 * (i % 2) + 2 * j);
+            gpu |= @as(u32, @bitCast(@as(i32, g[j]) + 1)) << @intCast(8 * (j % 4) + 4 * (j / 4));
+        }
+        grids.iq1s_gpu[i] = gpu;
+    }
+    @memcpy(std.mem.asBytes(&grids.iq2xxs), std.mem.asBytes(&ggml.impl.ggml_c.iq2xxs_grid)[0..@sizeOf(@TypeOf(grids.iq2xxs))]);
+    @memcpy(std.mem.asBytes(&grids.iq2xs), std.mem.asBytes(&ggml.impl.ggml_c.iq2xs_grid)[0..@sizeOf(@TypeOf(grids.iq2xs))]);
+    @memcpy(std.mem.asBytes(&grids.iq2s), std.mem.asBytes(&ggml.impl.ggml_c.iq2s_grid)[0..@sizeOf(@TypeOf(grids.iq2s))]);
+    @memcpy(std.mem.asBytes(&grids.iq3xxs), std.mem.asBytes(&ggml.impl.ggml_c.iq3xxs_grid)[0..@sizeOf(@TypeOf(grids.iq3xxs))]);
+    @memcpy(std.mem.asBytes(&grids.iq3s), std.mem.asBytes(&ggml.impl.ggml_c.iq3s_grid)[0..@sizeOf(@TypeOf(grids.iq3s))]);
+
+    device.iq_grid_buf = ggml.vulkan.buffer.createBufferDevice(device, @sizeOf(IqGrids)) catch ggml.impl.abort("ggml_vulkan: failed to allocate the IQ grid buffer");
+    ggml.vulkan.submit.bufferWrite(device.iq_grid_buf.?, 0, @ptrCast(grids), @sizeOf(IqGrids));
 }
 
 extern fn vkGetDeviceProcAddr(device: ggml.vulkan.common.vulkan_c.VkDevice, name: [*:0]const u8) ggml.vulkan.common.vulkan_c.PFN_vkVoidFunction;
@@ -1548,6 +1632,19 @@ fn coopmat2Dimensions(device: *Device, coopmat2_props: *const ggml.vulkan.common
                 if (prop.CType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT16_KHR and prop.ResultType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT16_KHR) found_fp16_128 = true;
                 if (prop.CType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT32_KHR and prop.ResultType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT32_KHR) found_fp32_128 = true;
             }
+            // The SSM scan's matrix dimensions are d_state (96 or 128), T and ROWS.
+            const ssm_dims_ok = struct {
+                fn f(g: u32) bool {
+                    return g != 0 and 96 % g == 0 and 128 % g == 0 and ggml.vulkan.shaders.ssm_cm2_t % g == 0 and ggml.vulkan.shaders.ssm_cm2_rows % g == 0;
+                }
+            }.f;
+            if (prop.workgroupInvocations == ggml.vulkan.shaders.ssm_cm2_wg_size and
+                prop.CType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT32_KHR and
+                prop.ResultType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT32_KHR and
+                ssm_dims_ok(prop.MGranularity) and ssm_dims_ok(prop.NGranularity) and ssm_dims_ok(prop.KGranularity))
+            {
+                device.coopmat2_ssm_support = true;
+            }
             if (prop.workgroupInvocations == 256 and prop.MGranularity <= 32 and prop.NGranularity <= 32 and prop.KGranularity <= 16) {
                 if (prop.CType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT16_KHR and prop.ResultType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT16_KHR) found_fp16_256 = true;
                 if (prop.CType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT32_KHR and prop.ResultType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_FLOAT32_KHR) found_fp32_256 = true;
@@ -1568,6 +1665,15 @@ fn coopmat2Dimensions(device: *Device, coopmat2_props: *const ggml.vulkan.common
             if (prop.workgroupInvocations == 256 and prop.MGranularity <= 32 and prop.NGranularity <= 32 and prop.KGranularity <= 16) found_bf16_256 = true;
         }
     }
+    // The shared memory of d_state 128 also covers 96.
+    device.coopmat2_ssm_support = device.coopmat2_ssm_support and
+        coopmat2_props.cooperativeMatrixWorkgroupScopeMaxWorkgroupSize >= ggml.vulkan.shaders.ssm_cm2_wg_size and
+        device.properties.limits.maxComputeWorkGroupInvocations >= ggml.vulkan.shaders.ssm_cm2_wg_size and
+        device.properties.limits.maxComputeWorkGroupSize[0] >= ggml.vulkan.shaders.ssm_cm2_wg_size and
+        device.subgroup_size_control and
+        device.subgroup_min_size <= ggml.vulkan.shaders.ssm_cm2_t and ggml.vulkan.shaders.ssm_cm2_t <= device.subgroup_max_size and
+        @as(u64, ggml.vulkan.shaders.ssmScanCm2ShmemSize(128)) + coopmat2_props.cooperativeMatrixWorkgroupScopeReservedSharedMemory <=
+            device.properties.limits.maxComputeSharedMemorySize;
     device.coopmat2_gdn_support = device.coopmat2_gdn_support and
         coopmat2_props.cooperativeMatrixWorkgroupScopeMaxWorkgroupSize >= 128 and
         device.properties.limits.maxComputeWorkGroupInvocations >= 128 and
@@ -1580,6 +1686,7 @@ fn coopmat2Dimensions(device: *Device, coopmat2_props: *const ggml.vulkan.common
         device.coopmat2 = true;
         device.coopmat2_bf16_support = found_bf16_128 and found_bf16_256;
         device.coopmat2_decode_vector = decode_vector_support and decode_vector_features.cooperativeMatrixDecodeVector != 0;
+        device.coopmat2_reserved_shmem = coopmat2_props.cooperativeMatrixWorkgroupScopeReservedSharedMemory;
     }
 }
 
@@ -1619,6 +1726,7 @@ fn coopmatShapes(device: *Device, bfloat16_support: bool) void {
                     device.coopmat_acc_f16_support = true;
                 }
                 if (prop.MSize == 16 and prop.NSize == 16 and prop.KSize == 16) device.coopmat_support_16x16x16_f16acc = true;
+                if (prop.MSize == 16 and prop.NSize == 8 and prop.KSize == 16) device.coopmat_support_16x8x16_f16acc = true;
             }
         } else if (prop.AType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_SINT8_KHR and prop.BType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_SINT8_KHR and
             prop.CType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_SINT32_KHR and prop.ResultType == ggml.vulkan.common.vulkan_c.VK_COMPONENT_TYPE_SINT32_KHR and

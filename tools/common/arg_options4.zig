@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports that stretch of `common_params_parser_init` (arg.cpp:1377 @171527522)
-//! from `llama.cpp/common/arg.cpp` (v1.1.0, `171527522`), as
+//! Ports that stretch of `common_params_parser_init` (arg.cpp:1385 @1579b0254)
+//! from `llama.cpp/common/arg.cpp` (v1.1.1, `1579b0254`), as
 //! `arg_options.zig` describes, with `arg_removed` from the same file and
 //! the speculative type names from `llama.cpp/common/speculative.cpp`:
 //! `common_speculative_type_from_name_map`,
@@ -31,12 +31,12 @@ fn tf(b: bool) [*:0]const u8 {
     return if (b) "true" else "false";
 }
 
-/// Ports `arg_removed` (arg.cpp:321 @171527522).
+/// Ports `arg_removed` (arg.cpp:329 @1579b0254).
 fn argRemoved(comptime msg: []const u8) error{Throw} {
     return mod.arg.throwStr("the argument has been removed. " ++ msg);
 }
 
-/// Ports `common_speculative_type_from_name_map` (speculative.cpp:72 @171527522),
+/// Ports `common_speculative_type_from_name_map` (speculative.cpp:72 @1579b0254),
 /// in the `std::map`'s key order.
 const type_from_name_map = [_]struct { []const u8, mod.params.SpeculativeType }{
     .{ "draft-dflash", .draft_dflash },     .{ "draft-dflash2", .draft_dflash2 },
@@ -48,7 +48,7 @@ const type_from_name_map = [_]struct { []const u8, mod.params.SpeculativeType }{
     .{ "none", .none },
 };
 
-/// Ports `common_speculative_type_name_str` (speculative.cpp:2911 @171527522).
+/// Ports `common_speculative_type_name_str` (speculative.cpp:2911 @1579b0254).
 fn typeNameStr(a: std.mem.Allocator, types: []const mod.params.SpeculativeType) ![:0]const u8 {
     var result: std.ArrayList(u8) = .empty;
     for (types, 0..) |t, i| {
@@ -58,14 +58,14 @@ fn typeNameStr(a: std.mem.Allocator, types: []const mod.params.SpeculativeType) 
     return result.toOwnedSliceSentinel(a, 0);
 }
 
-/// Ports `common_speculative_all_types_str` (speculative.cpp:2923 @171527522).
+/// Ports `common_speculative_all_types_str` (speculative.cpp:2923 @1579b0254).
 fn allTypesStr(a: std.mem.Allocator) ![:0]const u8 {
     var types: [@backingInt(mod.params.SpeculativeType.count)]mod.params.SpeculativeType = undefined;
     for (&types, 0..) |*t, i| t.* = @fromBackingInt(@intCast(i));
     return typeNameStr(a, &types);
 }
 
-/// Ports `common_speculative_types_from_names` (speculative.cpp:2954 @171527522).
+/// Ports `common_speculative_types_from_names` (speculative.cpp:2954 @1579b0254).
 fn typesFromNames(a: std.mem.Allocator, names: []const []const u8) !std.ArrayList(mod.params.SpeculativeType) {
     var types: std.ArrayList(mod.params.SpeculativeType) = .empty;
     for (names) |name| {
@@ -230,7 +230,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
         .handler = .{
             .void_ = struct {
                 fn f(q: *mod.params.Params) !void {
-                    // `llm_ffn_exps_cpu_override` (common/common.h:1301 @171527522)
+                    // `llm_ffn_exps_cpu_override` (common/common.h:1304 @1579b0254)
                     try q.speculative.draft.tensor_buft_overrides.append(q.arena, .{ .pattern = mod.arg_options2.llm_ffn_exps_regex, .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() });
                 }
             }.f,
@@ -498,7 +498,7 @@ pub fn add(ctx: *mod.arg.Context) !void {
             q.tts_speaker_file = try mod.arg.dupe(q, value);
         }
     }.f } }).setExamples(&.{.tts}));
-    // arg.cpp:4545 @171527522
+    // arg.cpp:4557 @1579b0254
     try ctx.add((mod.arg.Arg{ .args = &.{"--tts-speaker-text"}, .value_hint = "TEXT", .help = "transcript of --tts-speaker-file, for models that need it to clone the voice\nsee docs/multimodal/tts.md for per-model usage notes", .handler = .{ .string = struct {
         fn f(q: *mod.params.Params, value: S) !void {
             q.tts_speaker_text = try mod.arg.dupe(q, value);

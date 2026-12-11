@@ -8,7 +8,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/kimi-k31.cpp` at v1.1.0 (`171527522`),
+//! Ported from `llama.cpp/src/models/kimi-k31.cpp` at v1.1.1 (`1579b0254`),
 //! with its declaration in `llama.cpp/src/models/models.h`:
 //! `llama_model_kimi_k31`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, `kimi_k31_situ`, and its `graph` with `res_push`,
@@ -21,7 +21,7 @@ const stdlib = @import("stdlib");
 
 const src = "models/kimi-k31.cpp";
 
-/// Ports `llama_model_kimi_k31`'s `load_arch_hparams` (models/kimi-k31.cpp:15 @171527522).
+/// Ports `llama_model_kimi_k31`'s `load_arch_hparams` (models/kimi-k31.cpp:15 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose hyperparameters are read.
@@ -85,7 +85,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_kimi_k31`'s `load_arch_tensors` (models/kimi-k31.cpp:67 @171527522).
+/// Ports `llama_model_kimi_k31`'s `load_arch_tensors` (models/kimi-k31.cpp:67 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose tensors are created.
@@ -223,13 +223,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// `conv`, a lambda of `load_arch_tensors` (models/kimi-k31.cpp:67
-/// @171527522): a conv1d weight, 4D or else 3D.
+/// @1579b0254): a conv1d weight, 4D or else 3D.
 fn loadConv(self: *llama.model.Model, tid: llama.arch_table.Tensor, il: i32, d_conv: i64, d_inner: i64, exc: *llama.impl.Exception) llama.impl.Thrown!?*llama.impl.llama_c.ggml_tensor {
     const t = try self.createTensor(.{ .tensor = tid, .suffix = "weight", .bid = il }, &.{ d_conv, 1, d_inner, 1 }, llama.loader.tensor_not_required, exc);
     return t orelse try self.createTensor(.{ .tensor = tid, .suffix = "weight", .bid = il }, &.{ d_conv, 1, d_inner }, 0, exc);
 }
 
-/// Ports `llama_model_kimi_k31`'s `build_arch_graph` (models/kimi-k31.cpp:195 @171527522).
+/// Ports `llama_model_kimi_k31`'s `build_arch_graph` (models/kimi-k31.cpp:195 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model the graph reads its tensors from.
@@ -241,7 +241,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     g.build();
 }
 
-/// Ports `kimi_k31_situ` (models/kimi-k31.cpp:201 @171527522):
+/// Ports `kimi_k31_situ` (models/kimi-k31.cpp:201 @1579b0254):
 /// situ(gate, up) = beta*tanh(gate/beta)*sigmoid(gate) *
 /// linear_beta*tanh(up/linear_beta); a linear_beta <= 0 leaves the up
 /// branch as it is.
@@ -265,7 +265,7 @@ const Graph = struct {
     resi_stack: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llama_model_kimi_k31::graph`'s `res_push`
-    /// (models/kimi-k31.cpp:218 @171527522): append the new checkpoint
+    /// (models/kimi-k31.cpp:218 @1579b0254): append the new checkpoint
     /// without refolding the chain. The layout is `[n_embd, n_ckpt,
     /// n_tokens]`: rms_norm reduces over ne0, dsv4_hc_pre over ne1.
     fn resPush(self: *Graph, cur: *llama.impl.llama_c.ggml_tensor, n_embd: i64, n_tokens: i64) void {
@@ -276,7 +276,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_kimi_k31::graph`'s `res_mix`
-    /// (models/kimi-k31.cpp:224 @171527522): a softmax over the banked
+    /// (models/kimi-k31.cpp:224 @1579b0254): a softmax over the banked
     /// checkpoints and the current stream, scored by `score_w`, and their
     /// weighted sum.
     fn resMix(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, score_w: ?*llama.impl.llama_c.ggml_tensor, n_tokens: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -324,7 +324,7 @@ const Graph = struct {
     };
 
     /// Ports the constructor of `llama_model_kimi_k31`'s `graph`
-    /// (models/kimi-k31.cpp:262 @171527522).
+    /// (models/kimi-k31.cpp:262 @1579b0254).
     fn build(self: *Graph) void {
         const model = self.model;
         const b = self.b;
@@ -414,10 +414,10 @@ const Graph = struct {
             b.cb(cur, "ffn_norm", il);
 
             if (@as(u32, @intCast(il)) < hp.n_layer_dense_lead) {
-                const g = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_gate, cur);
-                const u = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_up, cur);
+                const g = b.buildLoraMm(layer.ffn_gate.?, cur);
+                const u = b.buildLoraMm(layer.ffn_up.?, cur);
                 cur = situ(ctx, g, u, hp.situ_beta, hp.situ_linear_beta);
-                cur = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_down, cur);
+                cur = b.buildLoraMm(layer.ffn_down.?, cur);
                 b.cb(cur, "ffn_out", il);
             } else {
                 cur = self.buildLatentMoe(cur, layer, n_embd_latent, il);
@@ -442,13 +442,13 @@ const Graph = struct {
         b.cb(cur, "result_norm", -1);
         b.res.t_embd = cur;
 
-        cur = llama.impl.llama_c.ggml_mul_mat(ctx, model.output, cur);
+        cur = b.buildLoraMm(model.output.?, cur);
         b.cb(cur, "result_output", -1);
         b.res.t_logits = cur;
     }
 
     /// Ports `llama_model_kimi_k31::graph`'s `build_kda_conv1d`
-    /// (models/kimi-k31.cpp:391 @171527522): the causal conv1d over one of
+    /// (models/kimi-k31.cpp:391 @1579b0254): the causal conv1d over one of
     /// Q, K or V; `qkv` picks which third of the conv state. The conv
     /// history of the ubatch's cells is stored through
     /// `build_conv_state_store`.
@@ -459,7 +459,7 @@ const Graph = struct {
         const conv_state_size = (d_conv - 1) * d_inner;
         const n_embd_r_total = 3 * conv_state_size;
 
-        const x_proj = llama.impl.llama_c.ggml_mul_mat(ctx, proj_w, x);
+        const x_proj = b.buildLoraMm(proj_w.?, x);
         const x_3d = llama.impl.llama_c.ggml_reshape_3d(ctx, x_proj, d_inner, n_seq_tokens, n_seqs);
 
         var conv_x: *llama.impl.llama_c.ggml_tensor = undefined;
@@ -484,7 +484,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_kimi_k31::graph`'s `build_kda_layer`
-    /// (models/kimi-k31.cpp:426 @171527522).
+    /// (models/kimi-k31.cpp:426 @1579b0254).
     fn buildKdaLayer(self: *const Graph, cur_: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, inp_rs: *llama.graph.InpRs, d_conv: i64, head_dim: i64, n_head_kda: i64, d_inner: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
@@ -509,8 +509,8 @@ const Graph = struct {
         //   unset (Kimi Linear): g = -exp(A_log) * softplus(f_b(f_a(x)) + dt_bias)
         //   set   (K3, -5.0):    g = lower_bound * sigmoid(exp(A_log) * (f_b(f_a(x)) + dt_bias))
         // ssm_a holds -exp(A_log), folded at conversion, so exp(A_log) == -ssm_a.
-        const f_a = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ssm_f_a, cur);
-        var g1 = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ssm_f_b, f_a);
+        const f_a = b.buildLoraMm(layer.ssm_f_a.?, cur);
+        var g1 = b.buildLoraMm(layer.ssm_f_b.?, f_a);
         g1 = llama.impl.llama_c.ggml_add(ctx, g1, layer.ssm_dt_b);
 
         const A = llama.impl.llama_c.ggml_reshape_3d(ctx, layer.ssm_a, 1, n_head_kda, 1);
@@ -529,7 +529,7 @@ const Graph = struct {
 
         g1 = llama.impl.llama_c.ggml_reshape_4d(ctx, g1, head_dim, n_head_kda, n_seq_tokens, n_seqs);
 
-        var beta = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ssm_beta, cur);
+        var beta = b.buildLoraMm(layer.ssm_beta.?, cur);
         beta = llama.impl.llama_c.ggml_reshape_4d(ctx, beta, 1, n_head_kda, n_seq_tokens, n_seqs);
         beta = llama.impl.llama_c.ggml_sigmoid(ctx, beta);
         b.cb(beta, "kda_beta", il);
@@ -550,7 +550,7 @@ const Graph = struct {
 
         // K3's single full-rank gate; Kimi Linear factors it as g_b(g_a(x)).
         const cur_2d = llama.impl.llama_c.ggml_reshape_2d(ctx, cur_3d, cur_3d.ne[0], n_seq_tokens * n_seqs);
-        var g2 = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ssm_g, cur_2d);
+        var g2 = b.buildLoraMm(layer.ssm_g.?, cur_2d);
         g2 = llama.impl.llama_c.ggml_reshape_3d(ctx, g2, head_dim, n_head_kda, n_seq_tokens * n_seqs);
 
         const o = llama.impl.llama_c.ggml_reshape_3d(ctx, output, head_dim, n_head_kda, n_seq_tokens * n_seqs);
@@ -560,13 +560,13 @@ const Graph = struct {
         var gated = llama.impl.llama_c.ggml_mul(ctx, normed, llama.impl.llama_c.ggml_sigmoid(ctx, g2));
 
         gated = llama.impl.llama_c.ggml_cont_2d(ctx, gated, d_inner, n_tokens);
-        cur = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wo, gated);
+        cur = b.buildLoraMm(layer.wo.?, gated);
         b.cb(cur, "kda_out", il);
 
         return cur;
     }
 
-    /// Mirrors the graph's `dsa_out` (src/models/models.h:3355 @171527522):
+    /// Mirrors the graph's `dsa_out` (src/models/models.h:3414 @1579b0254):
     /// the layer's output, and the selection the next shared indexer layer
     /// reuses.
     const DsaOut = struct {
@@ -575,7 +575,7 @@ const Graph = struct {
     };
 
     /// Ports `llama_model_kimi_k31::graph`'s `build_dsa_layer`
-    /// (models/kimi-k31.cpp:509 @171527522): nope-only MLA over the top-k
+    /// (models/kimi-k31.cpp:509 @1579b0254): nope-only MLA over the top-k
     /// cells the lightning indexer picks, with K3's sigmoid output gate.
     fn buildDsaLayer(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, mctx_idx: ?*const llama.kv_cache.KvCacheContext, inp_attn: *llama.graph.InpAttnK, prev_sel: ?*llama.impl.llama_c.ggml_tensor, d: *const Mla, il: c_int) DsaOut {
         const b = self.b;
@@ -594,11 +594,11 @@ const Graph = struct {
         // The MLA query; the indexer reads the same q latent.
         llama.impl.assert(layer.wq_a != null and layer.wq_b != null, src, 524, "layer.wq_a && layer.wq_b && \"K3.1 MLA is served from the q latent\"");
 
-        var qr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
+        var qr: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq_a.?, cur);
         qr = b.buildNorm(qr, layer.attn_q_a_norm, null, .rms, il);
-        const Qcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_b, qr);
+        const Qcur: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq_b.?, qr);
 
-        const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, cur);
+        const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
 
         var kv_cmpr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, kv_cmpr_pe, d.kv_lora_rank, n_tokens, llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, d.kv_lora_rank + d.n_embd_head_qk_rope), 0);
         const k_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, kv_cmpr_pe, d.n_embd_head_qk_rope, 1, n_tokens, llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, d.kv_lora_rank + d.n_embd_head_qk_rope), llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, d.kv_lora_rank + d.n_embd_head_qk_rope), llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, d.kv_lora_rank));
@@ -614,7 +614,7 @@ const Graph = struct {
         const q_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, Qcur, d.n_embd_head_qk_rope, n_head, n_tokens, llama.impl.llama_c.ggml_row_size(Qcur.type, d.n_embd_head_k_mla), llama.impl.llama_c.ggml_row_size(Qcur.type, d.n_embd_head_k_mla) * @as(usize, @intCast(n_head)), llama.impl.llama_c.ggml_row_size(Qcur.type, d.n_embd_head_qk_nope));
 
         q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
-        var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+        var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wk_b.?, q_nope);
         q_nope_absorbed = llama.impl.llama_c.ggml_permute(ctx, q_nope_absorbed, 0, 2, 1, 3);
 
         const Q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, q_nope_absorbed, q_pe, 0);
@@ -627,10 +627,10 @@ const Graph = struct {
             llama.impl.assert(mctx_idx != null, src, 564, "mctx_idx != nullptr");
             const idx = mctx_idx.?;
 
-            var iq: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_attn_q_b, qr);
+            var iq: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.indexer_attn_q_b.?, qr);
             iq = llama.impl.llama_c.ggml_reshape_3d(ctx, iq, n_idx_dim, n_idx_head, n_tokens);
 
-            var ik: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_attn_k, cur);
+            var ik: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.indexer_attn_k.?, cur);
             ik = b.buildNorm(ik, layer.indexer_k_norm, layer.indexer_k_norm_b, .norm, il);
             ik = llama.impl.llama_c.ggml_reshape_3d(ctx, ik, n_idx_dim, 1, n_tokens);
             b.cb(ik, "indexer_k", il);
@@ -639,7 +639,7 @@ const Graph = struct {
             // layer.
             llama.impl.llama_c.ggml_build_forward_expand(b.gf, idx.cpyK(ctx, ik, inp_attn.getKIdxs(), il));
 
-            var iw: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_proj, cur);
+            var iw: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.indexer_proj.?, cur);
             // Pre-scaled, so the huge score tensor is not scaled afterwards.
             iw = llama.impl.llama_c.ggml_scale(ctx, iw, 1.0 / stdlib.libm.sqrtfInt(n_idx_dim * n_idx_head));
 
@@ -686,24 +686,24 @@ const Graph = struct {
         // keeps the result correct, but the kq and kqv products still run
         // over the whole cache and the indexer is pure overhead.
         const n_sel: i64 = @min(@as(i64, mctx_mla.getNKv()), @as(i64, hp.indexer_top_k));
-        var out = b.buildAttnMha(Q, k, v, null, sel, null, null, layer.wv_b, n_sel, d.kq_scale, il);
+        var out = b.buildAttnMha(Q, k, v, sel, null, null, null, null, layer.wv_b, n_sel, d.kq_scale, il);
         b.cb(out, "kqv_out", il);
 
         // K3.1: attn_output *= sigmoid(g_proj(x)), then o_proj.
         if (layer.wqkv_gate != null) {
-            const g = llama.impl.llama_c.ggml_sigmoid(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, layer.wqkv_gate, inp_gate));
+            const g = llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(layer.wqkv_gate.?, inp_gate));
             out = llama.impl.llama_c.ggml_mul(ctx, out, g);
             b.cb(out, "mla_gated", il);
         }
 
-        out = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wo, out);
+        out = b.buildLoraMm(layer.wo.?, out);
         b.cb(out, "mla_out", il);
 
         return .{ .out = out, .sel = sel };
     }
 
     /// Ports `llama_model_kimi_k31::graph`'s `build_latent_moe`
-    /// (models/kimi-k31.cpp:643 @171527522): down-project, run the routed
+    /// (models/kimi-k31.cpp:643 @1579b0254): down-project, run the routed
     /// experts in the latent space, norm, up-project; the shared experts
     /// stay at n_embd and read the input as it came.
     fn buildLatentMoe(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, layer: *const llama.model.Layer, n_embd_latent: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -714,12 +714,12 @@ const Graph = struct {
 
         const identity = cur;
 
-        const routed_in: *llama.impl.llama_c.ggml_tensor = if (layer.ffn_routed_down) |w| llama.impl.llama_c.ggml_mul_mat(ctx, w, cur) else cur;
+        const routed_in: *llama.impl.llama_c.ggml_tensor = if (layer.ffn_routed_down) |w| b.buildLoraMm(w, cur) else cur;
 
         // The router scores the full-width input while the experts take the
         // latent one, so the logits are computed here and handed to
         // build_moe_ffn.
-        const logits: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_gate_inp, identity);
+        const logits: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.ffn_gate_inp.?, identity);
         b.cb(logits, "ffn_moe_logits", il);
 
         var moe_out = b.buildMoeFfn(routed_in, .{
@@ -742,14 +742,14 @@ const Graph = struct {
             moe_out = b.buildNorm(moe_out, layer.ffn_routed_norm, null, .rms, il);
         }
         if (layer.ffn_routed_up) |w| {
-            moe_out = llama.impl.llama_c.ggml_mul_mat(ctx, w, moe_out);
+            moe_out = b.buildLoraMm(w, moe_out);
         }
 
         if (layer.ffn_gate_shexp != null) {
-            const g = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_gate_shexp, identity);
-            const u = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_up_shexp, identity);
+            const g = b.buildLoraMm(layer.ffn_gate_shexp.?, identity);
+            const u = b.buildLoraMm(layer.ffn_up_shexp.?, identity);
             var sh = situ(ctx, g, u, hp.situ_beta, hp.situ_linear_beta);
-            sh = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_down_shexp, sh);
+            sh = b.buildLoraMm(layer.ffn_down_shexp.?, sh);
             b.cb(sh, "ffn_shexp", il);
             moe_out = llama.impl.llama_c.ggml_add(ctx, moe_out, sh);
         }
@@ -759,8 +759,8 @@ const Graph = struct {
     }
 };
 
-/// Ports `llama_model_kimi_k31`'s `graph_nodes_per_tensor` (src/models/models.h:3332
-/// @171527522): the graph size budget, in nodes per model tensor.
+/// Ports `llama_model_kimi_k31`'s `graph_nodes_per_tensor` (src/models/models.h:3391
+/// @1579b0254): the graph size budget, in nodes per model tensor.
 ///
 /// Return: 64.
 pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {

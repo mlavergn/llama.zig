@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/llm-jp-harmony.cpp` (llama.cpp v1.1.0,
-//! `171527522`), new at v0.6.0. The parser is built in the order clang
+//! Ports `llama.cpp/common/parsers/llm-jp-harmony.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`), new at v0.6.0. The parser is built in the order clang
 //! evaluates the C++ expressions, left to right, since a parser's id is its
 //! position.
 
@@ -148,7 +148,7 @@ fn adjustMessages(a: std.mem.Allocator, messages: *const json.Value) common_chat
     return adjusted;
 }
 
-/// Ports `common_chat_params_init_llm_jp_harmony` (parsers/llm-jp-harmony.cpp:6 @171527522).
+/// Ports `common_chat_params_init_llm_jp_harmony` (parsers/llm-jp-harmony.cpp:6 @1579b0254).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {

@@ -4,15 +4,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/qwen3vlmoe.cpp` at v1.1.0 (`171527522`):
-//! `llama_model_qwen3vlmoe`'s `load_arch_hparams`, `load_arch_tensors` and
-//! `build_arch_graph`, and its `graph`.
+//! Ported from `llama.cpp/src/models/qwen3vlmoe.cpp` at v1.1.1 (`1579b0254`):
+//! `llama_model_qwen3vlmoe`'s `load_arch_hparams`, `has_lm_head`,
+//! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_qwen3vlmoe`'s `load_arch_hparams` (models/qwen3vlmoe.cpp:3 @171527522).
+/// Ports `llama_model_qwen3vlmoe`'s `load_arch_hparams` (models/qwen3vlmoe.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -29,7 +29,20 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_qwen3vlmoe`'s `load_arch_tensors` (models/qwen3vlmoe.cpp:16 @171527522).
+/// Ports `llama_model_qwen3vlmoe`'s `has_lm_head` (src/models/models.h:705
+/// @1579b0254) and `llama_model_clef_omni`'s `has_lm_head` (src/models/models.h:3137
+/// @1579b0254): false when the derived model does not use the LM head and
+/// builds its own output.
+///
+/// Parameters:
+///   - `self`: the model, borrowed for the call.
+///
+/// Return: whether the model loads the LM head.
+pub fn hasLmHead(self: *const llama.model.Model) bool {
+    return self.arch != .clef_omni;
+}
+
+/// Ports `llama_model_qwen3vlmoe`'s `load_arch_tensors` (models/qwen3vlmoe.cpp:16 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -40,10 +53,14 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 
     // Output.
     self.output_norm = try self.createTensor(.{ .tensor = .output_norm, .suffix = "weight" }, &.{l.n_embd}, 0, exc);
-    self.output = try self.createTensor(.{ .tensor = .output, .suffix = "weight" }, &.{ l.n_embd, l.n_vocab }, nr, exc);
-    // Without an output, the input token embedding is used.
-    if (self.output == null) {
-        self.output = try self.createTensor(.{ .tensor = .token_embd, .suffix = "weight" }, &.{ l.n_embd, l.n_vocab }, dup, exc);
+
+    if (hasLmHead(self)) {
+        self.output = try self.createTensor(.{ .tensor = .output, .suffix = "weight" }, &.{ l.n_embd, l.n_vocab }, nr, exc);
+
+        // Without an output, the input token embedding is used.
+        if (self.output == null) {
+            self.output = try self.createTensor(.{ .tensor = .token_embd, .suffix = "weight" }, &.{ l.n_embd, l.n_vocab }, dup, exc);
+        }
     }
 
     var i: i32 = 0;
@@ -78,13 +95,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_qwen3vlmoe`'s `build_arch_graph` (models/qwen3vlmoe.cpp:60 @171527522).
+/// Ports `llama_model_qwen3vlmoe`'s `build_arch_graph` (models/qwen3vlmoe.cpp:64 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_qwen3vlmoe`'s `graph`
-/// (models/qwen3vlmoe.cpp:64 @171527522).
+/// (models/qwen3vlmoe.cpp:68 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -93,8 +110,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const n_embd: i64 = hp.n_embd;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/qwen3vlmoe.cpp", 70, "n_embd_head == hparams.n_embd_head_k()");
-    llama.impl.assert(n_embd_head == b.n_rot, "models/qwen3vlmoe.cpp", 71, "n_embd_head == n_rot");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/qwen3vlmoe.cpp", 74, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == b.n_rot, "models/qwen3vlmoe.cpp", 75, "n_embd_head == n_rot");
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 
@@ -136,7 +153,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         }
         if (il == b.n_layer - 1) {
             cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
@@ -187,7 +204,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

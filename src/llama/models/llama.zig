@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/llama.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/llama.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_llama`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph<embed>`; and from
 //! `llama.cpp/src/models/llama-embed.cpp`, `llama_model_llama_embed`'s
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_llama`'s `load_arch_hparams` (models/llama.cpp:3 @171527522).
+/// Ports `llama_model_llama`'s `load_arch_hparams` (models/llama.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -52,7 +52,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     }
 }
 
-/// Ports `llama_model_llama`'s `load_arch_tensors` (models/llama.cpp:34 @171527522).
+/// Ports `llama_model_llama`'s `load_arch_tensors` (models/llama.cpp:34 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -117,20 +117,20 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_llama`'s `build_arch_graph` (models/llama.cpp:94 @171527522).
+/// Ports `llama_model_llama`'s `build_arch_graph` (models/llama.cpp:94 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(false, model, b);
 }
 
 /// Ports `llama_model_llama_embed`'s `build_arch_graph` (llama-embed.cpp:3
-/// @171527522): Llama's graph without a KV cache or an output projection.
+/// @1579b0254): Llama's graph without a KV cache or an output projection.
 /// `llama_model_llama_embed` reuses Llama's loading unchanged.
 pub fn buildArchGraphEmbed(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(true, model, b);
 }
 
 /// Ports the constructor of `llama_model_llama`'s `graph<embed>`
-/// (models/llama.cpp:99 @171527522).
+/// (models/llama.cpp:99 @1579b0254).
 fn buildGraph(comptime embed: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -183,7 +183,7 @@ fn buildGraph(comptime embed: bool, model: *const llama.model.Model, b: *const l
                 b.cb(Qcur, "Qcur_normed", il);
                 b.cb(Kcur, "Kcur_normed", il);
             }
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
         }
         if (il == b.n_layer - 1) {
@@ -198,7 +198,7 @@ fn buildGraph(comptime embed: bool, model: *const llama.model.Model, b: *const l
             cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
             b.cb(cur, "ffn_norm", il);
 
-            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_up_s, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_gate_s, layer.ffn_down, layer.ffn_down_b, layer.ffn_down_s, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_down, layer.ffn_down_b, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             // The mixture of experts.
@@ -237,7 +237,7 @@ fn buildGraph(comptime embed: bool, model: *const llama.model.Model, b: *const l
 
     if (!embed) {
         // The LM head.
-        cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+        cur = b.buildLoraMm(model.output.?, cur);
 
         b.cb(cur, "result_output", -1);
         b.res.t_logits = cur;

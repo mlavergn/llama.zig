@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.1.0, `171527522`), roughly
+//! Ported from `llama.cpp/ggml/src/ggml.c` (v1.1.1, `1579b0254`), roughly
 //! lines 631-1605. Each function names the C function it replaces and the line
 //! it began at.
 //!
@@ -22,7 +22,7 @@ const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `GGML_OP_NAME` (ggml.c:1008 @171527522).
+/// Ports `GGML_OP_NAME` (ggml.c:1008 @1579b0254).
 pub const op_name = [_][*:0]const u8{
     "NONE",              "DUP",                "ADD",                "ADD_ID",
     "ACC",               "SUB",                "MUL",                "DIV",
@@ -52,7 +52,7 @@ pub const op_name = [_][*:0]const u8{
     "SIGMOID_BACK",
 };
 
-/// Ports `GGML_OP_SYMBOL` (ggml.c:1125 @171527522).
+/// Ports `GGML_OP_SYMBOL` (ggml.c:1125 @1579b0254).
 pub const op_symbol = [_][*:0]const u8{
     "none",                                           "x",                                      "x+y",
     "x[i]+y",                                         "view(x,nb,offset)+=y->x",                "x-y",
@@ -108,7 +108,7 @@ pub const unary_op_name = [_][*:0]const u8{
     "ROUND",       "TRUNC",
 };
 
-/// Ports `GGML_GLU_OP_NAME` (ggml.c:1271 @171527522).
+/// Ports `GGML_GLU_OP_NAME` (ggml.c:1271 @1579b0254).
 pub const glu_op_name = [_][*:0]const u8{
     "REGLU",     "GEGLU",       "SWIGLU",       "SWIGLU_OAI",
     "GEGLU_ERF", "GEGLU_QUICK", "SWIGLU_CLAMP",
@@ -439,25 +439,25 @@ pub const type_traits = blk: {
 // -----------------------------------------------------------------------------
 // Table accessors
 
-/// Ports `ggml_get_type_traits` (ggml.c:965 @171527522).
+/// Ports `ggml_get_type_traits` (ggml.c:965 @1579b0254).
 pub fn ggml_get_type_traits(t: mod.impl.ggml_c.enum_ggml_type) callconv(.c) *const mod.impl.ggml_c.ggml_type_traits {
     std.debug.assert(t >= 0 and t < mod.impl.ggml_c.GGML_TYPE_COUNT);
     return &type_traits[@intCast(t)];
 }
 
-/// Ports `ggml_blck_size` (ggml.c:1348 @171527522).
+/// Ports `ggml_blck_size` (ggml.c:1348 @1579b0254).
 pub fn ggml_blck_size(t: mod.impl.ggml_c.enum_ggml_type) callconv(.c) i64 {
     std.debug.assert(t >= 0 and t < mod.impl.ggml_c.GGML_TYPE_COUNT);
     return type_traits[@intCast(t)].blck_size;
 }
 
-/// Ports `ggml_type_size` (ggml.c:1354 @171527522).
+/// Ports `ggml_type_size` (ggml.c:1354 @1579b0254).
 pub fn ggml_type_size(t: mod.impl.ggml_c.enum_ggml_type) callconv(.c) usize {
     std.debug.assert(t >= 0 and t < mod.impl.ggml_c.GGML_TYPE_COUNT);
     return type_traits[@intCast(t)].type_size;
 }
 
-/// Ports `ggml_row_size` (ggml.c:1360 @171527522).
+/// Ports `ggml_row_size` (ggml.c:1360 @1579b0254).
 ///
 /// A row's size is not `ne * type_size`: for a quantized type, `type_size` is
 /// the size of a whole block, so the element count divides by the block size.
@@ -467,61 +467,77 @@ pub fn ggml_row_size(t: mod.impl.ggml_c.enum_ggml_type, ne: i64) callconv(.c) us
     return ggml_type_size(t) * @as(usize, @intCast(ne)) / @as(usize, @intCast(ggml_blck_size(t)));
 }
 
-/// Ports `ggml_type_name` (ggml.c:1367 @171527522).
+/// Ports `ggml_type_name` (ggml.c:1367 @1579b0254).
 pub fn ggml_type_name(t: mod.impl.ggml_c.enum_ggml_type) callconv(.c) [*:0]const u8 {
     std.debug.assert(t >= 0 and t < mod.impl.ggml_c.GGML_TYPE_COUNT);
     return @ptrCast(type_traits[@intCast(t)].type_name);
 }
 
-/// Ports `ggml_is_quantized` (ggml.c:1373 @171527522).
+/// Ports `ggml_is_quantized` (ggml.c:1373 @1579b0254).
 pub fn ggml_is_quantized(t: mod.impl.ggml_c.enum_ggml_type) callconv(.c) bool {
     std.debug.assert(t >= 0 and t < mod.impl.ggml_c.GGML_TYPE_COUNT);
     return type_traits[@intCast(t)].is_quantized;
 }
 
-/// Ports `ggml_op_name` (ggml.c:1379 @171527522).
+/// Ports `ggml_needs_scale` (ggml.c:1379 @1579b0254).
+///
+/// The types whose blocks carry no usable magnitude on their own: a matmul
+/// with one as `a` must be given a scale (`ggml_mul_mat_ext`).
+pub fn ggml_needs_scale(t: mod.impl.ggml_c.enum_ggml_type) callconv(.c) bool {
+    std.debug.assert(t >= 0 and t < mod.impl.ggml_c.GGML_TYPE_COUNT);
+    return switch (t) {
+        mod.impl.ggml_c.GGML_TYPE_NVFP4,
+        mod.impl.ggml_c.GGML_TYPE_F8_E4M3,
+        => true,
+        else => false,
+    };
+}
+
+/// Ports `ggml_op_name` (ggml.c:1391 @1579b0254).
 pub fn ggml_op_name(op: mod.impl.ggml_c.enum_ggml_op) callconv(.c) [*:0]const u8 {
     return op_name[@intCast(op)];
 }
 
-/// Ports `ggml_op_symbol` (ggml.c:1383 @171527522).
+/// Ports `ggml_op_symbol` (ggml.c:1395 @1579b0254).
 pub fn ggml_op_symbol(op: mod.impl.ggml_c.enum_ggml_op) callconv(.c) [*:0]const u8 {
     return op_symbol[@intCast(op)];
 }
 
-/// Ports `ggml_unary_op_name` (ggml.c:1387 @171527522).
+/// Ports `ggml_unary_op_name` (ggml.c:1399 @1579b0254).
 pub fn ggml_unary_op_name(op: mod.impl.ggml_c.enum_ggml_unary_op) callconv(.c) [*:0]const u8 {
     return unary_op_name[@intCast(op)];
 }
 
-/// Ports `ggml_glu_op_name` (ggml.c:1391 @171527522).
+/// Ports `ggml_glu_op_name` (ggml.c:1403 @1579b0254).
 pub fn ggml_glu_op_name(op: mod.impl.ggml_c.enum_ggml_glu_op) callconv(.c) [*:0]const u8 {
     return glu_op_name[@intCast(op)];
 }
 
-/// Ports `ggml_op_desc` (ggml.c:1395 @171527522).
+/// Ports `ggml_op_desc` (ggml.c:1407 @1579b0254).
 ///
 /// Unary and GLU ops all share one `ggml_op`, so a useful description has to
-/// reach into `op_params` for the real operation.
+/// reach into `op_params` for the real operation; an internal op is named by
+/// its id.
 pub fn ggml_op_desc(t: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) [*:0]const u8 {
     if (t.op == mod.impl.ggml_c.GGML_OP_UNARY) return ggml_unary_op_name(ggml_get_unary_op(t));
     if (t.op == mod.impl.ggml_c.GGML_OP_GLU) return ggml_glu_op_name(ggml_get_glu_op(t));
+    if (mod.impl.internalOpId(t)) |id| return id;
     return ggml_op_name(t.op);
 }
 
-/// Ports `ggml_get_unary_op` (ggml.c:1967 @171527522).
+/// Ports `ggml_get_unary_op` (ggml.c:1983 @1579b0254).
 pub fn ggml_get_unary_op(t: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) mod.impl.ggml_c.enum_ggml_unary_op {
     mod.impl.assert(t.op == mod.impl.ggml_c.GGML_OP_UNARY, "tensor->op == GGML_OP_UNARY");
     return @intCast(t.op_params[0]);
 }
 
-/// Ports `ggml_get_glu_op` (ggml.c:1972 @171527522).
+/// Ports `ggml_get_glu_op` (ggml.c:1988 @1579b0254).
 pub fn ggml_get_glu_op(t: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) mod.impl.ggml_c.enum_ggml_glu_op {
     mod.impl.assert(t.op == mod.impl.ggml_c.GGML_OP_GLU, "tensor->op == GGML_OP_GLU");
     return @intCast(t.op_params[0]);
 }
 
-/// Ports `ggml_ftype_to_ggml_type` (ggml.c:1442 @171527522).
+/// Ports `ggml_ftype_to_ggml_type` (ggml.c:1458 @1579b0254).
 ///
 /// A file type names the format most tensors in a model use; this maps it to
 /// the tensor type that implies. Aborts on an unknown or mixed file type,
@@ -566,19 +582,19 @@ pub fn ggml_ftype_to_ggml_type(ftype: mod.impl.ggml_c.enum_ggml_ftype) callconv(
 // -----------------------------------------------------------------------------
 // Element counts and sizes
 
-/// Ports `ggml_nelements` (ggml.c:1307 @171527522).
+/// Ports `ggml_nelements` (ggml.c:1307 @1579b0254).
 pub fn ggml_nelements(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) i64 {
     comptime std.debug.assert(mod.impl.ggml_c.GGML_MAX_DIMS == 4);
     return tensor.ne[0] * tensor.ne[1] * tensor.ne[2] * tensor.ne[3];
 }
 
-/// Ports `ggml_nrows` (ggml.c:1313 @171527522).
+/// Ports `ggml_nrows` (ggml.c:1313 @1579b0254).
 pub fn ggml_nrows(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) i64 {
     comptime std.debug.assert(mod.impl.ggml_c.GGML_MAX_DIMS == 4);
     return tensor.ne[1] * tensor.ne[2] * tensor.ne[3];
 }
 
-/// Ports `ggml_nbytes` (ggml.c:1319 @171527522).
+/// Ports `ggml_nbytes` (ggml.c:1319 @1579b0254).
 ///
 /// Computed from strides rather than from the element count, so a view of a
 /// larger tensor reports the span it actually occupies.
@@ -603,17 +619,17 @@ pub fn ggml_nbytes(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) usiz
     return nbytes;
 }
 
-/// Ports `ggml_nbytes_pad` (ggml.c:1344 @171527522).
+/// Ports `ggml_nbytes_pad` (ggml.c:1344 @1579b0254).
 pub fn ggml_nbytes_pad(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) usize {
     return stdlib.num.pad(usize, ggml_nbytes(tensor), mod.impl.ggml_c.GGML_MEM_ALIGN);
 }
 
-/// Ports `ggml_element_size` (ggml.c:1407 @171527522).
+/// Ports `ggml_element_size` (ggml.c:1423 @1579b0254).
 pub fn ggml_element_size(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) usize {
     return ggml_type_size(tensor.type);
 }
 
-/// Ports `ggml_tensor_overhead` (ggml.c:1482 @171527522).
+/// Ports `ggml_tensor_overhead` (ggml.c:1498 @1579b0254).
 ///
 /// What a tensor costs a context beyond its data: the object header plus the
 /// tensor struct.
@@ -621,34 +637,34 @@ pub fn ggml_tensor_overhead() callconv(.c) usize {
     return object_size + mod.impl.ggml_c.GGML_TENSOR_SIZE;
 }
 
-/// Ports `GGML_OBJECT_SIZE` (ggml.c:986 @171527522).
+/// Ports `GGML_OBJECT_SIZE` (ggml.c:986 @1579b0254).
 pub const object_size: usize = @sizeOf(mod.impl.Object);
 
 // -----------------------------------------------------------------------------
 // Shape predicates
 
-/// Ports `ggml_is_scalar` (ggml.c:1411 @171527522).
+/// Ports `ggml_is_scalar` (ggml.c:1427 @1579b0254).
 pub fn ggml_is_scalar(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     comptime std.debug.assert(mod.impl.ggml_c.GGML_MAX_DIMS == 4);
     return tensor.ne[0] == 1 and tensor.ne[1] == 1 and tensor.ne[2] == 1 and tensor.ne[3] == 1;
 }
 
-/// Ports `ggml_is_vector` (ggml.c:1417 @171527522).
+/// Ports `ggml_is_vector` (ggml.c:1433 @1579b0254).
 pub fn ggml_is_vector(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return tensor.ne[1] == 1 and tensor.ne[2] == 1 and tensor.ne[3] == 1;
 }
 
-/// Ports `ggml_is_matrix` (ggml.c:1423 @171527522).
+/// Ports `ggml_is_matrix` (ggml.c:1439 @1579b0254).
 pub fn ggml_is_matrix(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return tensor.ne[2] == 1 and tensor.ne[3] == 1;
 }
 
-/// Ports `ggml_is_3d` (ggml.c:1429 @171527522).
+/// Ports `ggml_is_3d` (ggml.c:1445 @1579b0254).
 pub fn ggml_is_3d(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return tensor.ne[3] == 1;
 }
 
-/// Ports `ggml_n_dims` (ggml.c:1433 @171527522).
+/// Ports `ggml_n_dims` (ggml.c:1449 @1579b0254).
 ///
 /// Return: the index of the highest non-unit dimension, plus one. Always at
 /// least 1, so a scalar reports one dimension rather than none.
@@ -660,7 +676,7 @@ pub fn ggml_n_dims(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) c_in
     return 1;
 }
 
-/// Ports `ggml_is_empty` (ggml.c:1570 @171527522).
+/// Ports `ggml_is_empty` (ggml.c:1586 @1579b0254).
 pub fn ggml_is_empty(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     for (0..mod.impl.ggml_c.GGML_MAX_DIMS) |i| {
         if (tensor.ne[i] == 0) return true;
@@ -668,26 +684,26 @@ pub fn ggml_is_empty(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bo
     return false;
 }
 
-/// Ports `ggml_are_same_shape` (ggml.c:1580 @171527522).
+/// Ports `ggml_are_same_shape` (ggml.c:1596 @1579b0254).
 pub fn ggml_are_same_shape(t0: *const mod.impl.ggml_c.ggml_tensor, t1: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     comptime std.debug.assert(mod.impl.ggml_c.GGML_MAX_DIMS == 4);
     return t0.ne[0] == t1.ne[0] and t0.ne[1] == t1.ne[1] and
         t0.ne[2] == t1.ne[2] and t0.ne[3] == t1.ne[3];
 }
 
-/// Ports `ggml_are_same_stride` (ggml.c:1590 @171527522).
+/// Ports `ggml_are_same_stride` (ggml.c:1606 @1579b0254).
 pub fn ggml_are_same_stride(t0: *const mod.impl.ggml_c.ggml_tensor, t1: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     comptime std.debug.assert(mod.impl.ggml_c.GGML_MAX_DIMS == 4);
     return t0.nb[0] == t1.nb[0] and t0.nb[1] == t1.nb[1] and
         t0.nb[2] == t1.nb[2] and t0.nb[3] == t1.nb[3];
 }
 
-/// Ports `ggml_is_view` (ggml.c:1600 @171527522).
+/// Ports `ggml_is_view` (ggml.c:1616 @1579b0254).
 pub fn ggml_is_view(t: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return mod.impl.isView(t);
 }
 
-/// Ports `ggml_can_repeat` (ggml.c:1605 @171527522).
+/// Ports `ggml_can_repeat` (ggml.c:1621 @1579b0254).
 ///
 /// Return: whether `t1`'s shape is a whole-number tiling of `t0`'s, which is
 /// what broadcasting requires. Two empty tensors count as compatible.
@@ -700,7 +716,7 @@ pub fn ggml_can_repeat(t0: *const mod.impl.ggml_c.ggml_tensor, t1: *const mod.im
         @rem(t1.ne[3], t0.ne[3]) == 0;
 }
 
-/// Ports `ggml_can_repeat_rows` (ggml.c:1615 @171527522).
+/// Ports `ggml_can_repeat_rows` (ggml.c:1631 @1579b0254).
 pub fn canRepeatRows(t0: *const mod.impl.ggml_c.ggml_tensor, t1: *const mod.impl.ggml_c.ggml_tensor) bool {
     return t0.ne[0] == t1.ne[0] and ggml_can_repeat(t0, t1);
 }
@@ -708,12 +724,12 @@ pub fn canRepeatRows(t0: *const mod.impl.ggml_c.ggml_tensor, t1: *const mod.impl
 // -----------------------------------------------------------------------------
 // Layout predicates
 
-/// Ports `ggml_is_transposed` (ggml.c:1486 @171527522).
+/// Ports `ggml_is_transposed` (ggml.c:1502 @1579b0254).
 pub fn ggml_is_transposed(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return tensor.nb[0] > tensor.nb[1];
 }
 
-/// Ports `ggml_is_contiguous_m_n` (ggml.c:1490 @171527522).
+/// Ports `ggml_is_contiguous_m_n` (ggml.c:1506 @1579b0254).
 ///
 /// Walks the strides checking each equals the running product of the lower
 /// dimensions. Dimensions at or below `m` are exempt, which is how the
@@ -745,42 +761,42 @@ fn isContiguousMN(tensor: *const mod.impl.ggml_c.ggml_tensor, m: usize, n: usize
     return true;
 }
 
-/// Ports `ggml_is_contiguous` (ggml.c:1510 @171527522).
+/// Ports `ggml_is_contiguous` (ggml.c:1526 @1579b0254).
 pub fn ggml_is_contiguous(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return ggml_is_contiguous_0(tensor);
 }
 
-/// Ports `ggml_is_contiguous_0` (ggml.c:1514 @171527522).
+/// Ports `ggml_is_contiguous_0` (ggml.c:1530 @1579b0254).
 pub fn ggml_is_contiguous_0(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return isContiguousMN(tensor, 0, mod.impl.ggml_c.GGML_MAX_DIMS);
 }
 
-/// Ports `ggml_is_contiguous_1` (ggml.c:1518 @171527522).
+/// Ports `ggml_is_contiguous_1` (ggml.c:1534 @1579b0254).
 pub fn ggml_is_contiguous_1(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return isContiguousMN(tensor, 1, mod.impl.ggml_c.GGML_MAX_DIMS);
 }
 
-/// Ports `ggml_is_contiguous_2` (ggml.c:1522 @171527522).
+/// Ports `ggml_is_contiguous_2` (ggml.c:1538 @1579b0254).
 pub fn ggml_is_contiguous_2(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return isContiguousMN(tensor, 2, mod.impl.ggml_c.GGML_MAX_DIMS);
 }
 
-/// Ports `ggml_is_contiguous_to_1` (ggml.c:1526 @171527522).
+/// Ports `ggml_is_contiguous_to_1` (ggml.c:1542 @1579b0254).
 pub fn ggml_is_contiguous_to_1(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return isContiguousMN(tensor, 0, 1);
 }
 
-/// Ports `ggml_is_contiguous_to_2` (ggml.c:1530 @171527522).
+/// Ports `ggml_is_contiguous_to_2` (ggml.c:1546 @1579b0254).
 pub fn ggml_is_contiguous_to_2(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return isContiguousMN(tensor, 0, 2);
 }
 
-/// Ports `ggml_is_contiguous_to_3` (ggml.c:1534 @171527522).
+/// Ports `ggml_is_contiguous_to_3` (ggml.c:1550 @1579b0254).
 pub fn ggml_is_contiguous_to_3(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return isContiguousMN(tensor, 0, 3);
 }
 
-/// Ports `ggml_is_contiguously_allocated` (ggml.c:1538 @171527522).
+/// Ports `ggml_is_contiguously_allocated` (ggml.c:1554 @1579b0254).
 ///
 /// Stronger than `ggml_is_contiguous`: the span the tensor occupies must equal
 /// what its elements need, so there is no trailing slack either.
@@ -789,26 +805,26 @@ pub fn ggml_is_contiguously_allocated(tensor: *const mod.impl.ggml_c.ggml_tensor
         ggml_type_size(tensor.type) / @as(usize, @intCast(ggml_blck_size(tensor.type)));
 }
 
-/// Ports `ggml_is_permuted` (ggml.c:1542 @171527522).
+/// Ports `ggml_is_permuted` (ggml.c:1558 @1579b0254).
 pub fn ggml_is_permuted(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     comptime std.debug.assert(mod.impl.ggml_c.GGML_MAX_DIMS == 4);
     return tensor.nb[0] > tensor.nb[1] or tensor.nb[1] > tensor.nb[2] or tensor.nb[2] > tensor.nb[3];
 }
 
-/// Ports `ggml_is_contiguous_channels` (ggml.c:1548 @171527522).
+/// Ports `ggml_is_contiguous_channels` (ggml.c:1564 @1579b0254).
 pub fn ggml_is_contiguous_channels(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return tensor.nb[0] > tensor.nb[2] and
         tensor.nb[1] > tensor.nb[0] and
         tensor.nb[2] == ggml_type_size(tensor.type);
 }
 
-/// Ports `ggml_is_contiguous_rows` (ggml.c:1555 @171527522).
+/// Ports `ggml_is_contiguous_rows` (ggml.c:1571 @1579b0254).
 pub fn ggml_is_contiguous_rows(tensor: *const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     return tensor.ne[0] == ggml_blck_size(tensor.type) or
         tensor.nb[0] == ggml_type_size(tensor.type);
 }
 
-/// Ports `ggml_is_padded_1d` (ggml.c:1561 @171527522).
+/// Ports `ggml_is_padded_1d` (ggml.c:1577 @1579b0254).
 pub fn isPadded1d(tensor: *const mod.impl.ggml_c.ggml_tensor) bool {
     comptime std.debug.assert(mod.impl.ggml_c.GGML_MAX_DIMS == 4);
     return tensor.nb[0] == ggml_type_size(tensor.type) and

@@ -4,8 +4,9 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/mtmd-helper-gen.cpp` and the gen-audio types
-//! of `llama.cpp/tools/mtmd/mtmd-helper.h`, at v1.1.0 (`171527522`). Each
+//! Ports `llama.cpp/tools/mtmd/mtmd-helper-gen.cpp`, the gen-audio types
+//! of `llama.cpp/tools/mtmd/mtmd-helper.h` and the Fish DAC decode loop of
+//! `llama.cpp/tools/mtmd/mtmd-helper-impl.h`, at v1.1.1 (`1579b0254`). Each
 //! declaration names what it ports and the line it began at.
 //!
 //! The C++'s abstract `mtmd_gen_audio_pipeline` and its four subclasses are a
@@ -21,14 +22,14 @@ const token_null: llama.impl.llama_c.llama_token = -1; // LLAMA_TOKEN_NULL
 // -----------------------------------------------------------------------------
 // mtmd-helper.h
 
-/// Ports `mtmd_helper_gen_audio_outtype` (mtmd-helper.h:290 @171527522).
+/// Ports `mtmd_helper_gen_audio_outtype` (mtmd-helper.h:290 @1579b0254).
 pub const OutType = enum(c_int) {
     pcm, // raw F32 PCM, channels interleaved
     wav, // WAV PCM 16-bit LE
     _,
 };
 
-/// Ports `mtmd_helper_gen_audio_out_mode` (mtmd-helper.h:295 @171527522): what a
+/// Ports `mtmd_helper_gen_audio_out_mode` (mtmd-helper.h:295 @1579b0254): what a
 /// response that continues a sequence (`n_past > 0`) outputs.
 pub const OutMode = enum(c_int) {
     auto, // the model switches between text and audio itself
@@ -38,7 +39,7 @@ pub const OutMode = enum(c_int) {
     _,
 };
 
-/// Ports `mtmd_helper_gen_audio_inp` (mtmd-helper.h:301 @171527522).
+/// Ports `mtmd_helper_gen_audio_inp` (mtmd-helper.h:301 @1579b0254).
 pub const Inp = extern struct {
     stream: bool, // if true, output() must be called after each step_gen()
     seq_id: llama.impl.llama_c.llama_seq_id,
@@ -81,8 +82,8 @@ fn oom() noreturn {
     mod.impl.abortUncaught("std::bad_alloc", "std::bad_alloc");
 }
 
-/// Ports `tts_lang_codes` and `tts_resolve_lang` (mtmd-helper-gen.cpp:27,
-/// 40 @171527522): a `--tts-lang` code to the language name the
+/// Ports `tts_lang_codes` and `tts_resolve_lang` (mtmd-helper-gen.cpp:28,
+/// 41 @1579b0254): a `--tts-lang` code to the language name the
 /// `codec_language` special tokens use, anything else unchanged.
 fn ttsResolveLang(lang: []const u8) []const u8 {
     const codes = [_][2][]const u8{
@@ -95,7 +96,7 @@ fn ttsResolveLang(lang: []const u8) []const u8 {
     return lang;
 }
 
-/// Ports `find_special_token` (mtmd-helper-gen.cpp:45 @171527522): the
+/// Ports `find_special_token` (mtmd-helper-gen.cpp:46 @1579b0254): the
 /// first token whose text is `piece`.
 fn findSpecialToken(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, piece: []const u8) llama.impl.llama_c.llama_token {
     const n = llama.api.vocab.llama_vocab_n_tokens(vocab);
@@ -107,12 +108,12 @@ fn findSpecialToken(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, piece:
     return token_null;
 }
 
-/// The `buf.insert` of `put_bytes` (mtmd-helper-gen.cpp:69 @171527522).
+/// The `buf.insert` of `put_bytes` (mtmd-helper-gen.cpp:70 @1579b0254).
 fn putBytes(b: *std.ArrayList(u8), bytes: []const u8) void {
     b.appendSlice(std.heap.c_allocator, bytes) catch oom();
 }
 
-/// Ports `batch_set_tokens` (mtmd-helper-gen.cpp:55 @171527522): `batch`
+/// Ports `batch_set_tokens` (mtmd-helper-gen.cpp:56 @1579b0254): `batch`
 /// cleared, then `n` tokens at positions `pos_0, pos_0 + 1, ...` of
 /// `seq_id`; false (logged) when a token cannot be added.
 fn batchSetTokens(batch: ?*llama.impl.llama_c.struct_llama_batch_ext, tokens: [*]const llama.impl.llama_c.llama_token, n: i32, pos_0: llama.impl.llama_c.llama_pos, seq_id: llama.impl.llama_c.llama_seq_id) bool {
@@ -131,7 +132,7 @@ fn batchSetTokens(batch: ?*llama.impl.llama_c.struct_llama_batch_ext, tokens: [*
     return true;
 }
 
-/// Ports `write_wav16_header` (mtmd-helper-gen.cpp:76 @171527522): `data_sz ==
+/// Ports `write_wav16_header` (mtmd-helper-gen.cpp:77 @1579b0254): `data_sz ==
 /// UINT32_MAX` writes the "unknown length" sentinel (streaming), as ffmpeg
 /// does on a pipe; multi-channel PCM is interleaved.
 fn writeWav16Header(buf: *std.ArrayList(u8), data_sz: u32, rate: i32, ch: u16) void {
@@ -157,7 +158,7 @@ fn writeWav16Header(buf: *std.ArrayList(u8), data_sz: u32, rate: i32, ch: u16) v
     putBytes(buf, std.mem.asBytes(&data_sz));
 }
 
-/// Ports `append_wav16_pcm` (mtmd-helper-gen.cpp:88 @171527522): `std::lround`
+/// Ports `append_wav16_pcm` (mtmd-helper-gen.cpp:89 @1579b0254): `std::lround`
 /// rounds half away from zero, as `@round` does.
 fn appendWav16Pcm(buf: *std.ArrayList(u8), pcm: []const f32) void {
     buf.ensureUnusedCapacity(std.heap.c_allocator, pcm.len * 2) catch oom();
@@ -167,7 +168,7 @@ fn appendWav16Pcm(buf: *std.ArrayList(u8), pcm: []const f32) void {
     }
 }
 
-/// Ports `write_wav16` (mtmd-helper-gen.cpp:95 @171527522): 16-bit WAV of
+/// Ports `write_wav16` (mtmd-helper-gen.cpp:96 @1579b0254): 16-bit WAV of
 /// `ch` interleaved channels.
 fn writeWav16(buf: *std.ArrayList(u8), pcm: []const f32, rate: i32, ch: u16) bool {
     // RIFF chunk sizes are 32-bit; refuse to emit a file with a truncated header
@@ -188,7 +189,7 @@ const StreamOut = struct {
     }
 };
 
-/// Ports `mtmd_gen_audio_pipeline` (mtmd-helper-gen.cpp:105 @171527522): what
+/// Ports `mtmd_gen_audio_pipeline` (mtmd-helper-gen.cpp:106 @1579b0254): what
 /// every pipeline holds.
 const Base = struct {
     lctx: ?*llama.impl.llama_c.struct_llama_context,
@@ -223,7 +224,7 @@ const Base = struct {
         self.gen_state = null;
     }
 
-    /// Ports `init_gen_state` (mtmd-helper-gen.cpp:143 @171527522): one state per
+    /// Ports `init_gen_state` (mtmd-helper-gen.cpp:144 @1579b0254): one state per
     /// generation, so a fixed seed always gives the same output.
     fn initGenState(self: *Base, seed: u32) bool {
         var params = mod.mtmd.mtmd_gen_state_params_default();
@@ -242,7 +243,7 @@ const Base = struct {
     }
 
     /// The token embedding matrix, F32: the shared half of `ensure_cache` and
-    /// `ensure_cache` (mtmd-helper-gen.cpp:497, 858 @171527522), one per pipeline.
+    /// `ensure_cache` (mtmd-helper-gen.cpp:498, 859 @1579b0254), one per pipeline.
     fn loadTokEmbd(self: *const Base, tok_embd: *std.ArrayList(f32)) bool {
         const n_tok_embd = llama.api.model.llama_model_get_tok_embd(self.model, null);
         if (n_tok_embd == 0) {
@@ -258,7 +259,7 @@ const Base = struct {
         return true;
     }
 
-    /// Ports `encode_speaker` (mtmd-helper-gen.cpp:155 @171527522): encodes a
+    /// Ports `encode_speaker` (mtmd-helper-gen.cpp:156 @1579b0254): encodes a
     /// speaker clip or a voice, `out` receives the encoder embeddings.
     fn encodeSpeaker(self: *const Base, bitmap: *mod.mtmd.Bitmap, out: *std.ArrayList(f32)) bool {
         if (!mod.mtmd.mtmd_bitmap_is_voice(bitmap) and !mod.mtmd.mtmd_support_audio(self.mctx)) {
@@ -292,10 +293,10 @@ const Base = struct {
         return ok;
     }
 
-    /// Ports `step_prompt` and `step_prompt` (mtmd-helper-gen.cpp:358, 722
-    /// @171527522), the same in both pipelines: at most `n_batch` tokens of the prompt batch.
+    /// Ports `step_prompt` and `step_prompt` (mtmd-helper-gen.cpp:359, 723
+    /// @1579b0254), the same in both pipelines: at most `n_batch` tokens of the prompt batch.
     fn stepPrompt(self: *const Base, st: *PromptState, pos: *c_int, n_batch: i32) i32 {
-        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 359, "n_batch > 0");
+        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 360, "n_batch > 0");
         if (st.prompt_pos >= st.n_prompt) return 0;
         const n_tokens_batch = @min(n_batch, st.n_prompt - st.prompt_pos);
 
@@ -319,8 +320,8 @@ const Base = struct {
         return st.n_prompt - st.prompt_pos;
     }
 
-    /// Ports `get_output`, `get_output` and `get_output` (mtmd-helper-gen.cpp:124,
-    /// 441, 802 @171527522), one per pipeline but soprano's, after their flush:
+    /// Ports `get_output`, `get_output` and `get_output` (mtmd-helper-gen.cpp:125,
+    /// 442, 803 @1579b0254), one per pipeline but soprano's, after their flush:
     /// everything, or with `so.stream` only what is new since the last call.
     fn getOutput(self: *const Base, audio_pcm: *const std.ArrayList(f32), out_type: OutType, out_buf: *std.ArrayList(u8), so: *StreamOut, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         if (!so.stream) {
@@ -406,7 +407,7 @@ fn assign(comptime T: type, list: *std.ArrayList(T), p: ?[*]const T, n: usize) v
 // -----------------------------------------------------------------------------
 // Qwen3-TTS
 
-/// Ports `qwen3tts_gen_audio_pipeline` (mtmd-helper-gen.cpp:198 @171527522):
+/// Ports `qwen3tts_gen_audio_pipeline` (mtmd-helper-gen.cpp:199 @1579b0254):
 /// the backbone samples codec 0, the code predictor gives the other 15
 /// codebooks, then code2wav decodes them to PCM.
 const Qwen3tts = struct {
@@ -456,7 +457,7 @@ const Qwen3tts = struct {
         self.out_buf.deinit(std.heap.c_allocator);
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:202 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:203 @1579b0254).
     fn reset(self: *Qwen3tts) void {
         self.seq_id = 0;
         self.pos = 0;
@@ -477,7 +478,7 @@ const Qwen3tts = struct {
         return self.tok_embd.items[k * n_e .. (k + 1) * n_e];
     }
 
-    /// `sum_row` and `sum_vec` (mtmd-helper-gen.cpp:257, 262 @171527522),
+    /// `sum_row` and `sum_vec` (mtmd-helper-gen.cpp:258, 263 @1579b0254),
     /// appended to `dst`.
     fn pushSum(self: *const Qwen3tts, dst: *std.ArrayList(f32), a: llama.impl.llama_c.llama_token, vb: []const f32) void {
         const va = self.row(a);
@@ -485,7 +486,7 @@ const Qwen3tts = struct {
         for (va, 0..) |x, i| dst.appendAssumeCapacity(x + vb[i]);
     }
 
-    /// The `tokenize` lambda (mtmd-helper-gen.cpp:271 @171527522) of
+    /// The `tokenize` lambda (mtmd-helper-gen.cpp:272 @1579b0254) of
     /// `set_input`: the tokens of `text`, specials parsed, none on failure.
     /// The caller frees the slice.
     fn tokenize(self: *const Qwen3tts, text: []const u8) []llama.impl.llama_c.llama_token {
@@ -495,7 +496,7 @@ const Qwen3tts = struct {
         return std.heap.c_allocator.realloc(tokens, if (n < 0) 0 else @intCast(n)) catch oom();
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:221 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:222 @1579b0254).
     fn setInput(self: *Qwen3tts, inp: *const Inp) i32 {
         self.reset();
         self.seq_id = inp.seq_id;
@@ -629,7 +630,7 @@ const Qwen3tts = struct {
         return 0;
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:387 @171527522).
+    /// `step_gen` (mtmd-helper-gen.cpp:388 @1579b0254).
     fn stepGen(self: *Qwen3tts, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         if (sampled == token_null) {
             mod.helper.logErr("mtmd_helper_gen_audio: qwen3tts requires a token sampled from the backbone\n", .{});
@@ -682,7 +683,7 @@ const Qwen3tts = struct {
         return 0;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:124 @171527522).
+    /// `get_output` (mtmd-helper-gen.cpp:442 @1579b0254).
     fn getOutput(self: *Qwen3tts, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         out_sample_rate.* = self.base.info.sample_rate;
         // one-shot call: force out whatever's left, regardless of window_frames
@@ -690,12 +691,12 @@ const Qwen3tts = struct {
         return self.base.getOutput(&self.audio_pcm, self.out_type, &self.out_buf, &self.so, out_data, out_data_len, out_n_samples);
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:492 @171527522).
+    /// `flush` (mtmd-helper-gen.cpp:493 @1579b0254).
     fn flush(self: *Qwen3tts) i32 {
         return if (self.flushGenWav()) 0 else 1;
     }
 
-    /// `ensure_cache` (mtmd-helper-gen.cpp:497 @171527522).
+    /// `ensure_cache` (mtmd-helper-gen.cpp:498 @1579b0254).
     fn ensureCache(self: *Qwen3tts) bool {
         if (self.specials_ok) return true;
         const v = self.base.vocab;
@@ -720,7 +721,7 @@ const Qwen3tts = struct {
         return true;
     }
 
-    /// `flush_gen_wav` (mtmd-helper-gen.cpp:534 @171527522): one GEN_WAV
+    /// `flush_gen_wav` (mtmd-helper-gen.cpp:535 @1579b0254): one GEN_WAV
     /// call over the buffered codes, state carried across batches.
     fn flushGenWav(self: *Qwen3tts) bool {
         if (self.codes_buf.items.len == 0) return true;
@@ -743,14 +744,14 @@ const Qwen3tts = struct {
 // -----------------------------------------------------------------------------
 // pocket-tts
 
-/// Ports `pockettts_pack_settings` (mtmd-helper-gen.cpp:596 @171527522):
+/// Ports `pockettts_pack_settings` (mtmd-helper-gen.cpp:597 @1579b0254):
 /// settings that live only in the reference's per-pack yaml.
 const PackSettings = struct {
     frames_after_eos: c_int = 0,
     pad_short_text: bool = false,
 };
 
-/// Ports `pockettts_pack` (mtmd-helper-gen.cpp:601 @171527522).
+/// Ports `pockettts_pack` (mtmd-helper-gen.cpp:602 @1579b0254).
 fn pocketttsPack(variant: ?[*:0]const u8) PackSettings {
     const packs = [_]struct { []const u8, PackSettings }{
         .{ "english", .{ .frames_after_eos = 0, .pad_short_text = false } },
@@ -772,8 +773,8 @@ fn freeLists(lists: *std.ArrayList(TokenList)) void {
     lists.deinit(std.heap.c_allocator);
 }
 
-/// Ports `pockettts_gen_audio_pipeline` (mtmd-helper-gen.cpp:620
-/// @171527522): the backbone emits no token; the flow net turns each hidden
+/// Ports `pockettts_gen_audio_pipeline` (mtmd-helper-gen.cpp:621
+/// @1579b0254): the backbone emits no token; the flow net turns each hidden
 /// state into a latent, and the end-of-speech head lives in the mmproj.
 const Pockettts = struct {
     base: Base,
@@ -821,7 +822,7 @@ const Pockettts = struct {
         self.out_buf.deinit(std.heap.c_allocator);
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:624 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:625 @1579b0254).
     fn reset(self: *Pockettts) void {
         self.seq_id = 0;
         self.pos = 0;
@@ -841,7 +842,7 @@ const Pockettts = struct {
         self.so.reset();
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:647 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:648 @1579b0254).
     fn setInput(self: *Pockettts, inp: *const Inp) i32 {
         self.reset();
         self.seq_id = inp.seq_id;
@@ -888,7 +889,7 @@ const Pockettts = struct {
 
         // sequence order is voice, then text, then the audio BOS that starts generation
         if (voice.items.len != 0) {
-            mod.impl.ggmlAssert(voice.items.len % n_e == 0, "mtmd-helper-gen.cpp", 692, "voice.size() % (size_t) n_e == 0");
+            mod.impl.ggmlAssert(voice.items.len % n_e == 0, "mtmd-helper-gen.cpp", 693, "voice.size() % (size_t) n_e == 0");
             if (self.bos_before_voice != token_null) self.pushEmbdRow(buf, self.bos_before_voice);
             buf.appendSlice(std.heap.c_allocator, voice.items) catch oom();
         }
@@ -913,7 +914,7 @@ const Pockettts = struct {
         return 0;
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:749 @171527522). `sampled` is unused:
+    /// `step_gen` (mtmd-helper-gen.cpp:750 @1579b0254). `sampled` is unused:
     /// the backbone output is continuous.
     fn stepGen(self: *Pockettts, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         var inp = mod.mtmd.mtmd_gen_inp_default(self.base.mctx);
@@ -958,7 +959,7 @@ const Pockettts = struct {
         return 0;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:441 @171527522).
+    /// `get_output` (mtmd-helper-gen.cpp:803 @1579b0254).
     fn getOutput(self: *Pockettts, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         out_sample_rate.* = self.base.info.sample_rate;
         // one-shot call: force out whatever's left, regardless of window_frames
@@ -966,12 +967,12 @@ const Pockettts = struct {
         return self.base.getOutput(&self.audio_pcm, self.out_type, &self.out_buf, &self.so, out_data, out_data_len, out_n_samples);
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:853 @171527522).
+    /// `flush` (mtmd-helper-gen.cpp:854 @1579b0254).
     fn flush(self: *Pockettts) i32 {
         return if (self.flushGenWav()) 0 else 1;
     }
 
-    /// `ensure_cache` (mtmd-helper-gen.cpp:858 @171527522).
+    /// `ensure_cache` (mtmd-helper-gen.cpp:859 @1579b0254).
     fn ensureCache(self: *Pockettts) bool {
         if (self.specials_ok) return true;
         // bos_before_voice is optional, some packs do not insert it
@@ -983,22 +984,22 @@ const Pockettts = struct {
         }
         if (!self.base.loadTokEmbd(&self.tok_embd)) return false;
         const n_tok_embd: u32 = @intCast(self.tok_embd.items.len);
-        mod.impl.ggmlAssert(self.base.n_embd > 0 and n_tok_embd % @as(u32, @bitCast(self.base.n_embd)) == 0, "mtmd-helper-gen.cpp", 879, "n_embd > 0 && n_tok_embd % (uint32_t) n_embd == 0");
+        mod.impl.ggmlAssert(self.base.n_embd > 0 and n_tok_embd % @as(u32, @bitCast(self.base.n_embd)) == 0, "mtmd-helper-gen.cpp", 880, "n_embd > 0 && n_tok_embd % (uint32_t) n_embd == 0");
         self.specials_ok = true;
         return true;
     }
 
-    /// `push_embd_row` (mtmd-helper-gen.cpp:885 @171527522): the table can
+    /// `push_embd_row` (mtmd-helper-gen.cpp:886 @1579b0254): the table can
     /// be shorter than the vocab, so the row lookup is bounded.
     fn pushEmbdRow(self: *const Pockettts, dst: *std.ArrayList(f32), t: llama.impl.llama_c.llama_token) void {
         const n_e = self.base.nE();
         const n_rows = self.tok_embd.items.len / n_e;
-        mod.impl.ggmlAssert(t >= 0 and @as(usize, @intCast(t)) < n_rows, "mtmd-helper-gen.cpp", 887, "t >= 0 && (size_t) t < n_rows");
+        mod.impl.ggmlAssert(t >= 0 and @as(usize, @intCast(t)) < n_rows, "mtmd-helper-gen.cpp", 888, "t >= 0 && (size_t) t < n_rows");
         const k: usize = @intCast(t);
         dst.appendSlice(std.heap.c_allocator, self.tok_embd.items[k * n_e .. (k + 1) * n_e]) catch oom();
     }
 
-    /// `punct_ids` (mtmd-helper-gen.cpp:895 @171527522): the token ids of
+    /// `punct_ids` (mtmd-helper-gen.cpp:896 @1579b0254): the token ids of
     /// the pieces the reference splits on, without the dummy prefix.
     fn punctIds(self: *const Pockettts, s: [:0]const u8) TokenList {
         var ids: [16]llama.impl.llama_c.llama_token = @splat(0);
@@ -1009,7 +1010,7 @@ const Pockettts = struct {
         return out;
     }
 
-    /// `split_on` (mtmd-helper-gen.cpp:905 @171527522): cut after runs of
+    /// `split_on` (mtmd-helper-gen.cpp:906 @1579b0254): cut after runs of
     /// boundary tokens, so punctuation stays with the sentence it ends.
     fn splitOn(ids: []const llama.impl.llama_c.llama_token, boundary: []const llama.impl.llama_c.llama_token) std.ArrayList(TokenList) {
         var out: std.ArrayList(TokenList) = .empty;
@@ -1031,7 +1032,7 @@ const Pockettts = struct {
         return out;
     }
 
-    /// `split_chunks` (mtmd-helper-gen.cpp:922 @171527522).
+    /// `split_chunks` (mtmd-helper-gen.cpp:923 @1579b0254).
     fn splitChunks(self: *const Pockettts, ids: []const llama.impl.llama_c.llama_token) std.ArrayList(TokenList) {
         var out: std.ArrayList(TokenList) = .empty;
         if (@as(c_int, @intCast(ids.len)) <= max_chunk_tokens) {
@@ -1090,7 +1091,7 @@ const Pockettts = struct {
         return out;
     }
 
-    /// `arm_chunk_budget` (mtmd-helper-gen.cpp:970 @171527522):
+    /// `arm_chunk_budget` (mtmd-helper-gen.cpp:971 @1579b0254):
     /// `_estimate_max_gen_len()` plus the per-chunk tail guess, in frames.
     fn armChunkBudget(self: *Pockettts, idx: usize) void {
         const n_tok: c_int = @intCast(self.chunks.items[idx].items.len);
@@ -1101,7 +1102,7 @@ const Pockettts = struct {
         self.eos_step = -1;
     }
 
-    /// `finish_chunk` (mtmd-helper-gen.cpp:980 @171527522): ends the chunk
+    /// `finish_chunk` (mtmd-helper-gen.cpp:981 @1579b0254): ends the chunk
     /// and re-prompts the next on top of the voice.
     fn finishChunk(self: *Pockettts, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         if (!self.flushGenWav()) return 1;
@@ -1127,7 +1128,7 @@ const Pockettts = struct {
         self.armChunkBudget(self.chunk_idx);
 
         const n_rows: c_int = @intCast(buf.items.len / n_e);
-        mod.impl.ggmlAssert(n_rows > 0, "mtmd-helper-gen.cpp", 1007, "n_rows > 0");
+        mod.impl.ggmlAssert(n_rows > 0, "mtmd-helper-gen.cpp", 1008, "n_rows > 0");
         const batch = mod.helper.EmbdBatch.create(buf.items.ptr, n_rows, 1, self.base.n_embd);
         defer batch.destroy();
         batch.setPositionNormal(self.pos, self.seq_id);
@@ -1144,7 +1145,7 @@ const Pockettts = struct {
         return 0;
     }
 
-    /// `prepare_text` (mtmd-helper-gen.cpp:1026 @171527522): the reference's
+    /// `prepare_text` (mtmd-helper-gen.cpp:1027 @1579b0254): the reference's
     /// `prepare_text_prompt()` normalization. The caller owns the text.
     fn prepareText(in: []const u8, pad_short: bool) []u8 {
         var s: std.ArrayList(u8) = .empty;
@@ -1174,7 +1175,7 @@ const Pockettts = struct {
         return out.toOwnedSlice(std.heap.c_allocator) catch oom();
     }
 
-    /// `count_words` (mtmd-helper-gen.cpp:1057 @171527522).
+    /// `count_words` (mtmd-helper-gen.cpp:1058 @1579b0254).
     fn countWords(s: []const u8) c_int {
         var n: c_int = 0;
         var in_word = false;
@@ -1189,7 +1190,7 @@ const Pockettts = struct {
         return n;
     }
 
-    /// `flush_gen_wav` (mtmd-helper-gen.cpp:1072 @171527522): decodes the
+    /// `flush_gen_wav` (mtmd-helper-gen.cpp:1073 @1579b0254): decodes the
     /// buffered latents, the mimi decoder state carrying over.
     fn flushGenWav(self: *Pockettts) bool {
         if (self.feats_buf.items.len == 0) return true;
@@ -1211,8 +1212,8 @@ const Pockettts = struct {
 // -----------------------------------------------------------------------------
 // Soprano
 
-/// Ports `soprano_gen_audio_pipeline` (mtmd-helper-gen.cpp:1725
-/// @171527522): uses the hidden state that predicts each non-EOS token,
+/// Ports `soprano_gen_audio_pipeline` (mtmd-helper-gen.cpp:1726
+/// @1579b0254): uses the hidden state that predicts each non-EOS token,
 /// including the prompt's last state.
 const Soprano = struct {
     base: Base,
@@ -1239,7 +1240,7 @@ const Soprano = struct {
         self.wav.deinit(std.heap.c_allocator);
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:1729 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:1730 @1579b0254).
     fn reset(self: *Soprano) void {
         self.prompt.clearRetainingCapacity();
         self.features.clearRetainingCapacity();
@@ -1252,7 +1253,7 @@ const Soprano = struct {
         self.sent = false;
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:1741 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:1742 @1579b0254).
     fn setInput(self: *Soprano, inp: *const Inp) i32 {
         self.reset();
         const lctx = self.base.lctx;
@@ -1293,7 +1294,7 @@ const Soprano = struct {
         return 0;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:1781 @171527522).
+    /// `step_prompt` (mtmd-helper-gen.cpp:1782 @1579b0254).
     fn stepPrompt(self: *Soprano, n_batch: i32) i32 {
         if (n_batch <= 0 or self.prompt.items.len == 0) return -1;
         const n_prompt: c_int = @intCast(self.prompt.items.len);
@@ -1304,7 +1305,7 @@ const Soprano = struct {
         return n_prompt - self.prompt_pos;
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:1796 @171527522).
+    /// `step_gen` (mtmd-helper-gen.cpp:1797 @1579b0254).
     fn stepGen(self: *Soprano, sampled_in: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         const lctx = self.base.lctx;
         const vocab = self.base.vocab;
@@ -1328,7 +1329,7 @@ const Soprano = struct {
         return 0;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:1820 @171527522).
+    /// `get_output` (mtmd-helper-gen.cpp:1821 @1579b0254).
     fn getOutput(self: *Soprano, sample_rate: *i32, data: *?[*]const u8, data_len: *usize, n_samples: ?*i64) i32 {
         sample_rate.* = self.base.info.sample_rate;
         data_len.* = 0;
@@ -1353,13 +1354,13 @@ const Soprano = struct {
         return 0;
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:1293 @171527522): the whole utterance is
+    /// `flush` (mtmd-helper-gen.cpp:1850 @1579b0254): the whole utterance is
     /// decoded at once.
     fn flush(self: *Soprano) i32 {
         return if (self.decodeAudio()) 0 else 1;
     }
 
-    /// `decode_audio` (mtmd-helper-gen.cpp:1854 @171527522).
+    /// `decode_audio` (mtmd-helper-gen.cpp:1855 @1579b0254).
     fn decodeAudio(self: *Soprano) bool {
         if (self.decoded) return true;
         if (self.features.items.len < 2 * self.base.nE()) {
@@ -1377,7 +1378,7 @@ const Soprano = struct {
         return true;
     }
 
-    /// `decode` (mtmd-helper-gen.cpp:1875 @171527522).
+    /// `decode` (mtmd-helper-gen.cpp:1876 @1579b0254).
     fn decode(self: *Soprano, tokens: [*]const llama.impl.llama_c.llama_token, n: c_int) bool {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
@@ -1404,7 +1405,7 @@ fn nthLargest(sorted: []f32, k: usize) f32 {
     return sorted[k];
 }
 
-/// Ports `lfm3a_gen_audio_pipeline` (mtmd-helper-gen.cpp:1905 @171527522): LFM3-Audio
+/// Ports `lfm3a_gen_audio_pipeline` (mtmd-helper-gen.cpp:1906 @1579b0254): LFM3-Audio
 /// TTS, see generate() in the reference: each step samples a frame of codes by
 /// MaskGIT and feeds its embedding back, the end-of-audio code stops.
 const Lfm3a = struct {
@@ -1443,13 +1444,13 @@ const Lfm3a = struct {
     so: StreamOut = .{},
 
     // checked by the converter
-    /// `n_cb` (mtmd-helper-gen.cpp:2153 @171527522).
+    /// `n_cb` (mtmd-helper-gen.cpp:2154 @1579b0254).
     const n_cb: usize = 12;
-    /// `schedule` (mtmd-helper-gen.cpp:2154 @171527522): codebooks revealed per depthformer pass.
+    /// `schedule` (mtmd-helper-gen.cpp:2155 @1579b0254): codebooks revealed per depthformer pass.
     const schedule = [_]c_int{ 4, 4, 4 };
-    /// `n_text_block` (mtmd-helper-gen.cpp:2302 @171527522): interleaved_n_text.
+    /// `n_text_block` (mtmd-helper-gen.cpp:2303 @1579b0254): interleaved_n_text.
     const n_text_block: c_int = 6;
-    /// `n_audio_block` (mtmd-helper-gen.cpp:2303 @171527522): interleaved_n_audio.
+    /// `n_audio_block` (mtmd-helper-gen.cpp:2304 @1579b0254): interleaved_n_audio.
     const n_audio_block: c_int = 12;
 
     /// generate() modes: text, audio until end of audio, interleaved until <|text_end|>
@@ -1466,7 +1467,7 @@ const Lfm3a = struct {
         self.out_buf.deinit(std.heap.c_allocator);
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:1909 @171527522). The C++ leaves `stream`
+    /// `reset` (mtmd-helper-gen.cpp:1910 @1579b0254). The C++ leaves `stream`
     /// alone, `set_input` sets it next.
     fn reset(self: *Lfm3a) void {
         self.seq_id = 0;
@@ -1488,7 +1489,7 @@ const Lfm3a = struct {
         self.out_buf.clearRetainingCapacity();
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:1929 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:1930 @1579b0254).
     fn setInput(self: *Lfm3a, inp: *const Inp) i32 {
         self.reset();
         self.seq_id = inp.seq_id;
@@ -1548,9 +1549,9 @@ const Lfm3a = struct {
         return if (self.base.initGenState(inp.seed)) 0 else 1;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:1987 @171527522).
+    /// `step_prompt` (mtmd-helper-gen.cpp:1988 @1579b0254).
     fn stepPrompt(self: *Lfm3a, n_batch: i32) i32 {
-        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 1988, "n_batch > 0");
+        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 1989, "n_batch > 0");
         const n_prompt: c_int = @intCast(self.prompt_tokens.items.len);
         if (self.prompt_pos >= n_prompt) return 0;
         const n = @min(n_batch, n_prompt - self.prompt_pos);
@@ -1571,18 +1572,18 @@ const Lfm3a = struct {
         return n_prompt - self.prompt_pos;
     }
 
-    /// `supports_continue` (mtmd-helper-gen.cpp:2010 @171527522).
+    /// `supports_continue` (mtmd-helper-gen.cpp:2011 @1579b0254).
     pub fn supportsContinue(self: *const Lfm3a) bool {
         _ = self;
         return true;
     }
 
-    /// `next_is_text` (mtmd-helper-gen.cpp:2014 @171527522).
+    /// `next_is_text` (mtmd-helper-gen.cpp:2015 @1579b0254).
     pub fn nextIsText(self: *const Lfm3a) bool {
         return self.mode == .text or (self.mode == .mixed and !self.speaking);
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:2019 @171527522): one generate() step, a text
+    /// `step_gen` (mtmd-helper-gen.cpp:2020 @1579b0254): one generate() step, a text
     /// token from the caller or an audio frame from the hidden state.
     fn stepGen(self: *Lfm3a, sampled_in: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         var sampled = sampled_in;
@@ -1652,7 +1653,7 @@ const Lfm3a = struct {
         return 0;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:2092 @171527522). Streaming: every frame
+    /// `get_output` (mtmd-helper-gen.cpp:2093 @1579b0254). Streaming: every frame
     /// is decoded as it is sampled.
     fn getOutput(self: *Lfm3a, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         out_sample_rate.* = self.base.info.sample_rate;
@@ -1660,7 +1661,7 @@ const Lfm3a = struct {
         return self.base.getOutput(&self.audio_pcm, self.out_type, &self.out_buf, &self.so, out_data, out_data_len, out_n_samples);
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:2141 @171527522): the ISTFT holds back the
+    /// `flush` (mtmd-helper-gen.cpp:2142 @1579b0254): the ISTFT holds back the
     /// overlap of the last frame.
     fn flush(self: *Lfm3a) i32 {
         if (self.pending_tail) {
@@ -1670,7 +1671,7 @@ const Lfm3a = struct {
         return 0;
     }
 
-    /// `sample_frame` (mtmd-helper-gen.cpp:2158 @171527522): a random order of the
+    /// `sample_frame` (mtmd-helper-gen.cpp:2159 @1579b0254): a random order of the
     /// codebooks, revealed by the schedule; `fb` is the feedback embedding of the
     /// codes. At the end of audio every code is the end code, its feedback
     /// embedding is only built when continuing.
@@ -1728,7 +1729,7 @@ const Lfm3a = struct {
         return true;
     }
 
-    /// `apply_rep_penalty` (mtmd-helper-gen.cpp:2211 @171527522): the CTRL penalty
+    /// `apply_rep_penalty` (mtmd-helper-gen.cpp:2212 @1579b0254): the CTRL penalty
     /// over the codes codebook `cb` took in the last `rep_window` frames.
     fn applyRepPenalty(self: *const Lfm3a, l: []f32, cb: usize) void {
         if (self.rep_penalty <= 1.0 or self.rep_window <= 0) return;
@@ -1748,7 +1749,7 @@ const Lfm3a = struct {
         }
     }
 
-    /// `sample` (mtmd-helper-gen.cpp:2228 @171527522).
+    /// `sample` (mtmd-helper-gen.cpp:2229 @1579b0254).
     fn sample(self: *Lfm3a, l: []const f32) i32 {
         const n_vocab = l.len;
         if (self.temp <= 0.0) return @intCast(maxElement(l));
@@ -1785,7 +1786,7 @@ const Lfm3a = struct {
         return best;
     }
 
-    /// `decode_wav` (mtmd-helper-gen.cpp:2257 @171527522): `n_codes == 0` flushes the
+    /// `decode_wav` (mtmd-helper-gen.cpp:2258 @1579b0254): `n_codes == 0` flushes the
     /// ISTFT tail.
     fn decodeWav(self: *Lfm3a, codes: ?[*]const i32, n_codes: usize) bool {
         var inp = mod.mtmd.mtmd_gen_inp_default(self.base.mctx);
@@ -1802,7 +1803,7 @@ const Lfm3a = struct {
         return true;
     }
 
-    /// `find_tokens` (mtmd-helper-gen.cpp:2272 @171527522).
+    /// `find_tokens` (mtmd-helper-gen.cpp:2273 @1579b0254).
     fn findTokens(self: *Lfm3a) bool {
         const v = self.base.vocab;
         self.tok_audio_start = findSpecialToken(v, "<|audio_start|>");
@@ -1818,7 +1819,7 @@ const Lfm3a = struct {
         return true;
     }
 
-    /// `decode` (mtmd-helper-gen.cpp:2285 @171527522): one token at `pos`.
+    /// `decode` (mtmd-helper-gen.cpp:2286 @1579b0254): one token at `pos`.
     fn decodeToken(self: *Lfm3a, token: *llama.impl.llama_c.llama_token) bool {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
@@ -1838,8 +1839,8 @@ const Lfm3a = struct {
 // -----------------------------------------------------------------------------
 // Chatterbox
 
-/// Ports `chatterbox_gen_audio_pipeline` (mtmd-helper-gen.cpp:2342
-/// @171527522): the backbone emits s3 speech tokens, then one flow-matching
+/// Ports `chatterbox_gen_audio_pipeline` (mtmd-helper-gen.cpp:2343
+/// @1579b0254): the backbone emits s3 speech tokens, then one flow-matching
 /// mel decode and the NSF-iSTFT vocoder make the PCM. The multilingual
 /// variant runs cfg with an uncond sequence (text rows zeroed), paired as
 /// seq_id and n_seq_max / 2 + seq_id.
@@ -1871,10 +1872,10 @@ const Chatterbox = struct {
     out_buf: std.ArrayList(u8) = .empty,
     so: StreamOut = .{},
 
-    /// `text_start` (mtmd-helper-gen.cpp:2708 @171527522): start_text_token
+    /// `text_start` (mtmd-helper-gen.cpp:2709 @1579b0254): start_text_token
     /// of the reference, only the multilingual prompt uses it.
     const text_start: llama.impl.llama_c.llama_token = 255;
-    /// `text_stop` (mtmd-helper-gen.cpp:2709 @171527522).
+    /// `text_stop` (mtmd-helper-gen.cpp:2710 @1579b0254).
     const text_stop: llama.impl.llama_c.llama_token = 0;
 
     fn deinit(self: *Chatterbox) void {
@@ -1891,7 +1892,7 @@ const Chatterbox = struct {
         self.out_buf.deinit(std.heap.c_allocator);
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:2346 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:2347 @1579b0254).
     fn reset(self: *Chatterbox) void {
         self.seq_id = 0;
         self.seq_uncond = 0;
@@ -1911,14 +1912,14 @@ const Chatterbox = struct {
         self.base.dropGenState();
     }
 
-    /// The `add_pos` lambda (mtmd-helper-gen.cpp:2412 @171527522) of set_input.
+    /// The `add_pos` lambda (mtmd-helper-gen.cpp:2413 @1579b0254) of set_input.
     fn addPos(self: *const Chatterbox, r: []f32, tab: *const std.ArrayList(f32), idx: usize) void {
         const n_e = self.base.nE();
         const p = tab.items[idx * n_e ..][0..n_e];
         for (r[0..n_e], p) |*x, v| x.* += v;
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:2367 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:2368 @1579b0254).
     fn setInput(self: *Chatterbox, inp: *const Inp) i32 {
         self.reset();
         self.seq_id = inp.seq_id;
@@ -2019,10 +2020,10 @@ const Chatterbox = struct {
         return 0;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:2475 @171527522): the uncond
+    /// `step_prompt` (mtmd-helper-gen.cpp:2476 @1579b0254): the uncond
     /// prompt follows the cond one on mtl.
     fn stepPrompt(self: *Chatterbox, n_batch: i32) i32 {
-        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 4681, "n_batch > 0");
+        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 4675, "n_batch > 0");
         const n_total: c_int = if (self.mtl) 2 * self.n_prompt else self.n_prompt;
         if (self.prompt_pos >= n_total) return 0;
         const uncond = self.prompt_pos >= self.n_prompt;
@@ -2054,7 +2055,7 @@ const Chatterbox = struct {
         return n_total - self.prompt_pos;
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:2515 @171527522).
+    /// `step_gen` (mtmd-helper-gen.cpp:2516 @1579b0254).
     fn stepGen(self: *Chatterbox, sampled: llama.impl.llama_c.llama_token, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         const vocab = self.base.vocab;
         const n_e = self.base.nE();
@@ -2097,7 +2098,7 @@ const Chatterbox = struct {
         return 0;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:2564 @171527522): streaming, all
+    /// `get_output` (mtmd-helper-gen.cpp:2565 @1579b0254): streaming, all
     /// the audio arrives after flush(), the flow decode being one-shot.
     fn getOutput(self: *Chatterbox, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         out_sample_rate.* = self.base.info.sample_rate;
@@ -2105,12 +2106,12 @@ const Chatterbox = struct {
         return self.base.getOutput(&self.audio_pcm, self.out_type, &self.out_buf, &self.so, out_data, out_data_len, out_n_samples);
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:2612 @171527522).
+    /// `flush` (mtmd-helper-gen.cpp:2613 @1579b0254).
     fn flush(self: *Chatterbox) i32 {
         return if (self.flushGenWav()) 0 else 1;
     }
 
-    /// `decode_one` (mtmd-helper-gen.cpp:2617 @171527522).
+    /// `decode_one` (mtmd-helper-gen.cpp:2618 @1579b0254).
     fn decodeOne(self: *Chatterbox, e: [*]const f32, seq: llama.impl.llama_c.llama_seq_id) bool {
         const batch = mod.helper.EmbdBatch.create(e, 1, 1, self.base.n_embd);
         defer batch.destroy();
@@ -2123,14 +2124,14 @@ const Chatterbox = struct {
         return true;
     }
 
-    /// `cfg_read` (mtmd-helper-gen.cpp:2630 @171527522): cfg of the
+    /// `cfg_read` (mtmd-helper-gen.cpp:2631 @1579b0254): cfg of the
     /// reference, logits = cond + 0.5 * (cond - uncond).
     fn cfgRead(self: *Chatterbox) void {
         const cl = llama.api.context.llama_get_logits_ith(self.base.lctx, -1);
         assign(f32, &self.cond_logits, cl, @intCast(llama.api.vocab.llama_vocab_n_tokens(self.base.vocab)));
     }
 
-    /// `cfg_apply` (mtmd-helper-gen.cpp:2634 @171527522): the mix goes into
+    /// `cfg_apply` (mtmd-helper-gen.cpp:2635 @1579b0254): the mix goes into
     /// the last output row (the uncond one), the caller samples from it.
     /// Contracted, as clang emits `c + 0.5f * (c - u)`.
     fn cfgApply(self: *Chatterbox) void {
@@ -2138,7 +2139,7 @@ const Chatterbox = struct {
         for (self.cond_logits.items, 0..) |cv, i| u[i] = @mulAdd(f32, 0.5, cv - u[i], cv);
     }
 
-    /// `flush_gen_wav` (mtmd-helper-gen.cpp:2642 @171527522): one GEN_WAV
+    /// `flush_gen_wav` (mtmd-helper-gen.cpp:2643 @1579b0254): one GEN_WAV
     /// call over the whole utterance, the flow decode is not streamed.
     fn flushGenWav(self: *Chatterbox) bool {
         if (self.decoded or self.codes_buf.items.len == 0) return true;
@@ -2160,7 +2161,7 @@ const Chatterbox = struct {
         return true;
     }
 
-    /// The `read_table` lambda (mtmd-helper-gen.cpp:2683 @171527522) of
+    /// The `read_table` lambda (mtmd-helper-gen.cpp:2684 @1579b0254) of
     /// ensure_cache.
     fn readTable(self: *Chatterbox, name: [*:0]const u8, dst: *std.ArrayList(f32)) bool {
         const n = mod.mtmd.mtmd_gen_audio_read_tensor(self.base.mctx, name, null, 0);
@@ -2173,7 +2174,7 @@ const Chatterbox = struct {
         return true;
     }
 
-    /// `ensure_cache` (mtmd-helper-gen.cpp:2664 @171527522).
+    /// `ensure_cache` (mtmd-helper-gen.cpp:2665 @1579b0254).
     fn ensureCache(self: *Chatterbox) bool {
         if (self.tok_embd.items.len != 0) return true;
         const vocab = self.base.vocab;
@@ -2203,7 +2204,7 @@ const Chatterbox = struct {
 // -----------------------------------------------------------------------------
 // Drama 3
 
-/// Ports `drama3_gen_audio_pipeline` (mtmd-helper-gen.cpp:2734 @171527522):
+/// Ports `drama3_gen_audio_pipeline` (mtmd-helper-gen.cpp:2735 @1579b0254):
 /// the backbone samples the main token of each frame, the codebook tower
 /// samples the other codes, Fish DAC makes the PCM. The tower attends over
 /// the whole sequence, so it also runs on every prompt row.
@@ -2239,17 +2240,14 @@ const Drama3 = struct {
     so: StreamOut = .{},
 
     // repetition-aware sampling: if a semantic draw repeats one of the last ras_window main tokens, draw again with fixed settings
-    /// `ras_window` (mtmd-helper-gen.cpp:3080 @171527522).
+    /// `ras_window` (mtmd-helper-gen.cpp:3078 @1579b0254).
     const ras_window: usize = 16;
-    /// `n_cb` (mtmd-helper-gen.cpp:3081 @171527522).
+    /// `n_cb` (mtmd-helper-gen.cpp:3079 @1579b0254).
     const n_cb: usize = 10;
-    /// `n_tower_rows` (mtmd-helper-gen.cpp:3083 @171527522): codebook tower KV
+    /// `n_tower_rows` (mtmd-helper-gen.cpp:3081 @1579b0254): codebook tower KV
     /// rows, one per prompt row but the last, one per frame.
     const n_tower_rows: usize = 4096;
-    /// `stream_frames` (mtmd-helper-gen.cpp:3085 @171527522): frames per codec
-    /// call when streaming (0.33 s).
-    const stream_frames: usize = 7;
-    /// `n_cb_vocab` (mtmd-helper-gen.cpp:3183 @171527522): `<|semantic:0..4095|>`.
+    /// `n_cb_vocab` (mtmd-helper-gen.cpp:3177 @1579b0254): `<|semantic:0..4095|>`.
     const n_cb_vocab: usize = 4096;
 
     fn deinit(self: *Drama3) void {
@@ -2266,7 +2264,7 @@ const Drama3 = struct {
         self.out_buf.deinit(std.heap.c_allocator);
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:2738 @171527522). The C++ leaves `stream`
+    /// `reset` (mtmd-helper-gen.cpp:2739 @1579b0254). The C++ leaves `stream`
     /// alone, `set_input` sets it next.
     fn reset(self: *Drama3) void {
         self.seq_id = 0;
@@ -2289,7 +2287,7 @@ const Drama3 = struct {
         self.out_buf.clearRetainingCapacity();
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:2759 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:2760 @1579b0254).
     fn setInput(self: *Drama3, inp: *const Inp) i32 {
         self.reset();
         const lctx = self.base.lctx;
@@ -2347,11 +2345,11 @@ const Drama3 = struct {
         return if (self.base.gen_state != null or self.base.initGenState(inp.seed)) 0 else 1;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:2805 @171527522): runs the tower on
+    /// `step_prompt` (mtmd-helper-gen.cpp:2806 @1579b0254): runs the tower on
     /// every prompt row to fill its KV, in small batches of rows of one kind
     /// (text tokens or reference frames), every row outputting logits.
     fn stepPrompt(self: *Drama3, n_batch: i32) i32 {
-        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 2806, "n_batch > 0");
+        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 2807, "n_batch > 0");
         const lctx = self.base.lctx;
         const n_prompt: c_int = @intCast(self.prompt_tokens.items.len);
         if (self.prompt_pos >= n_prompt) return 0;
@@ -2397,7 +2395,7 @@ const Drama3 = struct {
         return n_prompt - self.prompt_pos;
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:2855 @171527522): samples the main
+    /// `step_gen` (mtmd-helper-gen.cpp:2856 @1579b0254): samples the main
     /// token here, ignoring the caller's.
     fn stepGen(self: *Drama3, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         const lctx = self.base.lctx;
@@ -2424,25 +2422,22 @@ const Drama3 = struct {
         h_state_out.* = self.base.takeHState(&self.h_state_buf);
         self.saveMainLogits(-1);
 
-        if (self.so.stream and self.codes_buf.items.len / n_cb - self.n_decoded >= stream_frames) {
-            return if (self.decodeWav()) 0 else 1;
-        }
-        return 0;
+        return if (self.decodeWav(false)) 0 else 1;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:5238 @171527522).
+    /// `get_output` (mtmd-helper-gen.cpp:2892 @1579b0254).
     fn getOutput(self: *Drama3, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         out_sample_rate.* = self.base.info.sample_rate;
         if (!self.so.stream and self.flush() != 0) return 1;
         return self.base.getOutput(&self.audio_pcm, self.out_type, &self.out_buf, &self.so, out_data, out_data_len, out_n_samples);
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:5286 @171527522).
+    /// `flush` (mtmd-helper-gen.cpp:2940 @1579b0254).
     fn flush(self: *Drama3) i32 {
-        return if (self.decodeWav()) 0 else 1;
+        return if (self.decodeWav(true)) 0 else 1;
     }
 
-    /// Ports `tokenize_segments` (mtmd-helper-gen.cpp:2948 @171527522):
+    /// Ports `tokenize_segments` (mtmd-helper-gen.cpp:2946 @1579b0254):
     /// each segment tokenized alone, as the reference does, appended to `out`.
     fn tokenizeSegments(self: *const Drama3, segments: []const []const u8, out: *std.ArrayList(llama.impl.llama_c.llama_token)) bool {
         for (segments) |seg| {
@@ -2458,7 +2453,7 @@ const Drama3 = struct {
         return true;
     }
 
-    /// Ports `speaker_tag_pos` (mtmd-helper-gen.cpp:2962 @171527522): the
+    /// Ports `speaker_tag_pos` (mtmd-helper-gen.cpp:2960 @1579b0254): the
     /// offset of the leading speaker tag `<|speaker:N|>` after optional
     /// whitespace, null without one.
     fn speakerTagPos(text: []const u8) ?usize {
@@ -2471,7 +2466,7 @@ const Drama3 = struct {
         return if (i > digits and std.mem.startsWith(u8, text[i..], "|>")) lead else null;
     }
 
-    /// Ports `prompt_segments` (mtmd-helper-gen.cpp:2977 @171527522): the
+    /// Ports `prompt_segments` (mtmd-helper-gen.cpp:2975 @1579b0254): the
     /// reference-bracket-v1 prompt without references. `text_buf` receives
     /// the text with its speaker tag; the segments borrow it.
     fn promptSegments(text: []const u8, text_buf: *std.ArrayList(u8)) [7][]const u8 {
@@ -2485,13 +2480,13 @@ const Drama3 = struct {
         };
     }
 
-    /// Ports `max_rows` (mtmd-helper-gen.cpp:2988 @171527522): prompt rows
+    /// Ports `max_rows` (mtmd-helper-gen.cpp:2986 @1579b0254): prompt rows
     /// but the last + generated frames; fish_s2 has no codebook tower.
     fn maxRows(self: *const Drama3) usize {
         return if (self.fish) fish_s2_max_rows else n_tower_rows;
     }
 
-    /// Ports `decode_embd_rows` (mtmd-helper-gen.cpp:2992 @171527522): `n`
+    /// Ports `decode_embd_rows` (mtmd-helper-gen.cpp:2990 @1579b0254): `n`
     /// speech rows from `pos`, every row outputting logits; a text/speech
     /// stream, so all mrope sections use the same position.
     fn decodeEmbdRows(self: *Drama3, embd: [*]const f32, n: c_int) i32 {
@@ -2504,12 +2499,12 @@ const Drama3 = struct {
         return llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(self.base.lctx, 0, n));
     }
 
-    /// Ports `is_speech_row` (mtmd-helper-gen.cpp:3007 @171527522).
+    /// Ports `is_speech_row` (mtmd-helper-gen.cpp:3005 @1579b0254).
     fn isSpeechRow(self: *const Drama3, row: c_int) bool {
         return row >= self.ref_begin and @as(usize, @intCast(row - self.ref_begin)) < self.ref_embd.items.len / self.base.nE();
     }
 
-    /// Ports `build_reference_prompt` (mtmd-helper-gen.cpp:3013 @171527522):
+    /// Ports `build_reference_prompt` (mtmd-helper-gen.cpp:3011 @1579b0254):
     /// reference-bracket-v1 with one reference (see vLLM-Omni
     /// fish_omni/prompt.py): the system instruction, then
     /// `"\n\n[Reference 1]\nText: <transcript>\nSpeech: "` and one row per
@@ -2565,7 +2560,7 @@ const Drama3 = struct {
         return true;
     }
 
-    /// Ports `run_prompt_tower` (mtmd-helper-gen.cpp:3051 @171527522): the
+    /// Ports `run_prompt_tower` (mtmd-helper-gen.cpp:3049 @1579b0254): the
     /// tower row of a prompt row. The input frame is the codes of this row
     /// (reference frame) or none; the codes of the next row are forced when
     /// it is a reference frame.
@@ -2586,14 +2581,14 @@ const Drama3 = struct {
         return ok;
     }
 
-    /// The `ref_frame` lambda (mtmd-helper-gen.cpp:3054 @171527522) of
+    /// The `ref_frame` lambda (mtmd-helper-gen.cpp:3052 @1579b0254) of
     /// `run_prompt_tower`: the codes of reference row `r`.
     fn refFrame(self: *const Drama3, r: c_int) []const i32 {
         const off = @as(usize, @intCast(r - self.ref_begin)) * n_cb;
         return self.ref_codes.items[off .. off + n_cb];
     }
 
-    /// Ports `save_main_logits` (mtmd-helper-gen.cpp:3072 @171527522): copied
+    /// Ports `save_main_logits` (mtmd-helper-gen.cpp:3070 @1579b0254): copied
     /// right after our own decode, other sequences may decode on lctx before
     /// the next step_gen; the layout is eos, then semantic codes
     /// 0..n_cb_vocab-1.
@@ -2611,7 +2606,7 @@ const Drama3 = struct {
         return a[0] > b[0];
     }
 
-    /// `draw` (mtmd-helper-gen.cpp:3088 @171527522): top-p keeps the token
+    /// `draw` (mtmd-helper-gen.cpp:3084 @1579b0254): top-p keeps the token
     /// that crosses the threshold, as the reference does.
     fn draw(self: *Drama3, cand_logits: []const f32, temp: f32, top_k: i32, top_p: f32) c_int {
         const cand = std.heap.c_allocator.alloc(Cand, cand_logits.len) catch oom();
@@ -2646,7 +2641,7 @@ const Drama3 = struct {
         return cand[n_keep - 1][1];
     }
 
-    /// `sample_main` (mtmd-helper-gen.cpp:3129 @171527522): candidates are
+    /// `sample_main` (mtmd-helper-gen.cpp:3125 @1579b0254): candidates are
     /// eos, then semantic codes 1.. (the reference never samples code 0);
     /// `logits` as `save_main_logits()` saved them.
     fn sampleMain(self: *Drama3, logits: [*]const f32) llama.impl.llama_c.llama_token {
@@ -2665,7 +2660,7 @@ const Drama3 = struct {
         return if (i == 0) self.eos else self.sem_begin + i;
     }
 
-    /// `run_tower` (mtmd-helper-gen.cpp:3145 @171527522): `code0 < 0` for a
+    /// `run_tower` (mtmd-helper-gen.cpp:3141 @1579b0254): `code0 < 0` for a
     /// prompt row, else the main code of the next frame. Returns the next
     /// backbone input; the codes of the next frame go to `frame`.
     fn runTower(self: *Drama3, code0: i32, h: ?[*]const f32) ?[*]const f32 {
@@ -2684,38 +2679,63 @@ const Drama3 = struct {
         return out.embd;
     }
 
-    /// `decode_wav` (mtmd-helper-gen.cpp:3164 @171527522): the codec is
+    /// `decode_wav` (mtmd-helper-gen.cpp:3160 @1579b0254): the codec is
     /// stateful, so frames can be decoded in pieces.
-    fn decodeWav(self: *Drama3) bool {
+    fn decodeWav(self: *Drama3, flush_all: bool) bool {
         const n_frames = self.codes_buf.items.len / n_cb;
-        while (self.n_decoded < n_frames) {
-            const n = @min(n_frames - self.n_decoded, 64);
-            var inp = mod.mtmd.mtmd_gen_inp_default(self.base.mctx);
-            inp.type = .gen_wav;
-            inp.codes = self.codes_buf.items.ptr + self.n_decoded * n_cb;
-            inp.n_codes = n * n_cb;
-            var out = std.mem.zeroes(mod.mtmd.GenOut);
-            if (mod.mtmd.mtmd_gen_audio_process(self.base.mctx, self.base.gen_state, &inp, &out) != 0) {
-                mod.helper.logErr("mtmd_helper_gen_audio: codec decode failed\n", .{});
-                return false;
+        return fishDacDecode(self.base.info.type, n_frames, &self.n_decoded, self.so.stream, flush_all, self, struct {
+            fn decode(d: *Drama3, start: usize, n: usize) bool {
+                var inp = mod.mtmd.mtmd_gen_inp_default(d.base.mctx);
+                inp.type = .gen_wav;
+                inp.codes = d.codes_buf.items.ptr + start * n_cb;
+                inp.n_codes = n * n_cb;
+                var out = std.mem.zeroes(mod.mtmd.GenOut);
+                if (mod.mtmd.mtmd_gen_audio_process(d.base.mctx, d.base.gen_state, &inp, &out) != 0) {
+                    mod.helper.logErr("mtmd_helper_gen_audio: codec decode failed\n", .{});
+                    return false;
+                }
+                if (out.n_samples != 0) d.audio_pcm.appendSlice(std.heap.c_allocator, out.audio.?[0..out.n_samples]) catch oom();
+                return true;
             }
-            if (out.n_samples != 0) self.audio_pcm.appendSlice(std.heap.c_allocator, out.audio.?[0..out.n_samples]) catch oom();
-            self.n_decoded += n;
-        }
-        return true;
+        }.decode);
     }
 };
+
+/// Ports `mtmd_helper_fish_dac_decode` (mtmd-helper-impl.h:10 @1579b0254):
+/// drains the complete frames in codec batches of at most 64, advancing
+/// `n_decoded` past a batch only once it decodes. While streaming and not
+/// flushing it waits for 7 frames (0.33 s), or 1 for Drama 3's first, so its
+/// first audio comes out at once; otherwise it decodes only on a flush.
+///
+/// Parameters:
+/// - `decode`: called as `decode(ctx, start, n)` for frames `[start, start + n)`.
+///
+/// Return: false when a batch failed to decode.
+fn fishDacDecode(@"type": mod.mtmd.GenAudioType, n_frames: usize, n_decoded: *usize, stream: bool, flush_all: bool, ctx: anytype, comptime decode: fn (@TypeOf(ctx), usize, usize) bool) bool {
+    const chunk_frames: usize = if (@"type" == .drama3 and n_decoded.* == 0) 1 else 7;
+    if (!flush_all and (!stream or n_frames -% n_decoded.* < chunk_frames)) {
+        return true;
+    }
+    while (n_decoded.* < n_frames) {
+        const n = @min(n_frames - n_decoded.*, 64);
+        if (!decode(ctx, n_decoded.*, n)) {
+            return false;
+        }
+        n_decoded.* += n;
+    }
+    return true;
+}
 
 // -----------------------------------------------------------------------------
 // ZONOS3
 
-/// Ports `segment` (mtmd-helper-gen.cpp:3711 @171527522), a member of
+/// Ports `segment` (mtmd-helper-gen.cpp:3705 @1579b0254), a member of
 /// `zonos3_gen_audio_pipeline`: either tokens or embedding rows.
 const Zonos3Segment = struct {
     tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
     embd: std.ArrayList(f32) = .empty,
 
-    /// Ports `n_rows` (mtmd-helper-gen.cpp:3714 @171527522), a member of `segment`.
+    /// Ports `n_rows` (mtmd-helper-gen.cpp:3708 @1579b0254), a member of `segment`.
     fn nRows(self: *const Zonos3Segment, n: c_int) usize {
         return if (self.tokens.items.len == 0) self.embd.items.len / @as(usize, @intCast(n)) else self.tokens.items.len;
     }
@@ -2726,7 +2746,7 @@ const Zonos3Segment = struct {
     }
 };
 
-/// Ports `zonos3_gen_audio_pipeline` (mtmd-helper-gen.cpp:3402 @171527522):
+/// Ports `zonos3_gen_audio_pipeline` (mtmd-helper-gen.cpp:3396 @1579b0254):
 /// one backbone row per frame of 10 codebooks, codebook `j` lagging `j`
 /// frames.
 const Zonos3 = struct {
@@ -2761,43 +2781,43 @@ const Zonos3 = struct {
     out_buf: std.ArrayList(u8) = .empty,
     so: StreamOut = .{},
 
-    /// `n_cb` (mtmd-helper-gen.cpp:3686 @171527522).
+    /// `n_cb` (mtmd-helper-gen.cpp:3680 @1579b0254).
     const n_cb: usize = 10;
-    /// `n_vocab` (mtmd-helper-gen.cpp:3687 @171527522): codes, EOA, pad.
+    /// `n_vocab` (mtmd-helper-gen.cpp:3681 @1579b0254): codes, EOA, pad.
     const n_vocab: usize = 4098;
-    /// `audio_eoa` (mtmd-helper-gen.cpp:3688 @171527522).
+    /// `audio_eoa` (mtmd-helper-gen.cpp:3682 @1579b0254).
     const audio_eoa: i32 = 4096;
-    /// `audio_pad` (mtmd-helper-gen.cpp:3689 @171527522).
+    /// `audio_pad` (mtmd-helper-gen.cpp:3683 @1579b0254).
     const audio_pad: i32 = 4097;
 
     // condition_edges of params.json; speed 1 is this many UTF-8 bytes per second, the middle of the rate buckets
-    /// `loudness_edges` (mtmd-helper-gen.cpp:3692 @171527522).
+    /// `loudness_edges` (mtmd-helper-gen.cpp:3686 @1579b0254).
     const loudness_edges = [_]f32{ -29.778, -26.947, -25.047, -23.3, -21.743, -20.386, -19.186, -17.851, -15.967 };
-    /// `rate_edges` (mtmd-helper-gen.cpp:3693 @171527522).
+    /// `rate_edges` (mtmd-helper-gen.cpp:3687 @1579b0254).
     const rate_edges = [_]f32{
         6.546,  8.182,  9.273,  10.31,  11.054, 11.667, 12.193, 12.656, 13.083, 13.476, 13.846, 14.196, 14.53,  14.887, 15.193,
         15.517, 15.865, 16.208, 16.579, 16.972, 17.411, 17.898, 18.434, 19.069, 19.818, 20.816, 22.286, 24.722, 29.25,
     };
-    /// `typical_rate` (mtmd-helper-gen.cpp:3697 @171527522).
+    /// `typical_rate` (mtmd-helper-gen.cpp:3691 @1579b0254).
     const typical_rate: f32 = 15.0;
 
-    /// `silence_frame` (mtmd-helper-gen.cpp:3700 @171527522): the digital
+    /// `silence_frame` (mtmd-helper-gen.cpp:3694 @1579b0254): the digital
     /// silence of the ZAC codec (registries/silence_frame_*.json).
     const silence_frame = [n_cb]i32{ 1918, 746, 3544, 234, 1267, 2914, 3944, 2849, 326, 1337 };
-    /// `n_prefill` (mtmd-helper-gen.cpp:3701 @171527522).
+    /// `n_prefill` (mtmd-helper-gen.cpp:3695 @1579b0254).
     const n_prefill: usize = 3;
 
-    /// `samples_per_frame` (mtmd-helper-gen.cpp:3704 @171527522).
+    /// `samples_per_frame` (mtmd-helper-gen.cpp:3698 @1579b0254).
     const samples_per_frame: usize = 2940;
-    /// `out_gain` (mtmd-helper-gen.cpp:3705 @171527522): -3 dB of headroom.
+    /// `out_gain` (mtmd-helper-gen.cpp:3699 @1579b0254): -3 dB of headroom.
     const out_gain: f32 = 0.70794578;
 
-    /// `rep_codebooks` (mtmd-helper-gen.cpp:3707 @171527522).
+    /// `rep_codebooks` (mtmd-helper-gen.cpp:3701 @1579b0254).
     const rep_codebooks: usize = 6;
-    /// `max_frames` (mtmd-helper-gen.cpp:3708 @171527522), a static member
+    /// `max_frames` (mtmd-helper-gen.cpp:3702 @1579b0254), a static member
     /// that hides, not overrides, `max_frames()`.
     const max_frames: c_int = 2000;
-    /// `stream_frames` (mtmd-helper-gen.cpp:3709 @171527522).
+    /// `stream_frames` (mtmd-helper-gen.cpp:3703 @1579b0254).
     const stream_frames: usize = 8;
 
     fn deinit(self: *Zonos3) void {
@@ -2815,12 +2835,12 @@ const Zonos3 = struct {
         self.segments.clearRetainingCapacity();
     }
 
-    /// `supports_delivery` (mtmd-helper-gen.cpp:3406 @171527522).
+    /// `supports_delivery` (mtmd-helper-gen.cpp:3400 @1579b0254).
     pub fn supportsDelivery(_: *const Zonos3) bool {
         return true;
     }
 
-    /// Ports `reset` (mtmd-helper-gen.cpp:3408 @171527522), a member of
+    /// Ports `reset` (mtmd-helper-gen.cpp:3402 @1579b0254), a member of
     /// `zonos3_gen_audio_pipeline`. The C++ leaves `stream` alone,
     /// `set_input` sets it next.
     fn reset(self: *Zonos3) void {
@@ -2845,15 +2865,15 @@ const Zonos3 = struct {
         self.out_buf.clearRetainingCapacity();
     }
 
-    /// The `set_input`'s `bucket` lambda (mtmd-helper-gen.cpp:3460
-    /// @171527522): the bucket of `v` over the checkpoint edges.
+    /// The `set_input`'s `bucket` lambda (mtmd-helper-gen.cpp:3454
+    /// @1579b0254): the bucket of `v` over the checkpoint edges.
     fn bucket(buf: *[24]u8, edges: []const f32, v: f32) []const u8 {
         var n: usize = 0;
         while (n < edges.len and !(v < edges[n])) n += 1; // std::upper_bound
         return std.fmt.bufPrint(buf, "{d}", .{n}) catch unreachable;
     }
 
-    /// Ports `set_input` (mtmd-helper-gen.cpp:3430 @171527522), a member of
+    /// Ports `set_input` (mtmd-helper-gen.cpp:3424 @1579b0254), a member of
     /// `zonos3_gen_audio_pipeline`: the prompt is `[voice rows] [condition
     /// rows] BOS text EOS [silence rows]`; the speaker CFG of the reference
     /// is omitted.
@@ -2954,9 +2974,9 @@ const Zonos3 = struct {
         return 0;
     }
 
-    /// Ports `step_prompt` (mtmd-helper-gen.cpp:3515 @171527522), a member of `zonos3_gen_audio_pipeline`.
+    /// Ports `step_prompt` (mtmd-helper-gen.cpp:3509 @1579b0254), a member of `zonos3_gen_audio_pipeline`.
     pub fn stepPrompt(self: *Zonos3, n_batch: i32) i32 {
-        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 3516, "n_batch > 0");
+        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 3510, "n_batch > 0");
         const lctx = self.base.lctx;
         const n_embd = self.base.n_embd;
         if (self.seg_idx >= self.segments.items.len) {
@@ -3007,7 +3027,7 @@ const Zonos3 = struct {
         return n_left;
     }
 
-    /// Ports `step_gen` (mtmd-helper-gen.cpp:3563 @171527522), a member of
+    /// Ports `step_gen` (mtmd-helper-gen.cpp:3557 @1579b0254), a member of
     /// `zonos3_gen_audio_pipeline`: samples a frame from the codebook
     /// heads, the caller's token and hidden state unused.
     fn stepGen(self: *Zonos3, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
@@ -3077,7 +3097,7 @@ const Zonos3 = struct {
         return 0;
     }
 
-    /// Ports `get_output` (mtmd-helper-gen.cpp:3633 @171527522), a member of
+    /// Ports `get_output` (mtmd-helper-gen.cpp:3627 @1579b0254), a member of
     /// `zonos3_gen_audio_pipeline`: after a flush, everything, or with
     /// `stream` only the audio since the previous call.
     fn getOutput(self: *Zonos3, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
@@ -3088,12 +3108,12 @@ const Zonos3 = struct {
         return self.base.getOutput(&self.audio_pcm, self.out_type, &self.out_buf, &self.so, out_data, out_data_len, out_n_samples);
     }
 
-    /// Ports `flush` (mtmd-helper-gen.cpp:3681 @171527522), a member of `zonos3_gen_audio_pipeline`.
+    /// Ports `flush` (mtmd-helper-gen.cpp:3675 @1579b0254), a member of `zonos3_gen_audio_pipeline`.
     fn flush(self: *Zonos3) i32 {
         return if (self.decodeWav(true)) 0 else 1;
     }
 
-    /// Ports `embed_row` (mtmd-helper-gen.cpp:3717 @171527522), a member of
+    /// Ports `embed_row` (mtmd-helper-gen.cpp:3711 @1579b0254), a member of
     /// `zonos3_gen_audio_pipeline`: the backbone row of a frame of codes.
     fn embedRow(self: *Zonos3, codes: []const i32) ?[*]const f32 {
         var inp = mod.mtmd.mtmd_gen_inp_default(self.base.mctx);
@@ -3112,7 +3132,7 @@ const Zonos3 = struct {
         return p[a] > p[b];
     }
 
-    /// Ports `sample` (mtmd-helper-gen.cpp:3731 @171527522), a member of
+    /// Ports `sample` (mtmd-helper-gen.cpp:3725 @1579b0254), a member of
     /// `zonos3_gen_audio_pipeline`: the reference sampler
     /// (servers/ggml/src/zonos3-sampler.cpp).
     fn sample(self: *Zonos3, in: [*]const f32, cb: usize) i32 {
@@ -3186,7 +3206,7 @@ const Zonos3 = struct {
         return idx.items[ord[0]];
     }
 
-    /// Ports `n_ready` (mtmd-helper-gen.cpp:3807 @171527522), a member of
+    /// Ports `n_ready` (mtmd-helper-gen.cpp:3801 @1579b0254), a member of
     /// `zonos3_gen_audio_pipeline`: the frames with all codebooks known.
     fn nReady(self: *const Zonos3) usize {
         const n_rows = self.rows.items.len / n_cb;
@@ -3197,7 +3217,7 @@ const Zonos3 = struct {
         return n;
     }
 
-    /// Ports `decode_stream` (mtmd-helper-gen.cpp:3818 @171527522), a member
+    /// Ports `decode_stream` (mtmd-helper-gen.cpp:3812 @1579b0254), a member
     /// of `zonos3_gen_audio_pipeline`: streaming, as the reference does for
     /// the first audio: the silence frames decoded with silence codes only,
     /// then the first generated frame from its first code alone; later
@@ -3229,7 +3249,7 @@ const Zonos3 = struct {
         return true;
     }
 
-    /// Ports `decode_wav` (mtmd-helper-gen.cpp:3847 @171527522), a member of
+    /// Ports `decode_wav` (mtmd-helper-gen.cpp:3841 @1579b0254), a member of
     /// `zonos3_gen_audio_pipeline`: the silence frames are decoded too, as
     /// left context.
     fn decodeWav(self: *Zonos3, final: bool) bool {
@@ -3258,7 +3278,7 @@ const Zonos3 = struct {
         return true;
     }
 
-    /// Ports `run_codec` (mtmd-helper-gen.cpp:3872 @171527522), a member of
+    /// Ports `run_codec` (mtmd-helper-gen.cpp:3866 @1579b0254), a member of
     /// `zonos3_gen_audio_pipeline`: the audio of the silence frames is
     /// dropped, then the output gain and soft limiter of the reference.
     fn runCodec(self: *Zonos3, codes: ?[*]const i32, n_codes: usize) bool {
@@ -3291,14 +3311,14 @@ const Zonos3 = struct {
 // -----------------------------------------------------------------------------
 // Fish Audio S2
 
-/// Ports `prompt_part` (mtmd-helper-gen.cpp:3329 @171527522), a member of
+/// Ports `prompt_part` (mtmd-helper-gen.cpp:3323 @1579b0254), a member of
 /// `fish_s2_gen_audio_pipeline`: token ids, or backbone input rows of
 /// `n_embd` floats.
 const FishS2Part = struct {
     tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
     rows: std.ArrayList(f32) = .empty,
 
-    /// Ports `size` (mtmd-helper-gen.cpp:3332 @171527522), a member of `prompt_part`.
+    /// Ports `size` (mtmd-helper-gen.cpp:3326 @1579b0254), a member of `prompt_part`.
     fn size(self: *const FishS2Part, n_embd: c_int) c_int {
         return if (self.rows.items.len == 0) @intCast(self.tokens.items.len) else @intCast(self.rows.items.len / @as(usize, @intCast(n_embd)));
     }
@@ -3309,7 +3329,7 @@ const FishS2Part = struct {
     }
 };
 
-/// Ports `fish_s2_gen_audio_pipeline` (mtmd-helper-gen.cpp:3214 @171527522):
+/// Ports `fish_s2_gen_audio_pipeline` (mtmd-helper-gen.cpp:3208 @1579b0254):
 /// Fish Audio S2 Pro, the same tokens, main-token loop and Fish DAC as
 /// drama-3 (`d`, with `Drama3.fish` set for its `prompt_segments`,
 /// `max_rows` and `sample_main` overrides); the fast AR only runs on
@@ -3331,7 +3351,7 @@ const FishS2 = struct {
         self.parts.clearRetainingCapacity();
     }
 
-    /// Ports `reset` (mtmd-helper-gen.cpp:3218 @171527522), a member of `fish_s2_gen_audio_pipeline`.
+    /// Ports `reset` (mtmd-helper-gen.cpp:3212 @1579b0254), a member of `fish_s2_gen_audio_pipeline`.
     fn reset(self: *FishS2) void {
         self.d.reset();
         self.clearParts();
@@ -3339,7 +3359,7 @@ const FishS2 = struct {
         self.part_pos = 0;
     }
 
-    /// Ports `set_input` (mtmd-helper-gen.cpp:3226 @171527522), a member of
+    /// Ports `set_input` (mtmd-helper-gen.cpp:3220 @1579b0254), a member of
     /// `fish_s2_gen_audio_pipeline`: voice cloning (sglang-omni
     /// fishaudio_s2_pro) is a system message with the transcript and the
     /// codec rows of the clip.
@@ -3407,11 +3427,11 @@ const FishS2 = struct {
         return self.d.flush();
     }
 
-    /// Ports `step_prompt` (mtmd-helper-gen.cpp:3267 @171527522), a member of
+    /// Ports `step_prompt` (mtmd-helper-gen.cpp:3261 @1579b0254), a member of
     /// `fish_s2_gen_audio_pipeline`: the first frame comes from the last
     /// prompt row.
     pub fn stepPrompt(self: *FishS2, n_batch: i32) i32 {
-        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 3268, "n_batch > 0");
+        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 3262, "n_batch > 0");
         const d = &self.d;
         const lctx = d.base.lctx;
         const n_embd = d.base.n_embd;
@@ -3461,7 +3481,7 @@ const FishS2 = struct {
     }
 };
 
-/// Ports `prompt_segments` (mtmd-helper-gen.cpp:3316 @171527522), the
+/// Ports `prompt_segments` (mtmd-helper-gen.cpp:3310 @1579b0254), the
 /// `fish_s2_gen_audio_pipeline` override: the reference (sglang-omni
 /// fishaudio_s2_pro) has no system message. `text` receives the prompt
 /// with its speaker tag; the segments borrow it.
@@ -3472,7 +3492,7 @@ fn fishS2PromptSegments(prompt: []const u8, text: *std.ArrayList(u8)) [4][]const
     return .{ "<|im_start|>user\n", text.items, "<|im_end|>\n", "<|im_start|>assistant\n<|voice|>" };
 }
 
-/// `max_rows` (mtmd-helper-gen.cpp:3326 @171527522), the
+/// `max_rows` (mtmd-helper-gen.cpp:3320 @1579b0254), the
 /// `fish_s2_gen_audio_pipeline` override: no codebook tower, only the
 /// context limits the length.
 const fish_s2_max_rows: usize = std.math.maxInt(usize);
@@ -3483,7 +3503,7 @@ fn fishCandGreater(_: void, a: FishCand, b: FishCand) bool {
     return a[0] > b[0];
 }
 
-/// Ports `sample_main` (mtmd-helper-gen.cpp:3341 @171527522), the
+/// Ports `sample_main` (mtmd-helper-gen.cpp:3335 @1579b0254), the
 /// `fish_s2_gen_audio_pipeline` override, as the reference samples: a
 /// repetition penalty over the last `ras_window` main tokens, top-k, top-p
 /// on the untempered logits (the crossing token is dropped), then the
@@ -3559,8 +3579,8 @@ fn tokenIsAny(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, id: llama.im
     return text.len != 0 and std.mem.indexOf(u8, chars, text) != null;
 }
 
-/// Ports `get_output` and `get_output` (mtmd-helper-gen.cpp:1265, 1523
-/// @171527522) of the kokoro and tiny-voca pipelines, the same in both: the
+/// Ports `get_output` and `get_output` (mtmd-helper-gen.cpp:1266, 1524
+/// @1579b0254) of the kokoro and tiny-voca pipelines, the same in both: the
 /// audio comes out in one chunk after `flush()` when streaming.
 fn wholeUtteranceOutput(p: anytype, sample_rate: *i32, data: *?[*]const u8, data_len: *usize, n_samples: ?*i64) i32 {
     sample_rate.* = p.base.info.sample_rate;
@@ -3587,7 +3607,7 @@ fn wholeUtteranceOutput(p: anytype, sample_rate: *i32, data: *?[*]const u8, data
 }
 
 /// The per-segment GEN_WAV loop of the kokoro and tiny-voca pipelines'
-/// `decode_audio` and `decode_audio` (mtmd-helper-gen.cpp:1323, 1667 @171527522).
+/// `decode_audio` and `decode_audio` (mtmd-helper-gen.cpp:1324, 1668 @1579b0254).
 fn decodeSegments(p: anytype) bool {
     var codes: std.ArrayList(i32) = .empty;
     defer codes.deinit(std.heap.c_allocator);
@@ -3636,7 +3656,7 @@ fn freeSegments(segments: *std.ArrayList(PhonemeSegment)) void {
     segments.clearRetainingCapacity();
 }
 
-/// Ports `kokoro_gen_audio_pipeline` (mtmd-helper-gen.cpp:1128 @171527522):
+/// Ports `kokoro_gen_audio_pipeline` (mtmd-helper-gen.cpp:1129 @1579b0254):
 /// the prompt is a phoneme string (the output of the "tts" chat template),
 /// one token per character; the backbone encodes each segment once and the
 /// mmproj turns its states into the whole utterance.
@@ -3655,7 +3675,7 @@ const Kokoro = struct {
     decoded: bool = false,
     sent: bool = false,
 
-    /// `n_voice_row` (mtmd-helper-gen.cpp:1349 @171527522): decoder style,
+    /// `n_voice_row` (mtmd-helper-gen.cpp:1350 @1579b0254): decoder style,
     /// then predictor style.
     const n_voice_row: usize = 256;
 
@@ -3668,13 +3688,13 @@ const Kokoro = struct {
         self.wav.deinit(std.heap.c_allocator);
     }
 
-    /// `supports_speed` (mtmd-helper-gen.cpp:1133 @171527522): the predicted
+    /// `supports_speed` (mtmd-helper-gen.cpp:1134 @1579b0254): the predicted
     /// durations are divided by the speed.
     pub fn supportsSpeed(_: *const Kokoro) bool {
         return true;
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:1135 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:1136 @1579b0254).
     fn reset(self: *Kokoro) void {
         freeSegments(&self.segments);
         self.audio.clearRetainingCapacity();
@@ -3684,7 +3704,7 @@ const Kokoro = struct {
         self.sent = false;
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:1144 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:1145 @1579b0254).
     fn setInput(self: *Kokoro, inp: *const Inp) i32 {
         self.reset();
         const lctx = self.base.lctx;
@@ -3770,7 +3790,7 @@ const Kokoro = struct {
         return 0;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:1227 @171527522): the encoder is
+    /// `step_prompt` (mtmd-helper-gen.cpp:1228 @1579b0254): the encoder is
     /// not causal, it takes one whole segment per call.
     fn stepPrompt(self: *Kokoro, n_batch: i32) i32 {
         _ = n_batch;
@@ -3797,7 +3817,7 @@ const Kokoro = struct {
         return @intCast(self.segments.items.len - self.n_encoded);
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:1259 @171527522): nothing is generated
+    /// `step_gen` (mtmd-helper-gen.cpp:1260 @1579b0254): nothing is generated
     /// step by step.
     fn stepGen(self: *Kokoro, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         h_state_out.* = null;
@@ -3805,17 +3825,17 @@ const Kokoro = struct {
         return if (self.segments.items.len != 0 and self.n_encoded == self.segments.items.len) 0 else 1;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:1265 @171527522).
+    /// `get_output` (mtmd-helper-gen.cpp:1266 @1579b0254).
     fn getOutput(self: *Kokoro, sample_rate: *i32, data: *?[*]const u8, data_len: *usize, n_samples: ?*i64) i32 {
         return wholeUtteranceOutput(self, sample_rate, data, data_len, n_samples);
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:1293 @171527522).
+    /// `flush` (mtmd-helper-gen.cpp:1294 @1579b0254).
     fn flush(self: *Kokoro) i32 {
         return if (self.decodeAudio()) 0 else 1;
     }
 
-    /// `split_len` (mtmd-helper-gen.cpp:1309 @171527522): the length of the
+    /// `split_len` (mtmd-helper-gen.cpp:1310 @1579b0254): the length of the
     /// segment that starts at `pos`; a long text is cut at the last sentence
     /// end that fits, else at a weaker break.
     fn splitLen(self: *const Kokoro, phonemes: []const llama.impl.llama_c.llama_token, pos: usize, n_max: usize) usize {
@@ -3829,7 +3849,7 @@ const Kokoro = struct {
         return n_max;
     }
 
-    /// `decode_audio` (mtmd-helper-gen.cpp:1323 @171527522).
+    /// `decode_audio` (mtmd-helper-gen.cpp:1324 @1579b0254).
     fn decodeAudio(self: *Kokoro) bool {
         if (self.decoded) return true;
         if (self.segments.items.len == 0 or self.n_encoded != self.segments.items.len) return false;
@@ -3839,8 +3859,8 @@ const Kokoro = struct {
     }
 };
 
-/// Ports `tiny_voca_gen_audio_pipeline` (mtmd-helper-gen.cpp:1368
-/// @171527522): the prompt is a phoneme string, symbols separated by spaces,
+/// Ports `tiny_voca_gen_audio_pipeline` (mtmd-helper-gen.cpp:1369
+/// @1579b0254): the prompt is a phoneme string, symbols separated by spaces,
 /// a stress mark (ˈ or ˌ) before a stressed vowel; each sentence is one
 /// utterance, like the reference pipeline. A prompt without `<eos>`
 /// (phonemes given by the user) is cut after each sentence mark, and a
@@ -3881,13 +3901,13 @@ const TinyVoca = struct {
         self.wav.deinit(std.heap.c_allocator);
     }
 
-    /// `supports_speed` (mtmd-helper-gen.cpp:1373 @171527522): the predicted
+    /// `supports_speed` (mtmd-helper-gen.cpp:1374 @1579b0254): the predicted
     /// durations are divided by the speed.
     pub fn supportsSpeed(_: *const TinyVoca) bool {
         return true;
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:1375 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:1376 @1579b0254).
     fn reset(self: *TinyVoca) void {
         freeSegments(&self.segments);
         self.audio.clearRetainingCapacity();
@@ -3897,7 +3917,7 @@ const TinyVoca = struct {
         self.sent = false;
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:1384 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:1385 @1579b0254).
     fn setInput(self: *TinyVoca, inp: *const Inp) i32 {
         self.reset();
         const lctx = self.base.lctx;
@@ -3990,7 +4010,7 @@ const TinyVoca = struct {
         return 0;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:1488 @171527522): the encoder is
+    /// `step_prompt` (mtmd-helper-gen.cpp:1489 @1579b0254): the encoder is
     /// not causal, it takes one whole sentence per call.
     fn stepPrompt(self: *TinyVoca, n_batch: i32) i32 {
         _ = n_batch;
@@ -4017,7 +4037,7 @@ const TinyVoca = struct {
         return @intCast(self.segments.items.len - self.n_encoded);
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:1517 @171527522): nothing is generated
+    /// `step_gen` (mtmd-helper-gen.cpp:1518 @1579b0254): nothing is generated
     /// step by step.
     fn stepGen(self: *TinyVoca, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         h_state_out.* = null;
@@ -4025,17 +4045,17 @@ const TinyVoca = struct {
         return if (self.segments.items.len != 0 and self.n_encoded == self.segments.items.len) 0 else 1;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:1523 @171527522).
+    /// `get_output` (mtmd-helper-gen.cpp:1524 @1579b0254).
     fn getOutput(self: *TinyVoca, sample_rate: *i32, data: *?[*]const u8, data_len: *usize, n_samples: ?*i64) i32 {
         return wholeUtteranceOutput(self, sample_rate, data, data_len, n_samples);
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:1551 @171527522).
+    /// `flush` (mtmd-helper-gen.cpp:1552 @1579b0254).
     fn flush(self: *TinyVoca) i32 {
         return if (self.decodeAudio()) 0 else 1;
     }
 
-    /// `load_tables` (mtmd-helper-gen.cpp:1562 @171527522): the vocabulary's
+    /// `load_tables` (mtmd-helper-gen.cpp:1563 @1579b0254): the vocabulary's
     /// token map, the special tokens, and the input tables of the mmproj.
     fn loadTables(self: *TinyVoca) bool {
         if (self.token_of.count() != 0) return true;
@@ -4067,7 +4087,7 @@ const TinyVoca = struct {
         return true;
     }
 
-    /// `split_len` (mtmd-helper-gen.cpp:1597 @171527522): the phones of the
+    /// `split_len` (mtmd-helper-gen.cpp:1598 @1579b0254): the phones of the
     /// sentence that starts at `pos`, cut after a weaker break if it is
     /// longer than `n_max`.
     fn splitLen(self: *const TinyVoca, phones: []const Phone, pos: usize, n_max: usize) usize {
@@ -4101,7 +4121,7 @@ const TinyVoca = struct {
         return n_max;
     }
 
-    /// `add_segment` (mtmd-helper-gen.cpp:1634 @171527522): `<bos> phones
+    /// `add_segment` (mtmd-helper-gen.cpp:1635 @1579b0254): `<bos> phones
     /// <eos>`; without a final mark the last word breaks off, so a full stop
     /// is added (not when the template has split the text: it adds the stop
     /// where the reference does).
@@ -4138,7 +4158,7 @@ const TinyVoca = struct {
         self.segments.append(std.heap.c_allocator, seg) catch oom();
     }
 
-    /// `decode_audio` (mtmd-helper-gen.cpp:1667 @171527522).
+    /// `decode_audio` (mtmd-helper-gen.cpp:1668 @1579b0254).
     fn decodeAudio(self: *TinyVoca) bool {
         if (self.decoded) return true;
         if (self.segments.items.len == 0 or self.n_encoded != self.segments.items.len) return false;
@@ -4154,21 +4174,21 @@ const TinyVoca = struct {
     }
 };
 
-/// Ports `voxcpm2_gen_audio_pipeline` (mtmd-helper-gen.cpp:5037
-/// @171527522): the backbone emits no token, mtmd turns each hidden state
+/// Ports `voxcpm2_gen_audio_pipeline` (mtmd-helper-gen.cpp:5031
+/// @1579b0254): the backbone emits no token, mtmd turns each hidden state
 /// into a patch of AudioVAE latents; every backbone row also goes through
 /// the residual LM inside mtmd, see `mtmd_gen_code_voxcpm2`.
 const Voxcpm2 = struct {
-    /// `min_len` (mtmd-helper-gen.cpp:5426 @171527522): min_len of the reference.
+    /// `min_len` (mtmd-helper-gen.cpp:5420 @1579b0254): min_len of the reference.
     const min_len = 2;
-    /// `n_frame` (mtmd-helper-gen.cpp:5427 @171527522): latents of one frame, n_latent * n_patch.
+    /// `n_frame` (mtmd-helper-gen.cpp:5421 @1579b0254): latents of one frame, n_latent * n_patch.
     const n_frame: usize = 64 * 4;
-    /// `stream_frames` (mtmd-helper-gen.cpp:5428 @171527522): frames per decoder call when streaming (0.32 s).
+    /// `stream_frames` (mtmd-helper-gen.cpp:5422 @1579b0254): frames per decoder call when streaming (0.32 s).
     const stream_frames: usize = 2;
-    /// `n_ctx_res` (mtmd-helper-gen.cpp:5429 @171527522): rows of the residual LM.
+    /// `n_ctx_res` (mtmd-helper-gen.cpp:5423 @1579b0254): rows of the residual LM.
     const n_ctx_res = 8192;
 
-    /// Ports `prompt_row` (mtmd-helper-gen.cpp:5291 @171527522).
+    /// Ports `prompt_row` (mtmd-helper-gen.cpp:5285 @1579b0254).
     const PromptRow = struct {
         tok: llama.impl.llama_c.llama_token, // text row
         voice: c_int, // row of the voice reference, -1 for a text row
@@ -4218,26 +4238,26 @@ const Voxcpm2 = struct {
         self.out_buf.deinit(std.heap.c_allocator);
     }
 
-    /// `max_frames` (mtmd-helper-gen.cpp:5042 @171527522): step_gen() stops
+    /// `max_frames` (mtmd-helper-gen.cpp:5036 @1579b0254): step_gen() stops
     /// at the limit of the reference, which depends on the text.
     pub fn maxFrames(self: *const Voxcpm2) i32 {
         _ = self;
         return 0;
     }
 
-    /// `supports_cfg` (mtmd-helper-gen.cpp:5043 @171527522).
+    /// `supports_cfg` (mtmd-helper-gen.cpp:5037 @1579b0254).
     pub fn supportsCfg(self: *const Voxcpm2) bool {
         _ = self;
         return true;
     }
 
-    /// `supports_flow_steps` (mtmd-helper-gen.cpp:5044 @171527522).
+    /// `supports_flow_steps` (mtmd-helper-gen.cpp:5038 @1579b0254).
     pub fn supportsFlowSteps(self: *const Voxcpm2) bool {
         _ = self;
         return true;
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:5046 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:5040 @1579b0254).
     fn reset(self: *Voxcpm2) void {
         self.seq_id = 0;
         self.pos = 0;
@@ -4257,7 +4277,7 @@ const Voxcpm2 = struct {
         self.so.wav_header_sent = false;
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:5065 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:5059 @1579b0254).
     fn setInput(self: *Voxcpm2, inp: *const Inp) i32 {
         self.reset();
         self.seq_id = inp.seq_id;
@@ -4329,10 +4349,10 @@ const Voxcpm2 = struct {
         return if (self.base.initGenState(inp.seed)) 0 else 1;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:5135 @171527522): the residual LM
+    /// `step_prompt` (mtmd-helper-gen.cpp:5129 @1579b0254): the residual LM
     /// reads every prompt row but the last, which makes the first frame.
     fn stepPrompt(self: *Voxcpm2, n_batch: i32) i32 {
-        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 5136, "n_batch > 0");
+        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 5130, "n_batch > 0");
         const lctx = self.base.lctx;
         const ne = self.base.nE();
         const n_prompt: c_int = @intCast(self.rows.items.len);
@@ -4399,7 +4419,7 @@ const Voxcpm2 = struct {
         return n_prompt - self.prompt_pos;
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:5196 @171527522): the hidden state of
+    /// `step_gen` (mtmd-helper-gen.cpp:5190 @1579b0254): the hidden state of
     /// the caller is not read, the server may decode other sequences in
     /// between.
     fn stepGen(self: *Voxcpm2, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
@@ -4447,7 +4467,7 @@ const Voxcpm2 = struct {
         return 0;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:5238 @171527522).
+    /// `get_output` (mtmd-helper-gen.cpp:5232 @1579b0254).
     fn getOutput(self: *Voxcpm2, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         out_sample_rate.* = self.base.info.sample_rate;
         if (!self.so.stream and self.flush() != 0) {
@@ -4456,12 +4476,12 @@ const Voxcpm2 = struct {
         return self.base.getOutput(&self.audio_pcm, self.out_type, &self.out_buf, &self.so, out_data, out_data_len, out_n_samples);
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:5286 @171527522).
+    /// `flush` (mtmd-helper-gen.cpp:5280 @1579b0254).
     fn flush(self: *Voxcpm2) i32 {
         return if (self.decodeWav()) 0 else 1;
     }
 
-    /// `ensure_cache` (mtmd-helper-gen.cpp:5296 @171527522): the audio
+    /// `ensure_cache` (mtmd-helper-gen.cpp:5290 @1579b0254): the audio
     /// tokens, and the multi-character CJK tokens split into single
     /// characters, see mask_multichar_chinese_tokens().
     fn ensureCache(self: *Voxcpm2) bool {
@@ -4520,7 +4540,7 @@ const Voxcpm2 = struct {
         return true;
     }
 
-    /// `is_cjk` (mtmd-helper-gen.cpp:5341 @171527522): chars of
+    /// `is_cjk` (mtmd-helper-gen.cpp:5335 @1579b0254): chars of
     /// U+4E00..U+9FFF only, each is 3 bytes in UTF-8.
     fn isCjk(s: []const u8) bool {
         if (s.len == 0 or s.len % 3 != 0) {
@@ -4542,7 +4562,7 @@ const Voxcpm2 = struct {
         return true;
     }
 
-    /// `tokenize` (mtmd-helper-gen.cpp:5361 @171527522): no BOS, special
+    /// `tokenize` (mtmd-helper-gen.cpp:5355 @1579b0254): no BOS, special
     /// tokens in the text are plain text, like tokenize() of the reference.
     /// The caller owns the list.
     fn tokenize(self: *const Voxcpm2, text: []const u8) std.ArrayList(llama.impl.llama_c.llama_token) {
@@ -4564,7 +4584,7 @@ const Voxcpm2 = struct {
         return out;
     }
 
-    /// `run_row` (mtmd-helper-gen.cpp:5381 @171527522): backbone rows
+    /// `run_row` (mtmd-helper-gen.cpp:5375 @1579b0254): backbone rows
     /// through mtmd; `code0 < 0` for `n_rows` prompt rows, else one row and
     /// the next frame goes to `out`.
     fn runRow(self: *Voxcpm2, h: [*]const f32, x: ?[*]const f32, code0: i32, out: ?*mod.mtmd.GenOut, n_rows: c_int) bool {
@@ -4586,7 +4606,7 @@ const Voxcpm2 = struct {
         return true;
     }
 
-    /// `decode_wav` (mtmd-helper-gen.cpp:5407 @171527522): the AudioVAE
+    /// `decode_wav` (mtmd-helper-gen.cpp:5401 @1579b0254): the AudioVAE
     /// decoder is causal and keeps its state, so the latents can be decoded
     /// in pieces.
     fn decodeWav(self: *Voxcpm2) bool {
@@ -4609,7 +4629,7 @@ const Voxcpm2 = struct {
     }
 };
 
-/// Ports `moshi_gen_audio_pipeline` (mtmd-helper-gen.cpp:5466 @171527522):
+/// Ports `moshi_gen_audio_pipeline` (mtmd-helper-gen.cpp:5460 @1579b0254):
 /// the Moshi family (e.g. Hibiki), full duplex. The caller drives the
 /// backbone with the rows of an audio stream (`mtmd_audio_stream`); per
 /// frame it decodes the stream row plus the `h_state_out` of the previous
@@ -4619,11 +4639,11 @@ const Voxcpm2 = struct {
 /// generated codes, to be added to the next stream row (zero before the
 /// first step).
 const Moshi = struct {
-    /// `acoustic_delay` (mtmd-helper-gen.cpp:5471 @171527522): the acoustic
+    /// `acoustic_delay` (mtmd-helper-gen.cpp:5465 @1579b0254): the acoustic
     /// codes lag the semantic one by this many frames, see "delays" of the
     /// checkpoint.
     const acoustic_delay = 2;
-    /// `code_initial` (mtmd-helper-gen.cpp:5585 @171527522): the extra entry
+    /// `code_initial` (mtmd-helper-gen.cpp:5579 @1579b0254): the extra entry
     /// after the mimi codebook, see _get_initial_token() of the reference.
     const code_initial: i32 = 2048;
 
@@ -4645,13 +4665,13 @@ const Moshi = struct {
         self.h_state_buf.deinit(std.heap.c_allocator);
     }
 
-    /// `max_frames` (mtmd-helper-gen.cpp:5473 @171527522).
+    /// `max_frames` (mtmd-helper-gen.cpp:5467 @1579b0254).
     pub fn maxFrames(self: *const Moshi) i32 {
         _ = self;
         return 0;
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:5475 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:5469 @1579b0254).
     fn reset(self: *Moshi) void {
         self.n_step = 0;
         self.cb0_hist.clearRetainingCapacity();
@@ -4661,7 +4681,7 @@ const Moshi = struct {
         self.base.dropGenState();
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:5484 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:5478 @1579b0254).
     fn setInput(self: *Moshi, inp: *const Inp) i32 {
         self.reset();
         if (inp.prompt_len > 0 or inp.speaker_ref != null) {
@@ -4678,20 +4698,20 @@ const Moshi = struct {
         return if (self.base.initGenState(inp.seed)) 0 else 1;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:5500 @171527522).
+    /// `step_prompt` (mtmd-helper-gen.cpp:5494 @1579b0254).
     fn stepPrompt(self: *Moshi, n_batch: i32) i32 {
         _ = self;
         _ = n_batch;
         return 0;
     }
 
-    /// `next_is_text` (mtmd-helper-gen.cpp:5505 @171527522).
+    /// `next_is_text` (mtmd-helper-gen.cpp:5499 @1579b0254).
     pub fn nextIsText(self: *const Moshi) bool {
         _ = self;
         return true;
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:5509 @171527522).
+    /// `step_gen` (mtmd-helper-gen.cpp:5503 @1579b0254).
     fn stepGen(self: *Moshi, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         const mctx = self.base.mctx;
         const ne = self.base.nE();
@@ -4751,7 +4771,7 @@ const Moshi = struct {
         return 0;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:5565 @171527522): the audio
+    /// `get_output` (mtmd-helper-gen.cpp:5559 @1579b0254): the audio
     /// delivered by the previous call is not needed again.
     fn getOutput(self: *Moshi, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         out_sample_rate.* = self.base.info.sample_rate;
@@ -4763,7 +4783,7 @@ const Moshi = struct {
         return 0;
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:5579 @171527522): every frame is decoded
+    /// `flush` (mtmd-helper-gen.cpp:5573 @1579b0254): every frame is decoded
     /// as soon as its codes are known.
     fn flush(self: *Moshi) i32 {
         _ = self;
@@ -4774,7 +4794,7 @@ const Moshi = struct {
 // -----------------------------------------------------------------------------
 // YuE2
 
-/// Ports `yue2_gen_audio_pipeline` (mtmd-helper-gen.cpp:3929 @171527522):
+/// Ports `yue2_gen_audio_pipeline` (mtmd-helper-gen.cpp:3923 @1579b0254):
 /// the backbone writes an ABC score (text), then the semantic codes, both
 /// sampled here like the reference (sampling.py); the NAR flow matching (in
 /// mtmd, on the backbone keys/values) and the VAE then make the stereo PCM.
@@ -4835,7 +4855,7 @@ const Yue2 = struct {
     const vae_ratio: usize = 1920;
     const vae_trim: usize = 64;
 
-    /// Ports `sampling` (mtmd-helper-gen.cpp:4264 @171527522), a member of `yue2_gen_audio_pipeline`.
+    /// Ports `sampling` (mtmd-helper-gen.cpp:4258 @1579b0254), a member of `yue2_gen_audio_pipeline`.
     const Sampling = struct {
         temp: f32,
         top_p: f32,
@@ -4877,7 +4897,7 @@ const Yue2 = struct {
         return 0;
     }
 
-    /// `check_context` (mtmd-helper-gen.cpp:3940 @171527522): the limits and
+    /// `check_context` (mtmd-helper-gen.cpp:3934 @1579b0254): the limits and
     /// the NAR chunks of the reference need the training context (24576
     /// positions).
     pub fn checkContext(self: *const Yue2) bool {
@@ -4893,7 +4913,7 @@ const Yue2 = struct {
         return true;
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:3954 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:3948 @1579b0254).
     fn reset(self: *Yue2) void {
         self.seq_id = 0;
         self.pos = 0;
@@ -4926,7 +4946,7 @@ const Yue2 = struct {
         self.base.dropGenState();
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:3985 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:3979 @1579b0254).
     fn setInput(self: *Yue2, inp: *const Inp) i32 {
         self.reset();
         self.seq_id = inp.seq_id;
@@ -5010,9 +5030,9 @@ const Yue2 = struct {
         return 0;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:4066 @171527522).
+    /// `step_prompt` (mtmd-helper-gen.cpp:4060 @1579b0254).
     fn stepPrompt(self: *Yue2, n_batch: i32) i32 {
-        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 4067, "n_batch > 0");
+        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 4061, "n_batch > 0");
         const n_left: i32 = @as(i32, @intCast(self.prompt.items.len)) - self.prompt_pos;
         if (n_left <= 0) {
             return 0;
@@ -5034,7 +5054,7 @@ const Yue2 = struct {
         return n_left - n;
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:4089 @171527522).
+    /// `step_gen` (mtmd-helper-gen.cpp:4083 @1579b0254).
     fn stepGen(self: *Yue2, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         _ = sampled;
         _ = h_state_in;
@@ -5114,7 +5134,7 @@ const Yue2 = struct {
         return 0;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:4164 @171527522).
+    /// `get_output` (mtmd-helper-gen.cpp:4158 @1579b0254).
     fn getOutput(self: *Yue2, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         out_sample_rate.* = self.base.info.sample_rate;
         const n_ch: u16 = @intCast(self.base.info.n_channels);
@@ -5159,7 +5179,7 @@ const Yue2 = struct {
         return 0;
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:4212 @171527522).
+    /// `flush` (mtmd-helper-gen.cpp:4206 @1579b0254).
     fn flush(self: *Yue2) i32 {
         if (self.decoded) {
             return 0;
@@ -5195,7 +5215,7 @@ const Yue2 = struct {
         return 0;
     }
 
-    /// `decode_ctx` (mtmd-helper-gen.cpp:4276 @171527522).
+    /// `decode_ctx` (mtmd-helper-gen.cpp:4270 @1579b0254).
     fn decodeCtx(ctx: ?*llama.impl.llama_c.struct_llama_context, toks: [*]const llama.impl.llama_c.llama_token, n: i32, seq: llama.impl.llama_c.llama_seq_id, p: *llama.impl.llama_c.llama_pos) bool {
         const batch = llama.api.batch.llama_batch_ext_init(ctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
@@ -5211,12 +5231,12 @@ const Yue2 = struct {
         return true;
     }
 
-    /// `decode` (mtmd-helper-gen.cpp:4290 @171527522).
+    /// `decode` (mtmd-helper-gen.cpp:4284 @1579b0254).
     fn decode(self: *Yue2, toks: [*]const llama.impl.llama_c.llama_token, n: i32) bool {
         return decodeCtx(self.base.lctx, toks, n, self.seq_id, &self.pos);
     }
 
-    /// `save_logits` (mtmd-helper-gen.cpp:4297 @171527522): keeps the logits
+    /// `save_logits` (mtmd-helper-gen.cpp:4291 @1579b0254): keeps the logits
     /// of the next token, as the context logits belong to the last decode of
     /// any sequence (server slots); only the window that sample() reads.
     /// With guidance: `uncond + scale * (cond - uncond)`.
@@ -5232,7 +5252,7 @@ const Yue2 = struct {
         }
     }
 
-    /// `start_uncond` (mtmd-helper-gen.cpp:4308 @171527522): the negative
+    /// `start_uncond` (mtmd-helper-gen.cpp:4302 @1579b0254): the negative
     /// prompt of the reference (negative_prefix), the instruction then the
     /// score of the cond prompt; the logits of the cond prompt must be the
     /// last ones when this is called.
@@ -5269,7 +5289,7 @@ const Yue2 = struct {
         return true;
     }
 
-    /// `decode_pair` (mtmd-helper-gen.cpp:4337 @171527522).
+    /// `decode_pair` (mtmd-helper-gen.cpp:4331 @1579b0254).
     fn decodePair(self: *Yue2, tok: llama.impl.llama_c.llama_token) bool {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
@@ -5294,7 +5314,7 @@ const Yue2 = struct {
         return true;
     }
 
-    /// `chunk_size` (mtmd-helper-gen.cpp:4362 @171527522): song_chunks() of
+    /// `chunk_size` (mtmd-helper-gen.cpp:4356 @1579b0254): song_chunks() of
     /// the reference, each NAR chunk sees the prefix and its own codes; the
     /// reference uses the largest chunk that fits in n_ctx_max, streaming
     /// uses smaller ones.
@@ -5303,7 +5323,7 @@ const Yue2 = struct {
         return @intCast(if (self.stream) @min(ref, @as(i64, stream_chunk)) else ref);
     }
 
-    /// `nar_chunk` (mtmd-helper-gen.cpp:4368 @171527522): backbone
+    /// `nar_chunk` (mtmd-helper-gen.cpp:4362 @1579b0254): backbone
     /// keys/values of [prefix, codes[a, b), <|music_end|>] -> latents of the
     /// chunk.
     fn narChunk(self: *Yue2, a: usize, b: usize, use_main: bool) bool {
@@ -5382,7 +5402,7 @@ const Yue2 = struct {
         return true;
     }
 
-    /// `vae_emit` (mtmd-helper-gen.cpp:4440 @171527522): decodes the VAE
+    /// `vae_emit` (mtmd-helper-gen.cpp:4434 @1579b0254): decodes the VAE
     /// tiles whose context on both sides is known, with the cropping of
     /// decode_tiled() of the reference.
     fn vaeEmit(self: *Yue2, final: bool) bool {
@@ -5423,7 +5443,7 @@ const Yue2 = struct {
         return a[0] > b[0] or (!(b[0] > a[0]) and a[1] > b[1]);
     }
 
-    /// `sample` (mtmd-helper-gen.cpp:4474 @171527522): distribution() of
+    /// `sample` (mtmd-helper-gen.cpp:4468 @1579b0254): distribution() of
     /// the reference -- allowed range, no end token before min_tokens,
     /// windowed penalty, top-k, top-p.
     fn sample(self: *Yue2, logits: [*]const f32) llama.impl.llama_c.llama_token {
@@ -5506,7 +5526,7 @@ const Yue2 = struct {
 // -----------------------------------------------------------------------------
 // MiniMax Music 3
 
-/// Ports `music3_gen_audio_pipeline` (mtmd-helper-gen.cpp:4577 @171527522):
+/// Ports `music3_gen_audio_pipeline` (mtmd-helper-gen.cpp:4571 @1579b0254):
 /// the backbone samples the semantic code of each frame with guidance, the
 /// depth decoder (mtmd) the other codes; the condition rows of the frames go
 /// to the flow matching and the vocoder (mtmd) in windows, like the
@@ -5588,7 +5608,7 @@ const Music3 = struct {
         return 0;
     }
 
-    /// `check_context` (mtmd-helper-gen.cpp:4587 @171527522).
+    /// `check_context` (mtmd-helper-gen.cpp:4581 @1579b0254).
     pub fn checkContext(self: *const Music3) bool {
         if (llama.api.vocab.llama_vocab_n_tokens(self.base.vocab) < tok_code0 + n_semantic) {
             mod.helper.logErr("mtmd_helper_gen_audio: the vocab of the backbone has no minimax_music3 audio codes\n", .{});
@@ -5597,7 +5617,7 @@ const Music3 = struct {
         return true;
     }
 
-    /// `reset` (mtmd-helper-gen.cpp:4595 @171527522).
+    /// `reset` (mtmd-helper-gen.cpp:4589 @1579b0254).
     fn reset(self: *Music3) void {
         self.seq_id = 0;
         self.seq_uncond = 0;
@@ -5627,7 +5647,7 @@ const Music3 = struct {
         self.base.dropGenState();
     }
 
-    /// `set_input` (mtmd-helper-gen.cpp:4624 @171527522).
+    /// `set_input` (mtmd-helper-gen.cpp:4618 @1579b0254).
     fn setInput(self: *Music3, inp: *const Inp) i32 {
         self.reset();
         self.seq_id = inp.seq_id;
@@ -5684,10 +5704,10 @@ const Music3 = struct {
         return 0;
     }
 
-    /// `step_prompt` (mtmd-helper-gen.cpp:4680 @171527522): the cond prompt,
+    /// `step_prompt` (mtmd-helper-gen.cpp:4674 @1579b0254): the cond prompt,
     /// then the uncond one with guidance.
     fn stepPrompt(self: *Music3, n_batch: i32) i32 {
-        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 4681, "n_batch > 0");
+        mod.impl.ggmlAssert(n_batch > 0, "mtmd-helper-gen.cpp", 4675, "n_batch > 0");
         const n_prompt: i32 = @intCast(self.prompt.items.len);
         if (self.prompt_pos < n_prompt) {
             const n = @min(n_batch, n_prompt - self.prompt_pos);
@@ -5714,7 +5734,7 @@ const Music3 = struct {
         return (n_prompt - self.prompt_pos) + (if (self.use_cfg) n_prompt - self.uprompt_pos else 0);
     }
 
-    /// `step_gen` (mtmd-helper-gen.cpp:4709 @171527522). The first frame
+    /// `step_gen` (mtmd-helper-gen.cpp:4703 @1579b0254). The first frame
     /// only moves the backbone past <|audio_start|>, its condition row is
     /// dropped like the reference.
     fn stepGen(self: *Music3, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
@@ -5745,7 +5765,7 @@ const Music3 = struct {
         return 0;
     }
 
-    /// `get_output` (mtmd-helper-gen.cpp:4738 @171527522).
+    /// `get_output` (mtmd-helper-gen.cpp:4732 @1579b0254).
     fn getOutput(self: *Music3, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) i32 {
         out_sample_rate.* = self.base.info.sample_rate;
         const n_ch: u16 = @intCast(self.base.info.n_channels);
@@ -5790,7 +5810,7 @@ const Music3 = struct {
         return 0;
     }
 
-    /// `flush` (mtmd-helper-gen.cpp:4786 @171527522): the windows start every
+    /// `flush` (mtmd-helper-gen.cpp:4780 @1579b0254): the windows start every
     /// `win_hop` frames before `n_frames - win_hop`, the last one ends at
     /// `n_frames`.
     fn flush(self: *Music3) i32 {
@@ -5815,23 +5835,23 @@ const Music3 = struct {
         return 0;
     }
 
-    /// `n_pos_needed` (mtmd-helper-gen.cpp:4829 @171527522): with guidance,
+    /// `n_pos_needed` (mtmd-helper-gen.cpp:4823 @1579b0254): with guidance,
     /// both sequences share the unified KV cache.
     fn nPosNeeded(self: *const Music3, n: llama.impl.llama_c.llama_pos) i64 {
         return if (self.use_cfg) 2 * @as(i64, n) else @as(i64, n);
     }
 
-    /// `n_frames` (mtmd-helper-gen.cpp:4833 @171527522).
+    /// `n_frames` (mtmd-helper-gen.cpp:4827 @1579b0254).
     fn nFrames(self: *const Music3) usize {
         return self.n_rows_dropped + self.cond_rows.items.len / self.base.nE();
     }
 
-    /// `window_start` (mtmd-helper-gen.cpp:4837 @171527522).
+    /// `window_start` (mtmd-helper-gen.cpp:4831 @1579b0254).
     fn windowStart(k: usize) usize {
         return k * win_hop;
     }
 
-    /// `decode_tokens` (mtmd-helper-gen.cpp:4841 @171527522).
+    /// `decode_tokens` (mtmd-helper-gen.cpp:4835 @1579b0254).
     fn decodeTokens(self: *Music3, toks: [*]const llama.impl.llama_c.llama_token, n: i32, seq: llama.impl.llama_c.llama_seq_id, p: *llama.impl.llama_c.llama_pos) bool {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
@@ -5847,7 +5867,7 @@ const Music3 = struct {
         return true;
     }
 
-    /// `save_outputs` (mtmd-helper-gen.cpp:4857 @171527522): the context
+    /// `save_outputs` (mtmd-helper-gen.cpp:4851 @1579b0254): the context
     /// outputs belong to the last decode of any sequence (server slots), ours
     /// are kept right away; only the window that sample() reads,
     /// <|audio_end|> and the semantic codes.
@@ -5864,7 +5884,7 @@ const Music3 = struct {
         @memcpy(self.h_rows.items[row * n_embd ..][0..n_embd], h[0..n_embd]);
     }
 
-    /// `decode_embd` (mtmd-helper-gen.cpp:4867 @171527522): feeds the next
+    /// `decode_embd` (mtmd-helper-gen.cpp:4861 @1579b0254): feeds the next
     /// backbone input row to both sequences.
     fn decodeEmbd(self: *Music3, embd: [*]const f32) bool {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
@@ -5895,7 +5915,7 @@ const Music3 = struct {
         return a[0] > b[0] or (!(b[0] > a[0]) and a[1] > b[1]);
     }
 
-    /// `sample` (mtmd-helper-gen.cpp:4893 @171527522): a semantic code or
+    /// `sample` (mtmd-helper-gen.cpp:4887 @1579b0254): a semantic code or
     /// <|audio_end|> -- guidance on the top-k of the cond logits, then top-k
     /// sampling (SemanticGenerationStep). `std::nth_element` only picks the
     /// k-th value and the set above it, and the guided candidates are
@@ -5952,7 +5972,7 @@ const Music3 = struct {
         return tok_audio_end + @as(llama.impl.llama_c.llama_token, @intCast(guided.items[p.items.len - 1][1]));
     }
 
-    /// `gen_frame` (mtmd-helper-gen.cpp:4940 @171527522): one frame --
+    /// `gen_frame` (mtmd-helper-gen.cpp:4934 @1579b0254): one frame --
     /// semantic code, depth decoder, condition row, then the next backbone
     /// input.
     fn genFrame(self: *Music3) bool {
@@ -5991,7 +6011,7 @@ const Music3 = struct {
         return self.decodeEmbd(out.embd.?);
     }
 
-    /// `run_window` (mtmd-helper-gen.cpp:4975 @171527522): flow matching and
+    /// `run_window` (mtmd-helper-gen.cpp:4969 @1579b0254): flow matching and
     /// vocoder of one window, then the crop of the reference.
     fn runWindow(self: *Music3, last: bool) bool {
         const n_embd = self.base.nE();
@@ -6048,8 +6068,8 @@ const Pipeline = union(enum) {
         }
     }
 
-    /// The virtual methods of `mtmd_gen_audio_pipeline` (mtmd-helper-gen.cpp:105
-    /// @171527522) with a default body: a pipeline overrides one by declaring
+    /// The virtual methods of `mtmd_gen_audio_pipeline` (mtmd-helper-gen.cpp:106
+    /// @1579b0254) with a default body: a pipeline overrides one by declaring
     /// a `pub fn` of the same name over `*const Self` (`@hasDecl` sees only
     /// pub declarations), else the base class's default runs.
     fn virt(self: *const Pipeline, comptime name: []const u8, comptime default: anytype) @TypeOf(default) {
@@ -6058,28 +6078,28 @@ const Pipeline = union(enum) {
         };
     }
 
-    /// `check_context` (mtmd-helper-gen.cpp:113 @171527522): false if the
+    /// `check_context` (mtmd-helper-gen.cpp:114 @1579b0254): false if the
     /// backbone context cannot run the pipeline.
     fn checkContext(self: *const Pipeline) bool {
         return self.virt("checkContext", true);
     }
 
-    /// `max_frames` (mtmd-helper-gen.cpp:115 @171527522).
+    /// `max_frames` (mtmd-helper-gen.cpp:116 @1579b0254).
     fn maxFrames(self: *const Pipeline) i32 {
         return self.virt("maxFrames", @as(i32, 512));
     }
 
-    /// `supports_continue` (mtmd-helper-gen.cpp:128 @171527522).
+    /// `supports_continue` (mtmd-helper-gen.cpp:129 @1579b0254).
     fn supportsContinue(self: *const Pipeline) bool {
         return self.virt("supportsContinue", false);
     }
 
-    /// `supports_delivery` (mtmd-helper-gen.cpp:130 @171527522).
+    /// `supports_delivery` (mtmd-helper-gen.cpp:131 @1579b0254).
     fn supportsDelivery(self: *const Pipeline) bool {
         return self.virt("supportsDelivery", false);
     }
 
-    /// `supports_speed` (mtmd-helper-gen.cpp:132 @171527522): the base's
+    /// `supports_speed` (mtmd-helper-gen.cpp:133 @1579b0254): the base's
     /// default is `supports_delivery()`.
     fn supportsSpeed(self: *const Pipeline) bool {
         return switch (self.*) {
@@ -6087,29 +6107,29 @@ const Pipeline = union(enum) {
         };
     }
 
-    /// `supports_cfg` (mtmd-helper-gen.cpp:134 @171527522).
+    /// `supports_cfg` (mtmd-helper-gen.cpp:135 @1579b0254).
     fn supportsCfg(self: *const Pipeline) bool {
         return self.virt("supportsCfg", false);
     }
 
-    /// `supports_flow_steps` (mtmd-helper-gen.cpp:136 @171527522).
+    /// `supports_flow_steps` (mtmd-helper-gen.cpp:137 @1579b0254).
     fn supportsFlowSteps(self: *const Pipeline) bool {
         return self.virt("supportsFlowSteps", false);
     }
 
-    /// `next_is_text` (mtmd-helper-gen.cpp:137 @171527522).
+    /// `next_is_text` (mtmd-helper-gen.cpp:138 @1579b0254).
     fn nextIsText(self: *const Pipeline) bool {
         return self.virt("nextIsText", false);
     }
 };
 
-/// Ports `mtmd_helper_gen_audio` (mtmd-helper-gen.cpp:5632 @171527522).
+/// Ports `mtmd_helper_gen_audio` (mtmd-helper-gen.cpp:5626 @1579b0254).
 pub const GenAudio = struct {
     lctx: ?*llama.impl.llama_c.struct_llama_context = null,
     pipeline: ?Pipeline = null,
 };
 
-/// Ports `make_pipeline` (mtmd-helper-gen.cpp:5597 @171527522).
+/// Ports `make_pipeline` (mtmd-helper-gen.cpp:5591 @1579b0254).
 fn makePipeline(lctx: ?*llama.impl.llama_c.struct_llama_context, mctx: *mod.mtmd.Context) ?Pipeline {
     return switch (mod.mtmd.mtmd_gen_audio_get_info(mctx).type) {
         .qwen3tts => .{ .qwen3tts = .{ .base = Base.init(lctx, mctx) } },
@@ -6130,7 +6150,7 @@ fn makePipeline(lctx: ?*llama.impl.llama_c.struct_llama_context, mctx: *mod.mtmd
     };
 }
 
-/// Ports `mtmd_helper_gen_audio_init` (mtmd-helper-gen.cpp:5637 @171527522):
+/// Ports `mtmd_helper_gen_audio_init` (mtmd-helper-gen.cpp:5631 @1579b0254):
 /// null if the context cannot run the pipeline of the model (e.g. a context
 /// too small).
 pub fn mtmd_helper_gen_audio_init(lctx: ?*llama.impl.llama_c.struct_llama_context, mctx: *mod.mtmd.Context) callconv(.c) ?*GenAudio {
@@ -6145,15 +6165,15 @@ pub fn mtmd_helper_gen_audio_init(lctx: ?*llama.impl.llama_c.struct_llama_contex
     return ctx;
 }
 
-/// Ports `mtmd_helper_gen_audio_free` (mtmd-helper-gen.cpp:5648 @171527522).
+/// Ports `mtmd_helper_gen_audio_free` (mtmd-helper-gen.cpp:5642 @1579b0254).
 pub fn mtmd_helper_gen_audio_free(ctx: ?*GenAudio) callconv(.c) void {
     const x = ctx orelse return;
     if (x.pipeline) |*p| p.deinit();
     std.heap.c_allocator.destroy(x);
 }
 
-/// Ports `mtmd_helper_gen_audio_max_frames` (mtmd-helper-gen.cpp:5652
-/// @171527522): the frame limit for a caller that has none of its own (e.g.
+/// Ports `mtmd_helper_gen_audio_max_frames` (mtmd-helper-gen.cpp:5646
+/// @1579b0254): the frame limit for a caller that has none of its own (e.g.
 /// no `-n`); 0 = `step_gen()` stops by itself.
 ///
 /// Parameters: `ctx` may be null.
@@ -6163,7 +6183,7 @@ pub fn mtmd_helper_gen_audio_max_frames(ctx: ?*const GenAudio) callconv(.c) i32 
     return if (x.pipeline) |*p| p.maxFrames() else 0;
 }
 
-/// Ports `mtmd_helper_gen_audio_reset` (mtmd-helper-gen.cpp:5656 @171527522).
+/// Ports `mtmd_helper_gen_audio_reset` (mtmd-helper-gen.cpp:5650 @1579b0254).
 pub fn mtmd_helper_gen_audio_reset(ctx: ?*GenAudio) callconv(.c) void {
     const x = ctx orelse return;
     if (x.pipeline) |*p| switch (p.*) {
@@ -6171,7 +6191,7 @@ pub fn mtmd_helper_gen_audio_reset(ctx: ?*GenAudio) callconv(.c) void {
     };
 }
 
-/// Ports `mtmd_helper_gen_audio_inp_default` (mtmd-helper-gen.cpp:5662 @171527522).
+/// Ports `mtmd_helper_gen_audio_inp_default` (mtmd-helper-gen.cpp:5656 @1579b0254).
 pub fn mtmd_helper_gen_audio_inp_default() callconv(.c) Inp {
     var inp = std.mem.zeroes(Inp);
     inp.top_k = 50;
@@ -6186,8 +6206,8 @@ pub fn mtmd_helper_gen_audio_inp_default() callconv(.c) Inp {
     return inp;
 }
 
-/// Ports `mtmd_helper_gen_audio_set_input` (mtmd-helper-gen.cpp:5676
-/// @171527522): 0 on success, 2 if the input is invalid for the model
+/// Ports `mtmd_helper_gen_audio_set_input` (mtmd-helper-gen.cpp:5670
+/// @1579b0254): 0 on success, 2 if the input is invalid for the model
 /// (e.g. unsupported speed or loudness), 1 on other errors.
 pub fn mtmd_helper_gen_audio_set_input(ctx: *GenAudio, inp: *const Inp) callconv(.c) i32 {
     const p = if (ctx.pipeline) |*p| p else {
@@ -6238,8 +6258,8 @@ pub fn mtmd_helper_gen_audio_set_input(ctx: *GenAudio, inp: *const Inp) callconv
     };
 }
 
-/// Ports `mtmd_helper_gen_audio_step_prompt` (mtmd-helper-gen.cpp:5717
-/// @171527522): at most `n_batch` prompt tokens, `n_batch` not above
+/// Ports `mtmd_helper_gen_audio_step_prompt` (mtmd-helper-gen.cpp:5711
+/// @1579b0254): at most `n_batch` prompt tokens, `n_batch` not above
 /// `llama_n_batch()`; >0 prompt tokens remaining, 0 done, <0 an error.
 /// A pipeline with its own `stepPrompt` runs it, the others (qwen3tts,
 /// pocket-tts) share `Base.stepPrompt`.
@@ -6258,13 +6278,13 @@ pub fn mtmd_helper_gen_audio_step_prompt(ctx: *GenAudio, n_batch: i32) callconv(
     };
 }
 
-/// Ports `mtmd_helper_gen_audio_next_is_text` (mtmd-helper-gen.cpp:5729 @171527522).
+/// Ports `mtmd_helper_gen_audio_next_is_text` (mtmd-helper-gen.cpp:5723 @1579b0254).
 pub fn mtmd_helper_gen_audio_next_is_text(ctx: *GenAudio) callconv(.c) bool {
     const p = if (ctx.pipeline) |*p| p else return false;
     return p.nextIsText();
 }
 
-/// Ports `mtmd_helper_gen_audio_get_logit_bias` (mtmd-helper-gen.cpp:5733 @171527522).
+/// Ports `mtmd_helper_gen_audio_get_logit_bias` (mtmd-helper-gen.cpp:5727 @1579b0254).
 pub fn mtmd_helper_gen_audio_get_logit_bias(ctx: *GenAudio, n_bias: *usize) callconv(.c) ?[*]const llama.impl.llama_c.llama_logit_bias {
     const p = if (ctx.pipeline) |*p| p else {
         n_bias.* = 0;
@@ -6278,7 +6298,7 @@ pub fn mtmd_helper_gen_audio_get_logit_bias(ctx: *GenAudio, n_bias: *usize) call
     return if (items.len != 0) items.ptr else null;
 }
 
-/// Ports `mtmd_helper_audio_stream_get_logit_bias` (mtmd-helper-gen.cpp:5738 @171527522):
+/// Ports `mtmd_helper_audio_stream_get_logit_bias` (mtmd-helper-gen.cpp:5732 @1579b0254):
 /// the bias for the text a caller samples while it transcribes an audio stream
 /// opened with a prompt. Writes up to `n_max` entries to `out`.
 pub fn mtmd_helper_audio_stream_get_logit_bias(mctx: *const mod.mtmd.Context, model: ?*const llama.impl.llama_c.struct_llama_model, out: ?[*]llama.impl.llama_c.llama_logit_bias, n_max: i32) callconv(.c) i32 {
@@ -6300,8 +6320,8 @@ pub fn mtmd_helper_audio_stream_get_logit_bias(mctx: *const mod.mtmd.Context, mo
     return @intCast(n);
 }
 
-/// Ports `mtmd_helper_gen_audio_step_gen` (mtmd-helper-gen.cpp:5757
-/// @171527522).
+/// Ports `mtmd_helper_gen_audio_step_gen` (mtmd-helper-gen.cpp:5751
+/// @1579b0254).
 pub fn mtmd_helper_gen_audio_step_gen(ctx: *GenAudio, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: ?*bool) callconv(.c) i32 {
     const p = if (ctx.pipeline) |*p| p else return 1;
     var stop = false;
@@ -6325,8 +6345,8 @@ pub fn mtmd_helper_gen_audio_step_gen(ctx: *GenAudio, sampled: llama.impl.llama_
     return ret;
 }
 
-/// Ports `mtmd_helper_gen_audio_get_output` (mtmd-helper-gen.cpp:5771
-/// @171527522).
+/// Ports `mtmd_helper_gen_audio_get_output` (mtmd-helper-gen.cpp:5765
+/// @1579b0254).
 pub fn mtmd_helper_gen_audio_get_output(ctx: *GenAudio, out_sample_rate: *i32, out_data: *?[*]const u8, out_data_len: *usize, out_n_samples: ?*i64) callconv(.c) i32 {
     const p = if (ctx.pipeline) |*p| p else return 1;
     return switch (p.*) {
@@ -6334,7 +6354,7 @@ pub fn mtmd_helper_gen_audio_get_output(ctx: *GenAudio, out_sample_rate: *i32, o
     };
 }
 
-/// Ports `mtmd_helper_gen_audio_flush` (mtmd-helper-gen.cpp:5779 @171527522): forces any
+/// Ports `mtmd_helper_gen_audio_flush` (mtmd-helper-gen.cpp:5773 @1579b0254): forces any
 /// buffered codes through code2wav now, regardless of `window_frames`.
 pub fn mtmd_helper_gen_audio_flush(ctx: *GenAudio) callconv(.c) i32 {
     const p = if (ctx.pipeline) |*p| p else return 1;

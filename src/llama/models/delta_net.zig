@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/delta-net-base.cpp` at v1.1.0
-//! (`171527522`): every member of `llm_build_delta_net_base`. Also from `llama.cpp/src/models/models.h`:
+//! Ported from `llama.cpp/src/models/delta-net-base.cpp` at v1.1.1
+//! (`1579b0254`): every member of `llm_build_delta_net_base`. Also from `llama.cpp/src/models/models.h`:
 //! `build_gdn_l2_norm`.
 //!
 //! The C++ makes these members of a subclass of `llm_graph_context`; here
@@ -16,7 +16,7 @@ const llama = @import("../module.zig");
 /// The output and the new state.
 pub const OutState = struct { out: *llama.impl.llama_c.ggml_tensor, state: *llama.impl.llama_c.ggml_tensor };
 
-/// Ports `build_gdn_l2_norm` (src/models/models.h:14 @171527522): the L2 norm the
+/// Ports `build_gdn_l2_norm` (src/models/models.h:14 @1579b0254): the L2 norm the
 /// gated delta nets apply to `q` and `k`, as an RMS norm over `eps / n`
 /// scaled by `1 / sqrt(n)` (upstream PR 28068), `n` the row length.
 pub fn buildGdnL2Norm(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor, eps: f32) *llama.impl.llama_c.ggml_tensor {
@@ -46,7 +46,7 @@ fn checkShapes(q: *const llama.impl.llama_c.ggml_tensor, k: *const llama.impl.ll
 }
 
 /// Ports `llm_build_delta_net_base`'s `build_delta_net` (delta-net-base.cpp:8
-/// @171527522): the fused operator with no pending inputs, whose output
+/// @1579b0254): the fused operator with no pending inputs, whose output
 /// carries the final state.
 ///
 /// Parameters:
@@ -73,7 +73,7 @@ pub fn buildDeltaNet(self: *const llama.graph.Builder, q: *llama.impl.llama_c.gg
 }
 
 /// Ports `llm_build_delta_net_base`'s `build_conv_state` (delta-net-base.cpp:53
-/// @171527522): the convolution's input with the saved state in front, and
+/// @1579b0254): the convolution's input with the saved state in front, and
 /// the state written back through `build_conv_state_store`; under
 /// `rs_replay`, `build_conv_state_replay`'s.
 ///
@@ -112,7 +112,7 @@ pub fn buildConvState(self: *const llama.graph.Builder, inp: *const llama.graph.
 }
 
 /// Ports `llm_build_delta_net_base`'s `build_kda_conv1d`
-/// (delta-net-base.cpp:84 @171527522): one of the Q, K and V short convs of
+/// (delta-net-base.cpp:84 @1579b0254): one of the Q, K and V short convs of
 /// a KDA layer, whose histories share one conv state row; `qkv` picks the
 /// third.
 ///
@@ -157,7 +157,7 @@ pub fn buildKdaConv1d(self: *const llama.graph.Builder, inp: *const llama.graph.
     return llama.impl.llama_c.ggml_reshape_4d(ctx, conv_out, head_dim, n_heads, n_seq_tokens, n_seqs);
 }
 
-/// Ports `rs_replay_keep` (delta-net-base.cpp:133 @171527522): whether a
+/// Ports `rs_replay_keep` (delta-net-base.cpp:133 @1579b0254): whether a
 /// ubatch is short enough to be rolled back, so its inputs stay pending
 /// (`2 <= n_seq_tokens <= n_rs_seq + 1`); must match the rule in
 /// `llama_memory_recurrent::find_slot`.
@@ -166,7 +166,7 @@ fn rsReplayKeep(cparams: *const llama.cparams.Cparams, n_seq_tokens: i64) bool {
 }
 
 /// Ports `llm_build_delta_net_base`'s `build_conv_state_replay`
-/// (delta-net-base.cpp:137 @171527522): the conv input under `rs_replay` --
+/// (delta-net-base.cpp:137 @1579b0254): the conv input under `rs_replay` --
 /// the window after the kept pending tokens, then the new tokens -- with the
 /// new tokens kept pending behind the committed window, or the last
 /// `n_conv` columns committed. Every ubatch builds the same nodes, so the
@@ -243,7 +243,7 @@ pub fn buildConvStateReplay(self: *const llama.graph.Builder, inp: *const llama.
 }
 
 /// Ports `llm_build_delta_net_base`'s `build_recurrent_attn_replay`
-/// (delta-net-base.cpp:200 @171527522): the delta net under `rs_replay` --
+/// (delta-net-base.cpp:200 @1579b0254): the delta net under `rs_replay` --
 /// the op replays the kept pending inputs, then runs the new tokens -- with
 /// the state after the replay (keep) or the final state committed, and the
 /// new tokens' inputs stored as pending.
@@ -290,7 +290,9 @@ pub fn buildRecurrentAttnReplay(self: *const llama.graph.Builder, inp: *const ll
 
     const Gather = struct {
         fn gather(bld: *const llama.graph.Builder, in: *const llama.graph.InpRs, rows: *llama.impl.llama_c.ggml_tensor, c: *llama.impl.llama_c.ggml_tensor, ns: i64) *llama.impl.llama_c.ggml_tensor {
-            return llama.impl.llama_c.ggml_reshape_4d(bld.ctx0, bld.buildRs(in, rows, @intCast(rows.ne[0]), @intCast(ns), null), c.ne[0], c.ne[1], c.ne[2], ns);
+            // The gdn op can store the new inputs into these rows while it
+            // replays them, so it reads a copy.
+            return llama.impl.llama_c.ggml_reshape_4d(bld.ctx0, bld.buildRsGathered(in, rows, @intCast(rows.ne[0]), @intCast(ns), null, true), c.ne[0], c.ne[1], c.ne[2], ns);
         }
     };
 
@@ -331,7 +333,7 @@ pub fn buildRecurrentAttnReplay(self: *const llama.graph.Builder, inp: *const ll
 }
 
 /// Ports `llm_build_delta_net_base`'s `build_recurrent_attn`
-/// (delta-net-base.cpp:286 @171527522): the delta net over the saved state,
+/// (delta-net-base.cpp:287 @1579b0254): the delta net over the saved state,
 /// with the new state written back; under `rs_replay`,
 /// `build_recurrent_attn_replay`.
 ///
@@ -353,7 +355,7 @@ pub fn buildRecurrentAttn(self: *const llama.graph.Builder, inp: *const llama.gr
 
     // A rollback replays the kept tokens, the gdn op does not write state
     // snapshots.
-    llama.impl.assert(self.cparams.n_rs_seq == 0, "delta-net-base.cpp", 301, "cparams.n_rs_seq == 0");
+    llama.impl.assert(self.cparams.n_rs_seq == 0, "delta-net-base.cpp", 302, "cparams.n_rs_seq == 0");
 
     const kv_head: usize = inp.mctx.getHead();
     const n_seqs = s.ne[3];

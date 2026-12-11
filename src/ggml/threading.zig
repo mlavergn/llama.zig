@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-threading.cpp` (v1.1.0, `171527522`),
+//! Ported from `llama.cpp/ggml/src/ggml-threading.cpp` (v1.1.1, `1579b0254`),
 //! 12 lines of C++. Each declaration below names the C++ it replaces and the
 //! line it began at. This file exports the same C symbols with the same
 //! signatures, so the C and C++ that call into it link unchanged.
@@ -38,7 +38,7 @@ const std = @import("std");
 const stdlib = @import("stdlib");
 const mod = @import("module.zig");
 
-/// Mirrors `ggml_critical_section_mutex` (ggml-threading.cpp:4 @171527522).
+/// Mirrors `ggml_critical_section_mutex` (ggml-threading.cpp:4 @1579b0254).
 ///
 /// Exported rather than file-private because the C++ global it replaces is
 /// exported too, and `testing/scripts/port-coverage` compares the whole symbol list.
@@ -47,7 +47,7 @@ const mod = @import("module.zig");
 /// libc++'s `constexpr mutex()`.
 export var ggml_critical_section_mutex: stdlib.sync.Mutex = .{};
 
-/// Ports `ggml_critical_section_start` (ggml-threading.cpp:6 @171527522).
+/// Ports `ggml_critical_section_start` (ggml-threading.cpp:6 @1579b0254).
 ///
 /// Return: nothing. Blocks until the lock is held.
 pub fn ggml_critical_section_start() callconv(.c) void {
@@ -58,7 +58,7 @@ pub fn ggml_critical_section_start() callconv(.c) void {
     ggml_critical_section_mutex.lock();
 }
 
-/// Ports `ggml_critical_section_end` (ggml-threading.cpp:10 @171527522).
+/// Ports `ggml_critical_section_end` (ggml-threading.cpp:10 @1579b0254).
 ///
 /// Return: nothing.
 pub fn ggml_critical_section_end() callconv(.c) void {

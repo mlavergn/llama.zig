@@ -1,5 +1,5 @@
-//! `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`, v1.1.0,
-//! `171527522`), which picks a model's builder by projector type, with
+//! `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`, v1.1.1,
+//! `1579b0254`), which picks a model's builder by projector type, with
 //! `list_gen_state_slots` and `list_enc_state_slots`
 //! (`llama.cpp/tools/mtmd/mtmd-subcontext.cpp`), which list the state slots
 //! of the builders that keep state between calls. `support_batch()` is the
@@ -24,7 +24,7 @@ pub const Built = struct {
     }
 };
 
-/// The `support_batch()` override of each builder (models.h @171527522),
+/// The `support_batch()` override of each builder (models.h @1579b0254),
 /// or null for a projector `mtmd_get_graph_builder` has no builder for.
 pub fn supportBatch(t: mtmd.names.ProjectorType) ?bool {
     return switch (t) {
@@ -97,7 +97,7 @@ pub fn supportBatch(t: mtmd.names.ProjectorType) ?bool {
     };
 }
 
-/// Ports `mtmd_get_graph_builder` (mtmd-graph.cpp:749 @171527522) and the
+/// Ports `mtmd_get_graph_builder` (mtmd-graph.cpp:749 @1579b0254) and the
 /// builder's `build()`.
 pub fn buildGraph(ctx: *mtmd.clip.Ctx, imgs: *const mtmd.impl.ImageF32Batch, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!Built {
     const img = &imgs.entries.items[0];
@@ -184,7 +184,7 @@ pub fn buildGraph(ctx: *mtmd.clip.Ctx, imgs: *const mtmd.impl.ImageF32Batch, par
     return .{ .gf = gf, .support_batch = supportBatch(ctx.projType()).?, .ctx0 = g.ctx0 };
 }
 
-/// Ports `c2w_state_slot` (mtmd/models/models.h:659 @171527522): a persisted
+/// Ports `c2w_state_slot` (mtmd/models/models.h:659 @1579b0254): a persisted
 /// state slot of a gen-audio decoder or a streaming audio encoder.
 pub const StateSlot = struct {
     name: [:0]const u8,
@@ -194,7 +194,7 @@ pub const StateSlot = struct {
     in_place: bool = false,
 };
 
-/// Ports `list_gen_state_slots` (mtmd-subcontext.cpp:389 @171527522): the
+/// Ports `list_gen_state_slots` (mtmd-subcontext.cpp:389 @1579b0254): the
 /// persisted state slots of the gen-audio decoders. The caller frees the
 /// slice with `freeSlots`.
 pub fn genStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.model.Model) mtmd.clip.Error![]StateSlot {
@@ -211,7 +211,7 @@ pub fn genStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mode
     };
 }
 
-/// Ports `list_enc_state_slots` (mtmd-subcontext.cpp:404 @171527522): the
+/// Ports `list_enc_state_slots` (mtmd-subcontext.cpp:404 @1579b0254): the
 /// state slots of the streaming audio encoders. The caller frees the slice
 /// with `freeSlots`.
 pub fn encStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.model.Model) mtmd.clip.Error![]StateSlot {

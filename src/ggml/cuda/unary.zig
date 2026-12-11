@@ -6,7 +6,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/unary.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/unary.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/unary.cuh` at v1.1.1 (`1579b0254`). The
 //! kernels -- `unary_op_kernel`, `unary_gated_op_kernel`,
 //! `swiglu_oai_kernel`, `swiglu_clamp_kernel`, `xielu_kernel`,
 //! `silu_back_kernel`, `leaky_relu_kernel` -- stay CUDA.
@@ -29,7 +29,7 @@ const ggml = @import("../module.zig");
 /// Ports `CUDA_NEG_BLOCK_SIZE`, `CUDA_SILU_BLOCK_SIZE`,
 /// `CUDA_SILU_BACK_BLOCK_SIZE`, `CUDA_RELU_BLOCK_SIZE`,
 /// `CUDA_GLU_BLOCK_SIZE` and `CUDA_XIELU_BLOCK_SIZE`
-/// (unary.cuh:4, 7, 8, 10, 19, 20 @171527522). All 256.
+/// (unary.cuh:4, 7, 8, 10, 19, 20 @1579b0254). All 256.
 const neg_block_size = 256;
 const silu_block_size = 256;
 const silu_back_block_size = 256;
@@ -93,7 +93,7 @@ fn offset(comptime T: type, p: ?*anyopaque, n: i64) ?*anyopaque {
     return @ptrCast(base + @as(usize, @intCast(n)) * @sizeOf(T));
 }
 
-/// Ports `unary_cuda` (unary.cu:131 @171527522).
+/// Ports `unary_cuda` (unary.cu:131 @1579b0254).
 fn unaryCuda(comptime op: Op, comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, k: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: c_int = @divTrunc(k + neg_block_size - 1, neg_block_size);
     ggml.cuda.kernels.launchPdl(unaryKernel(op, T), .{
@@ -107,19 +107,21 @@ fn unaryStridedKernel(comptime op: Op, comptime T: type) ggml.cuda.kernels.Kerne
     return comptime ggml.cuda.kernels.get("unary", ggml.cuda.kernels.tmpl("unary_op_kernel_strided", &.{ "&op_" ++ @tagName(op), ggml.cuda.kernels.typeName(T) }));
 }
 
-/// Ports `unary_cuda_strided` (unary.cu:159 @171527522), new at v0.7.0:
-/// the same op over a source of any strides, writing a contiguous `dst`.
-fn unaryCudaStrided(comptime op: Op, comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, k: c_int, ne00: i64, ne01: i64, ne02: i64, nb00: usize, nb01: usize, nb02: usize, nb03: usize, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+/// Ports `unary_cuda_strided` (unary.cu:165 @1579b0254), new at v0.7.0:
+/// the same op over a source and a `dst` of any strides (`dst`'s since
+/// v1.1.1).
+fn unaryCudaStrided(comptime op: Op, comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, k: c_int, ne00: i64, ne01: i64, ne02: i64, nb00: usize, nb01: usize, nb02: usize, nb03: usize, nb0: usize, nb1: usize, nb2: usize, nb3: usize, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: c_int = @divTrunc(k + neg_block_size - 1, neg_block_size);
     ggml.cuda.kernels.launchPdl(unaryStridedKernel(op, T), .{
         .grid = .{ .x = @bitCast(num_blocks) },
         .block = .{ .x = neg_block_size },
         .stream = stream,
-    }, .{ x, dst, k, ne00, ne01, ne02, nb00, nb01, nb02, nb03 });
+    }, .{ x, dst, k, ne00, ne01, ne02, nb00, nb01, nb02, nb03, nb0, nb1, nb2, nb3 });
 }
 
-/// Ports `ggml_cuda_op_unary` (unary.cu:166 @171527522). Since v0.7.0 a
-/// non-contiguous source takes `unary_cuda_strided` instead of asserting.
+/// Ports `ggml_cuda_op_unary` (unary.cu:178 @1579b0254). Since v0.7.0 a
+/// non-contiguous source takes `unary_cuda_strided` instead of asserting;
+/// since v1.1.1 a non-contiguous `dst` does too.
 fn opUnaryImpl(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_d: ?*const anyopaque = src0.data;
@@ -129,8 +131,9 @@ fn opUnaryImpl(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.
 
     ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16");
     ggml.impl.assert(src0.type == dst.type, "src0->type == dst->type");
+    ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, dst)");
 
-    if (ggml.types.ggml_is_contiguous(src0)) {
+    if (ggml.types.ggml_is_contiguous(src0) and ggml.types.ggml_is_contiguous(dst)) {
         if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F16) {
             unaryCuda(op, ggml.cuda.kernels.half, src0_d, dst_d, int(ggml.types.ggml_nelements(src0)), stream);
         } else if (src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
@@ -141,12 +144,13 @@ fn opUnaryImpl(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.
     } else {
         const ne = src0.ne;
         const nb = src0.nb;
+        const dnb = dst.nb;
         if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F16) {
-            unaryCudaStrided(op, ggml.cuda.kernels.half, src0_d, dst_d, int(ggml.types.ggml_nelements(src0)), ne[0], ne[1], ne[2], nb[0], nb[1], nb[2], nb[3], stream);
+            unaryCudaStrided(op, ggml.cuda.kernels.half, src0_d, dst_d, int(ggml.types.ggml_nelements(src0)), ne[0], ne[1], ne[2], nb[0], nb[1], nb[2], nb[3], dnb[0], dnb[1], dnb[2], dnb[3], stream);
         } else if (src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
-            unaryCudaStrided(op, ggml.cuda.kernels.bf16, src0_d, dst_d, int(ggml.types.ggml_nelements(src0)), ne[0], ne[1], ne[2], nb[0], nb[1], nb[2], nb[3], stream);
+            unaryCudaStrided(op, ggml.cuda.kernels.bf16, src0_d, dst_d, int(ggml.types.ggml_nelements(src0)), ne[0], ne[1], ne[2], nb[0], nb[1], nb[2], nb[3], dnb[0], dnb[1], dnb[2], dnb[3], stream);
         } else {
-            unaryCudaStrided(op, f32, src0_d, dst_d, int(ggml.types.ggml_nelements(src0)), ne[0], ne[1], ne[2], nb[0], nb[1], nb[2], nb[3], stream);
+            unaryCudaStrided(op, f32, src0_d, dst_d, int(ggml.types.ggml_nelements(src0)), ne[0], ne[1], ne[2], nb[0], nb[1], nb[2], nb[3], dnb[0], dnb[1], dnb[2], dnb[3], stream);
         }
     }
 }
@@ -160,15 +164,15 @@ fn opUnaryImpl(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.
 /// `ggml_cuda_op_log`, `ggml_cuda_op_elu`, `ggml_cuda_op_floor`,
 /// `ggml_cuda_op_ceil`, `ggml_cuda_op_round`, `ggml_cuda_op_trunc`,
 /// `ggml_cuda_op_expm1` and `ggml_cuda_op_softplus`
-/// (unary.cu:201, 205, 209, 213, 217, 221, 225, 229, 233, 237, 241, 245,
-/// 249, 253, 257, 261, 265, 269, 273, 277, 281, 285, 289, 293, 297, 301
-/// @171527522): each is `ggml_cuda_op_unary<op_NAME>`.
+/// (unary.cu:217, 221, 225, 229, 233, 237, 241, 245, 249, 253, 257, 261,
+/// 265, 269, 273, 277, 281, 285, 289, 293, 297, 301, 305, 309, 313, 317
+/// @1579b0254): each is `ggml_cuda_op_unary<op_NAME>`.
 pub fn opUnary(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     comptime std.debug.assert(op != .relu_sqr); // only the fused path uses it
     opUnaryImpl(op, ctx, dst);
 }
 
-/// Ports `unary_gated_cuda` (unary.cu:324 @171527522).
+/// Ports `unary_gated_cuda` (unary.cu:340 @1579b0254).
 fn unaryGatedCuda(comptime op: Op, comptime T: type, x: ?*const anyopaque, g: ?*const anyopaque, dst: ?*anyopaque, k: i64, n: i64, o0: i64, o1: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: i64 = @divTrunc(k + glu_block_size - 1, glu_block_size);
     ggml.cuda.kernels.launchPdl(gatedKernel(op, T), .{
@@ -184,7 +188,7 @@ fn strideOf(comptime T: type, o: i64) i64 {
     return @bitCast(@as(u64, @bitCast(o)) / @sizeOf(T));
 }
 
-/// Ports `ggml_cuda_op_unary_gated` (unary.cu:331 @171527522).
+/// Ports `ggml_cuda_op_unary_gated` (unary.cu:347 @1579b0254).
 fn opUnaryGated(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1_opt: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[1];
@@ -250,14 +254,14 @@ fn opUnaryGated(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl
 
 /// Ports `ggml_cuda_op_reglu`, `ggml_cuda_op_geglu`, `ggml_cuda_op_swiglu`,
 /// `ggml_cuda_op_geglu_erf` and `ggml_cuda_op_geglu_quick`
-/// (unary.cu:393, 397, 401, 405, 409 @171527522): `ggml_cuda_op_unary_gated`
+/// (unary.cu:409, 413, 417, 421, 425 @1579b0254): `ggml_cuda_op_unary_gated`
 /// with `op_relu`, `op_gelu`, `op_silu`, `op_gelu_erf` and `op_gelu_quick`.
 pub fn opGated(comptime op: Op, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     comptime std.debug.assert(op == .relu or op == .gelu or op == .silu or op == .gelu_erf or op == .gelu_quick);
     opUnaryGated(op, ctx, dst);
 }
 
-/// Ports `swiglu_oai_cuda` (unary.cu:434 @171527522), which launches with
+/// Ports `swiglu_oai_cuda` (unary.cu:450 @1579b0254), which launches with
 /// `<<<>>>`, not PDL.
 fn swigluOaiCuda(x: ?*const anyopaque, g: ?*const anyopaque, dst: ?*anyopaque, k: i64, n: i64, o0: i64, o1: i64, alpha: f32, limit: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: i64 = @divTrunc(k + glu_block_size - 1, glu_block_size);
@@ -268,7 +272,7 @@ fn swigluOaiCuda(x: ?*const anyopaque, g: ?*const anyopaque, dst: ?*anyopaque, k
     }, .{ x, g, dst, k, n, o0, o1, alpha, limit });
 }
 
-/// Ports `ggml_cuda_op_swiglu_oai` (unary.cu:439 @171527522).
+/// Ports `ggml_cuda_op_swiglu_oai` (unary.cu:455 @1579b0254).
 pub fn opSwigluOai(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1_opt: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[1];
@@ -312,8 +316,8 @@ pub fn opSwigluOai(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_t
     swigluOaiCuda(src0_p, src1_p, dst_d, ggml.types.ggml_nelements(dst), nc, strideOf(f32, src0_o), strideOf(f32, src1_o), alpha, limit, stream);
 }
 
-/// Ports `swiglu_clamp_cuda` (unary.cu:500 @171527522), which launches
-/// `swiglu_clamp_kernel` (unary.cu:486 @171527522) with `<<<>>>`, not PDL.
+/// Ports `swiglu_clamp_cuda` (unary.cu:516 @1579b0254), which launches
+/// `swiglu_clamp_kernel` (unary.cu:502 @1579b0254) with `<<<>>>`, not PDL.
 fn swigluClampCuda(comptime T: type, gate: ?*const anyopaque, up: ?*const anyopaque, dst: ?*anyopaque, k: i64, n: i64, o0: i64, o1: i64, limit: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: i64 = @divTrunc(k + glu_block_size - 1, glu_block_size);
     ggml.cuda.kernels.launch(comptime ggml.cuda.kernels.get("unary", ggml.cuda.kernels.tmpl("swiglu_clamp_kernel", &.{ggml.cuda.kernels.typeName(T)})), .{
@@ -323,7 +327,7 @@ fn swigluClampCuda(comptime T: type, gate: ?*const anyopaque, up: ?*const anyopa
     }, .{ gate, up, dst, k, n, o0, o1, limit });
 }
 
-/// Ports `ggml_cuda_op_swiglu_clamp` (unary.cu:505 @171527522).
+/// Ports `ggml_cuda_op_swiglu_clamp` (unary.cu:521 @1579b0254).
 pub fn opSwigluClamp(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1_opt: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[1];
@@ -377,7 +381,7 @@ pub fn opSwigluClamp(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml
     }
 }
 
-/// Ports `xielu_cuda` (unary.cu:580 @171527522).
+/// Ports `xielu_cuda` (unary.cu:596 @1579b0254).
 fn xieluCuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, k: c_int, alpha_n: f32, alpha_p: f32, beta: f32, eps: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: c_int = @divTrunc(k + xielu_block_size, xielu_block_size);
     ggml.cuda.kernels.launch(ggml.cuda.kernels.get("unary", ggml.cuda.kernels.tmpl("xielu_kernel", &.{ggml.cuda.kernels.typeName(T)})), .{
@@ -387,7 +391,7 @@ fn xieluCuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, k: c_int,
     }, .{ x, dst, k, alpha_n, alpha_p, beta, eps });
 }
 
-/// Ports `ggml_cuda_op_xielu` (unary.cu:585 @171527522), with v0.7.0's BF16
+/// Ports `ggml_cuda_op_xielu` (unary.cu:601 @1579b0254), with v0.7.0's BF16
 /// arm (which `supports_op` still refuses).
 pub fn opXielu(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -415,7 +419,7 @@ pub fn opXielu(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tenso
     }
 }
 
-/// Ports `silu_back_cuda` (unary.cu:632 @171527522). The C divides by
+/// Ports `silu_back_cuda` (unary.cu:648 @1579b0254). The C divides by
 /// `CUDA_SILU_BLOCK_SIZE` after adding `CUDA_SILU_BACK_BLOCK_SIZE - 1`; both
 /// are 256.
 fn siluBackCuda(comptime T: type, grad: ?*const anyopaque, x: ?*const anyopaque, dst: ?*anyopaque, k: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
@@ -427,7 +431,7 @@ fn siluBackCuda(comptime T: type, grad: ?*const anyopaque, x: ?*const anyopaque,
     }, .{ grad, x, dst, k });
 }
 
-/// Ports `ggml_cuda_op_silu_back` (unary.cu:637 @171527522).
+/// Ports `ggml_cuda_op_silu_back` (unary.cu:653 @1579b0254).
 pub fn opSiluBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]); // input from forward pass
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]); // grads of forward pass output
@@ -451,7 +455,7 @@ pub fn opSiluBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_te
     }
 }
 
-/// Ports `leaky_relu_cuda` (unary.cu:678 @171527522).
+/// Ports `leaky_relu_cuda` (unary.cu:694 @1579b0254).
 fn leakyReluCuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, k: c_int, negative_slope: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: c_int = @divTrunc(k + relu_block_size - 1, relu_block_size);
     ggml.cuda.kernels.launch(ggml.cuda.kernels.get("unary", ggml.cuda.kernels.tmpl("leaky_relu_kernel", &.{ggml.cuda.kernels.typeName(T)})), .{
@@ -461,7 +465,7 @@ fn leakyReluCuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, k: c_
     }, .{ x, dst, k, negative_slope });
 }
 
-/// Ports `ggml_cuda_op_leaky_relu` (unary.cu:683 @171527522).
+/// Ports `ggml_cuda_op_leaky_relu` (unary.cu:699 @1579b0254).
 pub fn opLeakyRelu(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_d: ?*const anyopaque = src0.data;
@@ -483,7 +487,7 @@ pub fn opLeakyRelu(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_t
     }
 }
 
-/// Ports `ggml_cuda_op_unary_mul_impl` (unary.cu:708 @171527522).
+/// Ports `ggml_cuda_op_unary_mul_impl` (unary.cu:724 @1579b0254).
 fn opUnaryMulImpl(comptime op: Op, ctx: *ggml.cuda.common.Context, unary_node: *ggml.impl.ggml_c.ggml_tensor, mul_node: *ggml.impl.ggml_c.ggml_tensor) void {
     // unary_node: UNARY op applied to unary_node->src[0]
     // mul_node:   MUL(a, b) where one of a/b is unary_node
@@ -518,7 +522,7 @@ fn opUnaryMulImpl(comptime op: Op, ctx: *ggml.cuda.common.Context, unary_node: *
     }
 }
 
-/// Ports `ggml_cuda_op_unary_mul` (unary.cu:748 @171527522), the fused
+/// Ports `ggml_cuda_op_unary_mul` (unary.cu:764 @1579b0254), the fused
 /// unary + `MUL`.
 pub fn opUnaryMul(ctx: *ggml.cuda.common.Context, unary_node: *ggml.impl.ggml_c.ggml_tensor, mul_node: *ggml.impl.ggml_c.ggml_tensor) void {
     switch (ggml.types.ggml_get_unary_op(unary_node)) {
@@ -529,7 +533,7 @@ pub fn opUnaryMul(ctx: *ggml.cuda.common.Context, unary_node: *ggml.impl.ggml_c.
     }
 }
 
-/// Ports `ggml_cuda_op_relu_sqr` (unary.cu:766 @171527522), the fused
+/// Ports `ggml_cuda_op_relu_sqr` (unary.cu:782 @1579b0254), the fused
 /// `RELU` + `SQR`.
 pub fn opReluSqr(ctx: *ggml.cuda.common.Context, relu_node: *ggml.impl.ggml_c.ggml_tensor, sqr_node: *ggml.impl.ggml_c.ggml_tensor) void {
     const src = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, relu_node.src[0]);

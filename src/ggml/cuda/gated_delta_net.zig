@@ -6,15 +6,15 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/gated_delta_net.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/gated_delta_net.cuh` at v1.1.0
-//! (`171527522`). The kernel, `gated_delta_net_cuda`, stays CUDA. Each
+//! `llama.cpp/ggml/src/ggml-cuda/gated_delta_net.cuh` at v1.1.1
+//! (`1579b0254`). The kernel, `gated_delta_net_cuda`, stays CUDA. Each
 //! warp owns four state columns (#30087), and a long non-KDA
 //! prefill goes to the chunked kernel in `gated_delta_net_mma.zig` first
 //! (#29353).
 
 const ggml = @import("../module.zig");
 /// Ports `ggml_cuda_gated_delta_net_fused_cache` (gated_delta_net.cuh:5
-/// @171527522): the fused kernel's recurrent-state output. Strides in
+/// @1579b0254): the fused kernel's recurrent-state output. Strides in
 /// elements; the per-sequence stride is always `D`, set in-kernel.
 pub const FusedCache = struct {
     /// Rollback slot 0.
@@ -30,7 +30,7 @@ pub const FusedCache = struct {
     in_nb3: [4]i64 = @splat(0),
 };
 
-/// Ports `gdn_replay_args` (gated_delta_net.cu:10 @171527522): the pending
+/// Ports `gdn_replay_args` (gated_delta_net.cu:10 @1579b0254): the pending
 /// tokens to run before the new ones (see `ggml_gated_delta_net_ext`),
 /// passed to the kernel by value.
 const ReplayArgs = extern struct {
@@ -77,12 +77,12 @@ fn dim(x: i64) u32 {
     return @truncate(@as(u64, @bitCast(x)));
 }
 
-/// Ports `gdn_cols_per_warp` (gated_delta_net.cu:7 @171527522): the state
+/// Ports `gdn_cols_per_warp` (gated_delta_net.cu:7 @1579b0254): the state
 /// columns one warp owns, and the kernel's defaulted fourth template
 /// argument.
 const gdn_cols_per_warp = 4;
 
-/// Ports `launch_gated_delta_net` (gated_delta_net.cu:277 @171527522).
+/// Ports `launch_gated_delta_net` (gated_delta_net.cu:277 @1579b0254).
 fn launchGatedDeltaNet(
     comptime kda: bool,
     comptime keep_rs_t: bool,
@@ -146,7 +146,7 @@ fn launchGatedDeltaNet(
 }
 
 /// Ports `ggml_cuda_gdn_mma_args_from_tensor` (gated_delta_net.cu:337
-/// @171527522): the chunked kernel's arguments; `state_out` is the
+/// @1579b0254): the chunked kernel's arguments; `state_out` is the
 /// caller's.
 fn gdnMmaArgsFromTensor(dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.cuda.gated_delta_net_mma.Args {
     const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -188,7 +188,7 @@ fn gdnMmaArgsFromTensor(dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.cuda.gate
 }
 
 /// Ports `ggml_cuda_op_gated_delta_net_impl` (gated_delta_net.cu:375
-/// @171527522): with `src[6..9]` set (`ggml_gated_delta_net_ext`), the
+/// @1579b0254): with `src[6..9]` set (`ggml_gated_delta_net_ext`), the
 /// pending tokens are replayed into the state before the new ones.
 fn opGatedDeltaNetImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, cache: ?*const FusedCache) void {
     const src_q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
@@ -383,13 +383,13 @@ fn opGatedDeltaNetImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.gg
     }
 }
 
-/// Ports `ggml_cuda_op_gated_delta_net` (gated_delta_net.cu:532 @171527522).
+/// Ports `ggml_cuda_op_gated_delta_net` (gated_delta_net.cu:532 @1579b0254).
 pub fn opGatedDeltaNet(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     opGatedDeltaNetImpl(ctx, dst, null);
 }
 
 /// Ports `ggml_cuda_op_gated_delta_net_fused_cache` (gated_delta_net.cu:536
-/// @171527522): the same op, writing the snapshot(s) into the cache
+/// @1579b0254): the same op, writing the snapshot(s) into the cache
 /// instead of `dst`.
 pub fn opGatedDeltaNetFusedCache(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, cache: FusedCache) void {
     opGatedDeltaNetImpl(ctx, dst, &cache);

@@ -9,7 +9,7 @@
 //!   `llama_memory_hybrid_context`
 //! - `llama.cpp/src/llama-memory-hybrid.cpp` -- their bodies
 //!
-//! All at v1.1.0 (`171527522`).
+//! All at v1.1.1 (`1579b0254`).
 //!
 //! # A context other contexts extend
 //!
@@ -35,14 +35,14 @@ fn isNotRecr(ctx: ?*const anyopaque, il: i32) bool {
     return !isRecr(ctx, il);
 }
 
-/// Ports `llama_memory_hybrid` (llama-memory-hybrid.h:19 @171527522).
+/// Ports `llama_memory_hybrid` (llama-memory-hybrid.h:19 @1579b0254).
 pub const MemoryHybrid = struct {
     hparams: *const mod.hparams.Hparams,
     mem_attn: *mod.kv_cache.KvCache,
     mem_recr: *mod.memory_recurrent.MemoryRecurrent,
 
     /// Ports the constructor of `llama_memory_hybrid`
-    /// (llama-memory-hybrid.cpp:11 @171527522). An empty filter selects the
+    /// (llama-memory-hybrid.cpp:11 @1579b0254). An empty filter selects the
     /// layers by `is_recr`.
     ///
     /// Return: the memory, the caller's to `destroy`, or `error.Thrown`.
@@ -88,7 +88,7 @@ pub const MemoryHybrid = struct {
     }
 
     /// Ports `llama_memory_hybrid`'s `init_batch` (llama-memory-hybrid.cpp:70
-    /// @171527522): split as the recurrent memory needs, then prepare both.
+    /// @1579b0254): split as the recurrent memory needs, then prepare both.
     pub fn initBatch(self: *MemoryHybrid, balloc: *mod.batch.BatchAllocr, n_ubatch: u32, embd_all: bool) *HybridContext {
         const func = "init_batch";
         blk: {
@@ -140,80 +140,80 @@ pub const MemoryHybrid = struct {
         return HybridContext.createStatus(.failed_prepare);
     }
 
-    /// Ports `llama_memory_hybrid`'s `init_full` (llama-memory-hybrid.cpp:128 @171527522).
+    /// Ports `llama_memory_hybrid`'s `init_full` (llama-memory-hybrid.cpp:128 @1579b0254).
     pub fn initFull(self: *MemoryHybrid) *HybridContext {
         return HybridContext.createFull(self);
     }
 
-    /// Ports `llama_memory_hybrid`'s `init_update` (llama-memory-hybrid.cpp:132 @171527522).
+    /// Ports `llama_memory_hybrid`'s `init_update` (llama-memory-hybrid.cpp:132 @1579b0254).
     pub fn initUpdate(self: *MemoryHybrid, lctx: *anyopaque, optimize: bool) *HybridContext {
         return HybridContext.createUpdate(self, lctx, optimize);
     }
 
     /// Ports `llama_memory_hybrid`'s `get_can_shift` (llama-memory-hybrid.cpp:136
-    /// @171527522): shifting is trivial for the recurrent half.
+    /// @1579b0254): shifting is trivial for the recurrent half.
     pub fn getCanShift(self: *const MemoryHybrid) bool {
         return self.mem_attn.getCanShift();
     }
 
-    /// Ports `llama_memory_hybrid`'s `clear` (llama-memory-hybrid.cpp:141 @171527522).
+    /// Ports `llama_memory_hybrid`'s `clear` (llama-memory-hybrid.cpp:141 @1579b0254).
     pub fn clear(self: *MemoryHybrid, data: bool) void {
         self.mem_attn.clear(data);
         self.mem_recr.clear(data);
     }
 
     /// Ports `llama_memory_hybrid`'s `seq_rm` (llama-memory-hybrid.cpp:146
-    /// @171527522): the recurrent half first, since it may refuse without
+    /// @1579b0254): the recurrent half first, since it may refuse without
     /// changing anything.
     pub fn seqRm(self: *MemoryHybrid, seq_id: i32, p0: i32, p1: i32) bool {
         if (!self.mem_recr.seqRm(seq_id, p0, p1)) return false;
         return self.mem_attn.seqRm(seq_id, p0, p1);
     }
 
-    /// Ports `llama_memory_hybrid`'s `seq_cp` (llama-memory-hybrid.cpp:155 @171527522).
+    /// Ports `llama_memory_hybrid`'s `seq_cp` (llama-memory-hybrid.cpp:155 @1579b0254).
     pub fn seqCp(self: *MemoryHybrid, a: i32, b: i32, p0: i32, p1: i32) void {
         self.mem_attn.seqCp(a, b, p0, p1);
         self.mem_recr.seqCp(a, b, p0, p1);
     }
 
-    /// Ports `llama_memory_hybrid`'s `seq_keep` (llama-memory-hybrid.cpp:160 @171527522).
+    /// Ports `llama_memory_hybrid`'s `seq_keep` (llama-memory-hybrid.cpp:160 @1579b0254).
     pub fn seqKeep(self: *MemoryHybrid, seq_id: i32) void {
         self.mem_attn.seqKeep(seq_id);
         self.mem_recr.seqKeep(seq_id);
     }
 
-    /// Ports `llama_memory_hybrid`'s `seq_add` (llama-memory-hybrid.cpp:165 @171527522).
+    /// Ports `llama_memory_hybrid`'s `seq_add` (llama-memory-hybrid.cpp:165 @1579b0254).
     pub fn seqAdd(self: *MemoryHybrid, seq_id: i32, p0: i32, p1: i32, shift: i32) void {
         self.mem_attn.seqAdd(seq_id, p0, p1, shift);
         self.mem_recr.seqAdd(seq_id, p0, p1, shift);
     }
 
-    /// Ports `llama_memory_hybrid`'s `seq_div` (llama-memory-hybrid.cpp:170 @171527522).
+    /// Ports `llama_memory_hybrid`'s `seq_div` (llama-memory-hybrid.cpp:170 @1579b0254).
     pub fn seqDiv(self: *MemoryHybrid, seq_id: i32, p0: i32, p1: i32, d: c_int) void {
         self.mem_attn.seqDiv(seq_id, p0, p1, d);
         self.mem_recr.seqDiv(seq_id, p0, p1, d);
     }
 
     /// Ports `llama_memory_hybrid`'s `seq_pos_min` (llama-memory-hybrid.cpp:175
-    /// @171527522): the larger of the two minimums.
+    /// @1579b0254): the larger of the two minimums.
     pub fn seqPosMin(self: *const MemoryHybrid, seq_id: i32) i32 {
         return @max(self.mem_attn.seqPosMin(seq_id), self.mem_recr.seqPosMin(seq_id));
     }
 
     /// Ports `llama_memory_hybrid`'s `seq_pos_max` (llama-memory-hybrid.cpp:180
-    /// @171527522): the smaller of the two maximums.
+    /// @1579b0254): the smaller of the two maximums.
     pub fn seqPosMax(self: *const MemoryHybrid, seq_id: i32) i32 {
         return @min(self.mem_attn.seqPosMax(seq_id), self.mem_recr.seqPosMax(seq_id));
     }
 
-    /// Ports `llama_memory_hybrid`'s `memory_breakdown` (llama-memory-hybrid.cpp:185 @171527522).
+    /// Ports `llama_memory_hybrid`'s `memory_breakdown` (llama-memory-hybrid.cpp:185 @1579b0254).
     pub fn memoryBreakdown(self: *const MemoryHybrid, out: *std.ArrayList(mod.memory.BuftSize)) void {
         self.mem_attn.memoryBreakdown(out);
         self.mem_recr.memoryBreakdown(out);
     }
 
     /// Ports `llama_memory_hybrid`'s `state_write` (llama-memory-hybrid.cpp:193
-    /// @171527522): the attention cache, which skips itself for a partial
+    /// @1579b0254): the attention cache, which skips itself for a partial
     /// state unless it is SWA, then the recurrent one.
     pub fn stateWrite(self: *const MemoryHybrid, w: mod.io.Writer, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         try self.mem_attn.stateWrite(w, seq_id, flags, exc);
@@ -221,7 +221,7 @@ pub const MemoryHybrid = struct {
     }
 
     /// Ports `llama_memory_hybrid`'s `state_read` (llama-memory-hybrid.cpp:198
-    /// @171527522): a failed restore leaves the sequence empty in both
+    /// @1579b0254): a failed restore leaves the sequence empty in both
     /// caches.
     pub fn stateRead(self: *MemoryHybrid, r: mod.io.Reader, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         try self.mem_attn.stateRead(r, seq_id, flags, exc);
@@ -231,12 +231,12 @@ pub const MemoryHybrid = struct {
         };
     }
 
-    /// Ports `llama_memory_hybrid`'s `get_mem_attn` (llama-memory-hybrid.cpp:211 @171527522).
+    /// Ports `llama_memory_hybrid`'s `get_mem_attn` (llama-memory-hybrid.cpp:211 @1579b0254).
     pub fn getMemAttn(self: *const MemoryHybrid) *mod.kv_cache.KvCache {
         return self.mem_attn;
     }
 
-    /// Ports `llama_memory_hybrid`'s `get_mem_recr` (llama-memory-hybrid.cpp:215 @171527522).
+    /// Ports `llama_memory_hybrid`'s `get_mem_recr` (llama-memory-hybrid.cpp:215 @1579b0254).
     pub fn getMemRecr(self: *const MemoryHybrid) *mod.memory_recurrent.MemoryRecurrent {
         return self.mem_recr;
     }
@@ -354,7 +354,7 @@ pub fn retainedCopy(list: []const mod.batch.Ubatch) std.ArrayList(mod.batch.Ubat
     return out;
 }
 
-/// Ports `llama_memory_hybrid_context` (llama-memory-hybrid.h:94 @171527522).
+/// Ports `llama_memory_hybrid_context` (llama-memory-hybrid.h:94 @1579b0254).
 pub const HybridContext = struct {
     i_next: usize = 0,
     ubatches: std.ArrayList(mod.batch.Ubatch) = .empty,
@@ -362,26 +362,26 @@ pub const HybridContext = struct {
     ctx_recr: ?*mod.memory_recurrent.RecurrentContext = null,
     status: mod.memory.Status,
 
-    /// Ports the status constructor of `llama_memory_hybrid_context` (llama-memory-hybrid.cpp:219 @171527522).
+    /// Ports the status constructor of `llama_memory_hybrid_context` (llama-memory-hybrid.cpp:219 @1579b0254).
     pub fn initStatus(status: mod.memory.Status) HybridContext {
         return .{ .status = status };
     }
 
-    /// Ports the full-memory constructor of `llama_memory_hybrid_context` (llama-memory-hybrid.cpp:221 @171527522).
+    /// Ports the full-memory constructor of `llama_memory_hybrid_context` (llama-memory-hybrid.cpp:221 @1579b0254).
     pub fn initFull(mem: *MemoryHybrid) HybridContext {
         const a = mem.getMemAttn().initFull();
         const r = mem.getMemRecr().initFull();
         return .{ .ctx_attn = a, .ctx_recr = r, .status = mod.memory.statusCombine(a.getStatus(), r.getStatus()) };
     }
 
-    /// Ports the update constructor of `llama_memory_hybrid_context` (llama-memory-hybrid.cpp:227 @171527522).
+    /// Ports the update constructor of `llama_memory_hybrid_context` (llama-memory-hybrid.cpp:227 @1579b0254).
     pub fn initUpdate(mem: *MemoryHybrid, lctx: *anyopaque, optimize: bool) HybridContext {
         const a = mem.getMemAttn().initUpdate(lctx, optimize);
         const r = mem.getMemRecr().initUpdate(lctx, optimize);
         return .{ .ctx_attn = a, .ctx_recr = r, .status = mod.memory.statusCombine(a.getStatus(), r.getStatus()) };
     }
 
-    /// Ports the batch constructor of `llama_memory_hybrid_context` (llama-memory-hybrid.cpp:236 @171527522):
+    /// Ports the batch constructor of `llama_memory_hybrid_context` (llama-memory-hybrid.cpp:236 @1579b0254):
     /// each half gets its own copy of the ubatches, as the C++ copies them.
     /// Takes both lists.
     pub fn initBatch(mem: *MemoryHybrid, sinfos_attn: std.ArrayList(mod.kv_cache.SlotInfo), ubatches: std.ArrayList(mod.batch.Ubatch)) HybridContext {
@@ -432,7 +432,7 @@ pub const HybridContext = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_memory_hybrid_context`'s `next` (llama-memory-hybrid.cpp:247 @171527522).
+    /// Ports `llama_memory_hybrid_context`'s `next` (llama-memory-hybrid.cpp:247 @1579b0254).
     pub fn next(self: *HybridContext) bool {
         std.debug.assert(self.status == .success);
         _ = self.ctx_attn.?.next();
@@ -441,7 +441,7 @@ pub const HybridContext = struct {
         return self.i_next < self.ubatches.items.len;
     }
 
-    /// Ports `llama_memory_hybrid_context`'s `apply` (llama-memory-hybrid.cpp:260 @171527522).
+    /// Ports `llama_memory_hybrid_context`'s `apply` (llama-memory-hybrid.cpp:260 @1579b0254).
     pub fn apply(self: *HybridContext) bool {
         std.debug.assert(!mod.memory.statusIsFail(self.status));
         var res = true;
@@ -451,23 +451,23 @@ pub const HybridContext = struct {
         return res;
     }
 
-    /// Ports `llama_memory_hybrid_context`'s `get_status` (llama-memory-hybrid.cpp:271 @171527522).
+    /// Ports `llama_memory_hybrid_context`'s `get_status` (llama-memory-hybrid.cpp:271 @1579b0254).
     pub fn getStatus(self: *const HybridContext) mod.memory.Status {
         return self.status;
     }
 
-    /// Ports `llama_memory_hybrid_context`'s `get_ubatch` (llama-memory-hybrid.cpp:275 @171527522).
+    /// Ports `llama_memory_hybrid_context`'s `get_ubatch` (llama-memory-hybrid.cpp:275 @1579b0254).
     pub fn getUbatch(self: *const HybridContext) *const mod.batch.Ubatch {
         std.debug.assert(self.status == .success);
         return &self.ubatches.items[self.i_next];
     }
 
-    /// Ports `llama_memory_hybrid_context`'s `get_attn` (llama-memory-hybrid.cpp:280 @171527522).
+    /// Ports `llama_memory_hybrid_context`'s `get_attn` (llama-memory-hybrid.cpp:280 @1579b0254).
     pub fn getAttn(self: *const HybridContext) *const mod.kv_cache.KvCacheContext {
         return self.ctx_attn.?;
     }
 
-    /// Ports `llama_memory_hybrid_context`'s `get_recr` (llama-memory-hybrid.cpp:284 @171527522).
+    /// Ports `llama_memory_hybrid_context`'s `get_recr` (llama-memory-hybrid.cpp:284 @1579b0254).
     pub fn getRecr(self: *const HybridContext) *const mod.memory_recurrent.RecurrentContext {
         return self.ctx_recr.?;
     }

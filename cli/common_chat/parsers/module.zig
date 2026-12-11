@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/parsers/parsers.h` and
-//! `llama.cpp/common/parsers/parsers.cpp` (llama.cpp v1.1.0, `171527522`):
+//! `llama.cpp/common/parsers/parsers.cpp` (llama.cpp v1.1.1, `1579b0254`):
 //! `foreach_function` and `foreach_parameter`. Each per-model file names its
 //! own source; `common_chat_try_specialized_template` in `../templates.zig`
 //! chooses between them.
@@ -26,6 +26,7 @@ const msg_mod = @import("../msg.zig");
 const util = @import("../util.zig");
 const log = @import("../log.zig");
 
+pub const apertus = @import("apertus.zig");
 pub const cohere2moe = @import("cohere2moe.zig");
 pub const deepseek = @import("deepseek.zig");
 pub const functionary_v3_2 = @import("functionary_v3_2.zig");
@@ -45,10 +46,11 @@ pub const minimax_m3 = @import("minimax_m3.zig");
 pub const ministral3 = @import("ministral3.zig");
 pub const muse_glimmer = @import("muse_glimmer.zig");
 pub const muse_spark = @import("muse_spark.zig");
+pub const olala = @import("olala.zig");
 pub const qwen3_coder = @import("qwen3_coder.zig");
 pub const translate_gemma = @import("translate_gemma.zig");
 
-/// Ports `foreach_function` (parsers.cpp:5 @171527522): `f` over each
+/// Ports `foreach_function` (parsers.cpp:5 @1579b0254): `f` over each
 /// function tool of an OpenAI-style `tools`, with its index in the array,
 /// logging and skipping the rest. Indexes as the C++ loop does,
 /// `tools[i]` for `i < tools.size()` through `common_json`'s const
@@ -76,7 +78,7 @@ pub fn foreachFunction(tools: *const json.Value, ctx: anytype, comptime f: fn (@
     }
 }
 
-/// Ports `foreach_parameter` (parsers.cpp:16 @171527522): `f` over each
+/// Ports `foreach_parameter` (parsers.cpp:16 @1579b0254): `f` over each
 /// property of a function tool's parameters schema, in schema order, with
 /// its index and the document that owns them -- nothing when the schema is
 /// not an object.

@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.0
-//! (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.1
+//! (`1579b0254`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -30,7 +30,7 @@ fn prealloc(buf: ?*ggml.vulkan.buffer.Buffer, offset: u64, size: u64) ggml.vulka
     return .{ .buffer = buf, .offset = offset, .size = size };
 }
 
-/// Ports `ggml_vk_soft_max` (ggml-vulkan.cpp:12266 @171527522): one pass up
+/// Ports `ggml_vk_soft_max` (ggml-vulkan.cpp:13128 @1579b0254): one pass up
 /// to 16384 columns, three over preallocated scratch beyond.
 pub fn softMax(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: ?*const ggml.impl.ggml_c.ggml_tensor, src2: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const scale = f32Param(dst, 0);
@@ -70,6 +70,10 @@ pub fn softMax(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
         .n_head_log2 = n_head_log2,
         .nrows_x = nrows_x,
         .has_sinks = @intFromBool(src2 != null),
+        .ne0_1mp = 0,
+        .ne0_1L = 0,
+        .ne0_12mp = 0,
+        .ne0_12L = 0,
     };
 
     if (ncols <= 16384) {
@@ -125,12 +129,12 @@ pub fn softMax(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
     ctx.prealloc_y_need_sync = true;
 }
 
-/// Ports `ggml_vk_soft_max_back` (ggml-vulkan.cpp:12354 @171527522).
+/// Ports `ggml_vk_soft_max_back` (ggml-vulkan.cpp:13217 @1579b0254).
 pub fn softMaxBack(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, null, null, dst, ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK, opPc(ggml.vulkan.ops.u32Of(src0.ne[0]), ggml.vulkan.ops.u32Of(ggml.types.ggml_nrows(src0)), f32Param(dst, 0), f32Param(dst, 1)));
 }
 
-/// Ports `ggml_vk_topk_moe` (ggml-vulkan.cpp:12359 @171527522): the expert
+/// Ports `ggml_vk_topk_moe` (ggml-vulkan.cpp:13222 @1579b0254): the expert
 /// router -- gating, top-k selection, weights and optional normalisation
 /// -- in one dispatch, whichever of the five patterns matched.
 pub fn topkMoe(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, cgraph: *const ggml.impl.CGraph, node_idx: c_int) void {
@@ -170,17 +174,22 @@ pub fn topkMoe(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
     pc.n_expert_used = @bitCast(n_expert_used);
     pc.clamp_min = -std.math.inf(f32);
     pc.clamp_max = std.math.inf(f32);
-    const clamp_idx: ?c_int = switch (mode) {
+    const denom_offset: c_int = switch (mode) {
         .early_softmax_norm => 7,
         .sigmoid_norm_bias => 8,
         .sqrt_softplus_norm_bias => 9,
-        else => null,
+        else => 0,
     };
-    if (clamp_idx) |ci| {
-        const clamp = at(cgraph, node_idx + ci);
-        ggml.impl.assert(clamp.op == ggml.impl.ggml_c.GGML_OP_CLAMP, "clamp->op == GGML_OP_CLAMP");
-        pc.clamp_min = f32Param(clamp, 0);
-        pc.clamp_max = f32Param(clamp, 1);
+    pc.with_norm = @intFromBool(denom_offset != 0);
+    if (pc.with_norm != 0) {
+        const denom = at(cgraph, node_idx + denom_offset);
+        if (denom.op == ggml.impl.ggml_c.GGML_OP_SCALE) {
+            pc.norm_bias = f32Param(denom, 1);
+        } else {
+            ggml.impl.assert(denom.op == ggml.impl.ggml_c.GGML_OP_CLAMP, "denom->op == GGML_OP_CLAMP");
+            pc.clamp_min = f32Param(denom, 0);
+            pc.clamp_max = f32Param(denom, 1);
+        }
     }
 
     // GATING_FUNC_SOFTMAX 0, _SIGMOID 1, _SOFTMAX_WEIGHT 2, _SQRT_SOFTPLUS 3
@@ -191,7 +200,6 @@ pub fn topkMoe(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
         else => 0,
     };
     pc.has_bias = @intFromBool(has_bias);
-    pc.with_norm = @intFromBool(mode == .early_softmax_norm or has_bias);
     if (ctx.fused_topk_moe_scale) {
         ggml.impl.assert(weights.op == ggml.impl.ggml_c.GGML_OP_SCALE, "weights->op == GGML_OP_SCALE");
         pc.output_scale = f32Param(weights, 0);
@@ -212,7 +220,7 @@ pub fn topkMoe(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
     }, &pc, .{ ggml.vulkan.ops.ceilDiv(@as(u32, @bitCast(n_rows)), rows_per_block), 1, 1 });
 }
 
-/// Ports `ggml_vk_rope` (ggml-vulkan.cpp:12445 @171527522), forward and
+/// Ports `ggml_vk_rope` (ggml-vulkan.cpp:13303 @1579b0254), forward and
 /// back; fused with VIEW and SET_ROWS it writes the cache rows directly.
 pub fn rope(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, cgraph: *const ggml.impl.CGraph, node_idx: c_int, backprop: bool) void {
     var dst = at(cgraph, node_idx);
@@ -233,7 +241,7 @@ pub fn rope(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Co
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, src2, src3, dst, ggml.impl.ggml_c.GGML_OP_ROPE, ggml.vulkan.ops_more.makeRopeConstants(at(cgraph, node_idx), src0, src2 != null, backprop, set_rows_stride));
 }
 
-/// Ports `ggml_vk_argsort` (ggml-vulkan.cpp:12465 @171527522): a bitonic
+/// Ports `ggml_vk_argsort` (ggml-vulkan.cpp:13323 @1579b0254): a bitonic
 /// sort, one workgroup when the row fits, otherwise passes over a padded
 /// scratch row with a barrier between each.
 pub fn argsort(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -321,7 +329,7 @@ pub fn topkTournamentFits(dev: *const ggml.vulkan.device.Device, k: u32) bool {
     return k_min_pipeline < ggml.vulkan.device.num_topk_pipelines and dev.pipeline_topk_f32[k_min_pipeline] != null;
 }
 
-/// Ports `ggml_vk_topk` (ggml-vulkan.cpp:12553 @171527522): passes that each
+/// Ports `ggml_vk_topk` (ggml-vulkan.cpp:13411 @1579b0254): passes that each
 /// reduce every workgroup's elements to its K largest, double-buffered in
 /// scratch, until K remain -- or, past the tournament's K limit, one
 /// radix-select per row.
@@ -441,7 +449,7 @@ pub fn topk(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Co
     ctx.prealloc_x_need_sync = true;
 }
 
-/// Ports `ggml_vk_topk_qsa` (ggml-vulkan.cpp:12686 @171527522): the qwen4
+/// Ports `ggml_vk_topk_qsa` (ggml-vulkan.cpp:13544 @1579b0254): the qwen4
 /// QSA indexer's GET_ROWS, PERMUTE, CONT, CPY, RESHAPE, ADD and TOP_K as one
 /// radix-select that gathers each block's score to its cells and adds the
 /// raw f16 mask on the fly.
@@ -496,14 +504,14 @@ pub fn topkQsa(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit
 }
 
 /// Ports `ggml_vk_sum`, `ggml_vk_sum_rows` and `ggml_vk_mean`
-/// (ggml-vulkan.cpp:12735, 12740, 12745 @171527522).
+/// (ggml-vulkan.cpp:13593, 13598, 13603 @1579b0254).
 pub fn sumRows(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, op: ggml.impl.ggml_c.enum_ggml_op) void {
     var p = ggml.vulkan.ops.sumRowsPushConstantsInit(src0, dst, if (op == ggml.impl.ggml_c.GGML_OP_SUM) ggml.types.ggml_nelements(src0) else src0.ne[0]);
     if (op == ggml.impl.ggml_c.GGML_OP_MEAN) p.weight = 1.0 / @as(f32, @floatFromInt(src0.ne[0]));
     ggml.vulkan.ops.opF32(ctx, subctx, src0, null, null, null, dst, op, p);
 }
 
-/// Ports `ggml_vk_cumsum` (ggml-vulkan.cpp:12751 @171527522): one pass for
+/// Ports `ggml_vk_cumsum` (ggml-vulkan.cpp:13609 @1579b0254): one pass for
 /// short rows or many rows, otherwise block partials and a second pass.
 pub fn cumsum(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const pc = ggml.vulkan.ops.sumRowsPushConstantsInit(src0, dst, src0.ne[0]);
@@ -538,7 +546,7 @@ pub fn cumsum(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.
     ctx.prealloc_split_k_need_sync = true;
 }
 
-/// Ports `ggml_vk_nrows_elements` (ggml-vulkan.cpp:12798 @171527522): the
+/// Ports `ggml_vk_nrows_elements` (ggml-vulkan.cpp:13656 @1579b0254): the
 /// dispatch size for one workgroup per row, folded into y and z past the
 /// x limit.
 fn nrowsElements(nr: u32) [3]u32 {
@@ -547,7 +555,7 @@ fn nrowsElements(nr: u32) [3]u32 {
     return .{ nr, 1, 1 };
 }
 
-/// Ports `ggml_vk_cross_entropy_loss` (ggml-vulkan.cpp:12808 @171527522):
+/// Ports `ggml_vk_cross_entropy_loss` (ggml-vulkan.cpp:13666 @1579b0254):
 /// one loss per row into scratch, then `sum_rows` over them into the scalar.
 pub fn crossEntropyLoss(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0: *const ggml.impl.ggml_c.ggml_tensor = dst.src[0];
@@ -601,7 +609,7 @@ pub fn crossEntropyLoss(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulk
     ctx.prealloc_x_need_sync = true;
 }
 
-/// Ports `ggml_vk_cross_entropy_loss_back` (ggml-vulkan.cpp:12862 @171527522).
+/// Ports `ggml_vk_cross_entropy_loss_back` (ggml-vulkan.cpp:13720 @1579b0254).
 pub fn crossEntropyLossBack(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const grad: *const ggml.impl.ggml_c.ggml_tensor = dst.src[0];
     const logits: *const ggml.impl.ggml_c.ggml_tensor = dst.src[1];
@@ -635,17 +643,17 @@ pub fn crossEntropyLossBack(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.
     ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ grad_buf, logits_buf, labels_buf, dst_buf }, &pc, nrowsElements(nrows));
 }
 
-/// Ports `ggml_vk_argmax` (ggml-vulkan.cpp:12896 @171527522).
+/// Ports `ggml_vk_argmax` (ggml-vulkan.cpp:13754 @1579b0254).
 pub fn argmax(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     ggml.vulkan.ops.opF32(ctx, subctx, src0, null, null, null, dst, ggml.impl.ggml_c.GGML_OP_ARGMAX, opPc(ggml.vulkan.ops.u32Of(src0.ne[0]), ggml.vulkan.ops.u32Of(src0.ne[1]), 0, 0));
 }
 
-/// Ports `ggml_vk_count_equal` (ggml-vulkan.cpp:12900 @171527522).
+/// Ports `ggml_vk_count_equal` (ggml-vulkan.cpp:13758 @1579b0254).
 pub fn countEqual(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, null, null, dst, ggml.impl.ggml_c.GGML_OP_COUNT_EQUAL, opPc(ggml.vulkan.ops.u32Of(ggml.types.ggml_nelements(src0)), 0, 0, 0));
 }
 
-/// Ports `ggml_vk_solve_tri` (ggml-vulkan.cpp:12904 @171527522).
+/// Ports `ggml_vk_solve_tri` (ggml-vulkan.cpp:13762 @1579b0254).
 pub fn solveTri(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     ggml.vulkan.ops.opF32(ctx, subctx, src0, src1, null, null, dst, ggml.impl.ggml_c.GGML_OP_SOLVE_TRI, ggml.vulkan.ops.binaryPc(ggml.vulkan.ops.u32Of(ggml.types.ggml_nelements(src0)), src0, src1, dst, 0, 0, 0));
 }

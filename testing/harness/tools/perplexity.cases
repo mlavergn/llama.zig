@@ -34,6 +34,10 @@
 -m $PLAIN_SFT -c 64 -b 128 --kl-divergence --kl-divergence-base base2.kld
 -m $PLAIN -c 64 --kl-divergence --kl-divergence-base base.kld
 -m $PLAIN_SFT -c 32 --kl-divergence --kl-divergence-base base.kld
+# --chunks caps the chunks read back since v1.1.1 (918fe468d); more than the
+# file holds changes nothing
+-m $PLAIN_SFT -c 64 --kl-divergence --kl-divergence-base base.kld --chunks 2
+-m $PLAIN_SFT -c 64 -b 128 --kl-divergence --kl-divergence-base base2.kld --chunks 9
 -m $PLAIN -c 64 --kl-divergence
 -m $PLAIN -c 64 --kl-divergence --kl-divergence-base $DATA/bogus.kld
 -m $PLAIN -c 64 --kl-divergence --kl-divergence-base /nonexistent.kld

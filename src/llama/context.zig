@@ -16,7 +16,7 @@
 //!   `graph_params`, `graph_compute`, `graph_get_cb`, the perf counters,
 //!   `llama_context_default_params` and `llama_init_from_model`
 //!
-//! All at v1.1.0 (`171527522`). Saving and restoring state is
+//! All at v1.1.1 (`1579b0254`). Saving and restoring state is
 //! `context_state.zig`'s; training is `context_opt.zig`'s.
 //!
 //! # What the reference compiles out
@@ -33,7 +33,7 @@ fn oom() noreturn {
     mod.impl.abort("llama-context.cpp", 0, "out of memory");
 }
 
-/// Ports `llama_verify_hadamard_graph` (llama-context.cpp:32 @171527522):
+/// Ports `llama_verify_hadamard_graph` (llama-context.cpp:32 @1579b0254):
 /// checks that each folded weight in the graph gets its Hadamard transform,
 /// and each latent lookup the inverse. Without it an architecture that
 /// skips the transform helpers loads and computes wrong results.
@@ -152,7 +152,7 @@ fn verifyHadamardGraph(
     }
 }
 
-/// Ports `ctx_type_to_graph_type` (llama-context.cpp:113 @171527522).
+/// Ports `ctx_type_to_graph_type` (llama-context.cpp:113 @1579b0254).
 fn ctxTypeToGraphType(ctx_type: mod.impl.llama_c.enum_llama_context_type) mod.graph.GraphType {
     return switch (ctx_type) {
         mod.impl.llama_c.LLAMA_CONTEXT_TYPE_DEFAULT => .default,
@@ -161,7 +161,7 @@ fn ctxTypeToGraphType(ctx_type: mod.impl.llama_c.enum_llama_context_type) mod.gr
     };
 }
 
-/// Mirrors `llm_fused_op_probe` (llama-context.cpp:121 @171527522): a fused
+/// Mirrors `llm_fused_op_probe` (llama-context.cpp:121 @1579b0254): a fused
 /// op to check the device support of, and the ubatch to check it with.
 const FusedOpProbe = struct {
     op: mod.graph.FusedOp,
@@ -172,7 +172,7 @@ const FusedOpProbe = struct {
 /// The probes, `llm_fused_op_flash_attn_probe`,
 /// `llm_fused_op_flash_attn_kv_rows_probe`,
 /// `llm_fused_op_dsv4_hc_pre_probe`, `llm_fused_op_dsv4_hc_comb_probe` and
-/// `llm_fused_op_dsv4_hc_post_probe`, `llm_fused_op_top_k_mask_probe` (llama-context.cpp:127, 133, 139, 145, 151, 157 @171527522).
+/// `llm_fused_op_dsv4_hc_post_probe`, `llm_fused_op_top_k_mask_probe` (llama-context.cpp:127, 133, 139, 145, 151, 157 @1579b0254).
 const probe_flash_attn: FusedOpProbe = .{ .op = .flash_attn, .name = "Flash Attention", .n_tokens_per_seq = 1 };
 const probe_flash_attn_kv_rows: FusedOpProbe = .{ .op = .flash_attn_kv_rows, .name = "Flash Attention over K/V rows", .n_tokens_per_seq = 1 };
 const probe_dsv4_hc_pre: FusedOpProbe = .{ .op = .dsv4_hc_pre, .name = "fused DeepSeek V4 HC pre", .n_tokens_per_seq = 1 };
@@ -180,7 +180,7 @@ const probe_dsv4_hc_comb: FusedOpProbe = .{ .op = .dsv4_hc_comb, .name = "fused 
 const probe_dsv4_hc_post: FusedOpProbe = .{ .op = .dsv4_hc_post, .name = "fused DeepSeek V4 HC post", .n_tokens_per_seq = 1 };
 const probe_top_k_mask: FusedOpProbe = .{ .op = .top_k_mask, .name = "fused top-k mask", .n_tokens_per_seq = 1 };
 
-/// `buffer_view` (llama-impl.h:90 @171527522).
+/// `buffer_view` (llama-impl.h:90 @1579b0254).
 pub fn BufferView(comptime T: type) type {
     return struct {
         data: ?[*]T = null,
@@ -201,7 +201,7 @@ pub const MemoryBreakdownEntry = struct {
     compute: usize = 0,
 };
 
-/// Ports `llama_context` (llama-context.h:45 @171527522).
+/// Ports `llama_context` (llama-context.h:45 @1579b0254).
 pub const Context = struct {
     model: *const mod.model.Model,
     cparams: mod.cparams.Cparams = .{},
@@ -223,6 +223,9 @@ pub const Context = struct {
 
     /// `embd_seq`: each sequence's pooled embedding, by sequence.
     embd_seq: std.ArrayList(struct { seq_id: i32, v: std.ArrayList(f32) }) = .empty,
+    /// `embd_span`: each span's output, by span id, in `std::map` order;
+    /// see `llama_get_embeddings_pool_span`.
+    embd_span: std.ArrayList(struct { span: i32, v: std.ArrayList(f32) }) = .empty,
 
     /// Heap-allocated: the sanitized batch points into it.
     balloc: *mod.batch.BatchAllocr,
@@ -341,7 +344,7 @@ pub const Context = struct {
 
     const SetNThreadsFn = *const fn (mod.impl.llama_c.ggml_backend_t, c_int) callconv(.c) void;
 
-    /// `copy_experts_info` (llama-context.h:415 @171527522).
+    /// `copy_experts_info` (llama-context.h:422 @1579b0254).
     pub const CopyExpertsInfo = struct {
         ids: ?*const mod.impl.llama_c.ggml_tensor = null,
         ids_data: std.ArrayList(i32) = .empty,
@@ -359,7 +362,7 @@ pub const Context = struct {
         }
     };
 
-    /// `sampling_info` (llama-context.h:366 @171527522).
+    /// `sampling_info` (llama-context.h:370 @1579b0254).
     const Sampling = struct {
         samplers: mod.graph.SamplerMap = .{},
         logits: BufferView(f32) = .{},
@@ -372,7 +375,7 @@ pub const Context = struct {
         token_ids_full_vocab: std.ArrayList(mod.impl.llama_c.llama_token) = .empty,
     };
 
-    /// Ports the constructor of `llama_context` (llama-context.cpp:163 @171527522).
+    /// Ports the constructor of `llama_context` (llama-context.cpp:163 @1579b0254).
     ///
     /// Return: the context, the caller's to `destroy`, or `error.Thrown`.
     pub fn create(model: *const mod.model.Model, params: mod.impl.llama_c.llama_context_params, exc: *mod.impl.Exception) mod.impl.Thrown!*Context {
@@ -476,20 +479,11 @@ pub const Context = struct {
         // Negative means not set.
         if (cp.yarn_ext_factor < 0.0) cp.yarn_ext_factor = if (cp.rope_scaling_type == mod.impl.llama_c.LLAMA_ROPE_SCALING_TYPE_YARN) 1.0 else 0.0;
 
+        cp.yarn_attn_factor = model.getYarnAttnFactor(cp);
         if (cp.yarn_ext_factor != 0) {
             const factor: f32 = 1.0 / cp.rope_freq_scale;
-            if (hparams.rope_yarn_log_mul != 0.0) {
-                // Assumes mscale == 1.
-                var mscale: f32 = 1.0;
-                const mscale_all_dims = hparams.rope_yarn_log_mul;
-                // [TAG_DEEPSEEK2_YARN_LOG_MUL_FIX]
-                if (model.arch == .deepseek2 and mscale_all_dims != 1.0) mscale = mscale_all_dims;
-                cp.yarn_attn_factor = getMscale(factor, mscale) / getMscale(factor, mscale_all_dims);
-                mod.impl.logWarn("%s: setting new yarn_attn_factor = %.4f (mscale == %.1f, mscale_all_dim = %.1f)\n", .{ func, @as(f64, cp.yarn_attn_factor), @as(f64, mscale), @as(f64, mscale_all_dims) });
-            } else {
-                cp.yarn_attn_factor = getMscale(factor, 1.0);
-            }
-            // YaRN with ext_factor != 0 cancels this factor in the kernel.
+            // ggml re-applies mscale * (1 + 0.1f * logf(1.0f / freq_scale))
+            // when ext_factor != 0, so cancel it here
             cp.yarn_attn_factor *= 1.0 / (1.0 + 0.1 * stdlib.libm.logf(factor));
         }
 
@@ -554,6 +548,7 @@ pub const Context = struct {
 
         cp.op_offload = params.op_offload;
         cp.kv_unified = params.kv_unified;
+        cp.kv_quantized = mod.impl.llama_c.ggml_is_quantized(params.type_k) or mod.impl.llama_c.ggml_is_quantized(params.type_v);
 
         // the Hy4 flash pools gather their members from a single KV stream
         if (model.arch == .hy_v4_flash and !cp.kv_unified and cp.n_seq_max > 1) {
@@ -774,11 +769,7 @@ pub const Context = struct {
         return self;
     }
 
-    fn getMscale(scale: f32, mscale: f32) f32 {
-        return if (scale <= 1.0) 1.0 else (0.1 * mscale * stdlib.libm.logf(scale) + 1.0);
-    }
-
-    /// Ports the destructor of `llama_context` (llama-context.cpp:649 @171527522).
+    /// Ports the destructor of `llama_context` (llama-context.cpp:620 @1579b0254).
     ///
     /// Return: nothing.
     pub fn destroy(self: *Context) void {
@@ -824,6 +815,8 @@ pub const Context = struct {
         std.heap.c_allocator.destroy(self.balloc);
         for (self.embd_seq.items) |*e| e.v.deinit(std.heap.c_allocator);
         self.embd_seq.deinit(std.heap.c_allocator);
+        for (self.embd_span.items) |*e| e.v.deinit(std.heap.c_allocator);
+        self.embd_span.deinit(std.heap.c_allocator);
         self.sampling.samplers.deinit();
         self.sampling.logits_count.deinit(std.heap.c_allocator);
         self.sampling.probs_count.deinit(std.heap.c_allocator);
@@ -848,8 +841,8 @@ pub const Context = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_context`'s `resolve_fused_ops` (llama-context.cpp:673
-    /// @171527522): enable a fused op only where its node lands on its
+    /// Ports `llama_context`'s `resolve_fused_ops` (llama-context.cpp:644
+    /// @1579b0254): enable a fused op only where its node lands on its
     /// layer's device.
     fn resolveFusedOps(self: *Context, mctx: ?mod.memory.Context, n_seqs: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         const func = "resolve_fused_ops";
@@ -878,7 +871,7 @@ pub const Context = struct {
         }
     }
 
-    /// The `resolve` lambda of `resolve_fused_ops` (llama-context.cpp:673 @171527522).
+    /// The `resolve` lambda of `resolve_fused_ops` (llama-context.cpp:644 @1579b0254).
     fn resolveProbe(self: *Context, probe: *const FusedOpProbe, enabled: *bool, mctx: ?mod.memory.Context, n_seqs: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         const func = "resolve_fused_ops";
         if (!enabled.*) return;
@@ -889,7 +882,7 @@ pub const Context = struct {
         var device_mismatch = false;
         for (self.getGfResReserve().fused_nodes.items) |node| {
             if (node.op != probe.op) continue;
-            mod.impl.assert(node.il >= 0, "llama-context.cpp", 693, "node.il >= 0");
+            mod.impl.assert(node.il >= 0, "llama-context.cpp", 664, "node.il >= 0");
             const backend_fused = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(self.sched, node.tensor);
             const device_fused = if (backend_fused != null) mod.impl.llama_c.ggml_backend_get_device(backend_fused) else null;
             // model.dev_layer() keeps the current behavior, though it is
@@ -917,7 +910,7 @@ pub const Context = struct {
         }
     }
 
-    /// Ports `llama_graph_n_input_tensors` (llama-context.cpp:750 @171527522):
+    /// Ports `llama_graph_n_input_tensors` (llama-context.cpp:721 @1579b0254):
     /// the distinct tensors the graph marks as input, each logged with the
     /// nodes that read it; one that is not a plain `GGML_OP_NONE` leaf
     /// aborts.
@@ -959,7 +952,7 @@ pub const Context = struct {
         while (it.next()) |e| {
             const p: usize = std.mem.readInt(usize, e.key[0..@sizeOf(usize)], .little);
             const tensor: *const mod.impl.llama_c.ggml_tensor = @ptrFromInt(p);
-            mod.impl.assert(tensor.op == mod.impl.llama_c.GGML_OP_NONE, "llama-context.cpp", 769, "tensor->op == GGML_OP_NONE");
+            mod.impl.assert(tensor.op == mod.impl.llama_c.GGML_OP_NONE, "llama-context.cpp", 740, "tensor->op == GGML_OP_NONE");
             for (e.value.items) |node| {
                 mod.impl.logDebug("%s: input tensor '%32s' [%s, ne = { %5lld, %5lld, %5lld, %5lld }] is used by node '%s' (%s)\n", .{
                     func,                          mod.impl.llama_c.ggml_get_name(tensor), mod.impl.llama_c.ggml_type_name(tensor.type),
@@ -972,14 +965,14 @@ pub const Context = struct {
         return @intCast(users.count());
     }
 
-    /// Mirrors `llama_context`'s `sched_params` (llama-context.h:300 @171527522):
+    /// Mirrors `llama_context`'s `sched_params` (llama-context.h:304 @1579b0254):
     /// the parameters defining the backend scheduler instance.
     pub const SchedParams = struct {
         max_nodes: usize = 0,
         parallel: bool = false,
         op_offload: bool = false,
 
-        /// Ports `sched_params`'s `can_reuse` (llama-context.h:306 @171527522):
+        /// Ports `sched_params`'s `can_reuse` (llama-context.h:310 @1579b0254):
         /// a scheduler can serve any graph of up to `max_nodes` nodes.
         pub fn canReuse(self: SchedParams, other: SchedParams) bool {
             return self.parallel == other.parallel and
@@ -988,7 +981,7 @@ pub const Context = struct {
         }
     };
 
-    /// Ports `llama_context`'s `sched_new` (llama-context.cpp:781 @171527522):
+    /// Ports `llama_context`'s `sched_new` (llama-context.cpp:752 @1579b0254):
     /// a new backend scheduler with the given parameters, with the copy and
     /// realloc callbacks registered, unless the current one can be reused,
     /// which keeps its buffers (the compute buffers among them).
@@ -1009,7 +1002,7 @@ pub const Context = struct {
         self.sched_params_cur = params;
     }
 
-    /// Ports `llama_context`'s `sched_reserve` (llama-context.cpp:798 @171527522):
+    /// Ports `llama_context`'s `sched_reserve` (llama-context.cpp:769 @1579b0254):
     /// the worst-case graphs, so the compute buffers are allocated once.
     pub fn schedReserve(self: *Context, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         const func = "sched_reserve";
@@ -1155,7 +1148,7 @@ pub const Context = struct {
         mod.impl.logInfo("%s: reserve took %.2f ms, sched copies = %d\n", .{ func, @as(f64, @floatFromInt(t_end_us - t_start_us)) / 1000.0, mod.impl.llama_c.ggml_backend_sched_get_n_copies(self.sched) });
     }
 
-    /// Ports `llama_context`'s `synchronize` (llama-context.cpp:965 @171527522):
+    /// Ports `llama_context`'s `synchronize` (llama-context.cpp:936 @1579b0254):
     /// wait for the backends, then account the time.
     pub fn synchronize(self: *Context) void {
         if (self.sched == null) return;
@@ -1181,17 +1174,17 @@ pub const Context = struct {
         self.t_compute_start_us = 0;
     }
 
-    /// Ports `llama_context`'s `get_model` (llama-context.cpp:999 @171527522).
+    /// Ports `llama_context`'s `get_model` (llama-context.cpp:970 @1579b0254).
     pub fn getModel(self: *const Context) *const mod.model.Model {
         return self.model;
     }
 
-    /// Ports `llama_context`'s `get_cparams` (llama-context.cpp:1003 @171527522).
+    /// Ports `llama_context`'s `get_cparams` (llama-context.cpp:974 @1579b0254).
     pub fn getCparams(self: *const Context) *const mod.cparams.Cparams {
         return &self.cparams;
     }
 
-    /// Ports `llama_context`'s `get_sched` (llama-context.cpp:1007 @171527522).
+    /// Ports `llama_context`'s `get_sched` (llama-context.cpp:978 @1579b0254).
     pub fn getSched(self: *const Context) mod.impl.llama_c.ggml_backend_sched_t {
         return self.sched;
     }
@@ -1218,12 +1211,12 @@ pub const Context = struct {
         return @bitCast(self.cparams.n_threads_batch);
     }
 
-    /// Ports `llama_context`'s `get_memory` (llama-context.cpp:1039 @171527522).
+    /// Ports `llama_context`'s `get_memory` (llama-context.cpp:1010 @1579b0254).
     pub fn getMemory(self: *const Context) ?mod.memory.Memory {
         return self.mem;
     }
 
-    /// Ports `llama_context`'s `memory_update` (llama-context.cpp:1043 @171527522):
+    /// Ports `llama_context`'s `memory_update` (llama-context.cpp:1014 @1579b0254):
     /// apply pending shifts and copies, then reserve a worst-case graph.
     ///
     /// Return: whether the memory updated.
@@ -1264,19 +1257,19 @@ pub const Context = struct {
         return true;
     }
 
-    /// Ports `llama_context`'s `pooling_type` (llama-context.cpp:1101 @171527522).
+    /// Ports `llama_context`'s `pooling_type` (llama-context.cpp:1072 @1579b0254).
     pub fn poolingType(self: *const Context) mod.impl.llama_c.enum_llama_pooling_type {
         return self.cparams.pooling_type;
     }
 
-    /// Ports `llama_context`'s `get_logits` (llama-context.cpp:1105 @171527522).
+    /// Ports `llama_context`'s `get_logits` (llama-context.cpp:1076 @1579b0254).
     pub fn getLogits(self: *Context) ?[*]f32 {
         self.outputReorder();
         return self.logits.data;
     }
 
-    /// Ports `llama_context`'s `output_resolve_row` (llama-context.cpp:1111
-    /// @171527522): batch token `i` to its output row; a negative `i`
+    /// Ports `llama_context`'s `output_resolve_row` (llama-context.cpp:1082
+    /// @1579b0254): batch token `i` to its output row; a negative `i`
     /// counts from the last output.
     ///
     /// Return: the row, or `error.Thrown` with the C++'s message.
@@ -1303,7 +1296,7 @@ pub const Context = struct {
         mod.impl.logError("%s: invalid " ++ what ++ " id %d, reason: %s\n", .{ func.ptr, i, @as([*:0]const u8, @ptrCast(&exc.buf)) });
     }
 
-    /// Ports `llama_context`'s `get_logits_ith` (llama-context.cpp:1140 @171527522).
+    /// Ports `llama_context`'s `get_logits_ith` (llama-context.cpp:1111 @1579b0254).
     pub fn getLogitsIth(self: *Context, i: i32) ?[*]f32 {
         self.outputReorder();
         var exc: mod.impl.Exception = .{};
@@ -1319,18 +1312,18 @@ pub const Context = struct {
         return data + @as(usize, @intCast(j)) * self.model.vocab.nTokens();
     }
 
-    /// Ports `llama_context`'s `get_embeddings` (llama-context.cpp:1160 @171527522).
+    /// Ports `llama_context`'s `get_embeddings` (llama-context.cpp:1131 @1579b0254).
     pub fn getEmbeddings(self: *Context) ?[*]f32 {
         self.outputReorder();
         return self.embd.data;
     }
 
-    /// Ports `llama_context`'s `get_sampled_tokens` (llama-context.cpp:1166 @171527522).
+    /// Ports `llama_context`'s `get_sampled_tokens` (llama-context.cpp:1137 @1579b0254).
     pub fn getSampledTokens(self: *const Context) ?[*]mod.impl.llama_c.llama_token {
         return self.sampling.sampled.data;
     }
 
-    /// Ports `llama_context`'s `get_embeddings_ith` (llama-context.cpp:1170 @171527522).
+    /// Ports `llama_context`'s `get_embeddings_ith` (llama-context.cpp:1141 @1579b0254).
     pub fn getEmbeddingsIth(self: *Context, i: i32) ?[*]f32 {
         self.outputReorder();
         var exc: mod.impl.Exception = .{};
@@ -1346,19 +1339,54 @@ pub const Context = struct {
         return data + @as(usize, @intCast(j)) * self.model.hparams.nEmbdOut();
     }
 
-    /// Ports `llama_context`'s `get_embeddings_seq` (llama-context.cpp:1191 @171527522).
+    /// Ports `llama_context`'s `get_embeddings_seq` (llama-context.cpp:1162 @1579b0254).
     pub fn getEmbeddingsSeq(self: *Context, seq_id: i32) ?[*]f32 {
         for (self.embd_seq.items) |*e| if (e.seq_id == seq_id) return e.v.items.ptr;
         return null;
     }
 
-    /// Ports `llama_context`'s `get_embeddings_nextn` (llama-context.cpp:1200 @171527522).
+    /// Ports `llama_context`'s `get_embeddings_span` (llama-context.cpp:1171 @1579b0254).
+    pub fn getEmbeddingsSpan(self: *Context, span: i32) ?[*]f32 {
+        for (self.embd_span.items) |*e| if (e.span == span) return e.v.items.ptr;
+        return null;
+    }
+
+    /// Ports `llama_context`'s `output_embd_spans` (llama-context.cpp:1180
+    /// @1579b0254): copies the rows of `t_embd_span` to `embd_span`, one per
+    /// span of the ubatch.
+    fn outputEmbdSpans(self: *Context, ubatch: *const mod.batch.Ubatch, t_embd_span: *mod.impl.llama_c.ggml_tensor) void {
+        const backend_embd = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(self.sched, t_embd_span);
+        mod.impl.assert(backend_embd != null, "llama-context.cpp", 1182, "backend_embd != nullptr");
+
+        var spans = mod.batch.ubatchGetSpans(std.heap.c_allocator, ubatch);
+        defer spans.deinit(std.heap.c_allocator);
+        mod.impl.assert(@as(i64, @intCast(spans.items.len)) <= t_embd_span.ne[1], "llama-context.cpp", 1185, "(int64_t) spans.size() <= t_embd_span->ne[1]");
+
+        const n_row: usize = @intCast(t_embd_span.ne[0]);
+        for (spans.items, 0..) |sp, s| {
+            const out = self.embdSpanSlot(sp.id);
+            out.resize(std.heap.c_allocator, n_row) catch oom();
+            mod.impl.llama_c.ggml_backend_tensor_get_async(backend_embd, t_embd_span, out.items.ptr, s * n_row * @sizeOf(f32), n_row * @sizeOf(f32));
+        }
+    }
+
+    fn embdSpanSlot(self: *Context, span: i32) *std.ArrayList(f32) {
+        var pos: usize = 0;
+        while (pos < self.embd_span.items.len) : (pos += 1) {
+            if (self.embd_span.items[pos].span == span) return &self.embd_span.items[pos].v;
+            if (self.embd_span.items[pos].span > span) break;
+        }
+        self.embd_span.insert(std.heap.c_allocator, pos, .{ .span = span, .v = .empty }) catch oom();
+        return &self.embd_span.items[pos].v;
+    }
+
+    /// Ports `llama_context`'s `get_embeddings_nextn` (llama-context.cpp:1195 @1579b0254).
     pub fn getEmbeddingsNextn(self: *Context) ?[*]f32 {
         self.outputReorder();
         return self.embd_nextn.data;
     }
 
-    /// Ports `llama_context`'s `get_embeddings_nextn_ith` (llama-context.cpp:1206 @171527522).
+    /// Ports `llama_context`'s `get_embeddings_nextn_ith` (llama-context.cpp:1201 @1579b0254).
     pub fn getEmbeddingsNextnIth(self: *Context, i: i32) ?[*]f32 {
         self.outputReorder();
         var exc: mod.impl.Exception = .{};
@@ -1384,14 +1412,14 @@ pub const Context = struct {
         return data + @as(usize, @intCast(j)) * n_embd;
     }
 
-    /// Ports `llama_context`'s `get_embeddings_layer_inp` (llama-context.cpp:1236 @171527522).
+    /// Ports `llama_context`'s `get_embeddings_layer_inp` (llama-context.cpp:1231 @1579b0254).
     pub fn getEmbeddingsLayerInp(self: *Context, lid: u32) ?[*]f32 {
         self.outputReorder();
-        mod.impl.assert(lid < self.embd_layer_inp.len and self.embd_layer_inp[lid].hasData(), "llama-context.cpp", 1239, "lid < embd_layer_inp.size() && embd_layer_inp[lid].has_data()");
+        mod.impl.assert(lid < self.embd_layer_inp.len and self.embd_layer_inp[lid].hasData(), "llama-context.cpp", 1234, "lid < embd_layer_inp.size() && embd_layer_inp[lid].has_data()");
         return self.embd_layer_inp[lid].data;
     }
 
-    /// Ports `llama_context`'s `get_sampled_token_ith` (llama-context.cpp:1244 @171527522).
+    /// Ports `llama_context`'s `get_sampled_token_ith` (llama-context.cpp:1239 @1579b0254).
     pub fn getSampledTokenIth(self: *Context, idx: i32) mod.impl.llama_c.llama_token {
         self.outputReorder();
         if (!self.sampling.sampled.hasData()) return mod.impl.llama_c.LLAMA_TOKEN_NULL;
@@ -1400,7 +1428,7 @@ pub const Context = struct {
             logBadIndex("get_sampled_token_ith", "backend sampled token", idx, &exc);
             return mod.impl.llama_c.LLAMA_TOKEN_NULL;
         };
-        mod.impl.assert(row < @as(i64, @intCast(self.sampling.sampled.size)), "llama-context.cpp", 1253, "row < (int64_t) sampling.sampled.size");
+        mod.impl.assert(row < @as(i64, @intCast(self.sampling.sampled.size)), "llama-context.cpp", 1248, "row < (int64_t) sampling.sampled.size");
         return self.sampling.sampled.data.?[@intCast(row)];
     }
 
@@ -1416,18 +1444,18 @@ pub const Context = struct {
         return view.data.? + @as(usize, @intCast(row)) * self.model.vocab.nTokens();
     }
 
-    /// Ports `llama_context`'s `get_sampled_probs_ith` (llama-context.cpp:1261 @171527522).
+    /// Ports `llama_context`'s `get_sampled_probs_ith` (llama-context.cpp:1256 @1579b0254).
     pub fn getSampledProbsIth(self: *Context, idx: i32) ?[*]f32 {
         return self.sampledRows("backend sampled probs", "get_sampled_probs_ith", self.sampling.probs, self.sampling.probs_count.items, idx);
     }
 
-    /// Ports `llama_context`'s `get_sampled_logits_ith` (llama-context.cpp:1280 @171527522).
+    /// Ports `llama_context`'s `get_sampled_logits_ith` (llama-context.cpp:1275 @1579b0254).
     pub fn getSampledLogitsIth(self: *Context, idx: i32) ?[*]f32 {
         return self.sampledRows("backend sampled logits", "get_sampled_logits_ith", self.sampling.logits, self.sampling.logits_count.items, idx);
     }
 
-    /// Ports `llama_context`'s `get_sampled_candidates_ith` (llama-context.cpp:1299
-    /// @171527522): the full vocabulary when the row has no candidates.
+    /// Ports `llama_context`'s `get_sampled_candidates_ith` (llama-context.cpp:1294
+    /// @1579b0254): the full vocabulary when the row has no candidates.
     pub fn getSampledCandidatesIth(self: *Context, idx: i32) [*]const mod.impl.llama_c.llama_token {
         self.outputReorder();
         var exc: mod.impl.Exception = .{};
@@ -1452,43 +1480,43 @@ pub const Context = struct {
         return counts[@intCast(row)];
     }
 
-    /// Ports `llama_context`'s `get_sampled_candidates_count` (llama-context.cpp:1317 @171527522).
+    /// Ports `llama_context`'s `get_sampled_candidates_count` (llama-context.cpp:1312 @1579b0254).
     pub fn getSampledCandidatesCount(self: *Context, idx: i32) usize {
         return self.sampledCount("backend sampled candidates count", "get_sampled_candidates_count", self.sampling.candidates.hasData(), self.sampling.candidates_count.items, idx, 0);
     }
 
-    /// Ports `llama_context`'s `get_sampled_logits_count` (llama-context.cpp:1336 @171527522).
+    /// Ports `llama_context`'s `get_sampled_logits_count` (llama-context.cpp:1331 @1579b0254).
     pub fn getSampledLogitsCount(self: *Context, idx: i32) usize {
         return self.sampledCount("backend sampled logits count", "get_sampled_logits_count", self.sampling.logits.hasData(), self.sampling.logits_count.items, idx, self.model.vocab.nTokens());
     }
 
-    /// Ports `llama_context`'s `get_sampled_probs_count` (llama-context.cpp:1355 @171527522).
+    /// Ports `llama_context`'s `get_sampled_probs_count` (llama-context.cpp:1350 @1579b0254).
     pub fn getSampledProbsCount(self: *Context, idx: i32) usize {
         return self.sampledCount("backend sampled probs count", "get_sampled_probs_count", self.sampling.probs.hasData(), self.sampling.probs_count.items, idx, 0);
     }
 
-    /// Ports `llama_context`'s `attach_threadpool` (llama-context.cpp:1375 @171527522).
+    /// Ports `llama_context`'s `attach_threadpool` (llama-context.cpp:1370 @1579b0254).
     pub fn attachThreadpool(self: *Context, threadpool: mod.impl.llama_c.ggml_threadpool_t, threadpool_batch: mod.impl.llama_c.ggml_threadpool_t) void {
         mod.impl.logDebug("%s: call\n", .{"attach_threadpool"});
         self.threadpool = threadpool;
         self.threadpool_batch = if (threadpool_batch != null) threadpool_batch else threadpool;
     }
 
-    /// Ports `llama_context`'s `detach_threadpool` (llama-context.cpp:1384 @171527522).
+    /// Ports `llama_context`'s `detach_threadpool` (llama-context.cpp:1379 @1579b0254).
     pub fn detachThreadpool(self: *Context) void {
         mod.impl.logDebug("%s: call\n", .{"detach_threadpool"});
         self.threadpool = null;
         self.threadpool_batch = null;
     }
 
-    /// Ports `llama_context`'s `set_n_threads` (llama-context.cpp:1391 @171527522).
+    /// Ports `llama_context`'s `set_n_threads` (llama-context.cpp:1386 @1579b0254).
     pub fn setNThreads(self: *Context, n_threads: i32, n_threads_batch: i32) void {
         mod.impl.logDebug("%s: n_threads = %d, n_threads_batch = %d\n", .{ "set_n_threads", n_threads, n_threads_batch });
         self.cparams.n_threads = n_threads;
         self.cparams.n_threads_batch = n_threads_batch;
     }
 
-    /// Ports `llama_context`'s `set_abort_callback` (llama-context.cpp:1398 @171527522).
+    /// Ports `llama_context`'s `set_abort_callback` (llama-context.cpp:1393 @1579b0254).
     pub fn setAbortCallback(self: *Context, abort_callback: mod.impl.llama_c.ggml_abort_callback, abort_callback_data: ?*anyopaque) void {
         mod.impl.logDebug("%s: call\n", .{"set_abort_callback"});
         self.abort_callback = abort_callback;
@@ -1502,7 +1530,7 @@ pub const Context = struct {
         }
     }
 
-    /// Ports `llama_context`'s `set_embeddings` (llama-context.cpp:1415 @171527522).
+    /// Ports `llama_context`'s `set_embeddings` (llama-context.cpp:1410 @1579b0254).
     pub fn setEmbeddings(self: *Context, value: bool) void {
         mod.impl.logDebug("%s: value = %d\n", .{ "set_embeddings", @as(c_int, @intFromBool(value)) });
 
@@ -1516,7 +1544,7 @@ pub const Context = struct {
         self.cparams.embeddings = value;
     }
 
-    /// Ports `llama_context`'s `set_embeddings_nextn` (llama-context.cpp:1427 @171527522).
+    /// Ports `llama_context`'s `set_embeddings_nextn` (llama-context.cpp:1422 @1579b0254).
     pub fn setEmbeddingsNextn(self: *Context, value: bool, masked: bool) void {
         mod.impl.logDebug("%s: value = %d, masked = %d\n", .{ "set_embeddings_nextn", @as(c_int, @intFromBool(value)), @as(c_int, @intFromBool(masked)) });
 
@@ -1535,10 +1563,10 @@ pub const Context = struct {
         }
     }
 
-    /// Ports `llama_context`'s `set_embeddings_layer_inp` (llama-context.cpp:1445 @171527522).
+    /// Ports `llama_context`'s `set_embeddings_layer_inp` (llama-context.cpp:1440 @1579b0254).
     pub fn setEmbeddingsLayerInp(self: *Context, lid: u32, enable: bool) void {
         mod.impl.logDebug("%s: lid = %d, enable = %d\n", .{ "set_embeddings_layer_inp", lid, @as(c_int, @intFromBool(enable)) });
-        mod.impl.assert(lid <= self.model.hparams.nLayer(), "llama-context.cpp", 1448, "lid <= model.hparams.n_layer()");
+        mod.impl.assert(lid <= self.model.hparams.nLayer(), "llama-context.cpp", 1443, "lid <= model.hparams.n_layer()");
         self.embeddings_layer_inp[lid] = enable;
         // Without this reserve the draft acceptance drops to zero.
         self.sched_need_reserve = true;
@@ -1549,7 +1577,7 @@ pub const Context = struct {
     }
 
     /// Ports `llama_context`'s `set_embeddings_layer_inp_dev`
-    /// (llama-context.cpp:1460 @171527522): write the enabled layer inputs
+    /// (llama-context.cpp:1455 @1579b0254): write the enabled layer inputs
     /// to a device buffer instead of host memory.
     pub fn setEmbeddingsLayerInpDev(self: *Context, value: bool) void {
         mod.impl.logDebug("%s: value = %d\n", .{ "set_embeddings_layer_inp_dev", @as(c_int, @intFromBool(value)) });
@@ -1563,13 +1591,13 @@ pub const Context = struct {
         self.layerInpDevAlloc();
     }
 
-    /// Ports `llama_context`'s `get_layer_inp_dev` (llama-context.h:96 @171527522).
+    /// Ports `llama_context`'s `get_layer_inp_dev` (llama-context.h:97 @1579b0254).
     pub fn getLayerInpDev(self: *const Context) ?*mod.impl.llama_c.ggml_tensor {
         return self.layer_inp_dev;
     }
 
-    /// Ports `llama_context`'s `supports_embd_row` (llama-context.cpp:1472
-    /// @171527522): whether decode accepts entries whose embedding is a
+    /// Ports `llama_context`'s `supports_embd_row` (llama-context.cpp:1467
+    /// @1579b0254): whether decode accepts entries whose embedding is a
     /// row of `ctx_other`'s layer input device buffer -- a DFlash/DSpark
     /// decoder whose backends can read that buffer.
     pub fn supportsEmbdRow(self: *const Context) bool {
@@ -1596,7 +1624,7 @@ pub const Context = struct {
         return false;
     }
 
-    /// Ports `llama_context`'s `backend_from_dev` (llama-context.cpp:1494 @171527522).
+    /// Ports `llama_context`'s `backend_from_dev` (llama-context.cpp:1489 @1579b0254).
     fn backendFromDev(self: *const Context, dev: mod.impl.llama_c.ggml_backend_dev_t) mod.impl.llama_c.ggml_backend_t {
         for (self.backends.items) |backend| {
             if (mod.impl.llama_c.ggml_backend_get_device(backend) == dev) {
@@ -1606,8 +1634,8 @@ pub const Context = struct {
         return null;
     }
 
-    /// Ports `llama_context`'s `layer_inp_dev_alloc` (llama-context.cpp:1503
-    /// @171527522): (re)allocate the device buffer for
+    /// Ports `llama_context`'s `layer_inp_dev_alloc` (llama-context.cpp:1498
+    /// @1579b0254): (re)allocate the device buffer for
     /// `cparams.embeddings_layer_inp_dev`, on the model's output device.
     fn layerInpDevAlloc(self: *Context) void {
         const func = "layer_inp_dev_alloc";
@@ -1668,12 +1696,12 @@ pub const Context = struct {
         }
     }
 
-    /// Ports `llama_context`'s `get_h_nextn_dev` (llama-context.h:97 @171527522).
+    /// Ports `llama_context`'s `get_h_nextn_dev` (llama-context.h:98 @1579b0254).
     pub fn getHNextnDev(self: *const Context) ?*mod.impl.llama_c.ggml_tensor {
         return self.h_nextn_dev;
     }
 
-    /// The `reset` lambda of `h_nextn_dev_alloc` (llama-context.cpp:1559 @171527522).
+    /// The `reset` lambda of `h_nextn_dev_alloc` (llama-context.cpp:1554 @1579b0254).
     fn hNextnDevReset(self: *Context) void {
         self.h_nextn_dev = null;
         self.h_nextn_dev_dev = null;
@@ -1686,7 +1714,7 @@ pub const Context = struct {
         self.ev_h_nextn_read_recorded = false;
     }
 
-    /// The `fail` lambda of `h_nextn_dev_alloc` (llama-context.cpp:1559 @171527522).
+    /// The `fail` lambda of `h_nextn_dev_alloc` (llama-context.cpp:1554 @1579b0254).
     fn hNextnDevFail(self: *Context, why: [*:0]const u8) bool {
         mod.impl.logWarn("%s: %s, extracting the h_nextn rows to host memory\n", .{ "h_nextn_dev_alloc", why });
         self.cparams.embeddings_nextn_dev = false;
@@ -1694,8 +1722,8 @@ pub const Context = struct {
         return false;
     }
 
-    /// Ports `llama_context`'s `h_nextn_dev_alloc` (llama-context.cpp:1559
-    /// @171527522): (re)allocate the device buffer for
+    /// Ports `llama_context`'s `h_nextn_dev_alloc` (llama-context.cpp:1554
+    /// @1579b0254): (re)allocate the device buffer for
     /// `cparams.embeddings_nextn_dev`, on the model's output device.
     ///
     /// Return: false if it does not fit, the rows then going to host memory.
@@ -1743,8 +1771,8 @@ pub const Context = struct {
         return true;
     }
 
-    /// Ports `llama_context`'s `set_embeddings_nextn_dev` (llama-context.cpp:1622
-    /// @171527522): write the unmasked `h_nextn` rows to a device buffer.
+    /// Ports `llama_context`'s `set_embeddings_nextn_dev` (llama-context.cpp:1617
+    /// @1579b0254): write the unmasked `h_nextn` rows to a device buffer.
     ///
     /// Return: whether the buffer is in use.
     pub fn setEmbeddingsNextnDev(self: *Context, value: bool) bool {
@@ -1764,8 +1792,8 @@ pub const Context = struct {
         return self.hNextnDevAlloc() and self.cparams.embeddings_nextn_dev == value;
     }
 
-    /// Ports `llama_context`'s `get_h_nextn_rows` (llama-context.cpp:1639
-    /// @171527522): copy rows of the `h_nextn` device buffer to host memory.
+    /// Ports `llama_context`'s `get_h_nextn_rows` (llama-context.cpp:1634
+    /// @1579b0254): copy rows of the `h_nextn` device buffer to host memory.
     pub fn getHNextnRows(self: *Context, row0: i64, n_rows: i64, out: [*]f32) bool {
         const t = self.h_nextn_dev orelse return false;
         if (row0 < 0 or n_rows < 0 or row0 + n_rows > t.ne[1]) {
@@ -1780,8 +1808,8 @@ pub const Context = struct {
         return true;
     }
 
-    /// Ports `llama_context`'s `set_h_nextn_rows` (llama-context.cpp:1652
-    /// @171527522): copy rows from host memory to the `h_nextn` device buffer.
+    /// Ports `llama_context`'s `set_h_nextn_rows` (llama-context.cpp:1647
+    /// @1579b0254): copy rows from host memory to the `h_nextn` device buffer.
     pub fn setHNextnRows(self: *Context, row0: i64, n_rows: i64, data: [*]const f32) bool {
         const t = self.h_nextn_dev orelse return false;
         if (row0 < 0 or n_rows < 0 or row0 + n_rows > t.ne[1]) {
@@ -1795,8 +1823,8 @@ pub const Context = struct {
         return true;
     }
 
-    /// Ports `llama_context`'s `set_ctx_state_src` (llama-context.cpp:1664
-    /// @171527522): the context whose `h_nextn` device buffer holds the
+    /// Ports `llama_context`'s `set_ctx_state_src` (llama-context.cpp:1659
+    /// @1579b0254): the context whose `h_nextn` device buffer holds the
     /// state rows of a batch.
     ///
     /// Return: whether decode accepts batches with state rows.
@@ -1812,7 +1840,7 @@ pub const Context = struct {
         return @ptrCast(@alignCast(self.cparams.ctx_state_src));
     }
 
-    /// Ports `llama_context`'s `supports_state_row` (llama-context.cpp:1672 @171527522).
+    /// Ports `llama_context`'s `supports_state_row` (llama-context.cpp:1667 @1579b0254).
     pub fn supportsStateRow(self: *const Context) bool {
         // the MTP graphs read the rows, see build_inp_embd_state
         if (self.cparams.ctx_type != mod.impl.llama_c.LLAMA_CONTEXT_TYPE_MTP) {
@@ -1837,12 +1865,12 @@ pub const Context = struct {
         return false;
     }
 
-    /// Ports `llama_context`'s `set_nextn_layer_offset` (llama-context.cpp:1695 @171527522).
+    /// Ports `llama_context`'s `set_nextn_layer_offset` (llama-context.cpp:1690 @1579b0254).
     pub fn setNextnLayerOffset(self: *Context, offset: i32) void {
         self.cparams.nextn_layer_offset = offset;
     }
 
-    /// Ports `llama_context`'s `set_causal_attn` (llama-context.cpp:1699 @171527522).
+    /// Ports `llama_context`'s `set_causal_attn` (llama-context.cpp:1694 @1579b0254).
     /// No scheduler reserve: graph shapes must not depend on `causal_attn`,
     /// so a flip only rebuilds the graph.
     pub fn setCausalAttn(self: *Context, value: bool) void {
@@ -1850,7 +1878,7 @@ pub const Context = struct {
         self.cparams.causal_attn = value;
     }
 
-    /// Ports `llama_context`'s `get_causal_attn` (llama-context.cpp:1707 @171527522).
+    /// Ports `llama_context`'s `get_causal_attn` (llama-context.cpp:1702 @1579b0254).
     ///
     /// Return: whether the context uses causal attention now.
     pub fn getCausalAttn(self: *const Context) bool {
@@ -1859,7 +1887,7 @@ pub const Context = struct {
 
     var warned_sm_tensor = false;
 
-    /// Ports `llama_context`'s `set_sampler` (llama-context.cpp:1711 @171527522):
+    /// Ports `llama_context`'s `set_sampler` (llama-context.cpp:1706 @1579b0254):
     /// offload a sampler chain to the backend, or remove one.
     ///
     /// Return: whether the sampler is now offloaded (or removed).
@@ -1903,8 +1931,8 @@ pub const Context = struct {
         return true;
     }
 
-    /// Ports `llama_context`'s `set_adapters_lora` (llama-context.cpp:1768
-    /// @171527522): replace the active LoRA adapters, those with a zero
+    /// Ports `llama_context`'s `set_adapters_lora` (llama-context.cpp:1763
+    /// @1579b0254): replace the active LoRA adapters, those with a zero
     /// scale left out, unless they are already the active ones.
     ///
     /// Parameters:
@@ -1931,8 +1959,8 @@ pub const Context = struct {
         self.sched_need_reserve = true;
     }
 
-    /// Ports `llama_context`'s `adapters_lora_are_same` (llama-context.cpp:1786
-    /// @171527522).
+    /// Ports `llama_context`'s `adapters_lora_are_same` (llama-context.cpp:1781
+    /// @1579b0254).
     ///
     /// Return: whether the adapters with a non-zero scale are exactly the
     /// active ones, at the same scales.
@@ -1950,8 +1978,8 @@ pub const Context = struct {
         return n_non_zero == self.loras.count();
     }
 
-    /// Ports `llama_context`'s `set_adapter_cvec` (llama-context.cpp:1812
-    /// @171527522).
+    /// Ports `llama_context`'s `set_adapter_cvec` (llama-context.cpp:1807
+    /// @1579b0254).
     ///
     /// Parameters: as `adapter.Cvec.apply`.
     ///
@@ -1963,8 +1991,8 @@ pub const Context = struct {
         return res;
     }
 
-    /// Ports `llama_context`'s `process_ubatch` (llama-context.cpp:1827
-    /// @171527522): build or reuse the graph, feed it, compute it.
+    /// Ports `llama_context`'s `process_ubatch` (llama-context.cpp:1822
+    /// @1579b0254): build or reuse the graph, feed it, compute it.
     ///
     /// Return: the graph's result, or null with `ret` saying why.
     pub fn processUbatch(self: *Context, ubatch: *const mod.batch.Ubatch, gtype: mod.graph.GraphType, mctx: ?mod.memory.Context, ret: *mod.impl.llama_c.enum_ggml_status) ?*mod.graph.Result {
@@ -2030,6 +2058,8 @@ pub const Context = struct {
     fn embdSeqClear(self: *Context) void {
         for (self.embd_seq.items) |*e| e.v.deinit(std.heap.c_allocator);
         self.embd_seq.clearRetainingCapacity();
+        for (self.embd_span.items) |*e| e.v.deinit(std.heap.c_allocator);
+        self.embd_span.clearRetainingCapacity();
     }
 
     /// The pooled embeddings of `ubatch`'s sequences, `n` floats each,
@@ -2045,7 +2075,7 @@ pub const Context = struct {
     }
 
     /// Ports the constructor of `llama_batch_ext` from a context
-    /// (llama-batch.cpp:1229 @171527522): an empty extended batch sized by
+    /// (llama-batch.cpp:1293 @1579b0254): an empty extended batch sized by
     /// the context and its model.
     ///
     /// Return: the batch; free it with `destroy`.
@@ -2064,8 +2094,8 @@ pub const Context = struct {
         return b;
     }
 
-    /// Ports `llama_context`'s compat `encode` (llama-context.cpp:5060
-    /// @171527522): a `llama_batch` through `llama_batch_compat`, its
+    /// Ports `llama_context`'s compat `encode` (llama-context.cpp:5106
+    /// @1579b0254): a `llama_batch` through `llama_batch_compat`, its
     /// embedding rows at the encoder's input width.
     ///
     /// Return: as `encodeExt`.
@@ -2076,8 +2106,8 @@ pub const Context = struct {
         return self.encodeExt(b);
     }
 
-    /// Ports `llama_context`'s compat `decode` (llama-context.cpp:5065
-    /// @171527522).
+    /// Ports `llama_context`'s compat `decode` (llama-context.cpp:5111
+    /// @1579b0254).
     ///
     /// Return: as `decodeExt`.
     pub fn decode(self: *Context, batch_inp: mod.impl.llama_c.llama_batch) c_int {
@@ -2087,7 +2117,7 @@ pub const Context = struct {
         return self.decodeExt(b);
     }
 
-    /// Ports `llama_context`'s `encode` (llama-context.cpp:1895 @171527522).
+    /// Ports `llama_context`'s `encode` (llama-context.cpp:1890 @1579b0254).
     ///
     /// Return: 0 on success, as `llama_encode` returns.
     pub fn encodeExt(self: *Context, batch_inp: *const mod.batch.BatchExt) c_int {
@@ -2121,6 +2151,11 @@ pub const Context = struct {
             return -1;
         }
 
+        if (mod.graph.poolsSpans(&self.cparams) and self.balloc.getNSpans() > mod.graph.max_pool_spans) {
+            mod.impl.logError("%s: too many spans to pool, n_spans = %u > %d\n", .{ func, self.balloc.getNSpans(), @as(c_int, mod.graph.max_pool_spans) });
+            return -1;
+        }
+
         const n_tokens = self.balloc.getNTokens();
 
         // [TAG_NO_CACHE_PAD]
@@ -2134,14 +2169,15 @@ pub const Context = struct {
             return -1;
         }
 
-        // Wait for in-flight copies into embd_seq before freeing it.
-        if (self.embd_seq.items.len != 0) self.synchronize();
+        // Wait for in-flight copies into embd_seq and embd_span before
+        // freeing them.
+        if (self.embd_seq.items.len != 0 or self.embd_span.items.len != 0) self.synchronize();
         self.embdSeqClear();
 
         if (self.t_compute_start_us == 0) self.t_compute_start_us = mod.impl.llama_c.ggml_time_us();
 
         var exc: mod.impl.Exception = .{};
-        self.schedReserve(&exc) catch exc.terminate("llama-context.cpp", 1948);
+        self.schedReserve(&exc) catch exc.terminate("llama-context.cpp", 1949);
 
         self.n_queued_tokens += n_tokens;
 
@@ -2170,21 +2206,25 @@ pub const Context = struct {
         const t_embd = if (res.getEmbdPooled()) |t| t else res.getEmbd();
         const t_h_nextn = if (self.cparams.embeddings_nextn) res.getHNextn() else null;
 
+        const t_embd_span = if (ubatch.span != null) res.getEmbdSpan() else null;
+
         // The logits.
         if (self.logits.data != null and t_logits != null) {
             const backend_res = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(self.sched, t_logits);
-            mod.impl.assert(backend_res != null, "llama-context.cpp", 1995, "backend_res != nullptr");
+            mod.impl.assert(backend_res != null, "llama-context.cpp", 1998, "backend_res != nullptr");
             mod.impl.llama_c.ggml_backend_tensor_get_async(backend_res, t_logits, self.logits.data, 0, self.n_outputs * n_vocab * @sizeOf(f32));
         }
 
         // The embeddings.
-        if (self.embd.data != null and t_embd != null) {
+        if (self.embd.data != null and t_embd_span != null) {
+            self.outputEmbdSpans(&ubatch, t_embd_span.?);
+        } else if (self.embd.data != null and t_embd != null) {
             const backend_embd = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(self.sched, t_embd);
-            mod.impl.assert(backend_embd != null, "llama-context.cpp", 2004, "backend_embd != nullptr");
+            mod.impl.assert(backend_embd != null, "llama-context.cpp", 2009, "backend_embd != nullptr");
             switch (self.cparams.pooling_type) {
                 mod.impl.llama_c.LLAMA_POOLING_TYPE_NONE => {
                     const n_embd_out: usize = hparams.nEmbdOut();
-                    mod.impl.assert(self.n_outputs * n_embd_out <= self.embd.size, "llama-context.cpp", 2013, "n_outputs*n_embd_out <= (int64_t) embd.size");
+                    mod.impl.assert(self.n_outputs * n_embd_out <= self.embd.size, "llama-context.cpp", 2018, "n_outputs*n_embd_out <= (int64_t) embd.size");
                     mod.impl.llama_c.ggml_backend_tensor_get_async(backend_embd, t_embd, self.embd.data, 0, self.n_outputs * n_embd_out * @sizeOf(f32));
                 },
                 mod.impl.llama_c.LLAMA_POOLING_TYPE_MEAN, mod.impl.llama_c.LLAMA_POOLING_TYPE_CLS, mod.impl.llama_c.LLAMA_POOLING_TYPE_LAST => {
@@ -2193,16 +2233,16 @@ pub const Context = struct {
                     self.extractSeqEmbeddings(&ubatch, backend_embd, t_embd.?, hparams.nEmbdOut());
                 },
                 mod.impl.llama_c.LLAMA_POOLING_TYPE_RANK => self.extractSeqEmbeddings(&ubatch, backend_embd, t_embd.?, hparams.n_cls_out),
-                else => mod.impl.abort("llama-context.cpp", 2051, "unknown pooling type"),
+                else => mod.impl.abort("llama-context.cpp", 2056, "unknown pooling type"),
             }
         }
 
         // The nextn embeddings, the hidden state before the output norm.
         if (self.embd_nextn.data != null and t_h_nextn != null and self.cparams.pooling_type == mod.impl.llama_c.LLAMA_POOLING_TYPE_NONE) {
             const backend_h = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(self.sched, t_h_nextn);
-            mod.impl.assert(backend_h != null, "llama-context.cpp", 2059, "backend_h != nullptr");
+            mod.impl.assert(backend_h != null, "llama-context.cpp", 2064, "backend_h != nullptr");
             const n_embd_out: usize = hparams.nEmbdOut();
-            mod.impl.assert(self.n_outputs * n_embd_out <= self.embd_nextn.size, "llama-context.cpp", 2062, "n_outputs*n_embd <= (int64_t) embd_nextn.size");
+            mod.impl.assert(self.n_outputs * n_embd_out <= self.embd_nextn.size, "llama-context.cpp", 2067, "n_outputs*n_embd <= (int64_t) embd_nextn.size");
             mod.impl.llama_c.ggml_backend_tensor_get_async(backend_h, t_h_nextn, self.embd_nextn.data, 0, self.n_outputs * n_embd_out * @sizeOf(f32));
         }
 
@@ -2244,12 +2284,12 @@ pub const Context = struct {
             mod.impl.llama_c.GGML_STATUS_ABORTED => 2,
             mod.impl.llama_c.GGML_STATUS_ALLOC_FAILED => -2,
             mod.impl.llama_c.GGML_STATUS_FAILED => -3,
-            mod.impl.llama_c.GGML_STATUS_SUCCESS => mod.impl.abort("llama-context.cpp", 1984, "should not happen"),
-            else => mod.impl.abort("llama-context.cpp", 1982, "unknown status"),
+            mod.impl.llama_c.GGML_STATUS_SUCCESS => mod.impl.abort("llama-context.cpp", 1985, "should not happen"),
+            else => mod.impl.abort("llama-context.cpp", 1983, "unknown status"),
         };
     }
 
-    /// Ports `llama_context`'s `decode` (llama-context.cpp:2147 @171527522).
+    /// Ports `llama_context`'s `decode` (llama-context.cpp:2152 @1579b0254).
     ///
     /// Return: 0 on success, as `llama_decode` returns.
     pub fn decodeExt(self: *Context, batch_inp: *const mod.batch.BatchExt) c_int {
@@ -2325,11 +2365,24 @@ pub const Context = struct {
             return -1;
         }
 
-        mod.impl.assert(n_tokens_all <= self.cparams.n_batch, "llama-context.cpp", 2234, "n_tokens_all <= cparams.n_batch");
-        mod.impl.assert(self.cparams.causal_attn or self.cparams.n_ubatch >= n_tokens_all, "llama-context.cpp", 2236, "(cparams.causal_attn || cparams.n_ubatch >= n_tokens_all) && \"non-causal attention requires n_ubatch >= n_tokens\"");
+        mod.impl.assert(n_tokens_all <= self.cparams.n_batch, "llama-context.cpp", 2239, "n_tokens_all <= cparams.n_batch");
 
-        // Wait for in-flight copies into embd_seq before freeing it.
-        if (self.embd_seq.items.len != 0) self.synchronize();
+        if (mod.graph.poolsSpans(&self.cparams) and self.balloc.getNSpans() > mod.graph.max_pool_spans) {
+            mod.impl.logError("%s: too many spans to pool, n_spans = %u > %d\n", .{ func, self.balloc.getNSpans(), @as(c_int, mod.graph.max_pool_spans) });
+            return -1;
+        }
+
+        // a span cannot be split over two ubatches
+        if (output_all and self.balloc.hasSpans() and n_tokens_all > self.cparams.n_ubatch) {
+            mod.impl.logError("%s: a batch with spans is read in one pass, n_tokens = %u > n_ubatch = %u, increase n_ubatch (-ub)\n", .{ func, n_tokens_all, self.cparams.n_ubatch });
+            return -1;
+        }
+
+        mod.impl.assert(self.cparams.causal_attn or self.cparams.n_ubatch >= n_tokens_all, "llama-context.cpp", 2253, "(cparams.causal_attn || cparams.n_ubatch >= n_tokens_all) && \"non-causal attention requires n_ubatch >= n_tokens\"");
+
+        // Wait for in-flight copies into embd_seq and embd_span before
+        // freeing them.
+        if (self.embd_seq.items.len != 0 or self.embd_span.items.len != 0) self.synchronize();
         self.embdSeqClear();
 
         if (self.t_compute_start_us == 0) self.t_compute_start_us = mod.impl.llama_c.ggml_time_us();
@@ -2339,7 +2392,7 @@ pub const Context = struct {
         self.embd_batch_idxs.clearRetainingCapacity();
 
         var exc: mod.impl.Exception = .{};
-        self.schedReserve(&exc) catch exc.terminate("llama-context.cpp", 2253);
+        self.schedReserve(&exc) catch exc.terminate("llama-context.cpp", 2271);
 
         var did_optimize = false;
 
@@ -2462,36 +2515,40 @@ pub const Context = struct {
 
             if (t_embd != null and res.getEmbdPooled() != null) t_embd = res.getEmbdPooled();
 
+            const t_embd_span = if (self.cparams.embeddings and ubatch.span != null) res.getEmbdSpan() else null;
+
             const n_outputs: usize = self.n_outputs;
 
             // The logits.
             if (self.logits.data != null and t_logits != null and n_outputs > 0 and needsRawLogits(ubatch, &self.sampling.samplers)) {
                 const backend_res = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(self.sched, t_logits);
-                mod.impl.assert(backend_res != null, "llama-context.cpp", 2423, "backend_res != nullptr");
-                mod.impl.assert(self.logits.data != null, "llama-context.cpp", 2424, "logits.data != nullptr");
+                mod.impl.assert(backend_res != null, "llama-context.cpp", 2443, "backend_res != nullptr");
+                mod.impl.assert(self.logits.data != null, "llama-context.cpp", 2444, "logits.data != nullptr");
                 const logits_out = self.logits.data.? + n_outputs_prev * n_vocab;
                 if (n_outputs != 0) {
-                    mod.impl.assert(n_outputs_prev + n_outputs <= n_outputs_all, "llama-context.cpp", 2429, "n_outputs_prev + n_outputs <= n_outputs_all");
-                    mod.impl.assert((n_outputs_prev + n_outputs) * n_vocab <= self.logits.size, "llama-context.cpp", 2430, "(n_outputs_prev + n_outputs)*n_vocab <= (int64_t) logits.size");
+                    mod.impl.assert(n_outputs_prev + n_outputs <= n_outputs_all, "llama-context.cpp", 2449, "n_outputs_prev + n_outputs <= n_outputs_all");
+                    mod.impl.assert((n_outputs_prev + n_outputs) * n_vocab <= self.logits.size, "llama-context.cpp", 2450, "(n_outputs_prev + n_outputs)*n_vocab <= (int64_t) logits.size");
                     mod.impl.llama_c.ggml_backend_tensor_get_async(backend_res, t_logits, logits_out, 0, n_outputs * n_vocab * @sizeOf(f32));
                 }
             }
 
             // The embeddings.
-            if (self.embd.data != null and t_embd != null and n_outputs > 0) {
+            if (self.embd.data != null and t_embd_span != null) {
+                self.outputEmbdSpans(ubatch, t_embd_span.?);
+            } else if (self.embd.data != null and t_embd != null and n_outputs > 0) {
                 const backend_embd = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(self.sched, t_embd);
-                mod.impl.assert(backend_embd != null, "llama-context.cpp", 2438, "backend_embd != nullptr");
+                mod.impl.assert(backend_embd != null, "llama-context.cpp", 2460, "backend_embd != nullptr");
                 switch (self.cparams.pooling_type) {
                     mod.impl.llama_c.LLAMA_POOLING_TYPE_NONE => {
                         const n_embd_out: usize = hparams.nEmbdOut();
                         const embd_out = self.embd.data.? + n_outputs_prev * n_embd_out;
-                        mod.impl.assert(n_outputs_prev + n_outputs <= n_outputs_all, "llama-context.cpp", 2429, "n_outputs_prev + n_outputs <= n_outputs_all");
-                        mod.impl.assert((n_outputs_prev + n_outputs) * n_embd_out <= self.embd.size, "llama-context.cpp", 2450, "(n_outputs_prev + n_outputs)*n_embd_out <= (int64_t) embd.size");
+                        mod.impl.assert(n_outputs_prev + n_outputs <= n_outputs_all, "llama-context.cpp", 2449, "n_outputs_prev + n_outputs <= n_outputs_all");
+                        mod.impl.assert((n_outputs_prev + n_outputs) * n_embd_out <= self.embd.size, "llama-context.cpp", 2472, "(n_outputs_prev + n_outputs)*n_embd_out <= (int64_t) embd.size");
                         mod.impl.llama_c.ggml_backend_tensor_get_async(backend_embd, t_embd, embd_out, 0, n_outputs * n_embd_out * @sizeOf(f32));
                     },
                     mod.impl.llama_c.LLAMA_POOLING_TYPE_MEAN, mod.impl.llama_c.LLAMA_POOLING_TYPE_CLS, mod.impl.llama_c.LLAMA_POOLING_TYPE_LAST => self.extractSeqEmbeddings(ubatch, backend_embd, t_embd.?, hparams.nEmbdOut()),
                     mod.impl.llama_c.LLAMA_POOLING_TYPE_RANK => self.extractSeqEmbeddings(ubatch, backend_embd, t_embd.?, hparams.n_cls_out),
-                    else => mod.impl.abort("llama-context.cpp", 2490, "unknown pooling type"),
+                    else => mod.impl.abort("llama-context.cpp", 2512, "unknown pooling type"),
                 }
             }
 
@@ -2506,18 +2563,18 @@ pub const Context = struct {
                 // the device buffer replaces the host extraction, see build_h_nextn_dev
                 if (self.embd_nextn.data != null and t_h_nextn != null and n_rows > 0 and self.cparams.pooling_type == mod.impl.llama_c.LLAMA_POOLING_TYPE_NONE and !write_h_nextn) {
                     const backend_h = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(self.sched, t_h_nextn);
-                    mod.impl.assert(backend_h != null, "llama-context.cpp", 2508, "backend_h != nullptr");
+                    mod.impl.assert(backend_h != null, "llama-context.cpp", 2530, "backend_h != nullptr");
                     const n_embd_out: usize = hparams.nEmbdOut();
                     const embd_nextn_out = self.embd_nextn.data.? + offset * n_embd_out;
-                    mod.impl.assert((offset + n_rows) * n_embd_out <= self.embd_nextn.size, "llama-context.cpp", 2513, "(offset + n_rows)*n_embd <= (int64_t) embd_nextn.size");
+                    mod.impl.assert((offset + n_rows) * n_embd_out <= self.embd_nextn.size, "llama-context.cpp", 2535, "(offset + n_rows)*n_embd <= (int64_t) embd_nextn.size");
                     mod.impl.llama_c.ggml_backend_tensor_get_async(backend_h, t_h_nextn, embd_nextn_out, 0, n_rows * n_embd_out * @sizeOf(f32));
                     extract_all_idxs = extract_all_idxs or !masked;
                 }
             }
 
             if (extract_all_idxs) {
-                mod.impl.assert(ubatch.data != null and ubatch.data.?.batch_idxs.items.len == ubatch.n_tokens, "llama-context.cpp", 2520, "ubatch.data && ubatch.data->batch_idxs.size() == ubatch.n_tokens");
-                mod.impl.assert(self.embd_batch_idxs.items.len == n_tokens_prev, "llama-context.cpp", 2521, "embd_batch_idxs.size() == (size_t) n_tokens_prev");
+                mod.impl.assert(ubatch.data != null and ubatch.data.?.batch_idxs.items.len == ubatch.n_tokens, "llama-context.cpp", 2542, "ubatch.data && ubatch.data->batch_idxs.size() == ubatch.n_tokens");
+                mod.impl.assert(self.embd_batch_idxs.items.len == n_tokens_prev, "llama-context.cpp", 2543, "embd_batch_idxs.size() == (size_t) n_tokens_prev");
                 self.embd_batch_idxs.appendSlice(std.heap.c_allocator, ubatch.data.?.batch_idxs.items) catch oom();
             }
 
@@ -2567,7 +2624,7 @@ pub const Context = struct {
         if (self.n_outputs > 0) {
             var sorted_output = true;
             const out_ids = self.balloc.getOutIds();
-            mod.impl.assert(out_ids.items.len == self.n_outputs, "llama-context.cpp", 2573, "out_ids.size() == (size_t) n_outputs");
+            mod.impl.assert(out_ids.items.len == self.n_outputs, "llama-context.cpp", 2595, "out_ids.size() == (size_t) n_outputs");
 
             for (0..self.n_outputs) |i| {
                 const out_id = out_ids.items[i];
@@ -2578,7 +2635,7 @@ pub const Context = struct {
             // The outputs in the order of the caller's batch; this matters
             // mostly for recurrent models.
             if (!sorted_output and self.n_outputs > 1) {
-                mod.impl.assert(self.n_outputs == out_ids.items.len, "llama-context.cpp", 2586, "(size_t) n_outputs == out_ids.size()");
+                mod.impl.assert(self.n_outputs == out_ids.items.len, "llama-context.cpp", 2608, "(size_t) n_outputs == out_ids.size()");
                 // A selection sort, which minimizes swaps.
                 var i: u32 = 0;
                 while (i < self.n_outputs - 1) : (i += 1) {
@@ -2599,8 +2656,8 @@ pub const Context = struct {
         return 0;
     }
 
-    /// Ports `llama_context`'s `output_reserve` (llama-context.cpp:2624
-    /// @171527522): the host buffer every output is copied into.
+    /// Ports `llama_context`'s `output_reserve` (llama-context.cpp:2646
+    /// @1579b0254): the host buffer every output is copied into.
     ///
     /// Return: the outputs reserved; 0 when allocation failed.
     pub fn outputReserve(self: *Context, n_outputs: i32) u32 {
@@ -2729,12 +2786,12 @@ pub const Context = struct {
         @memset(self.output_ids.items, -1);
         self.n_outputs = 0;
 
-        mod.impl.assert(n_outputs_max <= self.cparams.n_outputs_max, "llama-context.cpp", 2781, "n_outputs_max <= cparams.n_outputs_max");
+        mod.impl.assert(n_outputs_max <= self.cparams.n_outputs_max, "llama-context.cpp", 2803, "n_outputs_max <= cparams.n_outputs_max");
         return @intCast(n_outputs_max);
     }
 
-    /// Ports `llama_context`'s `extract_layer_inputs` (llama-context.cpp:2786
-    /// @171527522): copy the enabled layers' inputs out asynchronously,
+    /// Ports `llama_context`'s `extract_layer_inputs` (llama-context.cpp:2808
+    /// @1579b0254): copy the enabled layers' inputs out asynchronously,
     /// unless they go to the device buffer.
     ///
     /// Return: whether any layer was copied.
@@ -2745,18 +2802,18 @@ pub const Context = struct {
         }
         for (self.embeddings_layer_inp, 0..) |enabled, il| {
             if (!enabled) continue;
-            if (!self.embd_layer_inp[il].hasData()) mod.impl.abort("llama-context.cpp", 2796, "output layer input buffer not allocated");
-            const t = res.t_layer_inp[il] orelse mod.impl.abort("llama-context.cpp", 2800, "layer input tensor not found");
+            if (!self.embd_layer_inp[il].hasData()) mod.impl.abort("llama-context.cpp", 2818, "output layer input buffer not allocated");
+            const t = res.t_layer_inp[il] orelse mod.impl.abort("llama-context.cpp", 2822, "layer input tensor not found");
             const nbytes = mod.impl.llama_c.ggml_nbytes(t);
             const nfloats = nbytes / @sizeOf(f32);
-            mod.impl.assert(n_tokens > 0, "llama-context.cpp", 2805, "n_tokens > 0");
-            mod.impl.assert(nfloats % n_tokens == 0, "llama-context.cpp", 2806, "nfloats % n_tokens == 0");
+            mod.impl.assert(n_tokens > 0, "llama-context.cpp", 2827, "n_tokens > 0");
+            mod.impl.assert(nfloats % n_tokens == 0, "llama-context.cpp", 2828, "nfloats % n_tokens == 0");
             const row_floats = nfloats / n_tokens;
-            mod.impl.assert(row_floats == self.model.hparams.n_embd, "llama-context.cpp", 2809, "row_floats == model.hparams.n_embd");
+            mod.impl.assert(row_floats == self.model.hparams.n_embd, "llama-context.cpp", 2831, "row_floats == model.hparams.n_embd");
             const dst_offset = token_offset * row_floats;
-            mod.impl.assert(dst_offset + nfloats <= self.embd_layer_inp[il].size, "llama-context.cpp", 2811, "dst_offset + nfloats <= embd_layer_inp[il].size");
+            mod.impl.assert(dst_offset + nfloats <= self.embd_layer_inp[il].size, "llama-context.cpp", 2833, "dst_offset + nfloats <= embd_layer_inp[il].size");
             const backend = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(self.sched, t);
-            mod.impl.assert(backend != null, "llama-context.cpp", 2814, "backend != nullptr");
+            mod.impl.assert(backend != null, "llama-context.cpp", 2836, "backend != nullptr");
             // A tensor-split backend needs a zero source offset.
             mod.impl.llama_c.ggml_backend_tensor_get_async(backend, t, self.embd_layer_inp[il].data.? + dst_offset, 0, nbytes);
             extracted = true;
@@ -2764,8 +2821,8 @@ pub const Context = struct {
         return extracted;
     }
 
-    /// Ports `llama_context`'s `output_reorder` (llama-context.cpp:2822
-    /// @171527522): apply the swaps decode deferred, then put the rows that
+    /// Ports `llama_context`'s `output_reorder` (llama-context.cpp:2844
+    /// @1579b0254): apply the swaps decode deferred, then put the rows that
     /// hold every token -- layer inputs, unmasked NextN embeddings -- back
     /// in batch order, whatever the logits selection was.
     pub fn outputReorder(self: *Context) void {
@@ -2796,7 +2853,7 @@ pub const Context = struct {
         for (0..idxs.len) |i| {
             while (idxs[i] != @as(i32, @intCast(i))) {
                 const j = idxs[i];
-                mod.impl.assert(j >= 0 and @as(usize, @intCast(j)) < idxs.len, "llama-context.cpp", 2884, "j >= 0 && (size_t) j < embd_batch_idxs.size()");
+                mod.impl.assert(j >= 0 and @as(usize, @intCast(j)) < idxs.len, "llama-context.cpp", 2906, "j >= 0 && (size_t) j < embd_batch_idxs.size()");
                 const ju: usize = @intCast(j);
                 if (self.embd_nextn.hasData() and !self.cparams.embeddings_nextn_masked) swapRows(f32, self.embd_nextn.data.?, i, ju, n_embd_out);
                 for (self.embd_layer_inp) |li| {
@@ -2812,8 +2869,8 @@ pub const Context = struct {
         for (0..n) |k| std.mem.swap(T, &data[i_0 * n + k], &data[i_1 * n + k]);
     }
 
-    /// Ports `llama_context`'s `graph_max_nodes` (llama-context.cpp:2907
-    /// @171527522). No budget depends on the ubatch any more: the graphs
+    /// Ports `llama_context`'s `graph_max_nodes` (llama-context.cpp:2929
+    /// @1579b0254). No budget depends on the ubatch any more: the graphs
     /// have no ubatch-dependent nodes since ccd360f06.
     pub fn graphMaxNodes(self: *const Context) u32 {
         const m = self.model;
@@ -2830,6 +2887,15 @@ pub const Context = struct {
             res +%= 32 *% m.hparams.n_layer_all;
         }
 
+        // a quantized KV cache may rotate Q and K (K cache) and V and the
+        // attention output (V cache) of each layer, 3 nodes per rotation
+        // plus the rotation matrices, which the per-tensor estimate above
+        // does not cover for models with few tensors per layer (e.g. fused
+        // QKV)
+        if (self.cparams.kv_quantized) {
+            res +%= 16 *% m.hparams.n_layer_all;
+        }
+
         // every sampler builds n_outputs_max_per_seq chains, see
         // `Builder.buildSampling`
         for (self.sampling.samplers.items.items) |e| {
@@ -2841,19 +2907,19 @@ pub const Context = struct {
         return res;
     }
 
-    /// Ports `llama_context`'s `get_gf_res_reserve` (llama-context.cpp:2931 @171527522).
+    /// Ports `llama_context`'s `get_gf_res_reserve` (llama-context.cpp:2960 @1579b0254).
     pub fn getGfResReserve(self: *const Context) *mod.graph.Result {
         return self.gf_res_reserve.?;
     }
 
-    /// Ports `llama_context`'s `get_gf_res_prev` (llama-context.cpp:2935
-    /// @171527522): the arena for a ubatch with outputs or for one without.
+    /// Ports `llama_context`'s `get_gf_res_prev` (llama-context.cpp:2964
+    /// @1579b0254): the arena for a ubatch with outputs or for one without.
     pub fn getGfResPrev(self: *Context) *mod.graph.Result {
         return self.gf_res_prev[@intFromBool(self.n_outputs > 0)].?;
     }
 
-    /// Ports `llama_context`'s `graph_reserve` (llama-context.cpp:2996
-    /// @171527522): build the worst-case graph for a ubatch shape and size
+    /// Ports `llama_context`'s `graph_reserve` (llama-context.cpp:3025
+    /// @1579b0254): build the worst-case graph for a ubatch shape and size
     /// the scheduler's buffers for it.
     ///
     /// Return: the graph, null when the buffers could not be allocated, or
@@ -2863,7 +2929,7 @@ pub const Context = struct {
         const func = "graph_reserve";
         var n_tokens = n_tokens_;
         mod.impl.logDebug("%s: reserving a graph for ubatch with n_tokens = %4u, n_seqs = %2u, n_outputs = %4u\n", .{ func, n_tokens, n_seqs, n_outputs });
-        mod.impl.assert(n_outputs >= 1, "llama-context.cpp", 2999, "n_outputs >= 1");
+        mod.impl.assert(n_outputs >= 1, "llama-context.cpp", 3028, "n_outputs >= 1");
 
         if (n_tokens % n_seqs != 0) {
             // Round up to a multiple of n_seqs.
@@ -2895,13 +2961,13 @@ pub const Context = struct {
         res.reset();
 
         // `llama_model_deepseek41`'s `build_arch_graph` throws for an MTP
-        // graph (models/deepseek41.cpp:222 @171527522). The architectures'
+        // graph (models/deepseek41.cpp:222 @1579b0254). The architectures'
         // builders have no error path, and the first reservation reaches it.
         if (self.model.arch == .deepseek41 and gparams.gtype == .decoder_mtp) {
             return exc.throw(.runtime_error, "DeepSeek-V4.1 has no MTP graph: its DSpark draft is a separate DFLASH GGUF (convert_hf_to_gguf.py --dspark), used with --spec-type draft-dspark", .{});
         }
         // `llama_model_hy_v4_flash`'s `build_arch_graph` likewise
-        // (models/hy-v4-flash.cpp:450 @171527522).
+        // (models/hy-v4-flash.cpp:450 @1579b0254).
         if (self.model.arch == .hy_v4_flash and gparams.gtype == .decoder_mtp) {
             return exc.throw(.runtime_error, "hy_v4_flash: the MTP block is not supported yet", .{});
         }
@@ -2920,6 +2986,17 @@ pub const Context = struct {
         self.n_input_tensors = @intCast(graphNInputTensors(gf));
         self.n_outputs = save_n_outputs;
 
+        // let devices preprocess the graph (e.g. remote devices prefetch
+        // supports_op results)
+        for (self.backends.items) |backend| {
+            const dev = mod.impl.llama_c.ggml_backend_get_device(backend);
+            const reg = if (dev != null) mod.impl.llama_c.ggml_backend_dev_backend_reg(dev) else null;
+            const graph_preprocess_fn: mod.impl.llama_c.ggml_backend_dev_graph_preprocess_t = if (reg != null) @ptrCast(@alignCast(mod.impl.llama_c.ggml_backend_reg_get_proc_address(reg, "ggml_backend_dev_graph_preprocess"))) else null;
+            if (graph_preprocess_fn) |f| {
+                f(dev, gf);
+            }
+        }
+
         // Initialize the scheduler with the graph.
         if (split_only) {
             if (sizes) |s| {
@@ -2928,14 +3005,14 @@ pub const Context = struct {
                 _ = mod.impl.llama_c.ggml_backend_sched_split_graph(self.sched, gf);
             }
         } else if (!mod.impl.llama_c.ggml_backend_sched_reserve(self.sched, gf)) {
-            mod.impl.assert(sizes == null, "llama-context.cpp", 3050, "!sizes");
+            mod.impl.assert(sizes == null, "llama-context.cpp", 3089, "!sizes");
             mod.impl.logError("%s: failed to allocate compute buffers\n", .{func});
             return null;
         }
         return gf;
     }
 
-    /// Ports `llama_context`'s `graph_params` (llama-context.cpp:3058 @171527522).
+    /// Ports `llama_context`'s `graph_params` (llama-context.cpp:3097 @1579b0254).
     ///
     /// Return: the parameters; the caller deinits their `samplers`, the
     /// copy the C++ makes of the map.
@@ -2956,6 +3033,7 @@ pub const Context = struct {
             .layer_inp_src = if (self.supportsEmbdRow()) @as(*const Context, @ptrCast(@alignCast(self.cparams.ctx_other.?))).getLayerInpDev() else null,
             .h_nextn_dev = if (self.cparams.embeddings_nextn_dev) self.h_nextn_dev else null,
             .h_nextn_src = if (self.supportsStateRow()) self.ctxStateSrc().?.getHNextnDev() else null,
+            .w_scales = &self.model.w_scales,
             .samplers = self.sampling.samplers.clone(),
             .n_outputs = self.n_outputs,
             .cb = .{ .ctx = self, .func = graphCb },
@@ -2963,8 +3041,8 @@ pub const Context = struct {
         };
     }
 
-    /// Ports `llama_context`'s `sched_graph_realloc` (llama-context.cpp:3086
-    /// @171527522): the scheduler's realloc callback, which counts and traces
+    /// Ports `llama_context`'s `sched_graph_realloc` (llama-context.cpp:3126
+    /// @1579b0254): the scheduler's realloc callback, which counts and traces
     /// this context's graph reallocations. Reallocating after the backend
     /// assignments changed is expected, so only the others are traced.
     fn schedGraphRealloc(sched: mod.impl.llama_c.ggml_backend_sched_t, gf: ?*mod.impl.llama_c.ggml_cgraph, backend_ids_changed: bool, graph_size_changed: bool, user_data: ?*anyopaque) callconv(.c) void {
@@ -2990,8 +3068,8 @@ pub const Context = struct {
         });
     }
 
-    /// Ports `llama_context`'s `sched_copy_experts` (llama-context.cpp:3144
-    /// @171527522): the scheduler's copy callback. A slot map of the MoE
+    /// Ports `llama_context`'s `sched_copy_experts` (llama-context.cpp:3184
+    /// @1579b0254): the scheduler's copy callback. A slot map of the MoE
     /// cache goes to the cache; a host expert tensor read by the split's
     /// first `MUL_MAT_ID` copies only the experts its ids use, from the
     /// cache where they are in it.
@@ -3049,7 +3127,7 @@ pub const Context = struct {
                 while (i_0 < ids.ne[0]) : (i_0 += 1) {
                     const at = @as(usize, @intCast(i_1)) * ids.nb[1] / @sizeOf(i32) + @as(usize, @intCast(i_0)) * ids.nb[0] / @sizeOf(i32);
                     const id = st.ids_data.items[at];
-                    mod.impl.assert(id >= 0 and id < n_expert, "llama-context.cpp", 3186, "id >= 0 && id < n_expert");
+                    mod.impl.assert(id >= 0 and id < n_expert, "llama-context.cpp", 3226, "id >= 0 && id < n_expert");
                     st.used.items[@intCast(id)] = true;
                 }
             }
@@ -3106,7 +3184,7 @@ pub const Context = struct {
         return true;
     }
 
-    /// Ports `llama_context`'s `graph_compute` (llama-context.cpp:3105 @171527522).
+    /// Ports `llama_context`'s `graph_compute` (llama-context.cpp:3145 @1579b0254).
     pub fn graphCompute(self: *Context, gf: *mod.impl.llama_c.ggml_cgraph, batched: bool) mod.impl.llama_c.enum_ggml_status {
         const n_threads: c_int = if (batched) self.cparams.n_threads_batch else self.cparams.n_threads;
         const tp = if (batched) self.threadpool_batch else self.threadpool;
@@ -3139,7 +3217,7 @@ pub const Context = struct {
     }
 
     /// Ports the lambda `llama_context`'s `graph_get_cb` returns
-    /// (llama-context.cpp:3234 @171527522): name each tensor, and pin a
+    /// (llama-context.cpp:3274 @1579b0254): name each tensor, and pin a
     /// layer's norm to its device.
     fn graphCb(ctx: ?*anyopaque, ubatch: *const mod.batch.Ubatch, cur: *mod.impl.llama_c.ggml_tensor, name: [*:0]const u8, il: c_int) void {
         const self: *Context = @ptrCast(@alignCast(ctx.?));
@@ -3165,7 +3243,7 @@ pub const Context = struct {
         }
     }
 
-    /// Ports `llama_context`'s `perf_get_data` (llama-context.cpp:4109 @171527522).
+    /// Ports `llama_context`'s `perf_get_data` (llama-context.cpp:4149 @1579b0254).
     pub fn perfGetData(self: *const Context) mod.impl.llama_c.llama_perf_context_data {
         return .{
             .t_start_ms = 1e-3 * @as(f64, @floatFromInt(self.t_start_us)),
@@ -3180,7 +3258,7 @@ pub const Context = struct {
         };
     }
 
-    /// Ports `llama_context`'s `perf_reset` (llama-context.cpp:4126 @171527522).
+    /// Ports `llama_context`'s `perf_reset` (llama-context.cpp:4166 @1579b0254).
     pub fn perfReset(self: *Context) void {
         self.t_start_us = mod.impl.llama_c.ggml_time_us();
         self.t_eval_us = 0;
@@ -3193,8 +3271,8 @@ pub const Context = struct {
         // totals for this context
     }
 
-    /// Ports `llama_context`'s `memory_breakdown` (llama-context.cpp:4135
-    /// @171527522): bytes per buffer type, for the model, the context and
+    /// Ports `llama_context`'s `memory_breakdown` (llama-context.cpp:4175
+    /// @1579b0254): bytes per buffer type, for the model, the context and
     /// the compute buffers, in buffer-type pointer order.
     ///
     /// Return: the entries, the caller's to free with `impl.allocator`.
@@ -3232,7 +3310,7 @@ pub const Context = struct {
     }
 };
 
-/// Ports `llama_flash_attn_type_name` (src/llama.cpp:38 @171527522).
+/// Ports `llama_flash_attn_type_name` (src/llama.cpp:38 @1579b0254).
 pub fn flashAttnTypeName(t: mod.impl.llama_c.enum_llama_flash_attn_type) [:0]const u8 {
     return switch (t) {
         mod.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO => "auto",
@@ -3242,7 +3320,7 @@ pub fn flashAttnTypeName(t: mod.impl.llama_c.enum_llama_flash_attn_type) [:0]con
     };
 }
 
-/// Ports `copy_tensor_async_rows` (llama-context.cpp:2096 @171527522):
+/// Ports `copy_tensor_async_rows` (llama-context.cpp:2101 @1579b0254):
 /// each non-null tensor's data into its row of `dst`, counting what was
 /// copied.
 fn copyTensorAsyncRows(comptime T: type, tensors: []const ?*mod.impl.llama_c.ggml_tensor, dst: BufferView(T), stride: usize, row_offset: u32, sched: mod.impl.llama_c.ggml_backend_sched_t, counts: ?*std.ArrayList(u32)) void {
@@ -3251,20 +3329,20 @@ fn copyTensorAsyncRows(comptime T: type, tensors: []const ?*mod.impl.llama_c.ggm
         const tensor = t orelse continue;
         const row: usize = row_offset + @as(u32, @intCast(i));
         const n_elements: usize = @intCast(mod.impl.llama_c.ggml_nelements(tensor));
-        mod.impl.assert(mod.impl.llama_c.ggml_is_contiguous(tensor), "llama-context.cpp", 2115, "ggml_is_contiguous(tensor) && \"sampling tensor must be contiguous for async copy\"");
-        mod.impl.assert(n_elements <= stride, "llama-context.cpp", 2116, "n_elements <= stride");
-        mod.impl.assert(row * stride + n_elements <= dst.size, "llama-context.cpp", 2117, "(size_t) row * stride + n_elements <= dst.size");
+        mod.impl.assert(mod.impl.llama_c.ggml_is_contiguous(tensor), "llama-context.cpp", 2120, "ggml_is_contiguous(tensor) && \"sampling tensor must be contiguous for async copy\"");
+        mod.impl.assert(n_elements <= stride, "llama-context.cpp", 2121, "n_elements <= stride");
+        mod.impl.assert(row * stride + n_elements <= dst.size, "llama-context.cpp", 2122, "(size_t) row * stride + n_elements <= dst.size");
         const backend = mod.impl.llama_c.ggml_backend_sched_get_tensor_backend(sched, tensor);
         const row_ptr = dst.data.? + row * stride;
         mod.impl.llama_c.ggml_backend_tensor_get_async(backend, tensor, row_ptr, 0, mod.impl.llama_c.ggml_nbytes(tensor));
         if (counts) |cn| {
-            mod.impl.assert(row < cn.items.len, "llama-context.cpp", 2124, "row < counts->size()");
+            mod.impl.assert(row < cn.items.len, "llama-context.cpp", 2129, "row < counts->size()");
             cn.items[row] = @intCast(n_elements);
         }
     }
 }
 
-/// Ports `needs_raw_logits` (llama-context.cpp:2130 @171527522): whether
+/// Ports `needs_raw_logits` (llama-context.cpp:2135 @1579b0254): whether
 /// some output has a sequence without a backend sampler.
 fn needsRawLogits(ubatch: *const mod.batch.Ubatch, samplers: *const mod.graph.SamplerMap) bool {
     for (0..ubatch.n_tokens) |i| {
@@ -3277,7 +3355,7 @@ fn needsRawLogits(ubatch: *const mod.batch.Ubatch, samplers: *const mod.graph.Sa
     return false;
 }
 
-/// Ports `ubatch_prepare_reserve` (llama-context.cpp:2940 @171527522):
+/// Ports `ubatch_prepare_reserve` (llama-context.cpp:2969 @1579b0254):
 /// pack the outputs into the sequences with samplers first.
 fn ubatchPrepareReserve(ubatch: *mod.batch.Ubatch, n_outputs: u32, samplers: *const mod.graph.SamplerMap, n_outputs_max_per_seq: u32) void {
     const n_seqs = ubatch.n_seqs;
@@ -3326,7 +3404,7 @@ fn ubatchPrepareReserve(ubatch: *mod.batch.Ubatch, n_outputs: u32, samplers: *co
     }
 }
 
-/// Ports `llama_context_default_params` (llama-context.cpp:4408 @171527522).
+/// Ports `llama_context_default_params` (llama-context.cpp:4448 @1579b0254).
 pub fn defaultParams() mod.impl.llama_c.llama_context_params {
     return .{
         .n_ctx = 512,
@@ -3370,7 +3448,7 @@ pub fn defaultParams() mod.impl.llama_c.llama_context_params {
     };
 }
 
-/// Ports `llama_init_from_model` (llama-context.cpp:4453 @171527522). The
+/// Ports `llama_init_from_model` (llama-context.cpp:4493 @1579b0254). The
 /// model is mutable, as the C++'s is: a custom YaRN scale re-adjusts its
 /// `n_ctx_train`.
 ///

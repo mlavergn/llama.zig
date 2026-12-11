@@ -6,8 +6,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/pockettts-gen.cpp` at v1.1.0
-//! (`171527522`), and the `PROJECTOR_TYPE_POCKETTTS_GEN` arm of
+//! Ports `llama.cpp/tools/mtmd/models/pockettts-gen.cpp` at v1.1.1
+//! (`1579b0254`), and the `PROJECTOR_TYPE_POCKETTTS_GEN` arm of
 //! `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each
 //! declaration names what it ports and the line it began at.
 
@@ -16,7 +16,7 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
 /// Ports `mtmd_graph_pockettts_gen` (mtmd/models/models.h:606
-/// @171527522): the builder's
+/// @1579b0254): the builder's
 /// parameters beside the parent graph.
 const Gen = struct {
     g: *mtmd.graph.Graph,
@@ -24,7 +24,7 @@ const Gen = struct {
     n_step: c_int, // lsd_decode steps, fixed at graph-build time
     n_frames: c_int, // GEN_WAV only: number of latents to decode
 
-    /// Ports `modulate` (pockettts-gen.cpp:12 @171527522), a member of
+    /// Ports `modulate` (pockettts-gen.cpp:12 @1579b0254), a member of
     /// `mtmd_graph_pockettts_gen`: AdaLN modulation, `x * (1 + scale) +
     /// shift`.
     fn modulate(self: *const Gen, x: mtmd.graph.T, shift: mtmd.graph.T, scale: mtmd.graph.T) mtmd.graph.T {
@@ -33,7 +33,7 @@ const Gen = struct {
         return llama.impl.llama_c.ggml_add(ctx0, cur, shift);
     }
 
-    /// Ports `time_embed` (pockettts-gen.cpp:18 @171527522), a member of
+    /// Ports `time_embed` (pockettts-gen.cpp:18 @1579b0254), a member of
     /// `mtmd_graph_pockettts_gen`: TimestepEmbedder in the reference.
     fn timeEmbed(self: *const Gen, te: *const mtmd.model.FlowNet.TimeEmbd, t: f32) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
@@ -62,7 +62,7 @@ const Gen = struct {
         return cur;
     }
 
-    /// Ports `flow_forward` (pockettts-gen.cpp:45 @171527522), a member of
+    /// Ports `flow_forward` (pockettts-gen.cpp:45 @1579b0254), a member of
     /// `mtmd_graph_pockettts_gen`: one velocity evaluation, `v(cond, s, t,
     /// x)`.
     fn flowForward(self: *const Gen, cond: mtmd.graph.T, x: mtmd.graph.T, s: f32, t: f32) mtmd.graph.T {
@@ -121,7 +121,7 @@ const Gen = struct {
     }
 };
 
-/// Ports `list_pockettts_state_slots` (pockettts-gen.cpp:102 @171527522):
+/// Ports `list_pockettts_state_slots` (pockettts-gen.cpp:102 @1579b0254):
 /// the state carried between GEN_WAV calls -- rope offset, per-layer KV
 /// window, conv left context and the transposed-conv overlap tails. The
 /// caller frees the slice with `module.freeSlots`.
@@ -167,10 +167,10 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
     return slots.toOwnedSlice(std.heap.c_allocator);
 }
 
-/// Ports `build` (pockettts-gen.cpp:139 @171527522), a member of
+/// Ports `build` (pockettts-gen.cpp:139 @1579b0254), a member of
 /// `mtmd_graph_pockettts_gen`, with the builder's parameters derived as
 /// mtmd_get_graph_builder's `PROJECTOR_TYPE_POCKETTTS_GEN` arm does
-/// (mtmd-graph.cpp:988 @171527522).
+/// (mtmd-graph.cpp:988 @1579b0254).
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     const model = g.model;
     const hparams = g.hparams;

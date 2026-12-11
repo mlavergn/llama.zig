@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/pockettts-spkenc.cpp` at v1.1.0
-//! (`171527522`). Each declaration names what it ports and the line it
+//! Ports `llama.cpp/tools/mtmd/models/pockettts-spkenc.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration names what it ports and the line it
 //! began at.
 
 const std = @import("std");
@@ -14,7 +14,7 @@ const stdlib = @import("stdlib");
 const mtmd = @import("../module.zig");
 
 /// Ports `mtmd_graph_pockettts_spkenc` (mtmd/models/models.h:584
-/// @171527522): the mimi encoder and `speaker_proj`, reference waveform to
+/// @1579b0254): the mimi encoder and `speaker_proj`, reference waveform to
 /// voice conditioning rows. The qwen3tts reference encoder reuses `encode`
 /// with its own transformer options.
 pub const Spkenc = struct {
@@ -31,7 +31,7 @@ pub const Spkenc = struct {
         return .{ .g = g, .tfm_n_head = g.n_head, .tfm_eps = g.eps, .tfm_rope_theta = g.hparams.rope_theta };
     }
 
-    /// Ports `tfm_layer_forward` (pockettts-spkenc.cpp:7 @171527522), a
+    /// Ports `tfm_layer_forward` (pockettts-spkenc.cpp:7 @1579b0254), a
     /// member of `mtmd_graph_pockettts_spkenc`: a pre-norm block with layer
     /// scale on both residual paths, see mimi_transformer.py.
     fn tfmLayerForward(self: *const Spkenc, cur_in: mtmd.graph.T, layer: *const mtmd.model.Layer, inp_pos: mtmd.graph.T, kq_mask: mtmd.graph.T, il: c_int) mtmd.graph.T {
@@ -68,7 +68,7 @@ pub const Spkenc = struct {
         return cur;
     }
 
-    /// Ports `encode` (pockettts-spkenc.cpp:41 @171527522), a member of
+    /// Ports `encode` (pockettts-spkenc.cpp:41 @1579b0254), a member of
     /// `mtmd_graph_pockettts_spkenc`: waveform `[n_samples, 1]` to
     /// `[n_frames, C]`, at the frame rate after `model.downsample_w`.
     ///
@@ -108,7 +108,7 @@ pub const Spkenc = struct {
     }
 };
 
-/// Ports `build` (pockettts-spkenc.cpp:68 @171527522), a member of
+/// Ports `build` (pockettts-spkenc.cpp:68 @1579b0254), a member of
 /// `mtmd_graph_pockettts_spkenc`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;

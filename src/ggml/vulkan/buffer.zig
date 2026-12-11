@@ -6,8 +6,8 @@
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp`,
 //! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp`,
 //! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-debug.cpp`, and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
-//! (`171527522`). A `vk_buffer` is a `std::shared_ptr` whose destructor frees the
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.1
+//! (`1579b0254`). A `vk_buffer` is a `std::shared_ptr` whose destructor frees the
 //! memory; here it is reference counted by hand, and only the holders the
 //! C++'s lifetimes depend on take a reference.
 
@@ -20,7 +20,7 @@ fn oom() noreturn {
     ggml.impl.abort("ggml_vulkan: out of memory");
 }
 
-/// Ports `vk_buffer_struct` (ggml-vulkan-types.h:1097 @171527522).
+/// Ports `vk_buffer_struct` (ggml-vulkan-types.h:1134 @1579b0254).
 pub const Buffer = struct {
     buffer: ggml.vulkan.common.vulkan_c.VkBuffer = null,
     device_memory: ggml.vulkan.common.vulkan_c.VkDeviceMemory = null,
@@ -52,7 +52,7 @@ pub const Buffer = struct {
     }
 };
 
-/// Ports `vk_subbuffer` (ggml-vulkan-types.h:1120 @171527522). Transient: it
+/// Ports `vk_subbuffer` (ggml-vulkan-types.h:1157 @1579b0254). Transient: it
 /// does not keep its buffer alive, and nothing in the C++ relies on it to.
 pub const Subbuffer = struct {
     buffer: ?*Buffer = null,
@@ -68,7 +68,7 @@ pub const Subbuffer = struct {
 // -----------------------------------------------------------------------------
 // The memory logger
 
-/// Ports `format_size` (ggml-vulkan-types.h:1224 @171527522).
+/// Ports `format_size` (ggml-vulkan-types.h:1265 @1579b0254).
 ///
 /// `std::fixed << std::setprecision(2)` formats as `%.2f` does, through the
 /// C library, which rounds an exact binary tie to even: 16000 bytes is
@@ -90,7 +90,7 @@ fn formatSize(size: usize, buf: []u8) [:0]const u8 {
     return buf[0..@min(@as(usize, @intCast(n)), buf.len - 1) :0];
 }
 
-/// Ports `vk_memory_logger` (ggml-vulkan-types.h:1245 @171527522), one per
+/// Ports `vk_memory_logger` (ggml-vulkan-types.h:1286 @1579b0254), one per
 /// process here where the C++ keeps one per device; its totals are per
 /// device in the C++, so they are keyed by device.
 const memory_logger = struct {
@@ -98,7 +98,7 @@ const memory_logger = struct {
     var allocations: std.AutoHashMapUnmanaged(ggml.vulkan.common.vulkan_c.VkBuffer, usize) = .empty;
     var totals: std.AutoHashMapUnmanaged(*ggml.vulkan.device.Device, [2]usize) = .empty;
 
-    /// Ports `vk_memory_logger`'s `log_allocation` (ggml-vulkan-debug.cpp:67 @171527522).
+    /// Ports `vk_memory_logger`'s `log_allocation` (ggml-vulkan-debug.cpp:67 @1579b0254).
     fn logAllocation(buf: *Buffer, size: usize) void {
         if (!ggml.vulkan.instance.loggers.memory_logger_enabled) return;
         mutex.lock();
@@ -113,7 +113,7 @@ const memory_logger = struct {
         ggml.impl.fprintfStderr("ggml_vulkan memory: %s: +%s %s at %p. Total device: %s, total host: %s\n", .{ buf.device.name.ptr, formatSize(size, &a).ptr, @as([*:0]const u8, if (device) "device" else "host"), @as(?*anyopaque, buf.buffer), formatSize(t.value_ptr[0], &b).ptr, formatSize(t.value_ptr[1], &e).ptr });
     }
 
-    /// Ports `vk_memory_logger`'s `log_deallocation` (ggml-vulkan-debug.cpp:81 @171527522).
+    /// Ports `vk_memory_logger`'s `log_deallocation` (ggml-vulkan-debug.cpp:81 @1579b0254).
     fn logDeallocation(buf: *Buffer) void {
         if (buf.size == 0 or !ggml.vulkan.instance.loggers.memory_logger_enabled) return;
         mutex.lock();
@@ -133,7 +133,7 @@ const memory_logger = struct {
     }
 };
 
-/// `VK_LOG_MEMORY` (ggml-vulkan-types.h:1222 @171527522), for its plain-text uses.
+/// `VK_LOG_MEMORY` (ggml-vulkan-types.h:1263 @1579b0254), for its plain-text uses.
 pub fn logMemory(comptime fmt: []const u8, args: anytype) void {
     if (ggml.vulkan.instance.loggers.memory_logger_enabled) ggml.impl.fprintfStderr("ggml_vulkan memory: " ++ fmt ++ "\n", args);
 }
@@ -141,7 +141,7 @@ pub fn logMemory(comptime fmt: []const u8, args: anytype) void {
 // -----------------------------------------------------------------------------
 // Creation
 
-/// Ports `ggml_vk_find_memory_properties` (ggml-vulkan-buffers.cpp:39 @171527522).
+/// Ports `ggml_vk_find_memory_properties` (ggml-vulkan-buffers.cpp:39 @1579b0254).
 fn findMemoryProperties(mem_props: *const ggml.vulkan.common.vulkan_c.VkPhysicalDeviceMemoryProperties, mem_req: *const ggml.vulkan.common.vulkan_c.VkMemoryRequirements, flags: ggml.vulkan.common.vulkan_c.VkMemoryPropertyFlags, out: *[ggml.vulkan.common.vulkan_c.VK_MAX_MEMORY_TYPES]u32) usize {
     var n: usize = 0;
     for (0..mem_props.memoryTypeCount) |i| {
@@ -171,7 +171,7 @@ fn getMemoryProperties(device: *ggml.vulkan.device.Device) ggml.vulkan.common.vu
     return props;
 }
 
-/// Ports `ggml_vk_create_buffer` (ggml-vulkan-buffers.cpp:53 @171527522): a buffer
+/// Ports `ggml_vk_create_buffer` (ggml-vulkan-buffers.cpp:53 @1579b0254): a buffer
 /// backed by the first memory type, trying each set of flags in order,
 /// that allocates; or, given `import_ptr`, imported host memory.
 ///
@@ -321,7 +321,7 @@ pub fn createBuffer(device: *ggml.vulkan.device.Device, size: usize, req_flags_l
     return buf;
 }
 
-/// Ports `ggml_vk_create_buffer_check` (ggml-vulkan-buffers.cpp:210 @171527522): a
+/// Ports `ggml_vk_create_buffer_check` (ggml-vulkan-buffers.cpp:210 @1579b0254): a
 /// failure prints the size and rethrows, and nothing catches it.
 pub fn createBufferCheck(device: *ggml.vulkan.device.Device, size: usize, req_flags: ggml.vulkan.common.vulkan_c.VkMemoryPropertyFlags, fallback_flags: ggml.vulkan.common.vulkan_c.VkMemoryPropertyFlags) *Buffer {
     return createBufferCheckChecked(device, size, req_flags, fallback_flags) catch ggml.impl.abort("ggml_vulkan: memory allocation failed");
@@ -342,7 +342,7 @@ pub fn createBufferCheckChecked(device: *ggml.vulkan.device.Device, size: usize,
     }).?;
 }
 
-/// Ports `ggml_vk_create_buffer_device` (ggml-vulkan-buffers.cpp:220 @171527522):
+/// Ports `ggml_vk_create_buffer_device` (ggml-vulkan-buffers.cpp:220 @1579b0254):
 /// device memory for a ggml buffer, with the fallbacks the device's
 /// settings allow.
 ///
@@ -373,7 +373,7 @@ pub fn createBufferDevice(device: *ggml.vulkan.device.Device, size: usize) ggml.
     return buf.?;
 }
 
-/// Ports `ggml_vk_destroy_buffer` (ggml-vulkan-buffers.cpp:259 @171527522): drops
+/// Ports `ggml_vk_destroy_buffer` (ggml-vulkan-buffers.cpp:259 @1579b0254): drops
 /// this holder's reference and clears it.
 pub fn destroyBuffer(buf: *?*Buffer) void {
     const b = buf.* orelse return;
@@ -385,7 +385,7 @@ pub fn destroyBuffer(buf: *?*Buffer) void {
 // -----------------------------------------------------------------------------
 // Pinned host memory
 
-/// Ports `portable_aligned_malloc` (ggml-vulkan-buffers.cpp:8 @171527522).
+/// Ports `portable_aligned_malloc` (ggml-vulkan-buffers.cpp:8 @1579b0254).
 fn portableAlignedMalloc(alignment: usize, size: usize) ?*anyopaque {
     if (builtin.os.tag == .windows) return stdlib.libc._aligned_malloc(size, alignment);
     var ptr: ?*anyopaque = null;
@@ -393,13 +393,13 @@ fn portableAlignedMalloc(alignment: usize, size: usize) ?*anyopaque {
     return ptr;
 }
 
-/// Ports `portable_aligned_free` (ggml-vulkan-buffers.cpp:20 @171527522).
+/// Ports `portable_aligned_free` (ggml-vulkan-buffers.cpp:20 @1579b0254).
 fn portableAlignedFree(ptr: ?*anyopaque) void {
     if (builtin.os.tag == .windows) return stdlib.libc._aligned_free(ptr);
     std.c.free(ptr);
 }
 
-/// Ports `vk_host_allocation` (ggml-vulkan-types.h:1399 @171527522): one
+/// Ports `vk_host_allocation` (ggml-vulkan-types.h:1440 @1579b0254): one
 /// pinned host allocation and the buffer each device maps it through.
 pub const HostAllocation = struct {
     base: ?*anyopaque = null,
@@ -410,13 +410,13 @@ pub const HostAllocation = struct {
 };
 
 /// Ports `vk_instance_t`'s members `host_allocations` and
-/// `host_allocations_mutex` (ggml-vulkan-types.h:1421, 1422 @171527522), which
+/// `host_allocations_mutex` (ggml-vulkan-types.h:1462, 1463 @1579b0254), which
 /// live here rather than in `instance.zig`'s `Instance`. Every lock the C++ takes on the
 /// `std::shared_mutex` is a unique one, so a write lock stands for each.
 var host_allocations: std.ArrayList(HostAllocation) = .empty;
 var host_allocations_mutex: std.c.pthread_rwlock_t = .{};
 
-/// Ports `ggml_vk_host_allocation_find` (ggml-vulkan-buffers.cpp:272 @171527522).
+/// Ports `ggml_vk_host_allocation_find` (ggml-vulkan-buffers.cpp:272 @1579b0254).
 /// The caller must hold `host_allocations_mutex`.
 ///
 /// Return: the index of the allocation holding `ptr`, or null.
@@ -429,7 +429,7 @@ fn hostAllocationFind(ptr: ?*const anyopaque) ?usize {
     return null;
 }
 
-/// Ports `ggml_vk_host_malloc` (ggml-vulkan-buffers.cpp:282 @171527522). With
+/// Ports `ggml_vk_host_malloc` (ggml-vulkan-buffers.cpp:282 @1579b0254). With
 /// several devices that can all import host memory, the allocation is plain
 /// aligned host memory each device maps on first use; otherwise it is a
 /// host-visible buffer of device 0.
@@ -474,7 +474,7 @@ pub fn hostMalloc(size: usize) ?*anyopaque {
     return entry.base;
 }
 
-/// Ports `ggml_vk_host_free` (ggml-vulkan-buffers.cpp:330 @171527522).
+/// Ports `ggml_vk_host_free` (ggml-vulkan-buffers.cpp:330 @1579b0254).
 pub fn hostFree(ptr: ?*anyopaque) void {
     if (ptr == null) return;
     logMemory("ggml_vk_host_free(%p)", .{ptr});
@@ -493,7 +493,7 @@ pub fn hostFree(ptr: ?*anyopaque) void {
     if (ggml.vulkan.instance.instance.multi_device) portableAlignedFree(entry.base);
 }
 
-/// Ports `ggml_vk_host_get` (ggml-vulkan-buffers.cpp:356 @171527522): the
+/// Ports `ggml_vk_host_get` (ggml-vulkan-buffers.cpp:356 @1579b0254): the
 /// buffer through which `device` sees the pinned memory holding `ptr`, and
 /// the offset of `ptr` in it. With several devices, a device maps the
 /// allocation the first time it asks; a device whose import failed once is
@@ -530,24 +530,24 @@ pub fn hostGet(device: *ggml.vulkan.device.Device, ptr: ?*const anyopaque, buf_o
 // -----------------------------------------------------------------------------
 // The device buffer
 
-/// Ports `vk_ptr_base` (ggml-vulkan.cpp:260 @171527522): the fake base
+/// Ports `vk_ptr_base` (ggml-vulkan.cpp:270 @1579b0254): the fake base
 /// address tensors in a Vulkan buffer are placed at.
 pub const ptr_base: usize = 0x1000;
 
-/// Ports `vk_tensor_offset` (ggml-vulkan.cpp:262 @171527522).
+/// Ports `vk_tensor_offset` (ggml-vulkan.cpp:272 @1579b0254).
 pub fn tensorOffset(tensor: *const ggml.impl.ggml_c.ggml_tensor) usize {
     if (tensor.view_src) |vs| return @intFromPtr(vs.*.data) -% ptr_base;
     return @intFromPtr(tensor.data) -% ptr_base;
 }
 
-/// Ports `ggml_backend_vk_buffer_context` (ggml-vulkan-types.h:1384 @171527522).
+/// Ports `ggml_backend_vk_buffer_context` (ggml-vulkan-types.h:1425 @1579b0254).
 pub const BufferCtx = struct {
     device: *ggml.vulkan.device.Device,
     dev_buffer: ?*Buffer,
     name: [:0]const u8,
 };
 
-/// Ports `ggml_backend_vk_buffer_type_context` (ggml-vulkan-types.h:321 @171527522).
+/// Ports `ggml_backend_vk_buffer_type_context` (ggml-vulkan-types.h:328 @1579b0254).
 pub const BufferTypeCtx = struct {
     name: [:0]const u8,
     device: *ggml.vulkan.device.Device,
@@ -563,7 +563,7 @@ fn bufCtx(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) *BufferCtx {
     return @ptrCast(@alignCast(buffer.*.context));
 }
 
-/// Ports `ggml_backend_buffer_is_vk` (ggml-vulkan.cpp:14175 @171527522).
+/// Ports `ggml_backend_buffer_is_vk` (ggml-vulkan.cpp:15040 @1579b0254).
 pub fn bufferIsVk(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) bool {
     return isVkBufferType(buffer.*.buft);
 }
@@ -585,7 +585,7 @@ pub fn devBuffer(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) *Buffer {
     return bufCtx(buffer).dev_buffer.?;
 }
 
-/// Ports `ggml_backend_vk_buffer_free_buffer` (ggml-vulkan.cpp:14179 @171527522).
+/// Ports `ggml_backend_vk_buffer_free_buffer` (ggml-vulkan.cpp:15044 @1579b0254).
 fn bufferFreeBuffer(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
     logMemory("ggml_backend_vk_buffer_free_buffer()", .{});
     const ctx = bufCtx(buffer);
@@ -593,19 +593,19 @@ fn bufferFreeBuffer(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c)
     std.heap.c_allocator.destroy(ctx);
 }
 
-/// Ports `ggml_backend_vk_buffer_get_base` (ggml-vulkan.cpp:14186 @171527522).
+/// Ports `ggml_backend_vk_buffer_get_base` (ggml-vulkan.cpp:15051 @1579b0254).
 fn bufferGetBase(_: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) ?*anyopaque {
     return @ptrFromInt(ptr_base);
 }
 
-/// Ports `ggml_backend_vk_buffer_init_tensor` (ggml-vulkan.cpp:14192 @171527522).
+/// Ports `ggml_backend_vk_buffer_init_tensor` (ggml-vulkan.cpp:15057 @1579b0254).
 fn bufferInitTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
     const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor);
     if (t.view_src) |vs| ggml.impl.assert(vs.*.buffer.*.buft == buffer.*.buft, "tensor->view_src->buffer->buft == buffer->buft");
     return ggml.impl.ggml_c.GGML_STATUS_SUCCESS;
 }
 
-/// Ports `ggml_backend_vk_buffer_memset_tensor` (ggml-vulkan.cpp:14200 @171527522).
+/// Ports `ggml_backend_vk_buffer_memset_tensor` (ggml-vulkan.cpp:15065 @1579b0254).
 fn bufferMemsetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
     const buf = bufCtx(buffer).dev_buffer.?;
     if (size == 0) return;
@@ -614,7 +614,7 @@ fn bufferMemsetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*
     ggml.vulkan.submit.bufferMemset(buf, tensorOffset(t) + t.view_offs + offset, val32, size);
 }
 
-/// Ports `ggml_backend_vk_buffer_set_tensor` (ggml-vulkan.cpp:14213 @171527522).
+/// Ports `ggml_backend_vk_buffer_set_tensor` (ggml-vulkan.cpp:15078 @1579b0254).
 fn bufferSetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
     const buf = bufCtx(buffer).dev_buffer.?;
     if (size == 0) return;
@@ -622,7 +622,7 @@ fn bufferSetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]g
     ggml.vulkan.submit.bufferWrite(buf, tensorOffset(t) + t.view_offs + offset, @ptrCast(data.?), size);
 }
 
-/// Ports `ggml_backend_vk_buffer_set_tensor_2d` (ggml-vulkan.cpp:14225 @171527522).
+/// Ports `ggml_backend_vk_buffer_set_tensor_2d` (ggml-vulkan.cpp:15090 @1579b0254).
 fn bufferSetTensor2d(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void {
     const buf = bufCtx(buffer).dev_buffer.?;
     if (size == 0) return;
@@ -630,7 +630,7 @@ fn bufferSetTensor2d(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c
     ggml.vulkan.submit.bufferWrite2d(buf, tensorOffset(t) + t.view_offs + offset, @ptrCast(data.?), stride_data, stride_tensor, size, n_copies);
 }
 
-/// Ports `ggml_backend_vk_buffer_get_tensor` (ggml-vulkan.cpp:14239 @171527522).
+/// Ports `ggml_backend_vk_buffer_get_tensor` (ggml-vulkan.cpp:15104 @1579b0254).
 fn bufferGetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]const ggml.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
     if (size == 0) return;
     const buf = bufCtx(buffer).dev_buffer.?;
@@ -638,7 +638,7 @@ fn bufferGetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]c
     ggml.vulkan.submit.bufferRead(buf, tensorOffset(t) + t.view_offs + offset, @ptrCast(data.?), size);
 }
 
-/// Ports `ggml_backend_vk_buffer_get_tensor_2d` (ggml-vulkan.cpp:14252 @171527522).
+/// Ports `ggml_backend_vk_buffer_get_tensor_2d` (ggml-vulkan.cpp:15117 @1579b0254).
 fn bufferGetTensor2d(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]const ggml.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void {
     if (size == 0) return;
     const buf = bufCtx(buffer).dev_buffer.?;
@@ -646,7 +646,7 @@ fn bufferGetTensor2d(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c
     ggml.vulkan.submit.bufferRead2d(buf, tensorOffset(t) + t.view_offs + offset, @ptrCast(data.?), stride_tensor, stride_data, size, n_copies);
 }
 
-/// Ports `ggml_backend_vk_buffer_cpy_tensor` (ggml-vulkan.cpp:14267 @171527522).
+/// Ports `ggml_backend_vk_buffer_cpy_tensor` (ggml-vulkan.cpp:15132 @1579b0254).
 fn bufferCpyTensor(_: ggml.impl.ggml_c.ggml_backend_buffer_t, src: [*c]const ggml.impl.ggml_c.ggml_tensor, dst: [*c]ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
     if (ggml.types.ggml_nbytes(src) == 0) return true;
     const s = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(src));
@@ -660,21 +660,21 @@ fn bufferCpyTensor(_: ggml.impl.ggml_c.ggml_backend_buffer_t, src: [*c]const ggm
     return false;
 }
 
-/// Ports `ggml_backend_vk_buffer_clear` (ggml-vulkan.cpp:14336 @171527522).
+/// Ports `ggml_backend_vk_buffer_clear` (ggml-vulkan.cpp:15201 @1579b0254).
 fn bufferClear(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, value: u8) callconv(.c) void {
     // set all bytes of a u32 to the same 1 byte value
     const val32: u32 = @as(u32, value) * 0x01010101;
     ggml.vulkan.submit.bufferMemset(bufCtx(buffer).dev_buffer.?, 0, val32, buffer.*.size);
 }
 
-/// Ports `ggml_vk_tensor_dev_buffer` (ggml-vulkan.cpp:14288 @171527522): the
+/// Ports `ggml_vk_tensor_dev_buffer` (ggml-vulkan.cpp:15153 @1579b0254): the
 /// device buffer behind a tensor or the tensor it views.
 fn tensorDevBuffer(tensor: *const ggml.impl.ggml_c.ggml_tensor) *Buffer {
     const buffer = if (tensor.view_src) |vs| vs.*.buffer else tensor.buffer;
     return bufCtx(buffer).dev_buffer.?;
 }
 
-/// Ports `ggml_backend_vk_buffer_set_tensor_n` (ggml-vulkan.cpp:14293 @171527522).
+/// Ports `ggml_backend_vk_buffer_set_tensor_n` (ggml-vulkan.cpp:15158 @1579b0254).
 fn bufferSetTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, tensors: [*c]const [*c]ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
     const regions = std.heap.c_allocator.alloc(ggml.vulkan.submit.BufferRegion, n_tensors) catch ggml.impl.abort("ggml_vulkan: out of memory");
     defer std.heap.c_allocator.free(regions);
@@ -685,7 +685,7 @@ fn bufferSetTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, tensors: [*c]cons
     ggml.vulkan.submit.bufferWriteN(regions);
 }
 
-/// Ports `ggml_backend_vk_buffer_get_tensor_n` (ggml-vulkan.cpp:14305 @171527522).
+/// Ports `ggml_backend_vk_buffer_get_tensor_n` (ggml-vulkan.cpp:15170 @1579b0254).
 fn bufferGetTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, tensors: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
     const regions = std.heap.c_allocator.alloc(ggml.vulkan.submit.BufferRegion, n_tensors) catch ggml.impl.abort("ggml_vulkan: out of memory");
     defer std.heap.c_allocator.free(regions);
@@ -696,7 +696,7 @@ fn bufferGetTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, tensors: [*c]cons
     ggml.vulkan.submit.bufferReadN(regions);
 }
 
-/// Ports `ggml_backend_vk_buffer_cpy_tensor_n` (ggml-vulkan.cpp:14317 @171527522).
+/// Ports `ggml_backend_vk_buffer_cpy_tensor_n` (ggml-vulkan.cpp:15182 @1579b0254).
 fn bufferCpyTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, srcs: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, dsts: [*c]const [*c]ggml.impl.ggml_c.ggml_tensor, n_tensors: usize) callconv(.c) bool {
     for (0..n_tensors) |i| {
         const s = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(srcs[i]));
@@ -714,7 +714,7 @@ fn bufferCpyTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, srcs: [*c]const [
     return true;
 }
 
-/// Ports `ggml_backend_vk_buffer_interface` (ggml-vulkan-buffers.cpp:1047 @171527522).
+/// Ports `ggml_backend_vk_buffer_interface` (ggml-vulkan-buffers.cpp:1047 @1579b0254).
 const buffer_iface: ggml.impl.ggml_c.struct_ggml_backend_buffer_i = .{
     .free_buffer = &bufferFreeBuffer,
     .get_base = &bufferGetBase,
@@ -736,12 +736,12 @@ fn buftCtx(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) *BufferTypeCtx {
     return @ptrCast(@alignCast(buft.*.context));
 }
 
-/// Ports `ggml_backend_vk_buffer_type_name` (ggml-vulkan.cpp:14344 @171527522).
+/// Ports `ggml_backend_vk_buffer_type_name` (ggml-vulkan.cpp:15209 @1579b0254).
 fn bufferTypeName(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
     return buftCtx(buft).name.ptr;
 }
 
-/// Ports `ggml_backend_vk_buffer_type_alloc_buffer` (ggml-vulkan.cpp:14350 @171527522).
+/// Ports `ggml_backend_vk_buffer_type_alloc_buffer` (ggml-vulkan.cpp:15215 @1579b0254).
 fn bufferTypeAllocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, size: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_t {
     logMemory("ggml_backend_vk_buffer_type_alloc_buffer(%zu)", .{size});
     const ctx = buftCtx(buft);
@@ -757,22 +757,22 @@ pub fn wrapBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, device: *gg
     return ggml.backend.ggml_backend_buffer_init(buft, buffer_iface, bufctx, size);
 }
 
-/// Ports `ggml_backend_vk_buffer_type_get_alignment` (ggml-vulkan.cpp:14366 @171527522).
+/// Ports `ggml_backend_vk_buffer_type_get_alignment` (ggml-vulkan.cpp:15231 @1579b0254).
 fn bufferTypeGetAlignment(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
     return @intCast(buftCtx(buft).device.properties.limits.minStorageBufferOffsetAlignment);
 }
 
-/// Ports `ggml_backend_vk_buffer_type_get_max_size` (ggml-vulkan.cpp:14371 @171527522).
+/// Ports `ggml_backend_vk_buffer_type_get_max_size` (ggml-vulkan.cpp:15236 @1579b0254).
 fn bufferTypeGetMaxSize(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
     return @intCast(buftCtx(buft).device.suballocation_block_size);
 }
 
-/// Ports `ggml_backend_vk_buffer_type_get_alloc_size` (ggml-vulkan.cpp:14376 @171527522).
+/// Ports `ggml_backend_vk_buffer_type_get_alloc_size` (ggml-vulkan.cpp:15241 @1579b0254).
 fn bufferTypeGetAllocSize(_: ggml.impl.ggml_c.ggml_backend_buffer_type_t, tensor: [*c]const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
     return ggml.types.ggml_nbytes(tensor);
 }
 
-/// Ports `ggml_backend_vk_buffer_type_interface` (ggml-vulkan-buffers.cpp:28 @171527522).
+/// Ports `ggml_backend_vk_buffer_type_interface` (ggml-vulkan-buffers.cpp:28 @1579b0254).
 pub const buffer_type_iface: ggml.impl.ggml_c.struct_ggml_backend_buffer_type_i = .{
     .get_name = &bufferTypeName,
     .alloc_buffer = &bufferTypeAllocBuffer,
@@ -784,7 +784,7 @@ pub const buffer_type_iface: ggml.impl.ggml_c.struct_ggml_backend_buffer_type_i 
     .is_host = null,
 };
 
-/// Ports `ggml_backend_vk_buffer_type` (ggml-vulkan.cpp:14382 @171527522).
+/// Ports `ggml_backend_vk_buffer_type` (ggml-vulkan.cpp:15247 @1579b0254).
 pub fn bufferType(dev_num: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_type_t {
     ggml.vulkan.instance.instanceInitOrAbort();
     const dev = ggml.vulkan.device.getDevice(dev_num);
@@ -794,18 +794,18 @@ pub fn bufferType(dev_num: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buf
 // -----------------------------------------------------------------------------
 // The pinned host buffer type
 
-/// Ports `ggml_backend_vk_host_buffer_type_name` (ggml-vulkan.cpp:14392 @171527522).
+/// Ports `ggml_backend_vk_host_buffer_type_name` (ggml-vulkan.cpp:15257 @1579b0254).
 fn hostBufferTypeName(_: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
     return ggml.vulkan.common.name ++ "_Host";
 }
 
-/// Ports `ggml_backend_vk_host_buffer_free_buffer` (ggml-vulkan.cpp:14398 @171527522).
+/// Ports `ggml_backend_vk_host_buffer_free_buffer` (ggml-vulkan.cpp:15263 @1579b0254).
 fn hostBufferFreeBuffer(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
     logMemory("ggml_backend_vk_host_buffer_free_buffer()", .{});
     hostFree(buffer.*.context);
 }
 
-/// Ports `ggml_backend_vk_host_buffer_type_alloc_buffer` (ggml-vulkan.cpp:14403 @171527522).
+/// Ports `ggml_backend_vk_host_buffer_type_alloc_buffer` (ggml-vulkan.cpp:15268 @1579b0254).
 fn hostBufferTypeAllocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, size_in: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_t {
     logMemory("ggml_backend_vk_host_buffer_type_alloc_buffer(%zu)", .{size_in});
     const size = size_in + 32; // Behave like the CPU buffer type
@@ -820,12 +820,12 @@ fn hostBufferTypeAllocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, 
     return buffer;
 }
 
-/// Ports `ggml_backend_vk_host_buffer_type_get_alignment` (ggml-vulkan.cpp:14423 @171527522).
+/// Ports `ggml_backend_vk_host_buffer_type_get_alignment` (ggml-vulkan.cpp:15288 @1579b0254).
 fn hostBufferTypeGetAlignment(_: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
     return @intCast(ggml.vulkan.device.devices[0].?.properties.limits.minMemoryMapAlignment);
 }
 
-/// Ports `ggml_backend_vk_host_buffer_type_get_max_size` (ggml-vulkan.cpp:14429 @171527522).
+/// Ports `ggml_backend_vk_host_buffer_type_get_max_size` (ggml-vulkan.cpp:15294 @1579b0254).
 fn hostBufferTypeGetMaxSize(_: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
     return @intCast(ggml.vulkan.device.devices[0].?.suballocation_block_size);
 }
@@ -851,7 +851,7 @@ fn initHostBufferType() void {
     };
 }
 
-/// Ports `ggml_backend_vk_host_buffer_type` (ggml-vulkan.cpp:14435 @171527522):
+/// Ports `ggml_backend_vk_host_buffer_type` (ggml-vulkan.cpp:15300 @1579b0254):
 /// a function-local static, initialised on first call.
 pub fn hostBufferType() callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_type_t {
     host_buffer_type_mutex.lock();

@@ -14,7 +14,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/dflash.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/dflash.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_dflash`'s `load_arch_hparams`, `load_arch_tensors`,
 //! `graph_nodes_per_tensor`, `load_tensors_layers_base` and
 //! `build_arch_graph`, its `graph<is_enc>` with `build_inp_embd_enc`, the
@@ -33,7 +33,7 @@ fn oom() noreturn {
     llama.impl.abort(src, 0, "out of memory");
 }
 
-/// Ports `llama_model_dflash`'s `load_arch_hparams` (models/dflash.cpp:7 @171527522):
+/// Ports `llama_model_dflash`'s `load_arch_hparams` (models/dflash.cpp:7 @1579b0254):
 /// the draft's keys, its head (the variant) from the tensors present, and
 /// its backbone from the keys.
 ///
@@ -92,6 +92,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
         }
     } else if (has_selector) {
         self.dflash.variant = .dflash2;
+        if (try meta.getKey(bool, .dflash_selector_softcap_after_correction, false, exc)) |v| hp.dflash_softcap_post = v;
     } else if (has_lilicorr) {
         self.dflash.variant = .lilicorr;
         try llama.models.lilicorr.loadHparamsLilicorr(self, ml, exc);
@@ -143,7 +144,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_dflash`'s `load_arch_tensors` (models/dflash.cpp:91 @171527522):
+/// Ports `llama_model_dflash`'s `load_arch_tensors` (models/dflash.cpp:92 @1579b0254):
 /// the embeddings and the reduced vocabulary's map, the head's tensors, the
 /// fusion layer and norms, then the backbone's layers.
 ///
@@ -182,8 +183,6 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
     const fc_flags: u32 = if (ml.getTensorMeta("blk.0.ctx_mix.weight") != null) nr else 0;
 
     self.fc = try self.createTensor(.{ .tensor = .fc, .suffix = "weight" }, &.{ n_embd_inp, l.n_embd }, fc_flags, exc);
-    self.fc_s = try self.createTensor(.{ .tensor = .fc, .suffix = "scale" }, &.{1}, nr, exc);
-    self.fc_in_s = try self.createTensor(.{ .tensor = .fc, .suffix = "input_scale" }, &.{1}, nr, exc);
     // The encoder's hidden_norm, after fc.
     self.output_norm_enc = try self.createTensor(.{ .tensor = .enc_output_norm, .suffix = "weight" }, &.{l.n_embd}, fc_flags, exc);
     // The decoder's final norm.
@@ -206,8 +205,8 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
     }
 }
 
-/// Ports `llama_model_dflash`'s `graph_nodes_per_tensor` (models/dflash.cpp:138
-/// @171527522): the DeepSeek-V4 backbones budget 32 nodes per tensor;
+/// Ports `llama_model_dflash`'s `graph_nodes_per_tensor` (models/dflash.cpp:137
+/// @1579b0254): the DeepSeek-V4 backbones budget 32 nodes per tensor;
 /// DFlash2's convolutions and selector are shape work rather than matmuls
 /// (about 8.6 nodes per tensor against 5.9 for a plain draft), and its
 /// selector lattice grows with the block size, so 12 per block of 8.
@@ -229,8 +228,8 @@ pub fn graphNodesPerTensor(model: *const llama.model.Model) u32 {
     return 8;
 }
 
-/// Ports `llama_model_dflash`'s `load_tensors_layers_base` (models/dflash.cpp:152
-/// @171527522): the plain DFlash decoder layers, with the optional
+/// Ports `llama_model_dflash`'s `load_tensors_layers_base` (models/dflash.cpp:151
+/// @1579b0254): the plain DFlash decoder layers, with the optional
 /// per-layer context K/V of drafts without a shared fc.
 fn loadTensorsLayersBase(self: *llama.model.Model, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
@@ -275,7 +274,7 @@ fn loadTensorsLayersBase(self: *llama.model.Model, exc: *llama.impl.Exception) l
     }
 }
 
-/// Ports `llama_model_dflash`'s `build_arch_graph` (models/dflash.cpp:613 @171527522):
+/// Ports `llama_model_dflash`'s `build_arch_graph` (models/dflash.cpp:615 @1579b0254):
 /// the encoder, or the decoder of the backbone, else of the head.
 ///
 /// Parameters:
@@ -301,7 +300,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
                 .lilicorr => llama.models.lilicorr.buildGraphLilicorr(model, b),
             }
         },
-        else => llama.impl.abort(src, 633, "invalid graph type"),
+        else => llama.impl.abort(src, 635, "invalid graph type"),
     }
 }
 
@@ -313,7 +312,7 @@ fn otherModel(b: *const llama.graph.Builder) *const llama.model.Model {
 }
 
 /// Ports `llama_model_dflash`'s `graph<true>`'s `build_inp_embd_enc`
-/// (models/dflash.cpp:193 @171527522): the target model's features, its
+/// (models/dflash.cpp:192 @1579b0254): the target model's features, its
 /// chosen layers concatenated, given as the batch's embeddings.
 fn buildInpEmbdEnc(b: *const llama.graph.Builder) *llama.impl.llama_c.ggml_tensor {
     const hp = b.hparams;
@@ -334,12 +333,12 @@ fn buildInpEmbdEnc(b: *const llama.graph.Builder) *llama.impl.llama_c.ggml_tenso
 }
 
 /// Ports the constructor of `llama_model_dflash`'s `graph<true>`
-/// (models/dflash.cpp:210 @171527522): the encoder, the target model's
+/// (models/dflash.cpp:209 @1579b0254): the encoder, the target model's
 /// features through the fusion layer and its norm.
 fn buildGraphEnc(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     var cur = buildInpEmbdEnc(b);
 
-    cur = b.buildLoraMm(model.fc.?, cur, model.fc_s);
+    cur = b.buildLoraMm(model.fc.?, cur);
     b.cb(cur, "fc_out", -1);
 
     cur = b.buildNorm(cur, model.output_norm_enc, null, .rms, -1);
@@ -351,12 +350,12 @@ fn buildGraphEnc(model: *const llama.model.Model, b: *const llama.graph.Builder)
     llama.impl.llama_c.ggml_build_forward_expand(b.gf, cur);
 }
 
-/// Ports `build_inp_target_features` (models/dflash.cpp:226 @171527522): the
+/// Ports `build_inp_target_features` (models/dflash.cpp:225 @1579b0254): the
 /// target features of an injection batch, the batch's host embeddings or
 /// rows of the target's layer-input device buffer.
 fn buildInpTargetFeatures(b: *const llama.graph.Builder, inp: *llama.graph.InpEmbd, n_embd_inp: i64) *llama.impl.llama_c.ggml_tensor {
     if (b.ubatch.embd_row != null) {
-        llama.impl.assert(b.layer_inp_src != null and b.layer_inp_src.?.ne[0] == n_embd_inp, src, 228, "g.layer_inp_src != nullptr && g.layer_inp_src->ne[0] == n_embd_inp");
+        llama.impl.assert(b.layer_inp_src != null and b.layer_inp_src.?.ne[0] == n_embd_inp, src, 227, "g.layer_inp_src != nullptr && g.layer_inp_src->ne[0] == n_embd_inp");
 
         inp.embd_rows = llama.impl.llama_c.ggml_new_tensor_1d(b.ctx0, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
         llama.impl.llama_c.ggml_set_input(inp.embd_rows);
@@ -370,8 +369,8 @@ fn buildInpTargetFeatures(b: *const llama.graph.Builder, inp: *llama.graph.InpEm
     return inp.embd.?;
 }
 
-/// Ports `llama_model_dflash`'s `build_inject_inp` (models/dflash.cpp:243
-/// @171527522): an injection batch's target features fused through the
+/// Ports `llama_model_dflash`'s `build_inject_inp` (models/dflash.cpp:242
+/// @1579b0254): an injection batch's target features fused through the
 /// encoder.
 ///
 /// Parameters:
@@ -390,12 +389,12 @@ pub fn buildInjectInp(b: *const llama.graph.Builder, model: *const llama.model.M
 
     _ = b.res.addInput(llama.graph.InpEmbd, inp);
 
-    const inp_g = b.buildLoraMm(model.fc.?, inp_target, model.fc_s);
+    const inp_g = b.buildLoraMm(model.fc.?, inp_target);
     return b.buildNorm(inp_g, model.output_norm_enc, null, .rms, -1);
 }
 
-/// Ports `llama_model_dflash`'s `get_tok_embd` (models/dflash.cpp:258
-/// @171527522).
+/// Ports `llama_model_dflash`'s `get_tok_embd` (models/dflash.cpp:257
+/// @1579b0254).
 ///
 /// Parameters:
 /// - `b`: the graph builder.
@@ -407,41 +406,35 @@ pub fn getTokEmbd(b: *const llama.graph.Builder, model: *const llama.model.Model
     if (model.tok_embd) |t| {
         return t;
     }
-    llama.impl.assert(b.cparams.ctx_other != null, src, 262, "g.cparams.ctx_other != nullptr");
+    llama.impl.assert(b.cparams.ctx_other != null, src, 261, "g.cparams.ctx_other != nullptr");
     const model_other = otherModel(b);
 
-    llama.impl.assert(model_other.tok_embd != null, src, 265, "model_other->tok_embd != nullptr && \"DFlash draft requires the target model's token embeddings\"");
+    llama.impl.assert(model_other.tok_embd != null, src, 264, "model_other->tok_embd != nullptr && \"DFlash draft requires the target model's token embeddings\"");
     return model_other.tok_embd.?;
 }
 
-/// An LM head and its scale, as `get_lm_head` returns them.
-pub const LmHead = struct {
-    output: *llama.impl.llama_c.ggml_tensor,
-    output_s: ?*llama.impl.llama_c.ggml_tensor,
-};
-
-/// Ports `llama_model_dflash`'s `get_lm_head` (models/dflash.cpp:270
-/// @171527522).
+/// Ports `llama_model_dflash`'s `get_lm_head` (models/dflash.cpp:269
+/// @1579b0254).
 ///
 /// Parameters:
 /// - `b`: the graph builder.
 /// - `model`: the draft.
 ///
-/// Return: the draft's LM head and scale, or the target model's (shared
-/// through `ctx_other`) when the draft has none; owned by that model.
-pub fn getLmHead(b: *const llama.graph.Builder, model: *const llama.model.Model) LmHead {
+/// Return: the draft's LM head, or the target model's (shared through
+/// `ctx_other`) when the draft has none; owned by that model.
+pub fn getLmHead(b: *const llama.graph.Builder, model: *const llama.model.Model) *llama.impl.llama_c.ggml_tensor {
     if (model.output) |o| {
-        return .{ .output = o, .output_s = model.output_s };
+        return o;
     }
-    llama.impl.assert(b.cparams.ctx_other != null, src, 274, "g.cparams.ctx_other != nullptr");
+    llama.impl.assert(b.cparams.ctx_other != null, src, 273, "g.cparams.ctx_other != nullptr");
     const model_other = otherModel(b);
 
-    llama.impl.assert(model_other.output != null, src, 277, "model_other->output != nullptr && \"DFlash draft requires the target model's output projection\"");
-    return .{ .output = model_other.output.?, .output_s = model_other.output_s };
+    llama.impl.assert(model_other.output != null, src, 276, "model_other->output != nullptr && \"DFlash draft requires the target model's output projection\"");
+    return model_other.output.?;
 }
 
-/// Ports `llama_model_dflash`'s `graph_base` (src/models/models.h:1672
-/// @171527522): the inputs and stages shared by the decoder graphs of the
+/// Ports `llama_model_dflash`'s `graph_base` (src/models/models.h:1676
+/// @1579b0254): the inputs and stages shared by the decoder graphs of the
 /// heads. The decoder runs by batch type: an embedding batch is fused target
 /// features, projected and injected into the K/V cache; a token batch is a
 /// noise block, diffused by attending over the committed tokens and the
@@ -458,7 +451,7 @@ pub const GraphBase = struct {
     inp_attn: ?*llama.graph.InpAttnKv = null,
     inp_attn_iswa: ?*llama.graph.InpAttnKvIswa = null,
 
-    /// Ports `graph_base`'s constructor (models/dflash.cpp:284 @171527522):
+    /// Ports `graph_base`'s constructor (models/dflash.cpp:283 @1579b0254):
     /// the positions and the attention input, iSWA when the draft has a
     /// sliding window.
     ///
@@ -471,7 +464,7 @@ pub const GraphBase = struct {
         const hp = b.hparams;
         const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-        llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), src, 287, "n_embd_head == hparams.n_embd_head_k()");
+        llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), src, 286, "n_embd_head == hparams.n_embd_head_k()");
 
         const inp_pos = b.buildInpPos();
 
@@ -498,7 +491,7 @@ pub const GraphBase = struct {
         return self;
     }
 
-    /// Ports `graph_base`'s `build_rope` (models/dflash.cpp:303 @171527522):
+    /// Ports `graph_base`'s `build_rope` (models/dflash.cpp:302 @1579b0254):
     /// none on a NoPE layer; M-RoPE targets' drafts the degenerate sections,
     /// the others the first layer's `rope_freqs`, if any.
     ///
@@ -516,8 +509,8 @@ pub const GraphBase = struct {
             llama.impl.llama_c.ggml_rope_ext(b.ctx0, cur, pos, self.model.layers[0].rope_freqs, @intCast(b.n_rot), b.rope_type, b.n_ctx_orig, b.freq_base, b.freq_scale, b.ext_factor, b.attn_factor, b.beta_fast, b.beta_slow);
     }
 
-    /// Ports `graph_base`'s `store_inject_kv` (models/dflash.cpp:318
-    /// @171527522): one layer's injected K and V, rotated into the cache's
+    /// Ports `graph_base`'s `store_inject_kv` (models/dflash.cpp:317
+    /// @1579b0254): one layer's injected K and V, rotated into the cache's
     /// rotated space, written to its (sub-)cache.
     pub fn storeInjectKv(self: *const GraphBase, Kcur_: *llama.impl.llama_c.ggml_tensor, Vcur_: *llama.impl.llama_c.ggml_tensor, il: c_int) void {
         const b = self.b;
@@ -556,8 +549,8 @@ pub const GraphBase = struct {
         }
     }
 
-    /// Ports `graph_base`'s `build_inject` (models/dflash.cpp:350
-    /// @171527522): the K/V cache injection of an embedding batch. Drafts
+    /// Ports `graph_base`'s `build_inject` (models/dflash.cpp:349
+    /// @1579b0254): the K/V cache injection of an embedding batch. Drafts
     /// without fc mix the raw target features per layer
     /// (`build_inject_ctx_mix`).
     ///
@@ -579,9 +572,9 @@ pub const GraphBase = struct {
         while (il < b.n_layer) : (il += 1) {
             const layer = &model.layers[@intCast(il)];
 
-            var Kcur = b.buildLoraMm(layer.wk.?, inp_g, layer.wk_s);
+            var Kcur = b.buildLoraMm(layer.wk.?, inp_g);
             const shared_kv = layer.wv == null;
-            var Vcur = if (shared_kv) Kcur else b.buildLoraMm(layer.wv.?, inp_g, layer.wv_s);
+            var Vcur = if (shared_kv) Kcur else b.buildLoraMm(layer.wv.?, inp_g);
 
             Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, self.n_embd_head, b.n_head_kv, b.n_tokens);
             Vcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Vcur, self.n_embd_head, b.n_head_kv, b.n_tokens);
@@ -604,8 +597,8 @@ pub const GraphBase = struct {
         return inp_g;
     }
 
-    /// Ports `graph_base`'s `build_inject_ctx_mix` (models/dflash.cpp:390
-    /// @171527522): the injection with per-layer context K/V (Inkling2
+    /// Ports `graph_base`'s `build_inject_ctx_mix` (models/dflash.cpp:389
+    /// @1579b0254): the injection with per-layer context K/V (Inkling2
     /// DSpark), `rms_norm(sum_i ctx_mix[i] * target_i) * ctx_norm` through
     /// `k_ctx` and `v_ctx`; the same mix for the Markov head, f_rnn, goes out
     /// as h_nextn.
@@ -640,12 +633,12 @@ pub const GraphBase = struct {
         var il: c_int = 0;
         while (il < b.n_layer) : (il += 1) {
             const layer = &model.layers[@intCast(il)];
-            llama.impl.assert(layer.dflash_ctx_mix != null, src, 416, "layer.dflash_ctx_mix && \"DFlash draft without fc requires per-layer ctx_mix\"");
+            llama.impl.assert(layer.dflash_ctx_mix != null, src, 415, "layer.dflash_ctx_mix && \"DFlash draft without fc requires per-layer ctx_mix\"");
 
             const cur = buildMix(b, feats, layer.dflash_ctx_mix.?, layer.dflash_ctx_norm, il);
 
-            var Kcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, b.buildLoraMm(layer.dflash_wk_ctx.?, cur, null), self.n_embd_head, b.n_head_kv, n_tokens);
-            const Vcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, b.buildLoraMm(layer.dflash_wv_ctx.?, cur, null), self.n_embd_head, b.n_head_kv, n_tokens);
+            var Kcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, b.buildLoraMm(layer.dflash_wk_ctx.?, cur), self.n_embd_head, b.n_head_kv, n_tokens);
+            const Vcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, b.buildLoraMm(layer.dflash_wv_ctx.?, cur), self.n_embd_head, b.n_head_kv, n_tokens);
 
             Kcur = b.buildNorm(Kcur, layer.dflash_attn_k_ctx_norm, null, .rms, il);
             Kcur = self.buildRope(Kcur, self.inp_pos, il);
@@ -656,15 +649,15 @@ pub const GraphBase = struct {
         }
     }
 
-    /// `build_mix`, a lambda of `build_inject_ctx_mix` (models/dflash.cpp:390
-    /// @171527522): the mix of the target taps, normed.
+    /// `build_mix`, a lambda of `build_inject_ctx_mix` (models/dflash.cpp:389
+    /// @1579b0254): the mix of the target taps, normed.
     fn buildMix(b: *const llama.graph.Builder, feats: *llama.impl.llama_c.ggml_tensor, mix: *llama.impl.llama_c.ggml_tensor, norm: ?*llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
-        const cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(b.ctx0, llama.impl.llama_c.ggml_mul_mat(b.ctx0, mix, feats), b.n_embd, b.n_tokens);
+        const cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(b.ctx0, b.buildLoraMm(mix, feats), b.n_embd, b.n_tokens);
         return b.buildNorm(cur, norm, null, .rms, il);
     }
 
-    /// Ports `graph_base`'s `build_inp_tokens` (models/dflash.cpp:432
-    /// @171527522): a token batch's ids, as the graph's token input.
+    /// Ports `graph_base`'s `build_inp_tokens` (models/dflash.cpp:431
+    /// @1579b0254): a token batch's ids, as the graph's token input.
     ///
     /// Return: the I32 `[n_tokens]` input.
     pub fn buildInpTokens(self: *const GraphBase) *llama.impl.llama_c.ggml_tensor {
@@ -681,8 +674,8 @@ pub const GraphBase = struct {
         return inp_tokens;
     }
 
-    /// Ports `graph_base`'s `build_layers` (models/dflash.cpp:444
-    /// @171527522): the noise block (a DSpark block from `mask_embd` when
+    /// Ports `graph_base`'s `build_layers` (models/dflash.cpp:443
+    /// @1579b0254): the noise block (a DSpark block from `mask_embd` when
     /// the draft has one) through the decoder layers -- cache-aware,
     /// non-causal attention, DFlash2's convs around each block where
     /// present -- and the final norm.
@@ -701,6 +694,9 @@ pub const GraphBase = struct {
             llama.models.dspark.buildDsparkInpBlock(b, model, inp_tokens)
         else
             llama.impl.llama_c.ggml_get_rows(ctx, getTokEmbd(b, model), inp_tokens);
+        if (model.tok_norm != null and model.dspark_mask_embd == null) {
+            inpL = b.buildNorm(inpL, model.tok_norm, null, .rms, -1);
+        }
         if (hp.f_embedding_scale != 0.0) {
             inpL = llama.impl.llama_c.ggml_scale(ctx, inpL, hp.f_embedding_scale);
         }
@@ -715,15 +711,15 @@ pub const GraphBase = struct {
 
             var attn_dynamic: ?*llama.impl.llama_c.ggml_tensor = null;
             if (layer.dflash_attn_conv_proj) |proj| {
-                attn_dynamic = b.buildLoraMm(proj, noise_norm, null);
+                attn_dynamic = b.buildLoraMm(proj, noise_norm);
                 noise_norm = llama.models.dflash2.buildDflash2Conv(b, noise_norm, attn_dynamic, layer.dflash_attn_conv_base, 0);
                 b.cb(noise_norm, "attn_conv_in", il);
             }
 
-            var Qcur = b.buildLoraMm(layer.wq.?, noise_norm, layer.wq_s);
-            var Kcur = b.buildLoraMm(layer.wk.?, noise_norm, layer.wk_s);
+            var Qcur = b.buildLoraMm(layer.wq.?, noise_norm);
+            var Kcur = b.buildLoraMm(layer.wk.?, noise_norm);
             const shared_kv = layer.wv == null;
-            var Vcur = if (shared_kv) Kcur else b.buildLoraMm(layer.wv.?, noise_norm, layer.wv_s);
+            var Vcur = if (shared_kv) Kcur else b.buildLoraMm(layer.wv.?, noise_norm);
 
             Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
             Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, b.n_tokens);
@@ -743,9 +739,9 @@ pub const GraphBase = struct {
 
             // Cache-aware, non-causal attention.
             var cur = if (self.use_iswa)
-                b.buildAttn(self.inp_attn_iswa.?, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, layer.attn_sinks, null, kq_scale, il)
+                b.buildAttn(self.inp_attn_iswa.?, layer.wo, null, Qcur, Kcur, Vcur, null, layer.attn_sinks, null, kq_scale, il)
             else
-                b.buildAttn(self.inp_attn.?, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, layer.attn_sinks, null, kq_scale, il);
+                b.buildAttn(self.inp_attn.?, layer.wo, null, Qcur, Kcur, Vcur, null, layer.attn_sinks, null, kq_scale, il);
 
             if (hp.f_attn_value_scale != 0.0) {
                 cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_attn_value_scale);
@@ -770,12 +766,12 @@ pub const GraphBase = struct {
 
             var ffn_dynamic: ?*llama.impl.llama_c.ggml_tensor = null;
             if (layer.dflash_ffn_conv_proj) |proj| {
-                ffn_dynamic = b.buildLoraMm(proj, cur, null);
+                ffn_dynamic = b.buildLoraMm(proj, cur);
                 cur = llama.models.dflash2.buildDflash2Conv(b, cur, ffn_dynamic, layer.dflash_ffn_conv_base, 0);
                 b.cb(cur, "ffn_conv_in", il);
             }
 
-            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, @fromBackingInt(hp.llm_ffn_op), .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, @fromBackingInt(hp.llm_ffn_op), .par, il);
             b.cb(cur, "ffn_out", il);
 
             if (ffn_dynamic != null) {
@@ -805,8 +801,8 @@ pub const GraphBase = struct {
         return cur;
     }
 
-    /// Ports `graph_base`'s `build_logits` (models/dflash.cpp:557
-    /// @171527522): the LM head, the rows past the vocabulary of a padded
+    /// Ports `graph_base`'s `build_logits` (models/dflash.cpp:559
+    /// @1579b0254): the LM head, the rows past the vocabulary of a padded
     /// head dropped, the target's output transforms for DFlash2's selector,
     /// and a reduced vocabulary scattered to the target's.
     ///
@@ -818,7 +814,7 @@ pub const GraphBase = struct {
         const hp = b.hparams;
 
         const head = getLmHead(b, model);
-        var cur = b.buildLoraMm(head.output, cur_, head.output_s);
+        var cur = b.buildLoraMm(head, cur_);
 
         // A padded LM head (shared from the target, say): the rows past the
         // vocabulary are dropped.
@@ -834,7 +830,8 @@ pub const GraphBase = struct {
             if (hp.f_logit_scale != 0.0) {
                 cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);
             }
-            if (hp.f_final_logit_softcapping > 0.0) {
+            // A softcap after the selector's correction is applied there instead.
+            if (hp.f_final_logit_softcapping > 0.0 and !hp.dflash_softcap_post) {
                 cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
                 cur = llama.impl.llama_c.ggml_tanh(ctx, cur);
                 cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
@@ -847,8 +844,8 @@ pub const GraphBase = struct {
             const n_draft_vocab = cur.ne[0];
             const n_outputs = cur.ne[1];
 
-            llama.impl.assert(d2t.type == llama.impl.llama_c.GGML_TYPE_I64, src, 585, "model.d2t->type == GGML_TYPE_I64");
-            llama.impl.assert(d2t.ne[0] == n_draft_vocab, src, 586, "model.d2t->ne[0] == n_draft_vocab");
+            llama.impl.assert(d2t.type == llama.impl.llama_c.GGML_TYPE_I64, src, 587, "model.d2t->type == GGML_TYPE_I64");
+            llama.impl.assert(d2t.ne[0] == n_draft_vocab, src, 588, "model.d2t->ne[0] == n_draft_vocab");
 
             const logits: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_fill(ctx, llama.impl.llama_c.ggml_new_tensor_3d(ctx, llama.impl.llama_c.GGML_TYPE_F32, 1, n_vocab, n_outputs), -std.math.inf(f32));
             cur = llama.impl.llama_c.ggml_set_rows(ctx, logits, llama.impl.llama_c.ggml_reshape_3d(ctx, cur, 1, n_draft_vocab, n_outputs), llama.impl.llama_c.ggml_reshape_3d(ctx, d2t, n_draft_vocab, 1, 1));
@@ -862,12 +859,12 @@ pub const GraphBase = struct {
 };
 
 /// Ports the constructor of `llama_model_dflash`'s `graph_dflash`
-/// (models/dflash.cpp:600 @171527522): the plain DFlash decoder, the cache
+/// (models/dflash.cpp:602 @1579b0254): the plain DFlash decoder, the cache
 /// injection of an embedding batch, or a token batch through the layers to
 /// the logits.
 fn buildGraphDflash(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const g = GraphBase.init(model, b);
-    b.ubatch.assertEmbdOrToken(src, 601);
+    b.ubatch.assertEmbdOrToken(src, 603);
     if (b.ubatch.embd != null or b.ubatch.embd_row != null) {
         _ = g.buildInject();
         return;

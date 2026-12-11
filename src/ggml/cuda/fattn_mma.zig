@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from the host half of
-//! `llama.cpp/ggml/src/ggml-cuda/fattn-mma-f16.cuh` at v1.1.0 (`171527522`).
+//! `llama.cpp/ggml/src/ggml-cuda/fattn-mma-f16.cuh` at v1.1.1 (`1579b0254`).
 //! The K/V tile stride is `ggml_cuda_fattn_mma_get_swizzled` and one
 //! inline line in `ggml_cuda_flash_attn_ext_mma_f16_case`.
 //! The configuration tables are generated into `fattn_config_table.zig` by
@@ -27,7 +27,7 @@ const ggml = @import("../module.zig");
 /// `sizeof(half2)`.
 const sizeof_half2 = 4;
 
-/// Ports `fattn_mma_config` (fattn-mma-f16.cuh:10 @171527522).
+/// Ports `fattn_mma_config` (fattn-mma-f16.cuh:10 @1579b0254).
 pub const Config = struct {
     /// Number of threads per CUDA block.
     nthreads: c_int,
@@ -57,7 +57,7 @@ fn lookup(t: *const ggml.cuda.fattn_config_table.MmaTable, DKQ: c_int, DV: c_int
     return lookup(t.fallthrough.?, DKQ, DV, ncols);
 }
 
-/// Ports the host `ggml_cuda_fattn_mma_get_config` (fattn-mma-f16.cuh:267 @171527522).
+/// Ports the host `ggml_cuda_fattn_mma_get_config` (fattn-mma-f16.cuh:267 @1579b0254).
 /// The `amd_mfma_available` and `amd_wmma_available` arms, which pick the
 /// CDNA and RDNA tables, are false for every CUDA compute capability; those
 /// tables are not generated.
@@ -72,7 +72,7 @@ fn getConfig(DKQ: c_int, DV: c_int, ncols: c_int, cc: c_int) Config {
     return lookup(&ggml.cuda.fattn_config_table.mma_volta, DKQ, DV, ncols);
 }
 
-/// Ports `get_cols_per_warp` (fattn-mma-f16.cuh:373 @171527522).
+/// Ports `get_cols_per_warp` (fattn-mma-f16.cuh:373 @1579b0254).
 fn getColsPerWarp(cc: c_int) c_int {
     if (ggml.cuda.common.turingMmaAvailable(cc) or ggml.cuda.fattn_common.amdWmmaAvailable(cc) or ggml.cuda.fattn_common.amdMfmaAvailable(cc)) {
         return 16;
@@ -82,8 +82,8 @@ fn getColsPerWarp(cc: c_int) c_int {
     }
 }
 
-/// Ports the host `ggml_cuda_fattn_mma_get_nstages` (fattn-mma-f16.cuh:398 @171527522),
-/// with `ggml_cuda_fattn_mma_get_nstages_target` (fattn-mma-f16.cuh:349 @171527522)
+/// Ports the host `ggml_cuda_fattn_mma_get_nstages` (fattn-mma-f16.cuh:398 @1579b0254),
+/// with `ggml_cuda_fattn_mma_get_nstages_target` (fattn-mma-f16.cuh:349 @1579b0254)
 /// inlined.
 fn getNstages(DKQ: c_int, DV: c_int, ncols1: c_int, ncols2: c_int, cc: c_int) c_int {
     return if (ggml.cuda.common.cpAsyncAvailable(cc) and ncols2 >= 2) getConfig(DKQ, DV, ncols1 * ncols2, cc).nstages_target else 0;
@@ -129,7 +129,7 @@ fn library(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols
         "fattn";
 }
 
-/// Ports the host `ggml_cuda_fattn_mma_get_swizzled` (fattn-mma-f16.cuh:382 @171527522):
+/// Ports the host `ggml_cuda_fattn_mma_get_swizzled` (fattn-mma-f16.cuh:382 @1579b0254):
 /// a K/V shared-memory tile is XOR-swizzled instead of padded by four
 /// `half2` when there is ldmatrix (Turing and later) and both the K and the
 /// V batch are a multiple of 32 `half2`. The kernels compute the same at
@@ -143,7 +143,7 @@ fn getSwizzled(DKQ: c_int, DV: c_int, ncols: c_int, cc: c_int) bool {
         @rem(cfg.nbatch_K2, 32) == 0 and @rem(cfg.nbatch_V2, 32) == 0;
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse` (fattn-mma-f16.cuh:1836 @171527522):
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse` (fattn-mma-f16.cuh:1836 @1579b0254):
 /// the `(DKQ, DV, ncols1, ncols2)` instantiations that have a sparse-gather
 /// kernel, `use_sparse = true`. `fattn.zig`'s `ncols1` switch asks it too,
 /// at compile time, and `getBestKernel` at run time.
@@ -169,7 +169,7 @@ fn kernel(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1
     }));
 }
 
-/// Ports `ggml_cuda_flash_attn_ext_mma_f16_case` (fattn-mma-f16.cuh:2075 @171527522).
+/// Ports `ggml_cuda_flash_attn_ext_mma_f16_case` (fattn-mma-f16.cuh:2077 @1579b0254).
 /// The shared Q tile is sized by `DKQ` padded to 16, for the
 /// head sizes 40 and 72.
 ///

@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), the
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.1, `1579b0254`), the
 //! `quantize_*` functions scattered through the file, plus the
 //! `quantize_row_*_impl` helpers they call. Each names the C function it
 //! replaces and the line it began at.
@@ -100,8 +100,8 @@ pub fn forwardingChunk(
     }.f;
 }
 
-// Ports `quantize_q8_0` (ggml-quants.c:2305 @171527522), `quantize_mxfp4`,
-// `quantize_nvfp4`, `quantize_f8_e4m3` (2324 @171527522), `quantize_tq1_0`
+// Ports `quantize_q8_0` (ggml-quants.c:2305 @1579b0254), `quantize_mxfp4`,
+// `quantize_nvfp4`, `quantize_f8_e4m3` (2324 @1579b0254), `quantize_tq1_0`
 // (2420) and `quantize_tq2_0`. `f8_e4m3` is one byte per element, a block of
 // one.
 //
@@ -109,7 +109,7 @@ pub fn forwardingChunk(
 // argument, ignore it, and still run the row loop, so they keep that shape
 // below.
 
-/// Ports `quantize_q1_0` (ggml-quants.c:2108 @171527522).
+/// Ports `quantize_q1_0` (ggml-quants.c:2108 @1579b0254).
 ///
 /// Takes the imatrix and ignores it, but still loops per row rather than
 /// quantizing the whole buffer at once. The two are equivalent here; the shape
@@ -126,7 +126,7 @@ pub fn quantize_q1_0(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row:
     }.f);
 }
 
-/// Ports `quantize_q2_0` (ggml-quants.c:2123 @171527522).
+/// Ports `quantize_q2_0` (ggml-quants.c:2123 @1579b0254).
 pub fn quantize_q2_0(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     if (quant_weights == null) {
         ggml.quants.legacy.quantize_row_q2_0_ref(src, @ptrCast(@alignCast(dst)), nrow * n_per_row);
@@ -142,7 +142,7 @@ pub fn quantize_q2_0(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row:
 // -----------------------------------------------------------------------------
 // The legacy formats with an imatrix-aware fit
 
-/// Ports `quantize_row_q4_0_impl` (ggml-quants.c:2080 @171527522).
+/// Ports `quantize_row_q4_0_impl` (ggml-quants.c:2080 @1579b0254).
 pub fn q4_0Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q4_0, n_per_row: i64, quant_weights: ?[*]const f32) void {
     const qw_all = quant_weights orelse {
         ggml.quants.legacy.quantize_row_q4_0_ref(x, y, n_per_row);
@@ -168,7 +168,7 @@ pub fn q4_0Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q4_0, n_per_row: i64, 
     }
 }
 
-/// Ports `quantize_row_q4_1_impl` (ggml-quants.c:2153 @171527522).
+/// Ports `quantize_row_q4_1_impl` (ggml-quants.c:2153 @1579b0254).
 pub fn q4_1Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q4_1, n_per_row: i64, quant_weights: ?[*]const f32) void {
     const qw_all = quant_weights orelse {
         ggml.quants.legacy.quantize_row_q4_1_ref(x, y, n_per_row);
@@ -195,7 +195,7 @@ pub fn q4_1Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q4_1, n_per_row: i64, 
     }
 }
 
-/// Ports `quantize_row_q5_0_impl` (ggml-quants.c:2198 @171527522).
+/// Ports `quantize_row_q5_0_impl` (ggml-quants.c:2198 @1579b0254).
 pub fn q5_0Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q5_0, n_per_row: i64, quant_weights: ?[*]const f32) void {
     const qw_all = quant_weights orelse {
         ggml.quants.legacy.quantize_row_q5_0_ref(x, y, n_per_row);
@@ -228,7 +228,7 @@ pub fn q5_0Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q5_0, n_per_row: i64, 
     }
 }
 
-/// Ports `quantize_row_q5_1_impl` (ggml-quants.c:2252 @171527522).
+/// Ports `quantize_row_q5_1_impl` (ggml-quants.c:2252 @1579b0254).
 pub fn q5_1Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q5_1, n_per_row: i64, quant_weights: ?[*]const f32) void {
     const qw_all = quant_weights orelse {
         ggml.quants.legacy.quantize_row_q5_1_ref(x, y, n_per_row);
@@ -293,7 +293,7 @@ pub fn implChunk(
 // weight sum, where the reference divides by the block maximum. So these are
 // genuinely different code, not the reference with a weight argument.
 
-/// Ports `quantize_row_q2_K_impl` (ggml-quants.c:1159 @171527522).
+/// Ports `quantize_row_q2_K_impl` (ggml-quants.c:1159 @1579b0254).
 pub fn q2_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q2_K, n_per_row: i64, quant_weights: ?[*]const f32) void {
     const qw_all = quant_weights.?; // the C asserts this
     const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
@@ -359,7 +359,7 @@ pub fn q2_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q2_K, n_per_row: i6
     }
 }
 
-/// Ports `quantize_row_q3_K_impl` (ggml-quants.c:1365 @171527522).
+/// Ports `quantize_row_q3_K_impl` (ggml-quants.c:1365 @1579b0254).
 ///
 /// Unlike `q2_K`'s, this one tolerates a null imatrix -- it falls back to
 /// `x*x` weighting rather than forwarding to the reference.
@@ -451,7 +451,7 @@ pub fn q3_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q3_K, n_per_row: i6
 }
 
 /// The scale fitting `quantize_row_q4_K_impl` and `quantize_row_q5_K_impl`
-/// share (ggml-quants.c:1563, 1768 @171527522).
+/// share (ggml-quants.c:1563, 1768 @1579b0254).
 ///
 /// Without an imatrix the weighting is `sqrt(sigma2) + |x|`, matching the
 /// reference; with one it is the usual `qw * sqrt(sigma2 + x*x)`.
@@ -486,7 +486,7 @@ fn fitScalesKImpl(
     }
 }
 
-/// Ports `quantize_row_q4_K_impl` (ggml-quants.c:1563 @171527522).
+/// Ports `quantize_row_q4_K_impl` (ggml-quants.c:1563 @1579b0254).
 pub fn q4_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q4_K, n_per_row: i64, quant_weights: ?[*]const f32) void {
     const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
     var x = x_in;
@@ -526,7 +526,7 @@ pub fn q4_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q4_K, n_per_row: i6
     }
 }
 
-/// Ports `quantize_row_q5_K_impl` (ggml-quants.c:1768 @171527522).
+/// Ports `quantize_row_q5_K_impl` (ggml-quants.c:1768 @1579b0254).
 pub fn q5_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q5_K, n_per_row: i64, quant_weights: ?[*]const f32) void {
     const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
     var x = x_in;
@@ -614,7 +614,7 @@ inline fn requantizeK(comptime nmax: i32, x: [*]const f32, scales: [*]const u8, 
     }
 }
 
-/// Ports `quantize_row_q6_K_impl` (ggml-quants.c:1980 @171527522).
+/// Ports `quantize_row_q6_K_impl` (ggml-quants.c:1980 @1579b0254).
 ///
 /// Note it passes the raw importance matrix straight to `makeQxQuants` as the
 /// weighting, rather than the `qw * sqrt(sigma2 + x*x)` the others build. The

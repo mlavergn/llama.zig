@@ -3,8 +3,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/cross-entropy-loss.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/cross-entropy-loss.cuh` at v1.1.0
-//! (`171527522`). The kernels -- `cross_entropy_loss_f32` and
+//! `llama.cpp/ggml/src/ggml-cuda/cross-entropy-loss.cuh` at v1.1.1
+//! (`1579b0254`). The kernels -- `cross_entropy_loss_f32` and
 //! `cross_entropy_loss_back_f32` -- stay CUDA.
 //!
 //! # The forward op is not wired
@@ -13,11 +13,11 @@
 //! `sum_f32_cuda`, which is `sum.zig`'s.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_CROSS_ENTROPY_LOSS_BLOCK_SIZE` (cross-entropy-loss.cuh:3 @171527522).
+/// Ports `CUDA_CROSS_ENTROPY_LOSS_BLOCK_SIZE` (cross-entropy-loss.cuh:3 @1579b0254).
 /// Unused by the C's host code too.
 const block_size = 256;
 
-/// Ports `ggml_cuda_cross_entropy_loss` (cross-entropy-loss.cu:94 @171527522).
+/// Ports `ggml_cuda_cross_entropy_loss` (cross-entropy-loss.cu:94 @1579b0254).
 pub fn opCrossEntropyLoss(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -61,7 +61,7 @@ pub fn opCrossEntropyLoss(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c
     ggml.cuda.sum.sumF32Cuda(pool, @ptrCast(dst_tmp.ptr), @ptrCast(@alignCast(dst.data)), blocks_num.x, stream);
 }
 
-/// Ports `ggml_cuda_cross_entropy_loss_back` (cross-entropy-loss.cu:137 @171527522).
+/// Ports `ggml_cuda_cross_entropy_loss_back` (cross-entropy-loss.cu:137 @1579b0254).
 pub fn opCrossEntropyLossBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0f = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! **Not a port.** Scaffolding this project owns. Everything it gathers ports
-//! `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` at v1.1.0 (`171527522`).
+//! `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` at v1.1.1 (`1579b0254`).
 //!
 //! # Only a third of that file compiles here
 //!

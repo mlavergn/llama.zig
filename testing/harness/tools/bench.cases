@@ -29,6 +29,10 @@
 -m $PLAIN -p 16 -n 2 -r 1 -ngl 0,99 -fa 1 -ctk q8_0 -ctv q8_0,f16
 # f8_e4m3 is a KV cache type
 -m $PLAIN -p 16 -n 2 -r 1 -ngl 0 -fa 1 -ctk f8_e4m3 -ctv f8_e4m3,f16
+# the cache types are common_parse_kv_cache_type's since v1.1.1 (9fcc40d3d):
+# f32 is one; a name it does not know is still invalid
+-m $PLAIN -p 16 -n 2 -r 1 -ngl 0 -fa 1 -ctk f32 -ctv f32,q5_1
+!fail -m $PLAIN -p 16 -n 2 -r 1 -ctk q4_k
 !fail -m $PLAIN -p 16 -n 2 -r 1 -ngl 99 -fa 1,0 -ctk q8_0 -ctv q8_0
 -m $PLAIN -p 16 -n 2 -r 1 -embd 1 -nopo 1 --no-host 1 -nkvo 1
 -m $PLAIN -p 16 -n 0 -r 1 --repack 0,1

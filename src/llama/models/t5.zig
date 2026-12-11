@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/t5.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/t5.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_t5`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and both specialisations of its `graph<is_enc>`.
 //! `llama_model_t5encoder` (`t5encoder.zig`) reuses the encoder graph.
@@ -14,7 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_t5`'s `load_arch_hparams` (models/t5.cpp:3 @171527522).
+/// Ports `llama_model_t5`'s `load_arch_hparams` (models/t5.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -50,7 +50,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_t5`'s `load_arch_tensors` (models/t5.cpp:38 @171527522).
+/// Ports `llama_model_t5`'s `load_arch_tensors` (models/t5.cpp:38 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -120,7 +120,7 @@ fn resizeLayers(self: *llama.model.Model, n: usize) void {
 }
 
 /// The encoder layers of `llama_model_t5`'s `load_arch_tensors`
-/// (models/t5.cpp:38 @171527522), which `llama_model_t5encoder`'s repeats
+/// (models/t5.cpp:38 @1579b0254), which `llama_model_t5encoder`'s repeats
 /// unchanged.
 pub fn loadEncoderLayers(self: *llama.model.Model, l: llama.model.Model.Locals, n_rel_attn_bkts: i64, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const nr = llama.loader.tensor_not_required;
@@ -145,7 +145,7 @@ pub fn loadEncoderLayers(self: *llama.model.Model, l: llama.model.Model.Locals, 
 }
 
 /// Ports `llama_model_t5`'s `build_arch_graph` (models/t5.cpp:358
-/// @171527522): the encoder graph for an encode, the decoder graph
+/// @1579b0254): the encoder graph for an encode, the decoder graph
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     switch (params.gtype) {
@@ -156,7 +156,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_t5`'s `graph` specialised for the
-/// decoder (models/t5.cpp:110 @171527522).
+/// decoder (models/t5.cpp:110 @1579b0254).
 fn buildDecoder(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -194,7 +194,7 @@ fn buildDecoder(model: *const llama.model.Model, b: *const llama.graph.Builder) 
             const attn_rel_b = layer.attn_rel_b orelse model.layers[0].attn_rel_b;
             const kq_b = b.buildPosBias(pos_bucket_dec, attn_rel_b.?);
 
-            cur = b.buildAttn(inp_attn_self, layer.wo, layer.wo_b, layer.wo_s, qkv.q, qkv.k, qkv.v, kq_b, null, null, 1.0, il);
+            cur = b.buildAttn(inp_attn_self, layer.wo, layer.wo_b, qkv.q, qkv.k, qkv.v, kq_b, null, null, 1.0, il);
             b.cb(cur, "kqv_out", il);
         }
         cur = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
@@ -208,20 +208,20 @@ fn buildDecoder(model: *const llama.model.Model, b: *const llama.graph.Builder) 
 
         // Cross-attention.
         {
-            var Qcur = b.buildLoraMm(layer.wq_cross.?, cur, null);
+            var Qcur = b.buildLoraMm(layer.wq_cross.?, cur);
             b.cb(Qcur, "Qcur", il);
 
-            var Kcur = b.buildLoraMm(layer.wk_cross.?, embd_enc, null);
+            var Kcur = b.buildLoraMm(layer.wk_cross.?, embd_enc);
             b.cb(Kcur, "Kcur", il);
 
-            var Vcur = b.buildLoraMm(layer.wv_cross.?, embd_enc, null);
+            var Vcur = b.buildLoraMm(layer.wv_cross.?, embd_enc);
             b.cb(Vcur, "Vcur", il);
 
             Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
             Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, n_outputs_enc);
             Vcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Vcur, n_embd_head, b.n_head_kv, n_outputs_enc);
 
-            cur = b.buildAttn(inp_attn_cross, layer.wo_cross, null, null, Qcur, Kcur, Vcur, null, null, null, 1.0, il);
+            cur = b.buildAttn(inp_attn_cross, layer.wo_cross, null, Qcur, Kcur, Vcur, null, null, null, 1.0, il);
             b.cb(cur, "kqv_out", il);
         }
         if (il == dec_n_layer - 1) {
@@ -238,7 +238,7 @@ fn buildDecoder(model: *const llama.model.Model, b: *const llama.graph.Builder) 
 
             // T5 uses ReLU, flan-T5 a gated GELU.
             const gated = layer.ffn_gate != null;
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, if (gated) .gelu else .relu, if (gated) .par else .seq, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, if (gated) .gelu else .relu, if (gated) .par else .seq, il);
             b.cb(cur, "ffn_out", il);
         }
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
@@ -259,14 +259,14 @@ fn buildDecoder(model: *const llama.model.Model, b: *const llama.graph.Builder) 
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
 /// Ports the constructor of `llama_model_t5`'s `graph` specialised for the
-/// encoder (models/t5.cpp:263 @171527522), which `llama_model_t5encoder`
+/// encoder (models/t5.cpp:263 @1579b0254), which `llama_model_t5encoder`
 /// also builds.
 pub fn buildEncoder(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
@@ -294,13 +294,13 @@ pub fn buildEncoder(model: *const llama.model.Model, b: *const llama.graph.Build
 
         // Self-attention.
         {
-            var Qcur = b.buildLoraMm(layer.wq_enc.?, cur, null);
+            var Qcur = b.buildLoraMm(layer.wq_enc.?, cur);
             b.cb(Qcur, "Qcur", il);
 
-            var Kcur = b.buildLoraMm(layer.wk_enc.?, cur, null);
+            var Kcur = b.buildLoraMm(layer.wk_enc.?, cur);
             b.cb(Kcur, "Kcur", il);
 
-            var Vcur = b.buildLoraMm(layer.wv_enc.?, cur, null);
+            var Vcur = b.buildLoraMm(layer.wv_enc.?, cur);
             b.cb(Vcur, "Vcur", il);
 
             Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
@@ -310,7 +310,7 @@ pub fn buildEncoder(model: *const llama.model.Model, b: *const llama.graph.Build
             const attn_rel_b = layer.attn_rel_b_enc orelse model.layers[0].attn_rel_b_enc;
             const kq_b = b.buildPosBias(pos_bucket_enc, attn_rel_b.?);
 
-            cur = b.buildAttn(inp_attn, layer.wo_enc, null, null, Qcur, Kcur, Vcur, kq_b, null, null, 1.0, il);
+            cur = b.buildAttn(inp_attn, layer.wo_enc, null, Qcur, Kcur, Vcur, kq_b, null, null, 1.0, il);
             b.cb(cur, "kqv_out", il);
         }
         if (il == b.n_layer - 1) {
@@ -327,7 +327,7 @@ pub fn buildEncoder(model: *const llama.model.Model, b: *const llama.graph.Build
 
             // T5 uses ReLU, flan-T5 a gated GELU.
             const gated = layer.ffn_gate_enc != null;
-            cur = b.buildFfn(cur, layer.ffn_up_enc, null, null, layer.ffn_gate_enc, null, null, layer.ffn_down_enc, null, null, null, if (gated) .gelu else .relu, if (gated) .par else .seq, il);
+            cur = b.buildFfn(cur, layer.ffn_up_enc, null, layer.ffn_gate_enc, null, layer.ffn_down_enc, null, null, if (gated) .gelu else .relu, if (gated) .par else .seq, il);
             b.cb(cur, "ffn_out", il);
         }
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);

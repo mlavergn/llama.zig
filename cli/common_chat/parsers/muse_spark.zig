@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/muse-spark.cpp` (llama.cpp v1.1.0,
-//! `171527522`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/muse-spark.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -139,7 +139,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_muse_spark` (parsers/muse-spark.cpp:13 @171527522).
+/// Ports `common_chat_params_init_muse_spark` (parsers/muse-spark.cpp:13 @1579b0254).
 /// The generation prompt is just `<|start|>assistant`; the model emits its
 /// own ` to=...<|message|>`.
 ///

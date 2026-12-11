@@ -4,8 +4,8 @@
 //!
 //! Ports `llama.cpp/common/json-schema-to-grammar.h` and
 //! `llama.cpp/common/json-schema-to-grammar.cpp`, with the three string
-//! helpers it takes from `llama.cpp/common/common.cpp` (llama.cpp v1.1.0,
-//! `171527522`). Each declaration names what it ports and the line it
+//! helpers it takes from `llama.cpp/common/common.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`). Each declaration names what it ports and the line it
 //! began at.
 //!
 //! # What it stands on
@@ -34,7 +34,7 @@ const llama = @import("llama");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `common_grammar_options` (json-schema-to-grammar.h:17 @171527522).
+/// Ports `common_grammar_options` (json-schema-to-grammar.h:17 @1579b0254).
 pub const Options = struct {
     dotall: bool = false,
 };
@@ -47,12 +47,12 @@ pub var warning_sink: ?*const fn (line: []const u8) void = null;
 // -----------------------------------------------------------------------------
 // common.cpp's string helpers
 
-/// Ports `string_join` (common/common.cpp:550 @171527522).
+/// Ports `string_join` (common/common.cpp:550 @1579b0254).
 fn stringJoin(a: std.mem.Allocator, values: []const []const u8, sep: []const u8) mod.schema.Error![]u8 {
     return std.mem.join(a, sep, values);
 }
 
-/// Ports `string_repeat` (common/common.cpp:577 @171527522).
+/// Ports `string_repeat` (common/common.cpp:577 @1579b0254).
 fn stringRepeat(a: std.mem.Allocator, s: []const u8, n: usize) mod.schema.Error![]u8 {
     const out = try a.alloc(u8, s.len * n);
     for (0..n) |k| @memcpy(out[k * s.len ..][0..s.len], s);
@@ -66,10 +66,14 @@ fn intText(a: std.mem.Allocator, v: anytype) mod.schema.Error![]u8 {
 // -----------------------------------------------------------------------------
 // Repetition and integer ranges
 
-/// Ports `build_repetition` (json-schema-to-grammar.cpp:18 @171527522).
+/// Ports `build_repetition` (json-schema-to-grammar.cpp:18 @1579b0254).
 /// `max_items == maxInt(c_int)` means unbounded. The C++'s `int`
 /// arithmetic wraps here, where a pattern's `{-1,}` reaches it.
-fn buildRepetition(a: std.mem.Allocator, item_rule: []const u8, min_items: c_int, max_items: c_int, separator_rule: []const u8) mod.schema.Error![]u8 {
+fn buildRepetition(a: std.mem.Allocator, item_rule: []const u8, min_items: c_int, max_items_in: c_int, separator_rule: []const u8) mod.schema.Error![]u8 {
+    var max_items = max_items_in;
+    if (min_items > max_items) {
+        max_items = min_items;
+    }
     const has_max = max_items != std.math.maxInt(c_int);
 
     if (max_items == 0) return a.dupe(u8, "");
@@ -112,7 +116,7 @@ const Out = struct {
         try self.buf.print(self.a, "{d}", .{v});
     }
 
-    /// the `digit_range` lambda (json-schema-to-grammar.cpp:49 @171527522)
+    /// the `digit_range` lambda (json-schema-to-grammar.cpp:52 @1579b0254)
     fn digitRange(self: *Out, from: u8, to: u8) mod.schema.Error!void {
         try self.ch('[');
         if (from == to) {
@@ -125,7 +129,7 @@ const Out = struct {
         try self.ch(']');
     }
 
-    /// the `more_digits` lambda (json-schema-to-grammar.cpp:58 @171527522)
+    /// the `more_digits` lambda (json-schema-to-grammar.cpp:61 @1579b0254)
     fn moreDigits(self: *Out, min_digits: c_int, max_digits: c_int) mod.schema.Error!void {
         try self.s("[0-9]");
         if (min_digits == max_digits and min_digits == 1) return;
@@ -138,7 +142,7 @@ const Out = struct {
         try self.ch('}');
     }
 
-    /// the `uniform_range` lambda (json-schema-to-grammar.cpp:73 @171527522)
+    /// the `uniform_range` lambda (json-schema-to-grammar.cpp:76 @1579b0254)
     fn uniformRange(self: *Out, from: []const u8, to: []const u8) mod.schema.Error!void {
         var i: usize = 0;
         while (i < from.len and i < to.len and from[i] == to[i]) i += 1;
@@ -200,7 +204,7 @@ const Out = struct {
     }
 };
 
-/// Ports `build_min_max_int` (json-schema-to-grammar.cpp:45 @171527522).
+/// Ports `build_min_max_int` (json-schema-to-grammar.cpp:48 @1579b0254).
 /// `minInt(i64)` and `maxInt(i64)` mean unbounded. Negating a bound is
 /// signed overflow in the C++ at `minInt(i64)`, which wraps; so it does
 /// here.
@@ -317,17 +321,17 @@ fn buildMinMaxInt(min_in: i64, max_value: i64, out: *Out, decimals_left: c_int, 
 // -----------------------------------------------------------------------------
 // The built-in rules
 
-/// Ports `SPACE_RULE` (json-schema-to-grammar.cpp:229 @171527522).
+/// Ports `SPACE_RULE` (json-schema-to-grammar.cpp:232 @1579b0254).
 const space_rule = "| \" \" | \"\\n\"{1,2} [ \\t]{0,20}";
 
-/// Ports `BuiltinRule` (json-schema-to-grammar.cpp:231 @171527522).
+/// Ports `BuiltinRule` (json-schema-to-grammar.cpp:234 @1579b0254).
 const BuiltinRule = struct {
     name: []const u8,
     content: []const u8,
     deps: []const []const u8 = &.{},
 };
 
-/// Ports `PRIMITIVE_RULES` (json-schema-to-grammar.cpp:236 @171527522).
+/// Ports `PRIMITIVE_RULES` (json-schema-to-grammar.cpp:239 @1579b0254).
 /// The C++ map is unordered and only ever looked up.
 const primitive_rules = [_]BuiltinRule{
     .{ .name = "boolean", .content = "(\"true\" | \"false\")" },
@@ -344,7 +348,7 @@ const primitive_rules = [_]BuiltinRule{
     .{ .name = "null", .content = "\"null\"" },
 };
 
-/// Ports `STRING_FORMAT_RULES` (json-schema-to-grammar.cpp:251 @171527522).
+/// Ports `STRING_FORMAT_RULES` (json-schema-to-grammar.cpp:254 @1579b0254).
 const string_format_rules = [_]BuiltinRule{
     .{ .name = "date", .content = "[0-9]{4} \"-\" ( \"0\" [1-9] | \"1\" [0-2] ) \"-\" ( \"0\" [1-9] | [1-2] [0-9] | \"3\" [0-1] )" },
     .{ .name = "time", .content = "([01] [0-9] | \"2\" [0-3]) \":\" [0-5] [0-9] \":\" [0-5] [0-9] ( \".\" [0-9]{3} )? ( \"Z\" | ( \"+\" | \"-\" ) ( [01] [0-9] | \"2\" [0-3] ) \":\" [0-5] [0-9] )" },
@@ -365,27 +369,27 @@ fn primitive(name: []const u8) *const BuiltinRule {
     return findRule(&primitive_rules, name).?;
 }
 
-/// Ports `is_reserved_name` (json-schema-to-grammar.cpp:260 @171527522).
+/// Ports `is_reserved_name` (json-schema-to-grammar.cpp:263 @1579b0254).
 fn isReservedName(name: []const u8) bool {
     if (std.mem.eql(u8, name, "root")) return true;
     return findRule(&primitive_rules, name) != null or findRule(&string_format_rules, name) != null;
 }
 
-/// Ports `NON_LITERAL_SET` (json-schema-to-grammar.cpp:281 @171527522).
+/// Ports `NON_LITERAL_SET` (json-schema-to-grammar.cpp:284 @1579b0254).
 fn isNonLiteral(c: u8) bool {
     return std.mem.indexOfScalar(u8, "|.()[]{}*+?^$", c) != null;
 }
 
-/// Ports `ESCAPED_IN_REGEXPS_BUT_NOT_IN_LITERALS` (json-schema-to-grammar.cpp:282 @171527522).
+/// Ports `ESCAPED_IN_REGEXPS_BUT_NOT_IN_LITERALS` (json-schema-to-grammar.cpp:285 @1579b0254).
 fn isEscapedInRegexpsButNotInLiterals(c: u8) bool {
     return std.mem.indexOfScalar(u8, "^$.[]()|{}*+?", c) != null;
 }
 
-/// Ports `GRAMMAR_LITERAL_ESCAPE_RE` (json-schema-to-grammar.cpp:275 @171527522).
+/// Ports `GRAMMAR_LITERAL_ESCAPE_RE` (json-schema-to-grammar.cpp:278 @1579b0254).
 /// `GRAMMAR_RANGE_LITERAL_ESCAPE_RE` beside it is never used.
 const grammar_literal_escape_re = "[\r\n\"\\\\]";
 
-/// Ports `GRAMMAR_LITERAL_ESCAPES` (json-schema-to-grammar.cpp:277 @171527522).
+/// Ports `GRAMMAR_LITERAL_ESCAPES` (json-schema-to-grammar.cpp:280 @1579b0254).
 fn grammarLiteralEscape(c: u8) []const u8 {
     return switch (c) {
         '\r' => "\\r",
@@ -402,7 +406,7 @@ fn compileRegex(pattern: []const u8) llama.regex.Regex {
     return llama.regex.Regex.compile(pattern) catch |e| llama.regex.throwRegexError(e);
 }
 
-/// Ports `replacePattern` (json-schema-to-grammar.cpp:284 @171527522):
+/// Ports `replacePattern` (json-schema-to-grammar.cpp:287 @1579b0254):
 /// `regex_search` from each match's end, each match replaced by
 /// `replacement` of its first character.
 fn replacePattern(a: std.mem.Allocator, input: []const u8, re: *const llama.regex.Regex, comptime replacement: fn (u8) []const u8) mod.schema.Error![]u8 {
@@ -420,13 +424,13 @@ fn replacePattern(a: std.mem.Allocator, input: []const u8, re: *const llama.rege
     return out.items;
 }
 
-/// Ports `format_literal` (json-schema-to-grammar.cpp:302 @171527522).
+/// Ports `format_literal` (json-schema-to-grammar.cpp:305 @1579b0254).
 fn formatLiteral(a: std.mem.Allocator, re: *const llama.regex.Regex, literal: []const u8) mod.schema.Error![]u8 {
     const escaped = try replacePattern(a, literal, re, grammarLiteralEscape);
     return std.mem.concat(a, u8, &.{ "\"", escaped, "\"" });
 }
 
-/// Ports `gbnf_format_literal` (json-schema-to-grammar.cpp:310 @171527522).
+/// Ports `gbnf_format_literal` (json-schema-to-grammar.cpp:313 @1579b0254).
 ///
 /// Parameters:
 /// - `gpa`: allocates the result.
@@ -441,7 +445,7 @@ pub fn gbnfFormatLiteral(gpa: std.mem.Allocator, literal: []const u8) mod.schema
     return gpa.dupe(u8, try formatLiteral(arena.allocator(), &re, literal));
 }
 
-/// Ports `gbnf_escape_length` (json-schema-to-grammar.cpp:328 @171527522):
+/// Ports `gbnf_escape_length` (json-schema-to-grammar.cpp:331 @1579b0254):
 /// the length of a GBNF-compatible escape at `pos`, 0 if there is none.
 /// The two-byte escapes are the ones `parse_char` in `llama-grammar.cpp`
 /// reads; `\-` is one of them.
@@ -479,7 +483,7 @@ const PropRef = struct {
 const StringSet = std.StringHashMapUnmanaged(void);
 const RuleMap = std.StringHashMapUnmanaged([]const u8);
 
-/// Ports `gbnf_format_rule_name` (json-schema-to-grammar.cpp:313 @171527522):
+/// Ports `gbnf_format_rule_name` (json-schema-to-grammar.cpp:316 @1579b0254):
 /// every run of bytes outside `[a-zA-Z0-9-]` becomes one `-`.
 ///
 /// Parameters:
@@ -502,7 +506,7 @@ pub fn gbnfFormatRuleName(a: std.mem.Allocator, name: []const u8) mod.schema.Err
     return out.items;
 }
 
-/// Ports `common_chat_schema_converter` (json-schema-to-grammar.cpp:355 @171527522).
+/// Ports `common_chat_schema_converter` (json-schema-to-grammar.cpp:358 @1579b0254).
 pub const Converter = struct {
     a: std.mem.Allocator,
     dotall: bool,
@@ -510,11 +514,11 @@ pub const Converter = struct {
     refs_being_resolved: StringSet = .empty,
     errors: std.ArrayList([]const u8) = .empty,
     warnings: std.ArrayList([]const u8) = .empty,
-    /// `_depth`: how deep `visit` is, `depth_guard` (json-schema-to-grammar.cpp:365 @171527522)
+    /// `_depth`: how deep `visit` is, `depth_guard` (json-schema-to-grammar.cpp:368 @1579b0254)
     depth: c_int = 0,
     re_literal_escape: llama.regex.Regex,
 
-    /// Ports `common_chat_schema_converter` (json-schema-to-grammar.cpp:843 @171527522),
+    /// Ports `common_chat_schema_converter` (json-schema-to-grammar.cpp:846 @1579b0254),
     /// the constructor.
     ///
     /// Parameters:
@@ -545,7 +549,7 @@ pub const Converter = struct {
         return std.fmt.allocPrint(self.a, "{s}{d}", .{ prefix, i });
     }
 
-    /// Ports `_add_rule` (json-schema-to-grammar.cpp:380 @171527522).
+    /// Ports `_add_rule` (json-schema-to-grammar.cpp:383 @1579b0254).
     ///
     /// Return: the rule's name, borrowed from the converter's arena.
     pub fn addRule(self: *Converter, name: []const u8, rule: []const u8) mod.schema.Error![]const u8 {
@@ -567,7 +571,7 @@ pub const Converter = struct {
         return esc_name;
     }
 
-    /// Ports `_generate_union_rule` (json-schema-to-grammar.cpp:395 @171527522).
+    /// Ports `_generate_union_rule` (json-schema-to-grammar.cpp:398 @1579b0254).
     fn generateUnionRule(self: *Converter, name: []const u8, alts: []const *mod.schema.Node) mod.schema.Error![]u8 {
         const rules = try self.a.alloc([]const u8, alts.len);
         for (alts, 0..) |alt, i| {
@@ -577,7 +581,7 @@ pub const Converter = struct {
         return stringJoin(self.a, rules, " | ");
     }
 
-    /// Ports `_visit_pattern` (json-schema-to-grammar.cpp:414 @171527522):
+    /// Ports `_visit_pattern` (json-schema-to-grammar.cpp:417 @1579b0254):
     /// a pattern with no grammar equivalent degrades to any string with a
     /// warning; an invalid one is an error.
     fn visitPattern(self: *Converter, pattern: []const u8, name: []const u8) mod.schema.Error![]const u8 {
@@ -600,7 +604,7 @@ pub const Converter = struct {
         }
     }
 
-    /// Ports `_not_strings` (json-schema-to-grammar.cpp:665 @171527522): a
+    /// Ports `_not_strings` (json-schema-to-grammar.cpp:668 @1579b0254): a
     /// rule matching a JSON string that is none of `strings`.
     fn notStrings(self: *Converter, strings: []const []const u8) mod.schema.Error![]u8 {
         var t = try mod.trie.Trie.init(self.a, strings);
@@ -614,7 +618,7 @@ pub const Converter = struct {
         return out.buf.items;
     }
 
-    /// Ports the lambda `visit` (json-schema-to-grammar.cpp:672 @171527522), in
+    /// Ports the lambda `visit` (json-schema-to-grammar.cpp:675 @1579b0254), in
     /// `_not_strings`: one level per char of the longest name.
     fn notStringsVisit(self: *Converter, t: *const mod.trie.Trie, idx: usize, depth: c_int, char_rule: []const u8, out: *Out) mod.schema.Error!void {
         if (depth >= mod.schema.recursive_limit) {
@@ -655,7 +659,7 @@ pub const Converter = struct {
         }
     }
 
-    /// Ports `_resolve_ref` (json-schema-to-grammar.cpp:710 @171527522).
+    /// Ports `_resolve_ref` (json-schema-to-grammar.cpp:713 @1579b0254).
     fn resolveRef(self: *Converter, ref: *const mod.schema.Ref) mod.schema.Error![]const u8 {
         const fragment = if (std.mem.indexOfScalar(u8, ref.ref, '#')) |at| ref.ref[at + 1 ..] else ref.ref;
         var ref_name: []const u8 = try self.cat(&.{ "ref", try gbnfFormatRuleName(self.a, fragment) });
@@ -678,7 +682,7 @@ pub const Converter = struct {
         return false;
     }
 
-    /// Ports `_build_object_rule` (json-schema-to-grammar.cpp:726 @171527522).
+    /// Ports `_build_object_rule` (json-schema-to-grammar.cpp:729 @1579b0254).
     fn buildObjectRule(
         self: *Converter,
         properties: []const PropRef,
@@ -750,7 +754,7 @@ pub const Converter = struct {
         return rule.items;
     }
 
-    /// Ports the lambda `get_recursive_refs` (json-schema-to-grammar.cpp:784 @171527522),
+    /// Ports the lambda `get_recursive_refs` (json-schema-to-grammar.cpp:787 @1579b0254),
     /// in `_build_object_rule`.
     fn recursiveRefs(self: *Converter, kv_names: *const RuleMap, name: []const u8, ks: []const []const u8, first_is_optional: bool) mod.schema.Error![]u8 {
         if (ks.len == 0) return self.a.dupe(u8, "");
@@ -771,7 +775,7 @@ pub const Converter = struct {
         return res;
     }
 
-    /// Ports `_add_primitive` (json-schema-to-grammar.cpp:823 @171527522).
+    /// Ports `_add_primitive` (json-schema-to-grammar.cpp:826 @1579b0254).
     fn addPrimitive(self: *Converter, name: []const u8, rule: *const BuiltinRule) mod.schema.Error![]const u8 {
         const n = try self.addRule(name, rule.content);
         for (rule.deps) |dep| {
@@ -784,7 +788,7 @@ pub const Converter = struct {
         return n;
     }
 
-    /// Ports `add_schema` (json-schema-to-grammar.cpp:847 @171527522).
+    /// Ports `add_schema` (json-schema-to-grammar.cpp:850 @1579b0254).
     ///
     /// Return: the rule's name, borrowed from the converter's arena.
     pub fn addSchema(self: *Converter, name: []const u8, node: *const mod.schema.Node) mod.schema.Error![]const u8 {
@@ -798,19 +802,19 @@ pub const Converter = struct {
         return mod.dump(self.a, &v, -1) catch |e| mod.schema.fromJson(e);
     }
 
-    /// Ports `_generate_constant_rule` (json-schema-to-grammar.cpp:851 @171527522).
+    /// Ports `_generate_constant_rule` (json-schema-to-grammar.cpp:854 @1579b0254).
     fn generateConstantRule(self: *Converter, value: *const mod.Value) mod.schema.Error![]u8 {
         const text = mod.dump(self.a, value, -1) catch |e| return mod.schema.fromJson(e);
         return formatLiteral(self.a, &self.re_literal_escape, text);
     }
 
-    /// Ports `_visit_primitive` (json-schema-to-grammar.cpp:855 @171527522).
+    /// Ports `_visit_primitive` (json-schema-to-grammar.cpp:858 @1579b0254).
     fn visitPrimitive(self: *Converter, rule_name: []const u8, type_name: []const u8) mod.schema.Error![]const u8 {
         const n: []const u8 = if (std.mem.eql(u8, rule_name, "root")) "root" else type_name;
         return self.addPrimitive(n, primitive(type_name));
     }
 
-    /// Ports `_visit_all_of` (json-schema-to-grammar.cpp:859 @171527522).
+    /// Ports `_visit_all_of` (json-schema-to-grammar.cpp:862 @1579b0254).
     fn visitAllOf(self: *Converter, children: []const *mod.schema.Node, name: []const u8, rule_name: []const u8) mod.schema.Error![]const u8 {
         var st: AllOfState = .{ .conv = self };
         for (children) |child| {
@@ -862,7 +866,7 @@ pub const Converter = struct {
         return self.addRule(rule_name, try self.buildObjectRule(st.properties.items, st.required.items, name, null));
     }
 
-    /// Ports `visit` (json-schema-to-grammar.cpp:944 @171527522).
+    /// Ports `visit` (json-schema-to-grammar.cpp:947 @1579b0254).
     pub fn visit(self: *Converter, node: *const mod.schema.Node, name: []const u8) mod.schema.Error![]const u8 {
         // the $ref targets are visited too, a $ref chain is not bounded by the builder
         try mod.schema.depthEnter(&self.depth);
@@ -952,7 +956,7 @@ pub const Converter = struct {
         }
     }
 
-    /// Ports `check_errors` (json-schema-to-grammar.cpp:1044 @171527522).
+    /// Ports `check_errors` (json-schema-to-grammar.cpp:1047 @1579b0254).
     pub fn checkErrors(self: *Converter) mod.schema.Error!void {
         if (self.errors.items.len != 0) {
             return mod.schema.raise(error.InvalidArgument, &.{ "JSON schema conversion failed:\n", try stringJoin(self.a, self.errors.items, "\n") });
@@ -965,7 +969,7 @@ pub const Converter = struct {
         }
     }
 
-    /// Ports `format_grammar` (json-schema-to-grammar.cpp:1053 @171527522):
+    /// Ports `format_grammar` (json-schema-to-grammar.cpp:1056 @1579b0254):
     /// every rule, in `std::map` order.
     ///
     /// Return: the grammar, in the converter's arena.
@@ -994,7 +998,7 @@ const AllOfState = struct {
     /// the direct non-structural required children, for merging
     leaves: std.ArrayList(*const mod.schema.Node) = .empty,
 
-    /// Ports the lambda `add_component` (json-schema-to-grammar.cpp:864 @171527522),
+    /// Ports the lambda `add_component` (json-schema-to-grammar.cpp:867 @1579b0254),
     /// in `_visit_all_of`.
     fn addComponent(self: *AllOfState, comp: *const mod.schema.Node, is_required: bool, depth: c_int) mod.schema.Error!void {
         if (depth >= mod.schema.recursive_limit) {
@@ -1049,7 +1053,7 @@ const PatternState = struct {
         return if (ls.literal) std.mem.concat(a, u8, &.{ "\"", ls.s, "\"" }) else ls.s;
     }
 
-    /// Ports `_pattern_to_rule` (json-schema-to-grammar.cpp:430 @171527522).
+    /// Ports `_pattern_to_rule` (json-schema-to-grammar.cpp:433 @1579b0254).
     fn toRule(self: *PatternState, pattern: []const u8) PatternError![]const u8 {
         if (pattern.len < 2 or pattern[0] != '^' or pattern[pattern.len - 1] != '$') {
             return self.unsupported(&.{"not anchored with '^' and '$'"});
@@ -1060,13 +1064,13 @@ const PatternState = struct {
         return self.conv.addRule(self.name, try std.mem.concat(self.conv.a, u8, &.{ "\"\\\"\" (", rule, ") \"\\\"\"" }));
     }
 
-    /// the `get_dot` lambda (json-schema-to-grammar.cpp:450 @171527522)
+    /// the `get_dot` lambda (json-schema-to-grammar.cpp:453 @1579b0254)
     fn getDot(self: *PatternState) mod.schema.Error![]const u8 {
         const rule: []const u8 = if (self.conv.dotall) "[\\U00000000-\\U0010FFFF]" else "[^\\x0A\\x0D]";
         return self.conv.addRule("dot", rule);
     }
 
-    /// the `join_seq` lambda (json-schema-to-grammar.cpp:461 @171527522):
+    /// the `join_seq` lambda (json-schema-to-grammar.cpp:464 @1579b0254):
     /// consecutive literals merge into one.
     fn joinSeq(self: *PatternState, seq: []const LitOrRule) mod.schema.Error!LitOrRule {
         const a = self.conv.a;
@@ -1087,7 +1091,7 @@ const PatternState = struct {
         return .{ .s = try stringJoin(a, results.items, " "), .literal = false };
     }
 
-    /// the `transform` lambda (json-schema-to-grammar.cpp:447 @171527522)
+    /// the `transform` lambda (json-schema-to-grammar.cpp:450 @1579b0254)
     fn transform(self: *PatternState) PatternError!LitOrRule {
         const a = self.conv.a;
         const sub = self.sub;
@@ -1227,7 +1231,7 @@ const PatternState = struct {
 // -----------------------------------------------------------------------------
 // Entry points
 
-/// Ports `json_schema_to_grammar` (json-schema-to-grammar.cpp:1062 @171527522),
+/// Ports `json_schema_to_grammar` (json-schema-to-grammar.cpp:1065 @1579b0254),
 /// the overload taking JSON: every `std::runtime_error` on the way --
 /// the schema outside the subset, a JSON error -- becomes a
 /// `std::invalid_argument` naming the conversion.
@@ -1252,7 +1256,7 @@ pub fn jsonSchemaToGrammar(gpa: std.mem.Allocator, value: *const mod.Value, forc
     };
 }
 
-/// Ports `json_schema_to_grammar` (json-schema-to-grammar.cpp:1077 @171527522),
+/// Ports `json_schema_to_grammar` (json-schema-to-grammar.cpp:1080 @1579b0254),
 /// the overload taking a parsed document.
 ///
 /// Parameters:
@@ -1271,7 +1275,7 @@ pub fn documentToGrammar(gpa: std.mem.Allocator, doc: *const mod.schema.Document
     return gpa.dupe(u8, try conv.formatGrammar());
 }
 
-/// Ports `common_grammar_builder` (json-schema-to-grammar.h:12 @171527522):
+/// Ports `common_grammar_builder` (json-schema-to-grammar.h:12 @1579b0254):
 /// what `build_grammar`'s callback is handed.
 pub const GrammarBuilder = struct {
     conv: *Converter,
@@ -1291,7 +1295,7 @@ pub const GrammarBuilder = struct {
     }
 };
 
-/// Ports `build_grammar` (json-schema-to-grammar.cpp:1084 @171527522): a
+/// Ports `build_grammar` (json-schema-to-grammar.cpp:1087 @1579b0254): a
 /// grammar assembled by a callback. Errors the callback returns are not
 /// wrapped.
 ///

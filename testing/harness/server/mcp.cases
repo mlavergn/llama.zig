@@ -59,6 +59,11 @@ POST /tools {"tool": "p_x_z"}
 !server -m $QWEN3 -c 512 -np 1 --no-jinja --mcp-servers-json '{"mcpServers": {"i": {"command": "python3", "args": ["$PROBE", "--init-error", "msg"]}, "j": {"command": "python3", "args": ["$PROBE", "--init-error", "str"]}, "k": {"command": "python3", "args": ["$PROBE", "--init-error", "none"]}, "l": {"command": "python3", "args": ["$PROBE", "--list-error", "msg"]}, "m": {"command": "python3", "args": ["$PROBE", "--list-error", "none"]}, "x": {"command": "python3", "args": ["$PROBE", "--exit-after-init", "--stderr", "probe says bye"]}}}'
 GET /tools
 POST /tools {"tool": "i_env"}
+# v1.1.1 (2868ee950): MCP servers without built-in tools have no tasks
+GET /tools/tasks/events?conv_ids=a
+GET /tools/tasks/output?conv_id=a&id=1
+POST /tools/tasks {"conv_id": "a", "from_exec_id": 1}
+DELETE /tools/tasks?conv_id=a&id=1
 
 # configurations that stop the server, and ones with no servers
 !server -m $QWEN3 -c 512 -np 1 --no-jinja --mcp-servers-config $DATA/missing.json

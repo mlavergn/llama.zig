@@ -3,15 +3,15 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/gemma4ua.cpp` at v1.1.0
-//! (`171527522`). Each declaration names what it ports and the line it
+//! Ports `llama.cpp/tools/mtmd/models/gemma4ua.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration names what it ports and the line it
 //! began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `build` (gemma4ua.cpp:4 @171527522), a member of
+/// Ports `build` (gemma4ua.cpp:4 @1579b0254), a member of
 /// `mtmd_graph_gemma4ua`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;

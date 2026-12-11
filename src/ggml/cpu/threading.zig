@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.1, `1579b0254`),
 //! the sections at lines 418 (threading defs), 540 (NUMA), 2711 (threadpool
 //! lifecycle) and 3065 (graph compute). Each declaration names the C it
 //! replaces and the line it began at.
@@ -45,7 +45,7 @@ const builtin = @import("builtin");
 // Every node boundary passes through here, so this is the hottest
 // synchronisation in the backend.
 
-/// Ports `ggml_barrier` (ggml-cpu.c:585 @171527522).
+/// Ports `ggml_barrier` (ggml-cpu.c:585 @1579b0254).
 ///
 /// A sense-reversing barrier built from two counters. Threads bump
 /// `n_barrier`; the last one in resets it and bumps `n_barrier_passed`, which
@@ -87,7 +87,7 @@ pub fn ggml_barrier(tp: *ggml.cpu.defs.Threadpool) callconv(.c) void {
     _ = tp.n_barrier_passed.fetchAdd(0, .seq_cst);
 }
 
-/// Ports `ggml_threadpool_chunk_set` (ggml-cpu.c:623 @171527522).
+/// Ports `ggml_threadpool_chunk_set` (ggml-cpu.c:623 @1579b0254).
 ///
 /// Parameters:
 /// - `tp`: the threadpool.
@@ -96,7 +96,7 @@ pub fn ggml_threadpool_chunk_set(tp: *ggml.cpu.defs.Threadpool, value: c_int) ca
     tp.current_chunk.store(value, .monotonic);
 }
 
-/// Ports `ggml_threadpool_chunk_add` (ggml-cpu.c:627 @171527522).
+/// Ports `ggml_threadpool_chunk_add` (ggml-cpu.c:627 @1579b0254).
 ///
 /// Parameters:
 /// - `tp`: the threadpool.
@@ -123,7 +123,7 @@ const is_linux = builtin.os.tag == .linux;
 /// cannot set affinity, the C notes, so Android takes the `#else`.
 const is_gnu_linux = is_linux and builtin.abi.isGnu();
 
-/// `GGML_NUMA_MAX_NODES` and `GGML_NUMA_MAX_CPUS` (ggml-cpu.c:554, 555 @171527522).
+/// `GGML_NUMA_MAX_NODES` and `GGML_NUMA_MAX_CPUS` (ggml-cpu.c:554, 555 @1579b0254).
 const numa_max_nodes = 8;
 const numa_max_cpus = 512;
 
@@ -145,14 +145,14 @@ const CpuSet = extern struct {
     }
 };
 
-/// Ports `struct ggml_numa_node` (ggml-cpu.c:557 @171527522).
+/// Ports `struct ggml_numa_node` (ggml-cpu.c:557 @1579b0254).
 const NumaNode = struct {
     cpus: [numa_max_cpus]u32 = @splat(0),
     n_cpus: u32 = 0,
 };
 
 /// Ports `struct ggml_numa_nodes` and the `g_state` that holds it
-/// (ggml-cpu.c:562, 583 @171527522). Off glibc Linux nothing writes it, and
+/// (ggml-cpu.c:562, 583 @1579b0254). Off glibc Linux nothing writes it, and
 /// `n_nodes` stays 0.
 var numa: struct {
     numa_strategy: ggml.impl.ggml_c.enum_ggml_numa_strategy = 0,
@@ -170,7 +170,7 @@ fn pathExists(path: [*:0]const u8) bool {
     return std.os.linux.errno(std.os.linux.statx(std.os.linux.AT.FDCWD, path, 0, std.os.linux.STATX.BASIC_STATS, &st)) == .SUCCESS;
 }
 
-/// Ports `ggml_get_numa_affinity` (ggml-cpu.c:632 @171527522), the
+/// Ports `ggml_get_numa_affinity` (ggml-cpu.c:632 @1579b0254), the
 /// `__gnu_linux__` arm: the calling thread's affinity, which under
 /// `numactl` is the set it was started with.
 fn getNumaAffinity() CpuSet {
@@ -179,7 +179,7 @@ fn getNumaAffinity() CpuSet {
     return cpuset;
 }
 
-/// Ports `ggml_numa_init` (ggml-cpu.c:646 @171527522), both arms.
+/// Ports `ggml_numa_init` (ggml-cpu.c:646 @1579b0254), both arms.
 ///
 /// On glibc Linux: enumerate `/sys/devices/system/node/node*` and
 /// `/sys/devices/system/cpu/cpu*`, find the calling CPU's node with
@@ -259,7 +259,7 @@ pub fn ggml_numa_init(numa_flag: ggml.impl.ggml_c.enum_ggml_numa_strategy) callc
     }
 }
 
-/// Ports `ggml_is_numa` (ggml-cpu.c:734 @171527522).
+/// Ports `ggml_is_numa` (ggml-cpu.c:734 @1579b0254).
 ///
 /// Return: true when more than one NUMA node was found. Always false off
 /// glibc Linux, which is what keeps `mul_mat`'s chunk-by-thread fallback off.
@@ -268,7 +268,7 @@ pub fn ggml_is_numa() callconv(.c) bool {
 }
 
 /// Ports `set_numa_thread_affinity`, `set_numa_thread_affinity`
-/// (ggml-cpu.c:2223, 2291 @171527522): the `__gnu_linux__` arm and the
+/// (ggml-cpu.c:2335, 2403 @1579b0254): the `__gnu_linux__` arm and the
 /// `#else` no-op.
 ///
 /// Pins worker `thread_n` to the CPUs of one node -- round-robin over the
@@ -302,7 +302,7 @@ fn setNumaThreadAffinity(thread_n: c_int) void {
 }
 
 /// Ports `clear_numa_thread_affinity`, `clear_numa_thread_affinity`
-/// (ggml-cpu.c:2268, 2292 @171527522): the `__gnu_linux__` arm, every CPU
+/// (ggml-cpu.c:2380, 2404 @1579b0254): the `__gnu_linux__` arm, every CPU
 /// allowed again, and the `#else` no-op.
 fn clearNumaThreadAffinity() void {
     if (comptime !is_gnu_linux) return;
@@ -340,7 +340,7 @@ const SchedParam = if (is_linux) extern struct {
 const is_windows = builtin.os.tag == .windows;
 
 /// Ports `ggml_thread_apply_affinity`, `ggml_thread_apply_affinity`,
-/// `ggml_thread_apply_affinity` (ggml-cpu.c:2571, 2653, 2688 @171527522): the
+/// `ggml_thread_apply_affinity` (ggml-cpu.c:2683, 2765, 2800 @1579b0254): the
 /// Windows, Apple and Linux arms.
 ///
 /// Apple platforms expose no way to pin a thread to a core, so the C's Apple
@@ -366,7 +366,7 @@ fn threadApplyAffinity(mask: []const bool) bool {
     return true;
 }
 
-/// The Windows arm of `ggml_thread_apply_affinity` (ggml-cpu.c:2571 @171527522).
+/// The Windows arm of `ggml_thread_apply_affinity` (ggml-cpu.c:2683 @1579b0254).
 fn threadApplyAffinityWindows(mask: []const bool) bool {
     const h = ggml.win32.GetCurrentThread();
     var bitmask: u64 = 0;
@@ -390,7 +390,7 @@ fn threadApplyAffinityWindows(mask: []const bool) bool {
     return m != 0;
 }
 
-/// The Windows arm of `ggml_thread_apply_priority` (ggml-cpu.c:2605 @171527522).
+/// The Windows arm of `ggml_thread_apply_priority` (ggml-cpu.c:2717 @1579b0254).
 ///
 /// Every level but LOW first opts the thread out of power throttling --
 /// Windows 11 otherwise parks cores and crowds the workers onto the first few
@@ -433,7 +433,7 @@ fn threadApplyPriorityWindows(prio: i32) bool {
 }
 
 /// Ports `ggml_thread_apply_priority`, `ggml_thread_apply_priority`
-/// (ggml-cpu.c:2659, 2717 @171527522): the Apple and the Linux arms; Windows
+/// (ggml-cpu.c:2771, 2829 @1579b0254): the Apple and the Linux arms; Windows
 /// is `threadApplyPriorityWindows`. They differ only in `LOW`, which
 /// is `SCHED_BATCH` on Linux and `SCHED_OTHER` on Apple, where the C notes
 /// there is no way to ask for less than normal -- and in the numbering of
@@ -485,7 +485,7 @@ fn threadApplyPriority(prio: i32) bool {
     return true;
 }
 
-/// Ports `ggml_thread_cpumask_is_valid` (ggml-cpu.c:2756 @171527522).
+/// Ports `ggml_thread_cpumask_is_valid` (ggml-cpu.c:2868 @1579b0254).
 fn cpumaskIsValid(mask: []const bool) bool {
     for (mask) |bit| {
         if (bit) return true;
@@ -493,7 +493,7 @@ fn cpumaskIsValid(mask: []const bool) bool {
     return false;
 }
 
-/// Ports `ggml_thread_cpumask_next` (ggml-cpu.c:2763 @171527522).
+/// Ports `ggml_thread_cpumask_next` (ggml-cpu.c:2875 @1579b0254).
 ///
 /// Hands each worker its own core when `strict` is set, walking the global
 /// mask from where the last worker stopped. Otherwise every worker gets the
@@ -533,40 +533,40 @@ fn cpumaskNext(
 // -----------------------------------------------------------------------------
 // Threadpool lifecycle
 
-/// Ports `ggml_mutex_lock`, `ggml_mutex_lock` (ggml-cpu.c:444, 464 @171527522).
+/// Ports `ggml_mutex_lock`, `ggml_mutex_lock` (ggml-cpu.c:444, 464 @1579b0254).
 inline fn lock(threadpool: *ggml.cpu.defs.Threadpool) void {
     threadpool.mutex.lock();
 }
 
-/// Ports `ggml_mutex_unlock`, `ggml_mutex_unlock` (ggml-cpu.c:445, 465 @171527522).
+/// Ports `ggml_mutex_unlock`, `ggml_mutex_unlock` (ggml-cpu.c:445, 465 @1579b0254).
 inline fn unlock(threadpool: *ggml.cpu.defs.Threadpool) void {
     threadpool.mutex.unlock();
 }
 
 /// Ports `ggml_mutex_lock_shared`, `ggml_mutex_lock_shared` (ggml-cpu.c:446,
-/// 466 @171527522). The same as `lock`, as on the C's pthread arm: the lock
+/// 466 @1579b0254). The same as `lock`, as on the C's pthread arm: the lock
 /// has no shared mode.
 inline fn lockShared(threadpool: *ggml.cpu.defs.Threadpool) void {
     threadpool.mutex.lock();
 }
 
 /// Ports `ggml_mutex_unlock_shared`, `ggml_mutex_unlock_shared`
-/// (ggml-cpu.c:447, 467 @171527522).
+/// (ggml-cpu.c:447, 467 @1579b0254).
 inline fn unlockShared(threadpool: *ggml.cpu.defs.Threadpool) void {
     threadpool.mutex.unlock();
 }
 
-/// Ports `ggml_cond_wait`, `ggml_cond_wait` (ggml-cpu.c:451, 481 @171527522).
+/// Ports `ggml_cond_wait`, `ggml_cond_wait` (ggml-cpu.c:451, 481 @1579b0254).
 inline fn condWait(threadpool: *ggml.cpu.defs.Threadpool) void {
     threadpool.cond.wait(&threadpool.mutex);
 }
 
-/// Ports `ggml_cond_broadcast`, `ggml_cond_broadcast` (ggml-cpu.c:452, 482 @171527522).
+/// Ports `ggml_cond_broadcast`, `ggml_cond_broadcast` (ggml-cpu.c:452, 482 @1579b0254).
 inline fn condBroadcast(threadpool: *ggml.cpu.defs.Threadpool) void {
     threadpool.cond.broadcast();
 }
 
-/// Ports `ggml_threadpool_new_impl` (ggml-cpu.c:3359 @171527522).
+/// Ports `ggml_threadpool_new_impl` (ggml-cpu.c:3471 @1579b0254).
 ///
 /// Parameters:
 /// - `tpp`: thread count, placement, priority, polling level, paused state.
@@ -617,7 +617,7 @@ fn threadpoolNewImpl(
     threadpool.workers = workers;
 
     // `ggml_mutex_init`, `ggml_cond_init`, `ggml_mutex_init`, `ggml_cond_init`
-    // (ggml-cpu.c:442, 449, 462, 479 @171527522): both arms.
+    // (ggml-cpu.c:442, 449, 462, 479 @1579b0254): both arms.
     threadpool.mutex = .{};
     threadpool.cond = .{};
 
@@ -644,7 +644,7 @@ fn threadpoolNewImpl(
     return threadpool;
 }
 
-/// Ports `ggml_threadpool_new` (ggml-cpu.c:3432 @171527522).
+/// Ports `ggml_threadpool_new` (ggml-cpu.c:3544 @1579b0254).
 ///
 /// Parameters:
 /// - `tpp`: the pool's configuration.
@@ -654,7 +654,7 @@ pub fn ggml_threadpool_new(tpp: *ggml.impl.ggml_c.struct_ggml_threadpool_params)
     return threadpoolNewImpl(tpp, null, null);
 }
 
-/// Ports `ggml_threadpool_free` (ggml-cpu.c:2785 @171527522).
+/// Ports `ggml_threadpool_free` (ggml-cpu.c:2897 @1579b0254).
 ///
 /// Stops the workers, joins them, and releases both allocations.
 ///
@@ -675,14 +675,14 @@ pub fn ggml_threadpool_free(threadpool_opt: ?*ggml.cpu.defs.Threadpool) callconv
     for (1..n) |j| workers[j].thrd.join();
 
     // `ggml_mutex_destroy`, `ggml_cond_destroy`, `ggml_mutex_destroy`,
-    // `ggml_cond_destroy` (ggml-cpu.c:443, 450, 463, 480 @171527522): nothing
+    // `ggml_cond_destroy` (ggml-cpu.c:443, 450, 463, 480 @1579b0254): nothing
     // to release.
 
     ggml.runtime.ggml_aligned_free(workers, @sizeOf(ggml.cpu.defs.ComputeState) * n);
     ggml.runtime.ggml_aligned_free(threadpool, @sizeOf(ggml.cpu.defs.Threadpool));
 }
 
-/// Ports `ggml_threadpool_pause_locked` (ggml-cpu.c:2818 @171527522).
+/// Ports `ggml_threadpool_pause_locked` (ggml-cpu.c:2930 @1579b0254).
 ///
 /// The caller must hold `threadpool.mutex`.
 fn pauseLocked(threadpool: *ggml.cpu.defs.Threadpool) void {
@@ -691,7 +691,7 @@ fn pauseLocked(threadpool: *ggml.cpu.defs.Threadpool) void {
     condBroadcast(threadpool);
 }
 
-/// Ports `ggml_threadpool_resume_locked` (ggml-cpu.c:2824 @171527522).
+/// Ports `ggml_threadpool_resume_locked` (ggml-cpu.c:2936 @1579b0254).
 ///
 /// The caller must hold `threadpool.mutex`.
 fn resumeLocked(threadpool: *ggml.cpu.defs.Threadpool) void {
@@ -700,7 +700,7 @@ fn resumeLocked(threadpool: *ggml.cpu.defs.Threadpool) void {
     condBroadcast(threadpool);
 }
 
-/// Ports `ggml_threadpool_pause` (ggml-cpu.c:2831 @171527522).
+/// Ports `ggml_threadpool_pause` (ggml-cpu.c:2943 @1579b0254).
 pub fn ggml_threadpool_pause(threadpool: *ggml.cpu.defs.Threadpool) callconv(.c) void {
     lock(threadpool);
     defer unlock(threadpool);
@@ -708,7 +708,7 @@ pub fn ggml_threadpool_pause(threadpool: *ggml.cpu.defs.Threadpool) callconv(.c)
     if (!threadpool.pause.load(.monotonic)) pauseLocked(threadpool);
 }
 
-/// Ports `ggml_threadpool_resume` (ggml-cpu.c:2843 @171527522).
+/// Ports `ggml_threadpool_resume` (ggml-cpu.c:2955 @1579b0254).
 pub fn ggml_threadpool_resume(threadpool: *ggml.cpu.defs.Threadpool) callconv(.c) void {
     lock(threadpool);
     defer unlock(threadpool);
@@ -719,7 +719,7 @@ pub fn ggml_threadpool_resume(threadpool: *ggml.cpu.defs.Threadpool) callconv(.c
 // -----------------------------------------------------------------------------
 // Running a graph
 
-/// Ports `ggml_cpu_try_fuse_ops` (ggml-cpu.c:3112 @171527522).
+/// Ports `ggml_cpu_try_fuse_ops` (ggml-cpu.c:3224 @1579b0254).
 ///
 /// Parameters:
 /// - `cgraph`: the graph being computed.
@@ -765,7 +765,7 @@ fn tryFuseOps(
     return 0;
 }
 
-/// Ports `ggml_graph_compute_thread` (ggml-cpu.c:3146 @171527522).
+/// Ports `ggml_graph_compute_thread` (ggml-cpu.c:3258 @1579b0254).
 ///
 /// The body every thread runs for one graph, main thread included. Walks the
 /// nodes in order, computing this thread's share of each and rendezvousing at
@@ -821,7 +821,7 @@ fn graphComputeThread(state: *ggml.cpu.defs.ComputeState) void {
     ggml_barrier(tp);
 }
 
-/// Ports `ggml_graph_compute_thread_ready` (ggml-cpu.c:3225 @171527522).
+/// Ports `ggml_graph_compute_thread_ready` (ggml-cpu.c:3337 @1579b0254).
 ///
 /// Return: true when the polling or sleeping loop should exit; `state.pending`
 /// says whether that is because there is work.
@@ -845,7 +845,7 @@ fn threadReady(state: *ggml.cpu.defs.ComputeState) bool {
     return false;
 }
 
-/// Ports `ggml_graph_compute_thread_sync` (ggml-cpu.c:3243 @171527522).
+/// Ports `ggml_graph_compute_thread_sync` (ggml-cpu.c:3355 @1579b0254).
 ///
 /// The fence that pairs with the kickoff's sequentially-consistent store, for
 /// a thread that saw the new graph by polling rather than by waking.
@@ -856,7 +856,7 @@ fn threadSync(state: *ggml.cpu.defs.ComputeState) void {
     _ = state.threadpool.n_graph.fetchAdd(0, .seq_cst);
 }
 
-/// Ports `ggml_graph_compute_poll_for_work` (ggml-cpu.c:3253 @171527522).
+/// Ports `ggml_graph_compute_poll_for_work` (ggml-cpu.c:3365 @1579b0254).
 ///
 /// Return: whether work arrived before the polling budget ran out.
 fn pollForWork(state: *ggml.cpu.defs.ComputeState) bool {
@@ -874,7 +874,7 @@ fn pollForWork(state: *ggml.cpu.defs.ComputeState) bool {
     return state.pending;
 }
 
-/// Ports `ggml_graph_compute_check_for_work` (ggml-cpu.c:3268 @171527522).
+/// Ports `ggml_graph_compute_check_for_work` (ggml-cpu.c:3380 @1579b0254).
 ///
 /// Polls first, then sleeps on the condition variable. The hybrid is why the
 /// kickoff always takes the mutex.
@@ -896,7 +896,7 @@ fn checkForWork(state: *ggml.cpu.defs.ComputeState) bool {
     return state.pending;
 }
 
-/// Ports `ggml_graph_compute_secondary_thread` (ggml-cpu.c:3287 @171527522).
+/// Ports `ggml_graph_compute_secondary_thread` (ggml-cpu.c:3399 @1579b0254).
 ///
 /// The worker loop: sleep while paused, exit on stop, otherwise wait for a
 /// graph and run this thread's share of it.
@@ -931,7 +931,7 @@ fn secondaryThread(state: *ggml.cpu.defs.ComputeState) void {
     }
 }
 
-/// Ports `ggml_graph_compute_kickoff` (ggml-cpu.c:3325 @171527522).
+/// Ports `ggml_graph_compute_kickoff` (ggml-cpu.c:3437 @1579b0254).
 ///
 /// Publishes a new graph to the workers. The mutex is taken unconditionally
 /// because the workers are doing a hybrid poll-then-wait and either half might
@@ -969,7 +969,7 @@ fn kickoff(threadpool: *ggml.cpu.defs.Threadpool, n_threads: c_int) void {
     unlock(threadpool);
 }
 
-/// Ports `ggml_graph_compute` (ggml-cpu.c:3436 @171527522).
+/// Ports `ggml_graph_compute` (ggml-cpu.c:3548 @1579b0254).
 ///
 /// Parameters:
 /// - `cgraph`: the graph to evaluate.
@@ -1028,7 +1028,7 @@ pub fn ggml_graph_compute(cgraph: *const ggml.impl.CGraph, cplan: *ggml.impl.ggm
     return ret;
 }
 
-/// Ports `ggml_graph_compute_with_ctx` (ggml-cpu.c:3513 @171527522).
+/// Ports `ggml_graph_compute_with_ctx` (ggml-cpu.c:3625 @1579b0254).
 ///
 /// Plans the graph, takes the work buffer out of `ctx`, and runs it.
 ///

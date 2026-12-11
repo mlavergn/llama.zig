@@ -14,7 +14,7 @@
 //! - `llama.cpp/src/llama-impl.cpp` -- `replace_all`, `gguf_data_to_str`
 //!   and `gguf_kv_to_str`
 //!
-//! All at v1.1.0 (`171527522`). The typed getters the constructor and the
+//! All at v1.1.1 (`1579b0254`). The typed getters the constructor and the
 //! model use are `gguf_meta.zig`'s.
 //!
 //! # Scope
@@ -41,7 +41,7 @@ const stdlib = @import("stdlib");
 const MiB: usize = 1024 * 1024;
 const GiB: usize = 1024 * MiB;
 
-/// Mirrors `llama_fver` (llama-model-loader.h:22 @171527522).
+/// Mirrors `llama_fver` (llama-model-loader.h:22 @1579b0254).
 pub const FileVersion = enum(u32) {
     v1 = 1,
     v2 = 2,
@@ -49,7 +49,7 @@ pub const FileVersion = enum(u32) {
     _,
 };
 
-/// Ports `llama_file_version_name` (llama-model-loader.cpp:22 @171527522).
+/// Ports `llama_file_version_name` (llama-model-loader.cpp:22 @1579b0254).
 pub fn fileVersionName(version: FileVersion) [:0]const u8 {
     return switch (version) {
         .v1 => "GGUF V1 (support until nov 2023)",
@@ -59,7 +59,7 @@ pub fn fileVersionName(version: FileVersion) [:0]const u8 {
     };
 }
 
-/// Ports `llama_ftype_name` (llama-model-loader.cpp:34 @171527522): the
+/// Ports `llama_ftype_name` (llama-model-loader.cpp:34 @1579b0254): the
 /// name, with `(guessed) ` in front when `LLAMA_FTYPE_GUESSED` is set.
 pub fn ftypeName(ftype: c_uint) [:0]const u8 {
     const prefixed: [:0]const u8 = switch (ftype & ~@as(c_uint, mod.impl.llama_c.LLAMA_FTYPE_GUESSED)) {
@@ -125,7 +125,7 @@ fn appendC(out: *std.ArrayList(u8), comptime fmt: [:0]const u8, args: anytype) v
     out.appendSlice(std.heap.c_allocator, buf[0..@min(@as(usize, @intCast(n)), buf.len - 1)]) catch oom();
 }
 
-/// Ports `gguf_data_to_str` (llama-impl.cpp:141 @171527522): one element
+/// Ports `gguf_data_to_str` (llama-impl.cpp:141 @1579b0254): one element
 /// as `std`'s `to_string` writes it, so a float has six decimals.
 fn dataToStr(out: *std.ArrayList(u8), ty: mod.impl.llama_c.enum_gguf_type, data: ?*const anyopaque, i: usize) void {
     const p: [*]const u8 = @ptrCast(data.?);
@@ -145,7 +145,7 @@ fn dataToStr(out: *std.ArrayList(u8), ty: mod.impl.llama_c.enum_gguf_type, data:
     }
 }
 
-/// Ports `gguf_kv_to_str` (llama-impl.cpp:158 @171527522).
+/// Ports `gguf_kv_to_str` (llama-impl.cpp:158 @1579b0254).
 ///
 /// Parameters:
 /// - `ctx`: the metadata.
@@ -190,7 +190,7 @@ pub fn kvToStr(ctx: *const mod.impl.llama_c.gguf_context, i: i64, max_len: usize
 // -----------------------------------------------------------------------------
 // Weights
 
-/// Ports `llama_tensor_weight` (llama-model-loader.h:32 @171527522).
+/// Ports `llama_tensor_weight` (llama-model-loader.h:32 @1579b0254).
 pub const Weight = struct {
     /// Which file the data is in.
     idx: u16,
@@ -201,7 +201,7 @@ pub const Weight = struct {
     layer: c_int,
 
     /// Ports the constructor of `llama_tensor_weight` (llama-model-loader.h:38
-    /// @171527522): the tensor's offset, checked against the file's size.
+    /// @1579b0254): the tensor's offset, checked against the file's size.
     fn init(file: *const mod.mmap.File, idx: u16, gguf_ctx: *const mod.impl.llama_c.gguf_context, tensor: *mod.impl.llama_c.ggml_tensor, exc: *mod.impl.Exception) mod.impl.Thrown!Weight {
         const tname = mod.gguf_meta.cString(mod.impl.llama_c.ggml_get_name(tensor));
         const tensor_idx = mod.impl.llama_c.gguf_find_tensor(gguf_ctx, mod.impl.llama_c.ggml_get_name(tensor));
@@ -218,7 +218,7 @@ pub const Weight = struct {
         return mod.gguf_meta.cString(mod.impl.llama_c.ggml_get_name(self.tensor));
     }
 
-    /// Ports `weight_name_comparer` (llama-model-loader.h:52 @171527522).
+    /// Ports `weight_name_comparer` (llama-model-loader.h:52 @1579b0254).
     fn lessThan(_: void, a: Weight, b: Weight) bool {
         if (a.layer != b.layer) return a.layer < b.layer;
         return std.mem.order(u8, a.name(), b.name()) == .lt;
@@ -234,7 +234,7 @@ fn blockOf(name: [*c]const u8) c_int {
 // -----------------------------------------------------------------------------
 // Lazy reads
 
-/// Ports `lazy_read` (llama-model-loader.h:87 @171527522): the tensors
+/// Ports `lazy_read` (llama-model-loader.h:88 @1579b0254): the tensors
 /// flagged `TENSOR_READ_LAZY` that are read row by row on demand rather than
 /// loaded whole -- per-layer embeddings, say, kept on disk. It needs mmap.
 pub const LazyRead = struct {
@@ -253,7 +253,7 @@ pub const LazyRead = struct {
     /// a lazy read has a cost that only a large tensor repays.
     const auto_min_size: usize = 4 * 1024 * 1024 * 1024;
 
-    /// Ports `lazy_read`'s `add` (llama-model-loader.cpp:1183 @171527522):
+    /// Ports `lazy_read`'s `add` (llama-model-loader.cpp:1185 @1579b0254):
     /// whether this tensor is read lazily.
     ///
     /// Parameters:
@@ -302,21 +302,21 @@ pub const LazyRead = struct {
         return &self.ranges.items[pos].ranges;
     }
 
-    /// Ports `lazy_read`'s `any` (llama-model-loader.h:95 @171527522).
+    /// Ports `lazy_read`'s `any` (llama-model-loader.h:96 @1579b0254).
     ///
     /// Return: whether any tensor was recorded lazy.
     pub fn any(self: *const LazyRead) bool {
         return self.ranges.items.len != 0;
     }
 
-    /// Ports `lazy_read`'s `has` (llama-model-loader.h:99 @171527522).
+    /// Ports `lazy_read`'s `has` (llama-model-loader.h:100 @1579b0254).
     ///
     /// Return: whether `t`, by name, was recorded lazy.
     pub fn has(self: *const LazyRead, t: *const mod.impl.llama_c.ggml_tensor) bool {
         return self.tensors.contains(mod.gguf_meta.cString(mod.impl.llama_c.ggml_get_name(t)));
     }
 
-    /// Ports `lazy_read`'s `for_file` (llama-model-loader.h:103 @171527522).
+    /// Ports `lazy_read`'s `for_file` (llama-model-loader.h:104 @1579b0254).
     ///
     /// Return: file `idx`'s lazy ranges, empty when it has none; borrowed
     /// until the next `add` or `deinit`.
@@ -325,7 +325,7 @@ pub const LazyRead = struct {
         return &.{};
     }
 
-    /// Ports `lazy_read`'s `buft` (llama-model-loader.cpp:1175 @171527522):
+    /// Ports `lazy_read`'s `buft` (llama-model-loader.cpp:1177 @1579b0254):
     /// lazy tensors are gathered on the host, so no offload setting applies
     /// to them.
     ///
@@ -350,7 +350,7 @@ pub const LazyRead = struct {
 // -----------------------------------------------------------------------------
 // The loader
 
-/// Ports `llama_model_loader` (llama-model-loader.h:30 @171527522).
+/// Ports `llama_model_loader` (llama-model-loader.h:30 @1579b0254).
 pub const Loader = struct {
     n_kv: c_int = 0,
     n_tensors: c_int = 0,
@@ -416,13 +416,18 @@ pub const Loader = struct {
     first_moved_from_buft: mod.impl.llama_c.ggml_backend_buffer_type_t = null,
     first_moved_to_buft: mod.impl.llama_c.ggml_backend_buffer_type_t = null,
 
-    /// Mirrors `ctx_key` (llama-model-loader.h:149 @171527522): lazy
+    /// `matmul_weight_bufts` (llama-model-loader.h:167 @1579b0254): the
+    /// buffer types of the matmul weights, by name; their scales are placed
+    /// with them. Keys are owned.
+    matmul_weight_bufts: std.StringHashMapUnmanaged(mod.impl.llama_c.ggml_backend_buffer_type_t) = .empty,
+
+    /// Mirrors `ctx_key` (llama-model-loader.h:150 @1579b0254): lazy
     /// tensors need a context of their own.
     pub const CtxKey = struct {
         buft: mod.impl.llama_c.ggml_backend_buffer_type_t,
         lazy: bool,
 
-        /// Ports `ctx_key_comparator` (llama-model-loader.h:154 @171527522):
+        /// Ports `ctx_key_comparator` (llama-model-loader.h:155 @1579b0254):
         /// not lazy before lazy, then by buffer-type name, so two buffer
         /// types with one name are one key.
         pub fn order(lhs: CtxKey, rhs: CtxKey) std.math.Order {
@@ -446,7 +451,7 @@ pub const Loader = struct {
     };
 
     /// Ports the constructor of `llama_model_loader` (llama-model-loader.cpp:537
-    /// @171527522), up to `print_info`.
+    /// @1579b0254), up to `print_info`.
     ///
     /// Parameters:
     /// - `source`: the metadata, a path, or an open file.
@@ -505,7 +510,7 @@ pub const Loader = struct {
                 self.meta.ctx = self.owned.?;
 
                 // mmap places tensors at their file offsets, so an embedded GGUF must be aligned in the file too.
-                // From `llama_model_loader` (llama-model-loader.cpp:537 @171527522).
+                // From `llama_model_loader` (llama-model-loader.cpp:537 @1579b0254).
                 const tensor_align = mod.impl.llama_c.ggml_backend_buft_get_alignment(mod.impl.llama_c.ggml_backend_cpu_buffer_type());
                 if (self.use_mmap and mod.impl.llama_c.gguf_get_data_offset(self.meta.ctx) % tensor_align != 0) {
                     return exc.throw(.runtime_error, "llama_model_loader: GGUF data section at file offset {d} is not {d} byte aligned, cannot mmap", .{ mod.impl.llama_c.gguf_get_data_offset(self.meta.ctx), tensor_align });
@@ -586,7 +591,7 @@ pub const Loader = struct {
     }
 
     /// The split half of the constructor of `llama_model_loader`
-    /// (llama-model-loader.cpp:537 @171527522): the numbered splits, each
+    /// (llama-model-loader.cpp:537 @1579b0254): the numbered splits, each
     /// checked for its index, then any extra files given past them -- an
     /// external per-layer embedding table among them, which may replace the
     /// model's own and may stand in for a numbered split that is missing or
@@ -760,14 +765,14 @@ pub const Loader = struct {
     }
 
     /// `is_ple_only` in the constructor of `llama_model_loader`
-    /// (llama-model-loader.cpp:537 @171527522): a GGUF holding nothing but
+    /// (llama-model-loader.cpp:537 @1579b0254): a GGUF holding nothing but
     /// `per_layer_token_embd.weight`.
     fn isPleOnly(ctx: *const mod.impl.llama_c.gguf_context) bool {
         return mod.impl.llama_c.gguf_get_n_tensors(ctx) == 1 and std.mem.eql(u8, mod.gguf_meta.cString(mod.impl.llama_c.gguf_get_tensor_name(ctx, 0)), "per_layer_token_embd.weight");
     }
 
     /// `file_name` in the constructor of `llama_model_loader`
-    /// (llama-model-loader.cpp:537 @171527522): what follows the last `/` or
+    /// (llama-model-loader.cpp:537 @1579b0254): what follows the last `/` or
     /// `\`.
     fn fileName(path: []const u8) []const u8 {
         const at = std.mem.findLastAny(u8, path, "/\\") orelse return path;
@@ -775,7 +780,7 @@ pub const Loader = struct {
     }
 
     /// The file-type guess and its override, from the constructor of
-    /// `llama_model_loader` (llama-model-loader.cpp:537 @171527522).
+    /// `llama_model_loader` (llama-model-loader.cpp:537 @1579b0254).
     fn guessFtype(self: *Loader, trace: c_int, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         var n_type: [mod.impl.llama_c.GGML_TYPE_COUNT]u32 = @splat(0);
         var n_type_max: u32 = 0;
@@ -842,7 +847,7 @@ pub const Loader = struct {
     }
 
     /// The metadata dump and the type counts, from the constructor of
-    /// `llama_model_loader` (llama-model-loader.cpp:537 @171527522).
+    /// `llama_model_loader` (llama-model-loader.cpp:537 @1579b0254).
     fn dumpMetadata(self: *Loader) void {
         const ctx = self.meta.ctx;
         mod.impl.logInfo("%s: Dumping metadata keys/values. Note: KV overrides do not apply in this output.\n", .{"llama_model_loader"});
@@ -888,6 +893,11 @@ pub const Loader = struct {
         for (self.ctx_map.items) |e| if (e.ctx) |ctx| mod.impl.llama_c.ggml_free(ctx);
         self.ctx_map.deinit(std.heap.c_allocator);
         self.first_tensor_moved_name.deinit(std.heap.c_allocator);
+        {
+            var it = self.matmul_weight_bufts.keyIterator();
+            while (it.next()) |k| std.heap.c_allocator.free(k.*);
+            self.matmul_weight_bufts.deinit(std.heap.c_allocator);
+        }
         self.weight_index.deinit(std.heap.c_allocator);
         for (self.files.items) |*f| f.close();
         self.files.deinit(std.heap.c_allocator);
@@ -900,25 +910,25 @@ pub const Loader = struct {
     }
 
     /// Ports `llama_model_loader`'s `get_arch_name` (llama-model-loader.cpp:927
-    /// @171527522).
+    /// @1579b0254).
     pub fn getArchName(self: *const Loader) []const u8 {
         return self.arch_name.items;
     }
 
     /// Ports `llama_model_loader`'s `get_arch` (llama-model-loader.cpp:931
-    /// @171527522).
+    /// @1579b0254).
     pub fn getArch(self: *const Loader) mod.arch_table.Arch {
         return self.meta.arch;
     }
 
-    /// Ports `llama_model_loader`'s `ftype_name` (llama-model-loader.cpp:1979
-    /// @171527522).
+    /// Ports `llama_model_loader`'s `ftype_name` (llama-model-loader.cpp:2065
+    /// @1579b0254).
     pub fn ftypeNameOf(self: *const Loader) [:0]const u8 {
         return ftypeName(self.ftype);
     }
 
-    /// Ports `llama_model_loader`'s `print_info` (llama-model-loader.cpp:1983
-    /// @171527522).
+    /// Ports `llama_model_loader`'s `print_info` (llama-model-loader.cpp:2069
+    /// @1579b0254).
     pub fn printInfo(self: *const Loader) void {
         mod.impl.logInfo("%s: file format = %s\n", .{ "print_info", fileVersionName(self.fver).ptr });
         mod.impl.logInfo("%s: file type   = %s\n", .{ "print_info", ftypeName(self.ftype).ptr });
@@ -935,7 +945,7 @@ pub const Loader = struct {
     // The tensor half
 
     /// Ports `llama_model_loader`'s `get_weight` (llama-model-loader.cpp:935
-    /// @171527522).
+    /// @1579b0254).
     ///
     /// Return: the weight, borrowed from the loader, or null.
     pub fn getWeight(self: *const Loader, name: []const u8) ?*Weight {
@@ -944,20 +954,20 @@ pub const Loader = struct {
     }
 
     /// Ports `llama_model_loader`'s `require_weight` (llama-model-loader.cpp:944
-    /// @171527522).
+    /// @1579b0254).
     pub fn requireWeight(self: *const Loader, name: []const u8, exc: *mod.impl.Exception) mod.impl.Thrown!*Weight {
         return self.getWeight(name) orelse exc.throw(.runtime_error, "require_weight: tensor '{s}' not found", .{name});
     }
 
     /// Ports `llama_model_loader`'s `get_tensor_meta` (llama-model-loader.cpp:952
-    /// @171527522).
+    /// @1579b0254).
     pub fn getTensorMeta(self: *const Loader, name: []const u8) ?*mod.impl.llama_c.ggml_tensor {
         const w = self.getWeight(name) orelse return null;
         return w.tensor;
     }
 
     /// Ports `llama_model_loader`'s `check_tensor_dims` (llama-model-loader.cpp:968
-    /// @171527522).
+    /// @1579b0254).
     ///
     /// Return: the tensor's metadata; null when it is absent and not
     /// required; `error.Thrown` when it is absent and required, or its
@@ -993,8 +1003,8 @@ pub const Loader = struct {
         return cur;
     }
 
-    /// Ports `llama_model_loader`'s `create_tensor` (llama-model-loader.cpp:1211
-    /// @171527522): the tensor's metadata in the context of the buffer type
+    /// Ports `llama_model_loader`'s `create_tensor` (llama-model-loader.cpp:1213
+    /// @1579b0254): the tensor's metadata in the context of the buffer type
     /// it will live in, with that buffer type chosen here. A tensor flagged
     /// `tensor_read_lazy` that `lazy` takes goes in the CPU buffer type, in
     /// a context of its own.
@@ -1041,7 +1051,7 @@ pub const Loader = struct {
             t_meta.type = ty;
             for (0..mod.impl.llama_c.GGML_MAX_DIMS) |dim| {
                 t_meta.ne[dim] = if (dim < ne.len) ne[dim] else 1;
-                mod.impl.assert(t_meta.ne[dim] >= 1, "llama-model-loader.cpp", 1411, "t_meta.ne[dim] >= 1");
+                mod.impl.assert(t_meta.ne[dim] >= 1, "llama-model-loader.cpp", 1474, "t_meta.ne[dim] >= 1");
                 if (dim == 0) {
                     t_meta.nb[dim] = mod.impl.llama_c.ggml_type_size(ty);
                 } else if (dim == 1) {
@@ -1049,13 +1059,13 @@ pub const Loader = struct {
                 } else {
                     t_meta.nb[dim] = t_meta.nb[dim - 1] *% @as(usize, @bitCast(t_meta.ne[dim - 1]));
                 }
-                mod.impl.assert(t_meta.nb[dim] >= 1, "llama-model-loader.cpp", 1419, "t_meta.nb[dim] >= 1");
+                mod.impl.assert(t_meta.nb[dim] >= 1, "llama-model-loader.cpp", 1482, "t_meta.nb[dim] >= 1");
             }
             _ = mod.impl.llama_c.ggml_set_name(&t_meta, nm);
 
             // `is_lazy` is never set on this path.
             const buft = try self.buftForTensor(hparams, buft_list_cpu, buft_list_input, buft_list_output, buft_list_layer, tn, &t_meta, flags, false, exc);
-            mod.impl.assert(buft != null, "llama-model-loader.cpp", 1424, "buft != nullptr");
+            mod.impl.assert(buft != null, "llama-model-loader.cpp", 1487, "buft != nullptr");
             const ctx = try self.ctxForBuft(hparams, buft, false, exc);
             const ret = mod.impl.llama_c.ggml_dup_tensor(ctx, &t_meta);
             _ = mod.impl.llama_c.ggml_set_name(ret, nm);
@@ -1087,7 +1097,7 @@ pub const Loader = struct {
             }
         }
 
-        mod.impl.assert(mod.impl.llama_c.ggml_nbytes(&t_meta) == mod.impl.llama_c.ggml_nbytes(cur), "llama-model-loader.cpp", 1456, "ggml_nbytes(&t_meta) == ggml_nbytes(cur)");
+        mod.impl.assert(mod.impl.llama_c.ggml_nbytes(&t_meta) == mod.impl.llama_c.ggml_nbytes(cur), "llama-model-loader.cpp", 1519, "ggml_nbytes(&t_meta) == ggml_nbytes(cur)");
 
         const buft = (try self.buftForTensor(hparams, buft_list_cpu, buft_list_input, buft_list_output, buft_list_layer, tn, &t_meta, flags, is_lazy, exc)) orelse return null;
         const ctx = try self.ctxForBuft(hparams, buft, is_lazy, exc);
@@ -1113,7 +1123,7 @@ pub const Loader = struct {
     }
 
     /// `ctx_for_buft`, the first lambda of `create_tensor`
-    /// (llama-model-loader.cpp:1211 @171527522): one context per buffer
+    /// (llama-model-loader.cpp:1213 @1579b0254): one context per buffer
     /// type and laziness, created on first use.
     fn ctxForBuft(self: *Loader, hparams: *const mod.hparams.Hparams, buft: mod.impl.llama_c.ggml_backend_buffer_type_t, is_lazy: bool, exc: *mod.impl.Exception) mod.impl.Thrown!*mod.impl.llama_c.ggml_context {
         const key: CtxKey = .{ .buft = buft, .lazy = is_lazy };
@@ -1138,7 +1148,7 @@ pub const Loader = struct {
     }
 
     /// `buft_for_tensor`, the second lambda of `create_tensor`
-    /// (llama-model-loader.cpp:1211 @171527522): which buffer type a
+    /// (llama-model-loader.cpp:1213 @1579b0254): which buffer type a
     /// tensor goes in; a lazy one, past the checks, goes in the CPU's.
     fn buftForTensor(
         self: *Loader,
@@ -1177,11 +1187,39 @@ pub const Loader = struct {
             return null;
         }
 
+        const is_matmul = info.op == mod.impl.llama_c.GGML_OP_MUL_MAT or info.op == mod.impl.llama_c.GGML_OP_MUL_MAT_ID;
+        const is_matmul_weight = is_matmul and tn.suffix != null and std.mem.eql(u8, tn.suffix.?, "weight") and flags & tensor_no_scale == 0;
+        const is_matmul_scale = is_matmul and tn.suffix != null and
+            (std.mem.eql(u8, tn.suffix.?, "scale") or std.mem.eql(u8, tn.suffix.?, "input_scale"));
+
+        if (flags & tensor_no_scale != 0 and mod.impl.llama_c.ggml_needs_scale(t_meta.type)) {
+            return exc.throw(.runtime_error, "tensor '{s}' takes no weight scale, so type {s} is not supported; re-convert the model", .{
+                name.slice(), std.mem.span(mod.impl.llama_c.ggml_type_name(t_meta.type)),
+            });
+        }
+
+        // The scale is a source of the matmul, so it goes where the weight is.
+        if (is_matmul_scale) {
+            const wname = mod.arch.tensorName(tn.tensor, "weight", tn.bid, tn.xid);
+            if (self.matmul_weight_bufts.get(wname.slice())) |wbuft| {
+                const dev = mod.impl.llama_c.ggml_backend_buft_get_device(wbuft);
+                // CPU extra buffers (repack, AMX, KleidiAI) only hold the
+                // layouts of their weights.
+                if (dev != null and mod.impl.llama_c.ggml_backend_dev_type(dev) == mod.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_CPU and !mod.impl.llama_c.ggml_backend_buft_is_host(wbuft)) {
+                    return mod.impl.llama_c.ggml_backend_dev_buffer_type(dev);
+                }
+                return wbuft;
+            }
+        }
+
         // Tensors with a "bias" suffix are always used with ADD or ADD_ID;
         // embedded-adapter ".lora_a"/".lora_b" tensors with MUL_MAT_ID.
         var op: mod.impl.llama_c.enum_ggml_op = undefined;
         if (tn.suffix != null and std.mem.eql(u8, tn.suffix.?, "bias")) {
             op = if (info.op == mod.impl.llama_c.GGML_OP_MUL_MAT_ID) mod.impl.llama_c.GGML_OP_ADD_ID else mod.impl.llama_c.GGML_OP_ADD;
+        } else if (is_matmul_scale) {
+            // A scale without a weight.
+            op = mod.impl.llama_c.GGML_OP_MUL;
         } else if (hparams.router_layer >= 0 and tn.suffix != null and
             (std.mem.eql(u8, tn.suffix.?, "lora_a") or std.mem.eql(u8, tn.suffix.?, "lora_b")))
         {
@@ -1192,19 +1230,57 @@ pub const Loader = struct {
 
         // Sanity checks.
         if (info.layer == .input or info.layer == .output) {
-            if (tn.bid != -1) mod.impl.llama_c.ggml_abort("llama-model-loader.cpp", 1298, "input/output layer tensor %.*s used with a layer number", @as(c_int, @intCast(name.len)), &name.buf);
+            if (tn.bid != -1) mod.impl.llama_c.ggml_abort("llama-model-loader.cpp", 1326, "input/output layer tensor %.*s used with a layer number", @as(c_int, @intCast(name.len)), &name.buf);
         } else {
-            if (tn.bid == -1) mod.impl.llama_c.ggml_abort("llama-model-loader.cpp", 1302, "repeating layer tensor %.*s used without a layer number", @as(c_int, @intCast(name.len)), &name.buf);
+            if (tn.bid == -1) mod.impl.llama_c.ggml_abort("llama-model-loader.cpp", 1330, "repeating layer tensor %.*s used without a layer number", @as(c_int, @intCast(name.len)), &name.buf);
         }
 
-        if (is_lazy) return try LazyRead.buft(exc);
+        var scale_meta: ?*const mod.impl.llama_c.ggml_tensor = null;
+        var user_scale_meta: mod.impl.llama_c.ggml_tensor = std.mem.zeroes(mod.impl.llama_c.ggml_tensor);
+        if (is_matmul_weight and (op == mod.impl.llama_c.GGML_OP_MUL_MAT or op == mod.impl.llama_c.GGML_OP_MUL_MAT_ID)) {
+            const scale_name = mod.arch.tensorName(tn.tensor, "scale", tn.bid, tn.xid);
+            scale_meta = self.getTensorMeta(scale_name.slice());
+            if (scale_meta == null and self.files.items.len == 0) {
+                var zs: [mod.arch.max_name + 1]u8 = undefined;
+                const tid = mod.impl.llama_c.gguf_find_tensor(self.meta.ctx, zeroTerminate(&zs, scale_name.slice()));
+                if (tid != -1) {
+                    user_scale_meta.type = mod.impl.llama_c.gguf_get_tensor_type(self.meta.ctx, tid);
+                    @memcpy(&user_scale_meta.ne, mod.impl.llama_c.gguf_get_tensor_ne(self.meta.ctx, tid)[0..mod.impl.llama_c.GGML_MAX_DIMS]);
+                    scale_meta = &user_scale_meta;
+                }
+            }
+            if (scale_meta == null and mod.impl.llama_c.ggml_needs_scale(t_meta.type)) {
+                return exc.throw(.runtime_error, "tensor '{s}' of type {s} requires a weight scale, but '{s}' is missing; re-convert the model", .{
+                    name.slice(), std.mem.span(mod.impl.llama_c.ggml_type_name(t_meta.type)), scale_name.slice(),
+                });
+            }
+            if (scale_meta) |sm| {
+                if (op == mod.impl.llama_c.GGML_OP_MUL_MAT and !mod.impl.llama_c.ggml_is_scalar(sm) and
+                    !(mod.impl.llama_c.ggml_is_vector(sm) and sm.ne[0] == t_meta.ne[1]))
+                {
+                    return exc.throw(.runtime_error, "weight scale tensor '{s}' must be scalar or have one value per output channel", .{scale_name.slice()});
+                }
+                if (op == mod.impl.llama_c.GGML_OP_MUL_MAT_ID and !mod.impl.llama_c.ggml_is_scalar(sm) and
+                    !(mod.impl.llama_c.ggml_is_vector(sm) and sm.ne[0] == t_meta.ne[2]) and
+                    !(sm.ne[0] == t_meta.ne[1] and sm.ne[1] == t_meta.ne[2] and sm.ne[2] == 1 and sm.ne[3] == 1))
+                {
+                    return exc.throw(.runtime_error, "weight scale tensor '{s}' must be scalar, per expert or per output channel and expert", .{scale_name.slice()});
+                }
+            }
+        }
+
+        if (is_lazy) {
+            const lazy_buft = try LazyRead.buft(exc);
+            if (is_matmul_weight) self.putMatmulWeightBuft(name.slice(), lazy_buft);
+            return lazy_buft;
+        }
 
         // Select the buffer type for this tensor.
         const buft_list: *const BuftList = switch (info.layer) {
             .input => buft_list_input,
             .output => buft_list_output,
             .repeating => blk: {
-                mod.impl.assert(buft_list_layer != null, "llama-model-loader.cpp", 1320, "buft_list_layer != nullptr");
+                mod.impl.assert(buft_list_layer != null, "llama-model-loader.cpp", 1379, "buft_list_layer != nullptr");
                 break :blk buft_list_layer.?;
             },
         };
@@ -1223,7 +1299,7 @@ pub const Loader = struct {
                 if (re.search(name.slice(), &m)) {
                     if (overrides[0].buft == mod.impl.llama_c.ggml_backend_cpu_buffer_type()) {
                         // When overriding to a CPU buffer, consider the extra buffer types.
-                        buft = try selectWeightBuft(hparams, t_meta, op, buft_list_cpu, exc);
+                        buft = try selectWeightBuft(hparams, t_meta, scale_meta, op, buft_list_cpu, exc);
                         if (self.use_mmap and !warned_cpu_override) {
                             warned_cpu_override = true;
                             mod.impl.logWarn("llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance\n", .{});
@@ -1232,9 +1308,9 @@ pub const Loader = struct {
                         buft = overrides[0].buft;
                     }
                     mod.impl.logDebug("tensor %.*s (%zu MiB %s) buffer type overridden to %s\n", .{
-                        @as(c_int, @intCast(name.len)),                     &name.buf,
-                        mod.impl.llama_c.ggml_nbytes(t_meta) / 1024 / 1024, mod.impl.llama_c.ggml_type_name(t_meta.type),
-                        mod.impl.llama_c.ggml_backend_buft_name(buft),
+                        @as(c_int, @intCast(name.len)),                                                                 &name.buf,
+                        mod.impl.llama_c.ggml_nbytes(t_meta) / 1024 / 1024,                                             mod.impl.llama_c.ggml_type_name(t_meta.type),
+                        if (buft != null) mod.impl.llama_c.ggml_backend_buft_name(buft) else @as([*c]const u8, "none"),
                     });
                     break;
                 }
@@ -1242,7 +1318,7 @@ pub const Loader = struct {
         }
 
         if (buft == null) {
-            buft = try selectWeightBuft(hparams, t_meta, op, buft_list, exc);
+            buft = try selectWeightBuft(hparams, t_meta, scale_meta, op, buft_list, exc);
             if (buft == null) return exc.throw(.runtime_error, "failed to find a compatible buffer type for tensor {s}", .{name.slice()});
         }
 
@@ -1264,14 +1340,51 @@ pub const Loader = struct {
             }
             self.n_tensors_moved += 1;
         }
+
+        if (is_matmul_weight) self.putMatmulWeightBuft(name.slice(), buft);
+
         return buft;
     }
 
+    /// `matmul_weight_bufts[name] = buft`.
+    fn putMatmulWeightBuft(self: *Loader, name: []const u8, buft: mod.impl.llama_c.ggml_backend_buffer_type_t) void {
+        const gop = self.matmul_weight_bufts.getOrPut(std.heap.c_allocator, name) catch oom();
+        if (!gop.found_existing) gop.key_ptr.* = std.heap.c_allocator.dupe(u8, name) catch oom();
+        gop.value_ptr.* = buft;
+    }
+
     /// Ports `llama_model_loader`'s `done_getting_tensors`
-    /// (llama-model-loader.cpp:1487 @171527522).
+    /// (llama-model-loader.cpp:1550 @1579b0254).
     ///
-    /// Return: nothing, or `error.Thrown` when the count is wrong.
+    /// Return: nothing, or `error.Thrown` when a weight that needs a scale
+    /// has none or the count is wrong.
     pub fn doneGettingTensors(self: *const Loader, partial: bool, exc: *mod.impl.Exception) mod.impl.Thrown!void {
+        {
+            var created: std.StringHashMapUnmanaged(void) = .empty;
+            defer created.deinit(std.heap.c_allocator);
+            for (self.ctx_map.items) |e| {
+                var t: ?*mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_get_first_tensor(e.ctx.?);
+                while (t) |cur| : (t = mod.impl.llama_c.ggml_get_next_tensor(e.ctx.?, cur)) {
+                    created.put(std.heap.c_allocator, mod.gguf_meta.cString(&cur.name), {}) catch oom();
+                }
+            }
+            for (self.ctx_map.items) |e| {
+                var t: ?*mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_get_first_tensor(e.ctx.?);
+                while (t) |cur| : (t = mod.impl.llama_c.ggml_get_next_tensor(e.ctx.?, cur)) {
+                    if (!mod.impl.llama_c.ggml_needs_scale(cur.type)) continue;
+                    const tname = mod.gguf_meta.cString(&cur.name);
+                    var buf: [mod.impl.llama_c.GGML_MAX_NAME + 8]u8 = undefined;
+                    const base = if (tname.len > 7 and std.mem.endsWith(u8, tname, ".weight")) tname[0 .. tname.len - 7] else tname;
+                    const scale_name = std.fmt.bufPrint(&buf, "{s}.scale", .{base}) catch unreachable;
+                    if (!created.contains(scale_name)) {
+                        return exc.throw(.runtime_error, "tensor '{s}' of type {s} requires a weight scale, but '{s}' is missing or not used by this architecture; re-convert the model", .{
+                            tname, std.mem.span(mod.impl.llama_c.ggml_type_name(cur.type)), scale_name,
+                        });
+                    }
+                }
+            }
+        }
+
         if (self.n_created > self.n_tensors) {
             return exc.throw(.runtime_error, "done_getting_tensors: too many tensors created; expected {d}, got {d}", .{ self.n_tensors, self.n_created });
         }
@@ -1296,8 +1409,8 @@ pub const Loader = struct {
         }
     }
 
-    /// Ports `llama_model_loader`'s `init_mappings` (llama-model-loader.cpp:1505
-    /// @171527522). Lazy tensors need the mappings too, so the files are
+    /// Ports `llama_model_loader`'s `init_mappings` (llama-model-loader.cpp:1591
+    /// @1579b0254). Lazy tensors need the mappings too, so the files are
     /// mapped whenever any tensor is lazy, mmap or not -- but prefetched only
     /// with mmap, and never over the lazy ranges.
     ///
@@ -1340,7 +1453,7 @@ pub const Loader = struct {
     }
 
     /// Ports `llama_model_loader`'s `get_mapping_ranges`
-    /// (llama-model-loader.cpp:1585 @171527522): the sorted, non-overlapping
+    /// (llama-model-loader.cpp:1671 @1579b0254): the sorted, non-overlapping
     /// byte ranges of file `idx` that back `ctx`'s tensors. The ranges of the
     /// other contexts not yet taken by the model are left out, so that a
     /// buffer wrapping them does not pin data this context never reads
@@ -1349,7 +1462,7 @@ pub const Loader = struct {
     ///
     /// Return: the ranges, the caller's to free with `impl.allocator`.
     pub fn getMappingRanges(self: *const Loader, idx: u32, ctx: *mod.impl.llama_c.ggml_context) []MappingRange {
-        mod.impl.assert(idx < self.mappings.items.len, "llama-model-loader.cpp", 1586, "idx < mappings.size()");
+        mod.impl.assert(idx < self.mappings.items.len, "llama-model-loader.cpp", 1672, "idx < mappings.size()");
 
         var own: std.AutoHashMapUnmanaged(*const Weight, void) = .empty;
         defer own.deinit(std.heap.c_allocator);
@@ -1386,15 +1499,15 @@ pub const Loader = struct {
         return subRanges(own_merged, other_merged);
     }
 
-    /// Ports `llama_model_loader`'s `unmap_weight` (llama-model-loader.cpp:1620
-    /// @171527522).
+    /// Ports `llama_model_loader`'s `unmap_weight` (llama-model-loader.cpp:1706
+    /// @1579b0254).
     pub fn unmapWeight(self: *Loader, w: *const Weight) void {
         if (!self.use_mmap) return;
         self.mappings.items[w.idx].unmapFragment(w.offs, w.offs +% mod.impl.llama_c.ggml_nbytes(w.tensor));
     }
 
-    /// Ports `llama_model_loader`'s `load_data_range` (llama-model-loader.cpp:1625
-    /// @171527522): a byte range of a weight's data, which does not go
+    /// Ports `llama_model_loader`'s `load_data_range` (llama-model-loader.cpp:1711
+    /// @1579b0254): a byte range of a weight's data, which does not go
     /// through a backend.
     ///
     /// Parameters:
@@ -1408,15 +1521,15 @@ pub const Loader = struct {
     /// mapped; otherwise `buf`. `error.Thrown` when reading fails or the
     /// data is invalid.
     pub fn loadDataRange(self: *const Loader, w: *const Weight, offs: usize, size: usize, buf: ?*anyopaque, exc: *mod.impl.Exception) mod.impl.Thrown!?*const anyopaque {
-        mod.impl.assert(offs +% size <= mod.impl.llama_c.ggml_nbytes(w.tensor), "llama-model-loader.cpp", 1626, "offs + size <= ggml_nbytes(w.tensor)");
+        mod.impl.assert(offs +% size <= mod.impl.llama_c.ggml_nbytes(w.tensor), "llama-model-loader.cpp", 1712, "offs + size <= ggml_nbytes(w.tensor)");
 
         var data: ?*const anyopaque = buf;
 
         if (self.use_mmap) {
             data = @ptrFromInt(@intFromPtr(self.mappings.items[w.idx].addr) + w.offs + offs);
         } else {
-            mod.impl.assert(buf != null, "llama-model-loader.cpp", 1633, "buf != nullptr");
-            mod.impl.assert(w.idx < self.files.items.len, "llama-model-loader.cpp", 1634, "w.idx < files.size()");
+            mod.impl.assert(buf != null, "llama-model-loader.cpp", 1719, "buf != nullptr");
+            mod.impl.assert(w.idx < self.files.items.len, "llama-model-loader.cpp", 1720, "w.idx < files.size()");
             const file = &self.files.items[w.idx];
             try file.seek(w.offs + offs, std.c.SEEK.SET, exc);
             try file.readRaw(buf.?, size, exc);
@@ -1429,8 +1542,8 @@ pub const Loader = struct {
         return data;
     }
 
-    /// Ports `llama_model_loader`'s `load_all_data` (llama-model-loader.cpp:1647
-    /// @171527522): every tensor of `ctx` gets its data, from the mapping --
+    /// Ports `llama_model_loader`'s `load_all_data` (llama-model-loader.cpp:1733
+    /// @1579b0254): every tensor of `ctx` gets its data, from the mapping --
     /// with mmap, or for a lazy tensor -- or from the file. Without mmap the
     /// staged tensors go first, biggest first, so the largest staging buffer
     /// is allocated while the fewest weights are resident.
@@ -1464,7 +1577,7 @@ pub const Loader = struct {
             while (t) |tensor| : (t = mod.impl.llama_c.ggml_get_next_tensor(ctx, tensor)) self.set_tensor_data.?(tensor, self.set_tensor_data_ud);
             return true;
         }
-        mod.impl.assert(self.size_data != 0, "llama-model-loader.cpp", 1659, "size_data != 0 && \"call init_mappings() first\"");
+        mod.impl.assert(self.size_data != 0, "llama-model-loader.cpp", 1745, "size_data != 0 && \"call init_mappings() first\"");
 
         var validation: std.ArrayList(Validation) = .empty;
         defer validation.deinit(std.heap.c_allocator);
@@ -1545,7 +1658,7 @@ pub const Loader = struct {
 
                 if (self.check_tensors) validation.append(std.heap.c_allocator, .{ .tensor = cur, .data = data, .size = n_size }) catch oom();
 
-                mod.impl.assert(buf_mmap != null or cur.data != null, "llama-model-loader.cpp", 1818, "buf_mmap || cur->data");
+                mod.impl.assert(buf_mmap != null or cur.data != null, "llama-model-loader.cpp", 1904, "buf_mmap || cur->data");
                 if (buf_mmap != null and cur.data == null) {
                     _ = mod.impl.llama_c.ggml_backend_tensor_alloc(buf_mmap, cur, data);
                     // Locking a lazy tensor would fault all of it in, which
@@ -1676,7 +1789,7 @@ pub const Loader = struct {
     const Validation = struct { tensor: *mod.impl.llama_c.ggml_tensor, data: *const anyopaque, size: usize };
 
     /// The `std::stable_sort` comparator of `load_all_data`
-    /// (llama-model-loader.cpp:1647 @171527522): staged tensors -- in a
+    /// (llama-model-loader.cpp:1733 @1579b0254): staged tensors -- in a
     /// non-host buffer -- before the rest, and among them the bigger first.
     fn stagedBiggestFirst(_: void, a: *mod.impl.llama_c.ggml_tensor, b: *mod.impl.llama_c.ggml_tensor) bool {
         const staged_a = a.buffer != null and !mod.impl.llama_c.ggml_backend_buffer_is_host(a.buffer);
@@ -1686,7 +1799,7 @@ pub const Loader = struct {
     }
 
     /// The `upload_backend` lambda of `load_all_data`
-    /// (llama-model-loader.cpp:1647 @171527522): a backend for async
+    /// (llama-model-loader.cpp:1733 @1579b0254): a backend for async
     /// uploads from pinned memory, when nothing is mapped and the device
     /// supports it; else null.
     fn uploadBackend(
@@ -1758,21 +1871,24 @@ pub const Loader = struct {
 // -----------------------------------------------------------------------------
 // Creating tensors
 
-/// `llama_model_loader`'s `TENSOR_NOT_REQUIRED` (llama-model-loader.h:65 @171527522).
+/// `llama_model_loader`'s `TENSOR_NOT_REQUIRED` (llama-model-loader.h:65 @1579b0254).
 pub const tensor_not_required: u32 = 1 << 0;
-/// `llama_model_loader`'s `TENSOR_DUPLICATED` (llama-model-loader.h:66 @171527522).
+/// `llama_model_loader`'s `TENSOR_DUPLICATED` (llama-model-loader.h:66 @1579b0254).
 pub const tensor_duplicated: u32 = 1 << 1;
-/// `llama_model_loader`'s `TENSOR_SKIP` (llama-model-loader.h:67 @171527522).
+/// `llama_model_loader`'s `TENSOR_SKIP` (llama-model-loader.h:67 @1579b0254).
 pub const tensor_skip: u32 = 1 << 2;
-/// `llama_model_loader`'s `TENSOR_SKIP_IF_VIRTUAL` (llama-model-loader.h:68 @171527522).
+/// `llama_model_loader`'s `TENSOR_SKIP_IF_VIRTUAL` (llama-model-loader.h:68 @1579b0254).
 pub const tensor_skip_if_virtual: u32 = 1 << 3;
-/// `llama_model_loader`'s `TENSOR_ALLOW_RESHAPE` (llama-model-loader.h:69 @171527522).
+/// `llama_model_loader`'s `TENSOR_ALLOW_RESHAPE` (llama-model-loader.h:69 @1579b0254).
 pub const tensor_allow_reshape: u32 = 1 << 4;
-/// `llama_model_loader`'s `TENSOR_READ_LAZY` (llama-model-loader.h:70 @171527522):
+/// `llama_model_loader`'s `TENSOR_READ_LAZY` (llama-model-loader.h:70 @1579b0254):
 /// read rows on demand instead of loading the whole tensor; needs mmap.
 pub const tensor_read_lazy: u32 = 1 << 5;
+/// `llama_model_loader`'s `TENSOR_NO_SCALE` (llama-model-loader.h:71 @1579b0254):
+/// this weight takes no dequantization scale.
+pub const tensor_no_scale: u32 = 1 << 6;
 
-/// Mirrors `LLM_TN_IMPL` (llama-arch.h:999 @171527522): a tensor's name
+/// Mirrors `LLM_TN_IMPL` (llama-arch.h:1004 @1579b0254): a tensor's name
 /// before it is formatted.
 pub const Tn = struct {
     tensor: mod.arch_table.Tensor,
@@ -1786,7 +1902,7 @@ pub const Tn = struct {
     }
 };
 
-/// One entry of `buft_list_t` (llama-model-loader.h:20 @171527522): a device and a
+/// One entry of `buft_list_t` (llama-model-loader.h:20 @1579b0254): a device and a
 /// buffer type on it.
 pub const BuftEntry = struct {
     dev: mod.impl.llama_c.ggml_backend_dev_t,
@@ -1796,7 +1912,7 @@ pub const BuftEntry = struct {
 /// `buft_list_t`, in preference order.
 pub const BuftList = std.ArrayList(BuftEntry);
 
-/// Mirrors `mapping_range` (llama-model-loader.h:244 @171527522), a struct
+/// Mirrors `mapping_range` (llama-model-loader.h:248 @1579b0254), a struct
 /// of `llama_model_loader`: a byte range within a mapped file.
 pub const MappingRange = struct {
     /// Inclusive.
@@ -1805,7 +1921,7 @@ pub const MappingRange = struct {
     last: usize,
 };
 
-/// Ports `merge_ranges` (llama-model-loader.cpp:1547 @171527522): a list of
+/// Ports `merge_ranges` (llama-model-loader.cpp:1633 @1579b0254): a list of
 /// `[first, last)` ranges as a sorted, non-overlapping list.
 ///
 /// Return: the ranges, the caller's to free with `impl.allocator`.
@@ -1832,7 +1948,7 @@ fn mergeRanges(ranges_in: []const MappingRange) []MappingRange {
     return res.toOwnedSlice(std.heap.c_allocator) catch oom();
 }
 
-/// Ports `sub_ranges` (llama-model-loader.cpp:1563 @171527522): the sorted,
+/// Ports `sub_ranges` (llama-model-loader.cpp:1649 @1579b0254): the sorted,
 /// non-overlapping ranges `sub` subtracted from `a`.
 ///
 /// Return: the ranges, the caller's to free with `impl.allocator`.
@@ -1864,12 +1980,12 @@ fn zeroTerminate(buf: []u8, s: []const u8) [*:0]const u8 {
     return @ptrCast(buf.ptr);
 }
 
-/// Ports `weight_buft_supported` (llama-model-loader.cpp:1015 @171527522):
+/// Ports `weight_buft_supported` (llama-model-loader.cpp:1015 @1579b0254):
 /// whether `dev` can run `op` on the weight `w` held in `buft`, asked with
 /// a representative op node.
 ///
 /// Return: the answer, or `error.Thrown` when no context can be made.
-pub fn weightBuftSupported(hparams: *const mod.hparams.Hparams, w: *mod.impl.llama_c.ggml_tensor, op: mod.impl.llama_c.enum_ggml_op, buft: mod.impl.llama_c.ggml_backend_buffer_type_t, dev: mod.impl.llama_c.ggml_backend_dev_t, exc: *mod.impl.Exception) mod.impl.Thrown!bool {
+pub fn weightBuftSupported(hparams: *const mod.hparams.Hparams, w: *mod.impl.llama_c.ggml_tensor, scale_meta: ?*const mod.impl.llama_c.ggml_tensor, op: mod.impl.llama_c.enum_ggml_op, buft: mod.impl.llama_c.ggml_backend_buffer_type_t, dev: mod.impl.llama_c.ggml_backend_dev_t, exc: *mod.impl.Exception) mod.impl.Thrown!bool {
     if (op == mod.impl.llama_c.GGML_OP_NONE) return true;
 
     const ctx = mod.impl.llama_c.ggml_init(.{ .mem_size = mod.impl.llama_c.ggml_tensor_overhead() * 8, .mem_buffer = null, .no_alloc = true }) orelse
@@ -1889,15 +2005,17 @@ pub fn weightBuftSupported(hparams: *const mod.hparams.Hparams, w: *mod.impl.lla
         },
         mod.impl.llama_c.GGML_OP_MUL_MAT => blk: {
             const b = mod.impl.llama_c.ggml_new_tensor_4d(ctx, mod.impl.llama_c.GGML_TYPE_F32, w.ne[0], 512, w.ne[2], w.ne[3]);
-            break :blk mod.impl.llama_c.ggml_mul_mat(ctx, w, b);
+            const sc: ?*mod.impl.llama_c.ggml_tensor = if (scale_meta) |sm| mod.impl.llama_c.ggml_new_tensor(ctx, mod.impl.llama_c.GGML_TYPE_F32, mod.impl.llama_c.GGML_MAX_DIMS, &sm.ne) else null;
+            break :blk mod.impl.llama_c.ggml_mul_mat_ext(ctx, w, b, sc, null);
         },
         mod.impl.llama_c.GGML_OP_MUL_MAT_ID => blk: {
             // Used for either MoE expert routing or embedded adapter routing.
             const n_ids_used: c_int = if (hparams.router_layer >= 0) 1 else @bitCast(hparams.nExpertUsedMax());
-            mod.impl.assert(n_ids_used > 0, "llama-model-loader.cpp", 1057, "n_ids_used > 0");
+            mod.impl.assert(n_ids_used > 0, "llama-model-loader.cpp", 1058, "n_ids_used > 0");
             const b = mod.impl.llama_c.ggml_new_tensor_3d(ctx, mod.impl.llama_c.GGML_TYPE_F32, w.ne[0], n_ids_used, 512);
             const ids = mod.impl.llama_c.ggml_new_tensor_2d(ctx, mod.impl.llama_c.GGML_TYPE_I32, n_ids_used, 512);
-            break :blk mod.impl.llama_c.ggml_mul_mat_id(ctx, w, b, ids);
+            const sc: ?*mod.impl.llama_c.ggml_tensor = if (scale_meta) |sm| mod.impl.llama_c.ggml_new_tensor(ctx, mod.impl.llama_c.GGML_TYPE_F32, mod.impl.llama_c.GGML_MAX_DIMS, &sm.ne) else null;
+            break :blk mod.impl.llama_c.ggml_mul_mat_id_ext(ctx, w, b, ids, sc, null);
         },
         mod.impl.llama_c.GGML_OP_ADD => blk: {
             const a = mod.impl.llama_c.ggml_new_tensor_4d(ctx, mod.impl.llama_c.GGML_TYPE_F32, w.ne[0], w.ne[1], w.ne[2], w.ne[3]);
@@ -1905,7 +2023,7 @@ pub fn weightBuftSupported(hparams: *const mod.hparams.Hparams, w: *mod.impl.lla
         },
         mod.impl.llama_c.GGML_OP_ADD_ID => blk: {
             const n_expert_used: c_int = @bitCast(hparams.nExpertUsedMax());
-            mod.impl.assert(n_expert_used > 0, "llama-model-loader.cpp", 1070, "n_expert_used > 0");
+            mod.impl.assert(n_expert_used > 0, "llama-model-loader.cpp", 1072, "n_expert_used > 0");
             const a = mod.impl.llama_c.ggml_new_tensor_3d(ctx, mod.impl.llama_c.GGML_TYPE_F32, w.ne[0], n_expert_used, 512);
             const cc = mod.impl.llama_c.ggml_new_tensor_2d(ctx, mod.impl.llama_c.GGML_TYPE_I32, n_expert_used, 512);
             break :blk mod.impl.llama_c.ggml_add_id(ctx, a, w, cc);
@@ -1965,12 +2083,12 @@ pub fn weightBuftSupported(hparams: *const mod.hparams.Hparams, w: *mod.impl.lla
             break :blk mod.impl.llama_c.ggml_im2col(ctx, w, b, 1, 0, 0, 0, 1, 0, false, mod.impl.llama_c.GGML_TYPE_F16);
         },
         mod.impl.llama_c.GGML_OP_SCALE => mod.impl.llama_c.ggml_scale(ctx, w, 1.0),
-        else => mod.impl.llama_c.ggml_abort("llama-model-loader.cpp", 1148, "%s: missing test for op %s for tensor %s", "weight_buft_supported", mod.impl.llama_c.ggml_op_name(op), &w.name),
+        else => mod.impl.llama_c.ggml_abort("llama-model-loader.cpp", 1150, "%s: missing test for op %s for tensor %s", "weight_buft_supported", mod.impl.llama_c.ggml_op_name(op), &w.name),
     };
 
     // A temporary dummy buffer for the weight, so that supports_op can
     // check the buffer type.
-    mod.impl.assert(w.buffer == null, "llama-model-loader.cpp", 1152, "w->buffer == nullptr");
+    mod.impl.assert(w.buffer == null, "llama-model-loader.cpp", 1154, "w->buffer == nullptr");
     w.buffer = mod.impl.llama_c.ggml_backend_buft_alloc_buffer(buft, 0);
     const op_supported = mod.impl.llama_c.ggml_backend_dev_supports_op(dev, op_tensor);
     mod.impl.llama_c.ggml_backend_buffer_free(w.buffer);
@@ -1978,19 +2096,19 @@ pub fn weightBuftSupported(hparams: *const mod.hparams.Hparams, w: *mod.impl.lla
     return op_supported;
 }
 
-/// Ports `select_weight_buft` (llama-model-loader.cpp:1162 @171527522): the
+/// Ports `select_weight_buft` (llama-model-loader.cpp:1164 @1579b0254): the
 /// first buffer type in the list that can use the tensor.
 ///
 /// Return: the buffer type, null when none can, or `error.Thrown`.
-pub fn selectWeightBuft(hparams: *const mod.hparams.Hparams, tensor: *mod.impl.llama_c.ggml_tensor, op: mod.impl.llama_c.enum_ggml_op, buft_list: *const BuftList, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.ggml_backend_buffer_type_t {
-    mod.impl.assert(buft_list.items.len != 0, "llama-model-loader.cpp", 1163, "!buft_list->empty()");
+pub fn selectWeightBuft(hparams: *const mod.hparams.Hparams, tensor: *mod.impl.llama_c.ggml_tensor, scale_meta: ?*const mod.impl.llama_c.ggml_tensor, op: mod.impl.llama_c.enum_ggml_op, buft_list: *const BuftList, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.ggml_backend_buffer_type_t {
+    mod.impl.assert(buft_list.items.len != 0, "llama-model-loader.cpp", 1165, "!buft_list->empty()");
     for (buft_list.items) |cur| {
-        if (try weightBuftSupported(hparams, tensor, op, cur.buft, cur.dev, exc)) return cur.buft;
+        if (try weightBuftSupported(hparams, tensor, scale_meta, op, cur.buft, cur.dev, exc)) return cur.buft;
     }
     return null;
 }
 
-/// Ports `llama_format_tensor_shape` for a shape (llama-impl.cpp:123 @171527522).
+/// Ports `llama_format_tensor_shape` for a shape (llama-impl.cpp:123 @1579b0254).
 fn formatShape(ne: []const i64, buf: *[256]u8) []const u8 {
     var len: usize = @intCast(stdlib.libc.snprintf(buf, buf.len, "%6lld", @as(c_longlong, ne[0])));
     for (ne[1..]) |n| {
@@ -1999,7 +2117,7 @@ fn formatShape(ne: []const i64, buf: *[256]u8) []const u8 {
     return buf[0..len];
 }
 
-/// Ports `llama_get_list_splits` (llama-model-loader.cpp:84 @171527522),
+/// Ports `llama_get_list_splits` (llama-model-loader.cpp:84 @1579b0254),
 /// through the public `llama_split_prefix` and `llama_split_path`. The
 /// buffer is the path's length: every split's name is as long.
 fn listSplits(path: [:0]const u8, idx: u16, n_split: u16, out: *std.ArrayList([:0]const u8), exc: *mod.impl.Exception) mod.impl.Thrown!void {
@@ -2019,7 +2137,7 @@ fn listSplits(path: [:0]const u8, idx: u16, n_split: u16, out: *std.ArrayList([:
     }
 }
 
-/// Ports `llama_format_tensor_shape` for a tensor (llama-impl.cpp:132 @171527522).
+/// Ports `llama_format_tensor_shape` for a tensor (llama-impl.cpp:132 @1579b0254).
 fn formatTensorShape(t: *const mod.impl.llama_c.ggml_tensor, buf: *[256]u8) [*:0]const u8 {
     var len: usize = @intCast(stdlib.libc.snprintf(buf, buf.len, "%6lld", @as(c_longlong, t.ne[0])));
     var i: usize = 1;

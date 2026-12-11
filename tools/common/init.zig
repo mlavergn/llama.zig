@@ -7,7 +7,7 @@
 //! `common_init_sampler_from_model`, `common_control_vector_load`,
 //! `common_set_adapter_lora`, `common_threadpools::init`,
 //! `ggml_threadpool_params_from_cpu_params` and `set_process_priority` from
-//! `llama.cpp/common/common.cpp` (v1.1.0, `171527522`). Each declaration
+//! `llama.cpp/common/common.cpp` (v1.1.1, `1579b0254`). Each declaration
 //! names what it ports and the line it began at.
 //!
 //! # The sampler, for the tools
@@ -44,7 +44,7 @@ fn comErr(comptime func: [*:0]const u8, comptime fmt: []const u8, args: anytype)
     mod.log.err(comPrefix(fmt), .{ @as(c_int, 12), func } ++ args);
 }
 
-/// Ports `common_init_result` (common/common.h:1022 @171527522).
+/// Ports `common_init_result` (common/common.h:1024 @1579b0254).
 pub const InitResult = struct {
     model: ?*llama.impl.llama_c.llama_model = null,
     context: ?*llama.impl.llama_c.llama_context = null,
@@ -53,12 +53,12 @@ pub const InitResult = struct {
     threadpool: ?*llama.impl.llama_c.ggml_threadpool = null,
     threadpool_batch: ?*llama.impl.llama_c.ggml_threadpool = null,
 
-    /// Ports `reset_samplers` (common/common.cpp:1419 @171527522), a member of `common_init_result`.
+    /// Ports `reset_samplers` (common/common.cpp:1421 @1579b0254), a member of `common_init_result`.
     fn resetSamplers(self: *InitResult) void {
         for (self.samplers.items) |s| llama.sampler.core.llama_sampler_reset(s.get());
     }
 
-    /// Ports `sampler` (common/common.cpp:1412 @171527522), a member of
+    /// Ports `sampler` (common/common.cpp:1414 @1579b0254), a member of
     /// `common_init_result`.
     ///
     /// Return: the sampler for `seq_id`, or null past the last; owned by
@@ -78,7 +78,7 @@ pub const InitResult = struct {
     }
 };
 
-/// Ports `common_init_sampler_from_model` (common/common.cpp:1079 @171527522): the
+/// Ports `common_init_sampler_from_model` (common/common.cpp:1079 @1579b0254): the
 /// model's recommended sampling, where the command line set none.
 fn initSamplerFromModel(p: *mod.params.Params, model: ?*const llama.impl.llama_c.llama_model) !void {
     const sp = &p.sampling;
@@ -137,7 +137,7 @@ pub fn samplerInit(p: *mod.params.Params, model: ?*const llama.impl.llama_c.llam
     return mod.sampling.init(model, &p.sampling);
 }
 
-/// Ports `ggml_threadpool_params_from_cpu_params` (common/common.cpp:1789 @171527522).
+/// Ports `ggml_threadpool_params_from_cpu_params` (common/common.cpp:1791 @1579b0254).
 fn threadpoolParams(cp: *const mod.params.CpuParams) llama.impl.llama_c.ggml_threadpool_params {
     var tpp: llama.impl.llama_c.ggml_threadpool_params = undefined;
     llama.impl.llama_c.ggml_threadpool_params_init(&tpp, cp.n_threads); // setup the defaults
@@ -148,7 +148,7 @@ fn threadpoolParams(cp: *const mod.params.CpuParams) llama.impl.llama_c.ggml_thr
     return tpp;
 }
 
-/// Ports `init` (common/common.cpp:1813 @171527522), a member of `common_threadpools`.
+/// Ports `init` (common/common.cpp:1815 @1579b0254), a member of `common_threadpools`.
 fn threadpoolsInit(res: *InitResult, ctx: ?*llama.impl.llama_c.llama_context, p: *const mod.params.Params) void {
     const func = "init";
     comInf(func, "llama threadpool init, n_threads = %d\n", .{p.cpuparams.n_threads});
@@ -184,7 +184,7 @@ fn threadpoolsInit(res: *InitResult, ctx: ?*llama.impl.llama_c.llama_context, p:
     llama.api.context.llama_attach_threadpool(ctx, res.threadpool, res.threadpool_batch);
 }
 
-/// Ports `set_process_priority` (common/common.cpp:281 @171527522), the POSIX arm;
+/// Ports `set_process_priority` (common/common.cpp:281 @1579b0254), the POSIX arm;
 /// Windows has its own, through `SetPriorityClass`.
 pub fn setProcessPriority(prio: llama.impl.llama_c.ggml_sched_priority) bool {
     if (prio == llama.impl.llama_c.GGML_SCHED_PRIO_NORMAL) return true;
@@ -222,10 +222,10 @@ pub fn setProcessPriority(prio: llama.impl.llama_c.ggml_sched_priority) bool {
     return true;
 }
 
-/// Ports `common_control_vector_data` (common/common.h:1259 @171527522).
+/// Ports `common_control_vector_data` (common/common.h:1262 @1579b0254).
 const ControlVectorData = struct { n_embd: i32, data: std.ArrayList(f32) };
 
-/// Ports `common_control_vector_load_one` (common/common.cpp:2003 @171527522).
+/// Ports `common_control_vector_load_one` (common/common.cpp:2005 @1579b0254).
 fn controlVectorLoadOne(a: std.mem.Allocator, info: mod.params.ControlVectorLoadInfo, n_layer: i32) !ControlVectorData {
     const func = "common_control_vector_load_one";
     var result: ControlVectorData = .{ .n_embd = -1, .data = .empty };
@@ -309,7 +309,7 @@ fn controlVectorLoadOne(a: std.mem.Allocator, info: mod.params.ControlVectorLoad
     return result;
 }
 
-/// Ports `common_control_vector_load` (common/common.cpp:2092 @171527522):
+/// Ports `common_control_vector_load` (common/common.cpp:2094 @1579b0254):
 /// direction layer indices must be in `[1, n_layer]`.
 fn controlVectorLoad(a: std.mem.Allocator, infos: []const mod.params.ControlVectorLoadInfo, n_layer: i32) !ControlVectorData {
     const func = "common_control_vector_load";
@@ -343,7 +343,7 @@ fn controlVectorLoad(a: std.mem.Allocator, infos: []const mod.params.ControlVect
     return result;
 }
 
-/// Ports `common_fit_apply` (common/common.cpp:1238 @171527522): applies
+/// Ports `common_fit_apply` (common/common.cpp:1239 @1579b0254): applies
 /// `--fit` to `mparams` and `cparams`, a no-op if `fit_params` is false.
 ///
 /// Parameters:
@@ -396,7 +396,7 @@ pub fn fitApply(gpa: std.mem.Allocator, p: *mod.params.Params, mparams: *llama.i
     );
 }
 
-/// Ports `common_memory_reports` (fit.h:64 @171527522): the memory a model
+/// Ports `common_memory_reports` (fit.h:64 @1579b0254): the memory a model
 /// needs at the smallest and largest context `--fit` may pick.
 pub const MemoryReports = struct {
     n_ctx_train: u32 = 0,
@@ -406,7 +406,7 @@ pub const MemoryReports = struct {
     info_min: []cli_fit.MemoryBreakdownRow = &.{}, // breakdown at n_ctx_min
 };
 
-/// Ports `common_measure_memory` (fit.cpp:202 @171527522): measures the
+/// Ports `common_measure_memory` (fit.cpp:202 @1579b0254): measures the
 /// smallest and largest context without allocating. `p` may be modified as
 /// with `--fit`.
 ///
@@ -455,7 +455,7 @@ pub fn measureMemory(gpa: std.mem.Allocator, p: *mod.params.Params, what_out: *[
     return res;
 }
 
-/// Ports `common_init_result` (common/common.cpp:1276 @171527522), a member of `common_init_result`.
+/// Ports `common_init_result` (common/common.cpp:1277 @1579b0254), a member of `common_init_result`.
 fn initResult(gpa: std.mem.Allocator, p: *mod.params.Params, model_only: bool, res: *InitResult) !void {
     const a = p.arena;
     var mparams = mod.common.modelParamsToLlama(p);
@@ -477,6 +477,7 @@ fn initResult(gpa: std.mem.Allocator, p: *mod.params.Params, model_only: bool, r
     const decision_type = mod.common.getDecisionType(model);
     // minicpm-ocr-jev reads its class scores from the pooled output, the pooling type is the one of the GGUF
     if (decision_type == .laya or decision_type == .kev or decision_type == .clef or
+        decision_type == .clef_omni or
         decision_type == .lfm2_d1_omni or decision_type == .vllm_decision2 or
         decision_type == .minicpm_ocr_jev)
     {
@@ -587,7 +588,7 @@ fn initResult(gpa: std.mem.Allocator, p: *mod.params.Params, model_only: bool, r
     threadpoolsInit(res, lctx, p);
 }
 
-/// Ports `common_init_from_params` (common/common.cpp:1437 @171527522).
+/// Ports `common_init_from_params` (common/common.cpp:1439 @1579b0254).
 ///
 /// Return: the model and context, either null where loading failed, having
 /// logged why. The caller owns the result.
@@ -650,7 +651,7 @@ pub fn initFromParams(gpa: std.mem.Allocator, p: *mod.params.Params, model_only:
     }
 
     if (!p.lora_init_without_apply) {
-        // `common_set_adapter_lora` (common/common.cpp:1679 @171527522)
+        // `common_set_adapter_lora` (common/common.cpp:1681 @1579b0254)
         var loras: std.ArrayList(?*llama.impl.llama_c.llama_adapter_lora) = .empty;
         var scales: std.ArrayList(f32) = .empty;
         for (p.lora_adapters.items) |la| {

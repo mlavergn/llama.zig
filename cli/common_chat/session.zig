@@ -8,7 +8,7 @@
 //! members from `llama.cpp/common/chat.h` and `llama.cpp/common/chat.cpp`,
 //! and `common_sampling_add_preserved_tokens` and
 //! `common_sampling_add_grammar_triggers` from
-//! `llama.cpp/common/sampling.cpp` (llama.cpp v1.1.0, `171527522`), which
+//! `llama.cpp/common/sampling.cpp` (llama.cpp v1.1.1, `1579b0254`), which
 //! the session's constructor calls. Those two live here because
 //! `tools_common` does not import this module; `tools/common/sampling.zig`
 //! has its own over its own sampling parameters. Each declaration names
@@ -31,7 +31,7 @@ const mod = @import("module.zig");
 const peg = @import("peg");
 
 /// Ports `common_sampling_add_preserved_tokens` (sampling.cpp:1063
-/// @171527522): each string that is a single token in the vocabulary added
+/// @1579b0254): each string that is a single token in the vocabulary added
 /// to `preserved`, a `std::set` kept sorted and unique.
 ///
 /// Parameters:
@@ -57,7 +57,7 @@ fn setInsert(a: std.mem.Allocator, set: *std.ArrayList(i32), id: i32) mod.except
 }
 
 /// Ports `common_sampling_add_grammar_triggers` (sampling.cpp:1073
-/// @171527522): the triggers added to `out`, a trigger word that is a
+/// @1579b0254): the triggers added to `out`, a trigger word that is a
 /// single token becoming a token trigger -- which must then be one of
 /// `preserved`.
 ///
@@ -91,7 +91,7 @@ pub fn addGrammarTriggers(a: std.mem.Allocator, out: *std.ArrayList(mod.params.G
     }
 }
 
-/// Ports `common_chat_session_params` (chat.h:423 @171527522).
+/// Ports `common_chat_session_params` (chat.h:423 @1579b0254).
 pub const SessionParams = struct {
     echo: bool = false, // include the assistant prefill in the output when continuing a message
     debug: bool = false, // enable debug output for the PEG parser
@@ -106,7 +106,7 @@ pub const SessionParams = struct {
     };
 };
 
-/// Ports `common_chat_session` (chat.h:431 @171527522).
+/// Ports `common_chat_session` (chat.h:431 @1579b0254).
 pub const Session = struct {
     gpa: std.mem.Allocator,
     /// Everything the templates produced; never freed singly.
@@ -136,7 +136,7 @@ pub const Session = struct {
     templated: bool = false,
     finished: bool = false,
 
-    /// Ports `common_chat_session` (chat.h:433 @171527522), the default
+    /// Ports `common_chat_session` (chat.h:433 @1579b0254), the default
     /// constructor: no template; feeding it parses content only.
     ///
     /// Return: owned by `gpa`; release with `deinit`.
@@ -154,7 +154,7 @@ pub const Session = struct {
         return self;
     }
 
-    /// Ports `common_chat_session` (chat.cpp:1981 @171527522), the
+    /// Ports `common_chat_session` (chat.cpp:2006 @1579b0254), the
     /// constructor: the inputs applied through `tmpls`; with a vocabulary,
     /// the generation prompt tokenized, the preserved tokens and grammar
     /// triggers resolved and the message delimiters tokenized. When continuing a message and not
@@ -283,62 +283,62 @@ pub const Session = struct {
         };
     }
 
-    /// Ports `prompt` (chat.h:440 @171527522).
+    /// Ports `prompt` (chat.h:440 @1579b0254).
     pub fn prompt(self: *const Session) *const mod.prompt.Prompt {
         return &self.prompt_parts;
     }
 
-    /// Ports `format` (chat.h:441 @171527522).
+    /// Ports `format` (chat.h:441 @1579b0254).
     pub fn format(self: *const Session) mod.msg.Format {
         return self.parser_format;
     }
 
-    /// Ports `msg` (chat.h:442 @171527522).
+    /// Ports `msg` (chat.h:442 @1579b0254).
     pub fn msg(self: *const Session) *const mod.msg.Msg {
         return &self.result;
     }
 
-    /// Ports `parser` (chat.h:443 @171527522): null for the empty arena.
+    /// Ports `parser` (chat.h:443 @1579b0254): null for the empty arena.
     pub fn parser(self: *const Session) ?*const peg.Arena {
         return if (self.parser_arena) |*p| p else null;
     }
 
-    /// Ports `grammar` (chat.h:445 @171527522).
+    /// Ports `grammar` (chat.h:445 @1579b0254).
     pub fn grammar(self: *const Session) []const u8 {
         return self.grammar_text;
     }
 
-    /// Ports `generation_prompt` (chat.h:446 @171527522).
+    /// Ports `generation_prompt` (chat.h:446 @1579b0254).
     pub fn generationPrompt(self: *const Session) []const u8 {
         return self.generation_prompt_text;
     }
 
-    /// Ports `thinking_start_tag` (chat.h:447 @171527522).
+    /// Ports `thinking_start_tag` (chat.h:447 @1579b0254).
     pub fn thinkingStartTag(self: *const Session) []const u8 {
         return self.thinking_start;
     }
 
-    /// Ports `thinking_end_tags` (chat.h:448 @171527522).
+    /// Ports `thinking_end_tags` (chat.h:448 @1579b0254).
     pub fn thinkingEndTags(self: *const Session) []const []const u8 {
         return self.thinking_ends.items;
     }
 
-    /// Ports `additional_stops` (chat.h:449 @171527522).
+    /// Ports `additional_stops` (chat.h:449 @1579b0254).
     pub fn additionalStops(self: *const Session) []const []const u8 {
         return self.stops.items;
     }
 
-    /// Ports `message_delimiters` (chat.h:451 @171527522).
+    /// Ports `message_delimiters` (chat.h:451 @1579b0254).
     pub fn messageDelimiters(self: *const Session) *const mod.msg.MsgDelimiters {
         return &self.delimiters;
     }
 
-    /// Ports `has_template` (chat.h:455 @171527522).
+    /// Ports `has_template` (chat.h:455 @1579b0254).
     pub fn hasTemplate(self: *const Session) bool {
         return self.templated;
     }
 
-    /// Ports `apply_sampling` (chat.cpp:2031 @171527522): the grammar,
+    /// Ports `apply_sampling` (chat.cpp:2056 @1579b0254): the grammar,
     /// triggers, preserved tokens and generation prompt into a caller's
     /// `common_params_sampling`, nothing without a template.
     ///
@@ -353,6 +353,10 @@ pub const Session = struct {
         if (self.grammar_text.len != 0) {
             sampling.grammar_type = .tool_calls;
             sampling.grammar = try a.dupe(u8, self.grammar_text);
+        } else if (sampling.grammar_type == .output_format) {
+            // drop the schema grammar when the template does not use it, since it would reject the generation prompt
+            sampling.grammar_type = .none;
+            sampling.grammar = "";
         }
         sampling.grammar_lazy = self.grammar_lazy;
         sampling.generation_prompt = try a.dupe(u8, self.generation_prompt_text);
@@ -368,23 +372,23 @@ pub const Session = struct {
         }
     }
 
-    /// Ports `feed` (chat.cpp:2044 @171527522): `chunk` appended to the
+    /// Ports `feed` (chat.cpp:2072 @1579b0254): `chunk` appended to the
     /// reply, which is parsed as partial; the message is replaced only by a
     /// parse that is not empty.
     ///
     /// Return: the message, borrowed until the next `feed` or `finish`.
     pub fn feed(self: *Session, chunk: *const mod.input.Input) mod.exception.Error!*const mod.msg.Msg {
-        @import("llama").impl.assert(!self.finished, "common/chat.cpp", 2045, "!finished && \"feed() after finish()\"");
+        @import("llama").impl.assert(!self.finished, "common/chat.cpp", 2073, "!finished && \"feed() after finish()\"");
         try self.input.appendInput(chunk);
         return self.update(true);
     }
 
-    /// Ports `finish` (chat.cpp:2054 @171527522): the last `chunk`, and the
+    /// Ports `finish` (chat.cpp:2082 @1579b0254): the last `chunk`, and the
     /// whole reply parsed as complete.
     ///
     /// Return: the message, borrowed until `deinit`.
     pub fn finish(self: *Session, chunk: ?*const mod.input.Input) mod.exception.Error!*const mod.msg.Msg {
-        @import("llama").impl.assert(!self.finished, "common/chat.cpp", 2055, "!finished && \"finish() called twice\"");
+        @import("llama").impl.assert(!self.finished, "common/chat.cpp", 2083, "!finished && \"finish() called twice\"");
         self.finished = true;
         if (chunk) |c| try self.input.appendInput(c);
         return self.update(false);
@@ -465,4 +469,30 @@ test "applySampling copies the grammar fields into a sampling struct" {
     try std.testing.expectEqualSlices(i32, &.{ 7, 9 }, sampling.preserved_tokens.items);
     try std.testing.expectEqual(@as(usize, 1), sampling.grammar_triggers.items.len);
     try std.testing.expectEqualStrings("<t>", sampling.grammar_triggers.items[0].value);
+}
+
+test "applySampling drops a schema grammar the template does not use" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const Trigger = struct { type: enum(c_int) { token, word, pattern, pattern_full, _ }, value: []const u8 = "", token: i32 = -1 };
+    const Sampling = struct {
+        grammar_type: enum { none, user, output_format, tool_calls } = .none,
+        grammar: []const u8 = "",
+        grammar_lazy: bool = false,
+        generation_prompt: []const u8 = "",
+        preserved_tokens: std.ArrayList(i32) = .empty,
+        grammar_triggers: std.ArrayList(Trigger) = .empty,
+    };
+    var s = try Session.initEmpty(std.testing.allocator);
+    defer s.deinit();
+    s.templated = true;
+    var sampling: Sampling = .{ .grammar_type = .output_format, .grammar = "root ::= y" };
+    try s.applySampling(a, &sampling);
+    try std.testing.expectEqual(.none, sampling.grammar_type);
+    try std.testing.expectEqualStrings("", sampling.grammar);
+    var user: Sampling = .{ .grammar_type = .user, .grammar = "root ::= z" };
+    try s.applySampling(a, &user);
+    try std.testing.expectEqual(.user, user.grammar_type);
+    try std.testing.expectEqualStrings("root ::= z", user.grammar);
 }

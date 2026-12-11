@@ -13,7 +13,7 @@
 //! `common_chat_templates_apply` from `llama.cpp/common/chat.h` and
 //! `llama.cpp/common/chat.cpp`, over `cli/common_chat/templates.zig`'s
 //! port of both arms; and `base64::encode` from
-//! `llama.cpp/common/base64.hpp` (llama.cpp v1.1.0, `171527522`). Each
+//! `llama.cpp/common/base64.hpp` (llama.cpp v1.1.1, `1579b0254`). Each
 //! declaration names what it ports and the line it began at.
 //!
 //! # Remote media
@@ -31,13 +31,13 @@ const stdlib = @import("stdlib");
 const json = @import("json");
 const common_chat = @import("common_chat");
 
-/// `DIRECTORY_SEPARATOR` (common/common.h:31 @171527522).
+/// `DIRECTORY_SEPARATOR` (common/common.h:31 @1579b0254).
 const directory_separator: u8 = if (@import("builtin").os.tag == .windows) '\\' else '/';
 
 // -----------------------------------------------------------------------------
 // /completions
 
-/// Ports `oaicompat_completion_params_parse` (server-common.cpp:1253 @171527522):
+/// Ports `oaicompat_completion_params_parse` (server-common.cpp:1254 @1579b0254):
 /// an OpenAI `/completions` body as llama.cpp's own parameters.
 ///
 /// Return: owned by `a`.
@@ -98,7 +98,7 @@ fn copyRemaining(a: std.mem.Allocator, llama_params: *json.Value, body: *const j
 // -----------------------------------------------------------------------------
 // media
 
-/// Ports `fs_validate_filename` (common/common.cpp:824 @171527522): no control
+/// Ports `fs_validate_filename` (common/common.cpp:824 @1579b0254): no control
 /// characters, no lookalikes of path syntax, no `..`, no leading or
 /// trailing space and no trailing dot.
 pub fn fsValidateFilename(filename: []const u8, allow_subdirs: bool) bool {
@@ -179,7 +179,7 @@ pub fn fsValidateFilename(filename: []const u8, allow_subdirs: bool) bool {
 const AF_INET: c_int = 2;
 const AF_INET6: c_int = if (@import("builtin").os.tag.isDarwin()) 30 else 10;
 
-/// Ports `ipv4_is_public` (server-common.cpp:1296 @171527522).
+/// Ports `ipv4_is_public` (server-common.cpp:1297 @1579b0254).
 fn ipv4IsPublic(b: []const u8) bool {
     return !(b[0] == 0 or b[0] == 10 or b[0] == 127 or b[0] >= 224 // this network, private, loopback, multicast, reserved
     or (b[0] == 100 and (b[1] & 0xc0) == 64) // 100.64.0.0/10 CGNAT
@@ -190,7 +190,7 @@ fn ipv4IsPublic(b: []const u8) bool {
     or (b[0] == 198 and (b[1] & 0xfe) == 18)); // 198.18.0.0/15
 }
 
-/// Ports `server_addr_is_public` (server-common.cpp:1306 @171527522): true
+/// Ports `server_addr_is_public` (server-common.cpp:1307 @1579b0254): true
 /// if the address is publicly routable.
 pub fn serverAddrIsPublic(addr: []const u8) bool {
     var zbuf: [256]u8 = undefined;
@@ -218,7 +218,7 @@ pub fn serverAddrIsPublic(addr: []const u8) bool {
     and b[0] != 0xff; // multicast
 }
 
-/// Ports `server_resolve_public_addr` (server-common.cpp:1326 @171527522):
+/// Ports `server_resolve_public_addr` (server-common.cpp:1327 @1579b0254):
 /// `host` resolved to an address to connect to; throws if it does not
 /// resolve, or if any of its addresses is not public (unless
 /// `allow_private`).
@@ -238,14 +238,14 @@ pub fn serverResolvePublicAddr(a: std.mem.Allocator, host: []const u8, allow_pri
     return addrs.items[0];
 }
 
-/// Ports `resolve_host` (server-common.cpp:1356 @171527522), the lambda
+/// Ports `resolve_host` (server-common.cpp:1357 @1579b0254), the lambda
 /// handle_media sets; `ctx` is the `allow_private_urls` it captured.
 fn resolveHostForMedia(ctx: ?*const anyopaque, a: std.mem.Allocator, host: []const u8) common_chat.exception.Error![]const u8 {
     const allow_private: *const bool = @ptrCast(ctx.?);
     return serverResolvePublicAddr(a, host, allow_private.*);
 }
 
-/// Ports `handle_media` (server-common.cpp:1340 @171527522): a media URL --
+/// Ports `handle_media` (server-common.cpp:1341 @1579b0254): a media URL --
 /// `http(s)://`, `file://` under `media_path`, a `data:` URI, or bare
 /// base64 -- as bytes appended to `out_files`. An `http(s)` URL must
 /// resolve to public addresses unless `allow_private_urls`.
@@ -255,7 +255,7 @@ fn resolveHostForMedia(ctx: ?*const anyopaque, a: std.mem.Allocator, host: []con
 pub fn handleMedia(a: std.mem.Allocator, out_files: *std.ArrayList([]u8), url: []const u8, media_path: []const u8, allow_private_urls: bool) common_chat.exception.Error!void {
     if (media_path.len != 0) {
         // should already be enforced by arg.cpp, but checking just in case
-        tools_common.ggml.ggmlAssert(media_path[media_path.len - 1] == directory_separator, "server-common.cpp", 1347, "media_path.back() == DIRECTORY_SEPARATOR");
+        tools_common.ggml.ggmlAssert(media_path[media_path.len - 1] == directory_separator, "server-common.cpp", 1348, "media_path.back() == DIRECTORY_SEPARATOR");
     }
 
     if (std.mem.startsWith(u8, url, "http")) {
@@ -407,7 +407,7 @@ pub const KwMap = struct {
     }
 };
 
-/// Ports `common_chat_templates_inputs` (chat.h:285 @171527522), as the
+/// Ports `common_chat_templates_inputs` (chat.h:285 @1579b0254), as the
 /// conversion builds it: lists it grows and the kwargs map it merges into.
 /// The messages and tools are owned by the allocator the conversion used.
 pub const ChatTemplatesInputs = struct {
@@ -441,7 +441,7 @@ pub fn schemaToGrammar(a: std.mem.Allocator, schema: *const json.Value) common_c
     };
 }
 
-/// Ports `common_chat_templates_apply` (chat.cpp:1790 @171527522): the
+/// Ports `common_chat_templates_apply` (chat.cpp:1815 @1579b0254): the
 /// conversation rendered through Jinja (`--jinja`, with the parsers and
 /// grammars the template's analysis gives) or through libllama's built-in
 /// template families (`--no-jinja`), both `templates.zig`'s.
@@ -484,7 +484,7 @@ fn containsString(v: []const []const u8, s: []const u8) bool {
     return false;
 }
 
-/// Ports `server_chat_params` (server-common.h:381 @171527522): the global
+/// Ports `server_chat_params` (server-common.h:381 @1579b0254): the global
 /// parameters for chat formatting and parsing.
 pub const ServerChatParams = struct {
     use_jinja: bool,
@@ -501,9 +501,10 @@ pub const ServerChatParams = struct {
     media_path: []const u8 = "",
     media_allow_private_urls: bool = false,
     force_pure_content: bool = false,
+    json_schema: []const u8 = "",
 };
 
-/// Ports `oaicompat_chat_params_parse` (server-common.cpp:1489 @171527522): an
+/// Ports `oaicompat_chat_params_parse` (server-common.cpp:1490 @1579b0254): an
 /// OpenAI `/chat/completions` body as llama.cpp's own parameters -- the
 /// conversation rendered into `prompt`, every media part decoded into
 /// `out_files` and replaced in `body` by the media marker -- and the chat
@@ -567,6 +568,12 @@ pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.
         } else if (response_type.len != 0 and !std.mem.eql(u8, response_type, "text")) {
             return common_chat.exception.throw(error.InvalidArgument, "response_format type must be one of \"text\", \"json_object\" or \"json_schema\", but got: {s}", .{response_type});
         }
+    }
+
+    // fall back to --json-schema if the request doesn't overwrite it
+    const use_tools = has_tools and !(tool_choice.isString() and std.mem.eql(u8, tool_choice.string, "none"));
+    if (opt.json_schema.len != 0 and !use_tools and json_schema.isNull() and grammar.len == 0 and !body.contains("response_format")) {
+        json_schema = try json.parse(ar, opt.json_schema);
     }
 
     // an absent or empty schema means any object
@@ -651,6 +658,10 @@ pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.
         if (body.contains("grammar")) {
             return common_chat.exception.throw(error.InvalidArgument, "Cannot use custom grammar constraints with tools.", .{});
         }
+        if (!json_schema.isNull()) {
+            // only a few models natively support response_format and tools, but none have support yet
+            return common_chat.exception.throw(error.InvalidArgument, "Cannot use response_format or json_schema with tools.", .{});
+        }
     }
 
     // merge the template args provided from command line with the args provided in the user request
@@ -671,11 +682,11 @@ pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.
         return common_chat.exception.throw(error.InvalidArgument, "invalid type for \"enable_thinking\" (expected boolean, got string)", .{});
     }
 
-    // Parse the OAI "reasoning_effort" field; "none" disables reasoning.
+    // Parse the OAI "reasoning_effort" field; "none" (or "off") disables reasoning.
     if (body.contains("reasoning_effort")) {
         const reasoning_effort = mod.common.jsonValue(body, "reasoning_effort", []const u8, "");
         const levels = try (try caps.at("reasoning_effort_levels")).getSlice(ar, []const u8);
-        if (std.mem.eql(u8, reasoning_effort, "none")) {
+        if (std.mem.eql(u8, reasoning_effort, "none") or std.mem.eql(u8, reasoning_effort, "off")) {
             inputs.enable_thinking = false;
             // Some models use reasoning_effort = none and some throw an exception, so check the model's list of effort levels first
             if (containsString(levels, reasoning_effort)) {
@@ -751,7 +762,7 @@ pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.
     return llama_params;
 }
 
-/// Ports `oaicompat_content_load_media` (server-common.cpp:1415 @171527522):
+/// Ports `oaicompat_content_load_media` (server-common.cpp:1416 @1579b0254):
 /// load the media files of an OAI content array, then replace each media
 /// part with a media marker text part.
 ///
@@ -801,7 +812,7 @@ fn oaicompatContentLoadMedia(a: std.mem.Allocator, ar: std.mem.Allocator, conten
     }
 }
 
-/// Ports `tokenize_oai_content_array` (server-common.cpp:1468 @171527522):
+/// Ports `tokenize_oai_content_array` (server-common.cpp:1469 @1579b0254):
 /// an `/embeddings` input in the shape of a chat message's content array --
 /// the text parts concatenated, the media parts through
 /// `process_mtmd_prompt`.
@@ -852,7 +863,7 @@ fn setMediaMarker(a: std.mem.Allocator, p: *json.Value, key: []const u8) common_
 // -----------------------------------------------------------------------------
 // responses
 
-/// Ports the `encode` overload over a buffer (base64.hpp:171 @171527522): the
+/// Ports the `encode` overload over a buffer (base64.hpp:171 @1579b0254): the
 /// standard alphabet, padded.
 ///
 /// Return: owned by `a`.
@@ -863,7 +874,7 @@ pub fn base64Encode(a: std.mem.Allocator, data: []const u8) common_chat.exceptio
     return out;
 }
 
-/// Ports `format_embeddings_response_oaicompat` (server-common.cpp:1722 @171527522).
+/// Ports `format_embeddings_response_oaicompat` (server-common.cpp:1733 @1579b0254).
 ///
 /// Return: owned by `a`.
 pub fn formatEmbeddingsResponseOaicompat(a: std.mem.Allocator, request: *const json.Value, model_name: []const u8, embeddings: *json.Value, use_base64: bool) common_chat.exception.Error!json.Value {
@@ -921,7 +932,7 @@ fn scoreGreater(ctx: ScoreCtx, x: json.Value, y: json.Value) bool {
     return mod.common.jsonValue(&x, ctx.label, f64, 0.0) > mod.common.jsonValue(&y, ctx.label, f64, 0.0);
 }
 
-/// Ports `format_response_rerank` (server-common.cpp:1768 @171527522): the
+/// Ports `format_response_rerank` (server-common.cpp:1779 @1579b0254): the
 /// ranks sorted by score (libc++'s `std::sort`, ties in its order), cut to
 /// `top_n`; TEI's bare array or the Jina-style object.
 ///

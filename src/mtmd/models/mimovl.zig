@@ -4,14 +4,14 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/mimovl.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/mimovl.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `build_mm` (mimovl.cpp:3 @171527522), a member of
+/// Ports `build_mm` (mimovl.cpp:3 @1579b0254), a member of
 /// `mtmd_graph_mimovl`: every matmul asks for BF16 accumulation (d6be06557: the
 /// reference implementation does not keep these in F32).
 pub fn buildMm(g: *const mtmd.graph.Graph, w: mtmd.graph.T, x: mtmd.graph.T) mtmd.graph.T {
@@ -20,7 +20,7 @@ pub fn buildMm(g: *const mtmd.graph.Graph, w: mtmd.graph.T, x: mtmd.graph.T) mtm
     return cur;
 }
 
-/// The `reorder` lambda (mimovl.cpp:94 @171527522): permutes patches at
+/// The `reorder` lambda (mimovl.cpp:94 @1579b0254): permutes patches at
 /// merge-unit granularity, keeping each group's (h, w) order.
 fn reorder(g: *mtmd.graph.Graph, x: mtmd.graph.T, idx: mtmd.graph.T, merge_unit: c_int, n_units: c_int, n_pos: c_int, batch_size: c_int) mtmd.graph.T {
     var y = llama.impl.llama_c.ggml_reshape_2d(g.ctx0, x, g.n_embd * merge_unit, n_units);
@@ -28,7 +28,7 @@ fn reorder(g: *mtmd.graph.Graph, x: mtmd.graph.T, idx: mtmd.graph.T, merge_unit:
     return llama.impl.llama_c.ggml_reshape_3d(g.ctx0, y, g.n_embd, n_pos, batch_size);
 }
 
-/// Ports `build` (mimovl.cpp:22 @171527522), a member of `mtmd_graph_mimovl`.
+/// Ports `build` (mimovl.cpp:22 @1579b0254), a member of `mtmd_graph_mimovl`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     g.mm_hook = buildMm;

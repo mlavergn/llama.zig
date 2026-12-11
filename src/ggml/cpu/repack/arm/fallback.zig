@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.0
-//! (`171527522`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # Why these are one line each
@@ -35,12 +35,12 @@ const ggml = @import("../../../module.zig");
 
 // The `_generic` implementations, in `cpu/repack/`, by their C names.
 
-/// Ports `ggml_gemv_q4_0_8x8_q8_0` (arch/arm/repack.cpp:461 @171527522).
+/// Ports `ggml_gemv_q4_0_8x8_q8_0` (arch/arm/repack.cpp:479 @1579b0254).
 pub fn ggml_gemv_q4_0_8x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     ggml.cpu.repack.q4_0.ggml_gemv_q4_0_8x8_q8_0_generic(n, s, bs, vx, vy, nr, nc);
 }
 
-/// Ports `ggml_gemm_q4_0_4x8_q8_0` (arch/arm/repack.cpp:2711 @171527522).
+/// Ports `ggml_gemm_q4_0_4x8_q8_0` (arch/arm/repack.cpp:3171 @1579b0254).
 /// Without dotprod the C compiles its `!__ARM_FEATURE_DOTPROD` arm,
 /// `nodot.gemmQ4_0_4x8`.
 pub fn ggml_gemm_q4_0_4x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
@@ -49,30 +49,30 @@ pub fn ggml_gemm_q4_0_4x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopa
     ggml.cpu.repack.q4_0.ggml_gemm_q4_0_4x8_q8_0_generic(n, s, bs, vx, vy, nr, nc);
 }
 
-/// Ports `ggml_gemm_q4_0_8x8_q8_0` (arch/arm/repack.cpp:3190 @171527522).
+/// Ports `ggml_gemm_q4_0_8x8_q8_0` (arch/arm/repack.cpp:3650 @1579b0254).
 pub fn ggml_gemm_q4_0_8x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     ggml.cpu.repack.q4_0.ggml_gemm_q4_0_8x8_q8_0_generic(n, s, bs, vx, vy, nr, nc);
 }
 
-/// Ports `ggml_gemm_q4_K_8x8_q8_K` (arch/arm/repack.cpp:4214 @171527522).
+/// Ports `ggml_gemm_q4_K_8x8_q8_K` (arch/arm/repack.cpp:4674 @1579b0254).
 pub fn ggml_gemm_q4_K_8x8_q8_K(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     if (comptime ggml.cpu.quants.arch.neon.has_i8mm) return ggml.cpu.repack.arch.mmla.gemmQ4_K_8x8(n, s, bs, vx, vy, nr, nc);
     ggml.cpu.repack.q4_k.ggml_gemm_q4_K_8x8_q8_K_generic(n, s, bs, vx, vy, nr, nc);
 }
 
-/// Ports `ggml_gemm_q5_K_8x8_q8_K` (arch/arm/repack.cpp:4734 @171527522).
+/// Ports `ggml_gemm_q5_K_8x8_q8_K` (arch/arm/repack.cpp:5194 @1579b0254).
 pub fn ggml_gemm_q5_K_8x8_q8_K(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     if (comptime ggml.cpu.quants.arch.neon.has_i8mm) return ggml.cpu.repack.arch.mmla.gemmQ5_K_8x8(n, s, bs, vx, vy, nr, nc);
     ggml.cpu.repack.q5_k.ggml_gemm_q5_K_8x8_q8_K_generic(n, s, bs, vx, vy, nr, nc);
 }
 
-/// Ports `ggml_gemm_q6_K_8x8_q8_K` (arch/arm/repack.cpp:5183 @171527522).
+/// Ports `ggml_gemm_q6_K_8x8_q8_K` (arch/arm/repack.cpp:5643 @1579b0254).
 pub fn ggml_gemm_q6_K_8x8_q8_K(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     if (comptime ggml.cpu.quants.arch.neon.has_i8mm) return ggml.cpu.repack.arch.mmla.gemmQ6_K_8x8(n, s, bs, vx, vy, nr, nc);
     ggml.cpu.repack.q6_k.ggml_gemm_q6_K_8x8_q8_K_generic(n, s, bs, vx, vy, nr, nc);
 }
 
-/// Ports `ggml_gemm_q8_0_4x8_q8_0` (arch/arm/repack.cpp:5655 @171527522).
+/// Ports `ggml_gemm_q8_0_4x8_q8_0` (arch/arm/repack.cpp:6115 @1579b0254).
 /// Without dotprod the C compiles its `!__ARM_FEATURE_DOTPROD` arm,
 /// `nodot.gemmQ8_0_4x8`.
 pub fn ggml_gemm_q8_0_4x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {

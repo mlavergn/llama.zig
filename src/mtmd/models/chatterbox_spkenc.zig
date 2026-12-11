@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/chatterbox-spkenc.cpp` at v1.1.0
-//! (`171527522`), and the `mtmd_graph_chatterbox_spkenc` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/chatterbox-spkenc.cpp` at v1.1.1
+//! (`1579b0254`), and the `mtmd_graph_chatterbox_spkenc` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`. Each declaration names what it
 //! ports and the line it began at. The base class's builders are
 //! `chatterbox_base.zig`.
@@ -15,10 +15,10 @@ const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `bn_eps` (chatterbox-spkenc.cpp:5 @171527522).
+/// Ports `bn_eps` (chatterbox-spkenc.cpp:5 @1579b0254).
 const bn_eps: f32 = 1e-5;
 
-/// Ports `bn1d` (chatterbox-spkenc.cpp:8 @171527522), a member of
+/// Ports `bn1d` (chatterbox-spkenc.cpp:8 @1579b0254), a member of
 /// `mtmd_graph_chatterbox_spkenc`: per-channel batchnorm on x `[C, T]`;
 /// `w`/`b` are null on the affine=False variant.
 fn bn1d(g: *const mtmd.graph.Graph, n: *const mtmd.model.Chatterbox.Bn, x: mtmd.graph.T) mtmd.graph.T {
@@ -32,7 +32,7 @@ fn bn1d(g: *const mtmd.graph.Graph, n: *const mtmd.model.Chatterbox.Bn, x: mtmd.
     return llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul(ctx0, x, a), shift);
 }
 
-/// Ports `cbx_bn2d` (chatterbox-spkenc.cpp:19 @171527522): batchnorm on a
+/// Ports `cbx_bn2d` (chatterbox-spkenc.cpp:19 @1579b0254): batchnorm on a
 /// conv2d activation `[W=T, H=F, C, 1]`, stats on ne2.
 fn cbxBn2d(ctx0: ?*llama.impl.llama_c.ggml_context, n: *const mtmd.model.Chatterbox.Bn, x: mtmd.graph.T) mtmd.graph.T {
     const C = mtmd.graph.ne(x, 2);
@@ -45,13 +45,13 @@ fn cbxBn2d(ctx0: ?*llama.impl.llama_c.ggml_context, n: *const mtmd.model.Chatter
     return llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul(ctx0, x, a), shift);
 }
 
-/// Ports `bn2d_relu` (chatterbox-spkenc.cpp:30 @171527522), a member of
+/// Ports `bn2d_relu` (chatterbox-spkenc.cpp:30 @1579b0254), a member of
 /// `mtmd_graph_chatterbox_spkenc`.
 fn bn2dRelu(g: *const mtmd.graph.Graph, n: *const mtmd.model.Chatterbox.Bn, x: mtmd.graph.T) mtmd.graph.T {
     return llama.impl.llama_c.ggml_relu(g.ctx0, cbxBn2d(g.ctx0, n, x));
 }
 
-/// Ports `res2d` (chatterbox-spkenc.cpp:35 @171527522), a member of
+/// Ports `res2d` (chatterbox-spkenc.cpp:35 @1579b0254), a member of
 /// `mtmd_graph_chatterbox_spkenc`: the FCM residual 2-d block, stride on
 /// the frequency axis only.
 fn res2d(g: *const mtmd.graph.Graph, r: *const mtmd.model.Chatterbox.SpkRes2d, x: mtmd.graph.T, stride: c_int) mtmd.graph.T {
@@ -69,7 +69,7 @@ fn res2d(g: *const mtmd.graph.Graph, r: *const mtmd.model.Chatterbox.SpkRes2d, x
     return llama.impl.llama_c.ggml_relu(ctx0, llama.impl.llama_c.ggml_add(ctx0, cur, res));
 }
 
-/// Ports `cam_layer` (chatterbox-spkenc.cpp:51 @171527522), a member of
+/// Ports `cam_layer` (chatterbox-spkenc.cpp:51 @1579b0254), a member of
 /// `mtmd_graph_chatterbox_spkenc`: a CAM dense TDNN layer, a bottleneck
 /// then a context-gated conv; x `[C_in, T]` to `[growth, T]`.
 fn camLayer(g: *const mtmd.graph.Graph, l: *const mtmd.model.Chatterbox.SpkCamLayer, x: mtmd.graph.T, dil: c_int, segfix: mtmd.graph.T) mtmd.graph.T {
@@ -110,10 +110,10 @@ fn camLayer(g: *const mtmd.graph.Graph, l: *const mtmd.model.Chatterbox.SpkCamLa
     return llama.impl.llama_c.ggml_mul(ctx0, y, m);
 }
 
-/// Ports `block_dil` (chatterbox-spkenc.cpp:121 @171527522).
+/// Ports `block_dil` (chatterbox-spkenc.cpp:121 @1579b0254).
 const block_dil = [3]c_int{ 1, 2, 2 };
 
-/// Ports `build` (chatterbox-spkenc.cpp:89 @171527522), a member of
+/// Ports `build` (chatterbox-spkenc.cpp:89 @1579b0254), a member of
 /// `mtmd_graph_chatterbox_spkenc`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;

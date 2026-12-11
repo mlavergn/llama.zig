@@ -8,7 +8,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-models.cpp` and
-//! `llama.cpp/tools/server/server-models.h` (v1.1.0, `171527522`): the
+//! `llama.cpp/tools/server/server-models.h` (v1.1.1, `1579b0254`): the
 //! monitor thread, `server_models`, `server_models_routes` with every
 //! handler, and the helpers above them; and `server_role`, the router's
 //! protocol with a child, from `llama.cpp/tools/server/server-common.cpp` and
@@ -43,27 +43,27 @@ const json = @import("json");
 
 const ResultQueue = mod.queue.Response(*mod.result.Result);
 
-/// Ports `DEFAULT_STOP_TIMEOUT` (server-models.cpp:40 @171527522): seconds.
+/// Ports `DEFAULT_STOP_TIMEOUT` (server-models.cpp:40 @1579b0254): seconds.
 const default_stop_timeout = 10;
 
 /// Ports `SERVER_ENV_ROUTER_PORT` and `SERVER_ENV_CHILD_ROLE`
-/// (server-common.h:799, 800 @171527522): set by the router in the
+/// (server-common.h:800, 801 @1579b0254): set by the router in the
 /// environment of every child. The first's presence makes the process a
 /// child; the second is `server_role_type_to_str`, an instance when unset.
 pub const env_router_port = "LLAMA_SERVER_ROUTER_PORT";
 pub const env_child_role = "LLAMA_SERVER_CHILD_ROLE";
 
 /// Ports `CMD_ROUTER_TO_CHILD_EXIT` and `CMD_CHILD_TO_ROUTER_STATE`
-/// (server-common.h:804, 805 @171527522).
+/// (server-common.h:805, 806 @1579b0254).
 const cmd_router_to_child_exit = "cmd_router_to_child:exit";
 const cmd_child_to_router_state = "cmd_child_to_router:state:"; // followed by json string
 
-/// Ports `CHILD_ADDR` (server-common.h:809 @171527522): the address a child
+/// Ports `CHILD_ADDR` (server-common.h:810 @1579b0254): the address a child
 /// binds to, as the router may listen on 0.0.0.0.
 // ref: https://github.com/ggml-org/llama.cpp/issues/17862
 const child_addr = "127.0.0.1";
 
-/// Ports `STREAM_LOOKUP_TIMEOUT_MS` (server-models.cpp:266 @171527522): a short
+/// Ports `STREAM_LOOKUP_TIMEOUT_MS` (server-models.cpp:266 @1579b0254): a short
 /// loopback budget for the resumable stream router to child JSON calls
 /// (probe, lookup, delete), distinct from `--timeout` which only applies to
 /// the generation proxy.
@@ -103,7 +103,7 @@ pub const SharedProc = struct {
     }
 };
 
-/// Ports `request_child_exit` (server-models.cpp:43 @171527522): the exit
+/// Ports `request_child_exit` (server-models.cpp:43 @1579b0254): the exit
 /// command on the child's stdin. SIGPIPE is ignored by the server.
 fn requestChildExit(proc: *ServerSubproc) void {
     if (proc.sproc.stdinFile()) |stdin_file| {
@@ -117,7 +117,7 @@ fn requestChildExit(proc: *ServerSubproc) void {
 // -----------------------------------------------------------------------------
 // server_model_meta
 
-/// Ports `server_model_status` (server-models.h:35 @171527522).
+/// Ports `server_model_status` (server-models.h:35 @1579b0254).
 ///
 /// state diagram:
 ///
@@ -138,7 +138,7 @@ pub const Status = enum {
     sleeping,
 };
 
-/// Ports `server_model_status_to_string` (server-models.h:52 @171527522).
+/// Ports `server_model_status_to_string` (server-models.h:52 @1579b0254).
 pub fn statusToString(status: Status) []const u8 {
     return switch (status) {
         .downloading => "downloading",
@@ -151,10 +151,10 @@ pub fn statusToString(status: Status) []const u8 {
     };
 }
 
-/// Ports `server_model_source` (server-models.h:46 @171527522).
+/// Ports `server_model_source` (server-models.h:46 @1579b0254).
 pub const Source = enum { preset, models_dir, cache };
 
-/// Ports `server_model_source_to_string` (server-models.h:65 @171527522).
+/// Ports `server_model_source_to_string` (server-models.h:65 @1579b0254).
 pub fn sourceToString(source: Source) []const u8 {
     return switch (source) {
         .preset => "preset",
@@ -163,7 +163,7 @@ pub fn sourceToString(source: Source) []const u8 {
     };
 }
 
-/// Ports `server_role_type` (server-common.h:770 @171527522): what this
+/// Ports `server_role_type` (server-common.h:771 @1579b0254): what this
 /// llama-server process does. A router spawns the other roles as child
 /// processes and talks to them over their stdin/stdout.
 pub const RoleType = enum {
@@ -173,7 +173,7 @@ pub const RoleType = enum {
     measure, // child of a router: report the memory the model needs without loading it, exit
 };
 
-/// Ports `server_role_type_to_str` (server-common.h:777 @171527522).
+/// Ports `server_role_type_to_str` (server-common.h:778 @1579b0254).
 pub fn roleTypeToStr(role: RoleType) []const u8 {
     return switch (role) {
         .router => "router",
@@ -183,7 +183,7 @@ pub fn roleTypeToStr(role: RoleType) []const u8 {
     };
 }
 
-/// Ports `server_role_type_from_str` (server-common.h:788 @171527522): the
+/// Ports `server_role_type_from_str` (server-common.h:789 @1579b0254): the
 /// role a router asks of a child; anything it does not name is an instance.
 fn roleTypeFromStr(str: []const u8) RoleType {
     if (std.mem.eql(u8, str, "download")) return .download;
@@ -226,7 +226,7 @@ const StringSet = struct {
     }
 };
 
-/// Ports `server_model_meta` (server-models.h:74 @171527522). Its strings
+/// Ports `server_model_meta` (server-models.h:74 @1579b0254). Its strings
 /// live in the allocator it was built or cloned with. `architecture` is
 /// the C++'s default (`server_model_architecture_json(false, false, false,
 /// {"text"})`) from the first `update_caps`, which `add_model` always runs,
@@ -269,28 +269,28 @@ pub const Meta = struct {
         return out;
     }
 
-    /// Ports `is_ready` (server-models.h:95 @171527522).
+    /// Ports `is_ready` (server-models.h:95 @1579b0254).
     pub fn isReady(self: *const Meta) bool {
         return self.status == .loaded;
     }
 
-    /// Ports `is_running` (server-models.h:99 @171527522).
+    /// Ports `is_running` (server-models.h:99 @1579b0254).
     pub fn isRunning(self: *const Meta) bool {
         return self.status == .loaded or self.status == .loading or self.status == .sleeping;
     }
 
-    /// Ports `is_ready_or_sleep` (server-models.h:103 @171527522).
+    /// Ports `is_ready_or_sleep` (server-models.h:103 @1579b0254).
     pub fn isReadyOrSleep(self: *const Meta) bool {
         return self.status == .loaded or self.status == .sleeping;
     }
 
-    /// Ports `is_failed` (server-models.h:107 @171527522).
+    /// Ports `is_failed` (server-models.h:107 @1579b0254).
     pub fn isFailed(self: *const Meta) bool {
         return self.status == .unloaded and self.exit_code != 0;
     }
 
     /// Ports `server_model_meta`'s `update_args` (server-models.cpp:332
-    /// @171527522): the child's command line from the preset, with the
+    /// @1579b0254): the child's command line from the preset, with the
     /// router's host, the child's port, its name as alias and the router's
     /// log colours.
     pub fn updateArgs(self: *Meta, a: std.mem.Allocator, ctx_preset: *const mod.preset.Context, bin_path: []const u8) common_chat.exception.Error!void {
@@ -317,7 +317,7 @@ pub const Meta = struct {
     }
 
     /// Ports `server_model_meta`'s `update_caps` (server-models.cpp:352
-    /// @171527522): the model's input modalities from its projector and
+    /// @1579b0254): the model's input modalities from its projector and
     /// its output modalities from its GGUF metadata, resolved from the
     /// cache without downloading. `base` is the router's own parameters:
     /// its model and `--no-mmproj` apply to every child.
@@ -384,7 +384,7 @@ pub const Meta = struct {
 };
 
 /// The `architecture` arm of `update_status` (server-models.cpp:1412
-/// @171527522), from its line 1416: each of the loaded child's `input_modalities` and
+/// @1579b0254), from its line 1416: each of the loaded child's `input_modalities` and
 /// `output_modalities` that is an array of strings replaces the router's.
 fn mergeChildArchitecture(a: std.mem.Allocator, arch: *json.Value, loaded_info: *const json.Value) !void {
     if (!loaded_info.contains("architecture") or !(try loaded_info.at("architecture")).isObject()) {
@@ -418,7 +418,7 @@ fn presetCall(r: anytype) common_chat.exception.Error!@typeInfo(@TypeOf(r)).erro
     };
 }
 
-/// Ports `is_browser_origin_header` (server-models.cpp:269 @171527522): the
+/// Ports `is_browser_origin_header` (server-models.cpp:269 @1579b0254): the
 /// router already checked the origin; a child sees a loopback Host, so the
 /// origin headers are not forwarded.
 fn isBrowserOriginHeader(key: []const u8) bool {
@@ -426,7 +426,7 @@ fn isBrowserOriginHeader(key: []const u8) bool {
         (key.len >= 10 and std.ascii.eqlIgnoreCase(key[0..10], "sec-fetch-"));
 }
 
-/// Ports `child_request_headers` (server-models.cpp:275 @171527522):
+/// Ports `child_request_headers` (server-models.cpp:275 @1579b0254):
 /// `headers` without the browser origin headers.
 ///
 /// Return: borrows `headers`' strings; the map is `a`'s.
@@ -441,7 +441,7 @@ fn childRequestHeaders(a: std.mem.Allocator, headers: *const mod.http.StringMap)
     return out;
 }
 
-/// Ports `unset_reserved_args` (server-models.cpp:285 @171527522): the
+/// Ports `unset_reserved_args` (server-models.cpp:285 @1579b0254): the
 /// options a child must not inherit.
 fn unsetReservedArgs(a: std.mem.Allocator, preset: *mod.preset.Preset, unset_model_args: bool) void {
     preset.unsetOption(a, "LLAMA_ARG_SSL_KEY_FILE");
@@ -466,7 +466,7 @@ fn unsetReservedArgs(a: std.mem.Allocator, preset: *mod.preset.Preset, unset_mod
     }
 }
 
-/// Ports `get_server_exec_path` (server-common.cpp:58 @171527522), its
+/// Ports `get_server_exec_path` (server-common.cpp:58 @1579b0254), its
 /// macOS and Linux arms: this program's path, with symbolic links resolved
 /// on macOS. `std.process.executablePath` fails where `realpath` does;
 /// upstream then keeps dyld's unresolved path, so dyld is asked here too,
@@ -501,7 +501,7 @@ pub fn getServerExecPath(a: std.mem.Allocator) common_chat.exception.Error![]con
     }
 }
 
-/// Ports `get_environment` (server-models.cpp:308 @171527522), its POSIX
+/// Ports `get_environment` (server-models.cpp:308 @1579b0254), its POSIX
 /// arm.
 fn getEnvironment(a: std.mem.Allocator) std.mem.Allocator.Error![]const []const u8 {
     var env: std.ArrayList([]const u8) = .empty;
@@ -516,14 +516,14 @@ fn getEnvironment(a: std.mem.Allocator) std.mem.Allocator.Error![]const []const 
 // -----------------------------------------------------------------------------
 // server_monitor
 
-/// Ports `server_monitor` (server-models.cpp:52 @171527522): one thread
+/// Ports `server_monitor` (server-models.cpp:52 @1579b0254): one thread
 /// watching every child at once -- forwarding its output, handing its state
 /// lines to the router, force-killing it past its stop deadline, and
 /// reaping it.
 const Monitor = struct {
     const max_line = 1024 * 1024;
 
-    /// Ports `child_t` (server-models.cpp:86 @171527522).
+    /// Ports `child_t` (server-models.cpp:86 @1579b0254).
     const Watched = struct {
         name: []const u8 = "",
         proc: *SharedProc,
@@ -540,7 +540,7 @@ const Monitor = struct {
         }
     };
 
-    /// Ports `cmd_t` (server-models.cpp:96 @171527522).
+    /// Ports `cmd_t` (server-models.cpp:96 @1579b0254).
     const Cmd = struct {
         type: enum { watch, stop, quit },
         child: ?Watched = null,
@@ -557,7 +557,7 @@ const Monitor = struct {
     th: ?std.Thread = null,
 
     /// Ports the constructor of `server_monitor` (server-models.cpp:53
-    /// @171527522): starts the thread.
+    /// @1579b0254): starts the thread.
     fn create(models: *Models) !*Monitor {
         const self = try std.heap.c_allocator.create(Monitor);
         self.* = .{ .models = models, .waiter = mod.subproc.Waiter.init() };
@@ -566,7 +566,7 @@ const Monitor = struct {
     }
 
     /// Ports the destructor of `server_monitor` (server-models.cpp:57
-    /// @171527522).
+    /// @1579b0254).
     fn destroy(self: *Monitor) void {
         self.push(.{ .type = .quit }) catch |err| switch (err) {
             error.OutOfMemory => {},
@@ -579,7 +579,7 @@ const Monitor = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `watch` (server-models.cpp:64 @171527522), a member of
+    /// Ports `watch` (server-models.cpp:64 @1579b0254), a member of
     /// `server_monitor`: thread-safe. `kill_after` above 0 force-kills the
     /// child after that many seconds.
     fn watch(self: *Monitor, name: []const u8, proc: *SharedProc, role: RoleType, port: c_int, kill_after: c_int) !void {
@@ -596,13 +596,13 @@ const Monitor = struct {
         try self.push(.{ .type = .watch, .child = ch });
     }
 
-    /// Ports `stop` (server-models.cpp:81 @171527522), a member of
+    /// Ports `stop` (server-models.cpp:81 @1579b0254), a member of
     /// `server_monitor`: thread-safe.
     fn stop(self: *Monitor, name: []const u8, stop_timeout: c_int, send_exit: bool) !void {
         try self.push(.{ .type = .stop, .name = try std.heap.c_allocator.dupe(u8, name), .stop_timeout = stop_timeout, .send_exit = send_exit });
     }
 
-    /// Ports `push` (server-models.cpp:104 @171527522), a member of
+    /// Ports `push` (server-models.cpp:104 @1579b0254), a member of
     /// `server_monitor`.
     fn push(self: *Monitor, cmd: Cmd) !void {
         {
@@ -613,7 +613,7 @@ const Monitor = struct {
         self.waiter.wake();
     }
 
-    /// Ports `handle_commands` (server-models.cpp:113 @171527522), a member
+    /// Ports `handle_commands` (server-models.cpp:113 @1579b0254), a member
     /// of `server_monitor`.
     ///
     /// Return: true if the loop should exit.
@@ -660,7 +660,7 @@ const Monitor = struct {
         return quit;
     }
 
-    /// Ports `read_output` (server-models.cpp:146 @171527522), a member of
+    /// Ports `read_output` (server-models.cpp:146 @1579b0254), a member of
     /// `server_monitor`: what the child wrote on both pipes -- its commands
     /// handled and its logs forwarded, line by line.
     fn readOutput(self: *Monitor, ch: *Watched) void {
@@ -670,7 +670,7 @@ const Monitor = struct {
         ch.eof = ch.proc.proc.outputClosed();
     }
 
-    /// Ports `read_stream` (server-models.cpp:153 @171527522), a member of
+    /// Ports `read_stream` (server-models.cpp:153 @1579b0254), a member of
     /// `server_monitor`.
     fn readStream(self: *Monitor, ch: *Watched, which: mod.subproc.Stream) void {
         var chunk: [4096]u8 = undefined;
@@ -706,7 +706,7 @@ const Monitor = struct {
         }
     }
 
-    /// Ports `on_line` (server-models.cpp:187 @171527522), a member of
+    /// Ports `on_line` (server-models.cpp:187 @1579b0254), a member of
     /// `server_monitor`: stderr is the child's log, stdout its commands.
     fn onLine(self: *Monitor, ch: *Watched, which: mod.subproc.Stream, line: []const u8) void {
         const z = std.heap.c_allocator.dupeSentinel(u8, line, 0) catch return;
@@ -721,7 +721,7 @@ const Monitor = struct {
         }
     }
 
-    /// Ports `run` (server-models.cpp:198 @171527522), a member of
+    /// Ports `run` (server-models.cpp:198 @1579b0254), a member of
     /// `server_monitor`.
     fn run(self: *Monitor) void {
         var procs: std.ArrayList(*ServerSubproc) = .empty;
@@ -802,7 +802,7 @@ const Monitor = struct {
 // -----------------------------------------------------------------------------
 // server_models
 
-/// Ports `instance_t` (server-models.h:188 @171527522), a member of
+/// Ports `instance_t` (server-models.h:188 @1579b0254), a member of
 /// `server_models`.
 pub const Instance = struct {
     arena: std.heap.ArenaAllocator,
@@ -837,7 +837,7 @@ pub const Instance = struct {
         return self.arena.allocator();
     }
 
-    /// Ports `request_exit` (server-models.cpp:445 @171527522), a member of
+    /// Ports `request_exit` (server-models.cpp:445 @1579b0254), a member of
     /// `instance_t`: ask the child to exit (it handles the command on its
     /// stdin, see `server_role::setup`).
     fn requestExit(self: *const Instance) void {
@@ -845,7 +845,7 @@ pub const Instance = struct {
     }
 };
 
-/// Ports `conv_model_tracker` (server-models.h:222 @171527522): conv_id ->
+/// Ports `conv_model_tracker` (server-models.h:222 @1579b0254): conv_id ->
 /// model name that currently serves its stream session, lets the resumable
 /// stream routes go straight to the owning child instead of polling every
 /// one. Populated when `proxy_request` forwards a POST carrying an
@@ -859,7 +859,7 @@ const ConvModelTracker = struct {
     next_ticket: u64 = 1,
     map: std.StringHashMapUnmanaged(EntryT) = .empty,
 
-    /// Ports `remember` (server-models.h:226 @171527522), a member of
+    /// Ports `remember` (server-models.h:226 @1579b0254), a member of
     /// `conv_model_tracker`: the ticket of this registration, 0 when nothing
     /// was registered. Erasing or replacing the entry invalidates the
     /// ticket, which is how a stop cancels a request parked in the model
@@ -882,7 +882,7 @@ const ConvModelTracker = struct {
         return ticket;
     }
 
-    /// Ports `alive` (server-models.h:237 @171527522), a member of
+    /// Ports `alive` (server-models.h:237 @1579b0254), a member of
     /// `conv_model_tracker`: false means a stop erased the entry or a newer
     /// request replaced it.
     fn alive(self: *ConvModelTracker, conv_id: []const u8, ticket: u64) bool {
@@ -892,7 +892,7 @@ const ConvModelTracker = struct {
         return e.ticket == ticket;
     }
 
-    /// Ports `lookup` (server-models.h:243 @171527522), a member of
+    /// Ports `lookup` (server-models.h:243 @1579b0254), a member of
     /// `conv_model_tracker`.
     ///
     /// Return: a copy owned by `a`, or null.
@@ -906,7 +906,7 @@ const ConvModelTracker = struct {
         return try a.dupe(u8, e.model);
     }
 
-    /// Ports `forget` (server-models.h:255 @171527522), a member of
+    /// Ports `forget` (server-models.h:255 @1579b0254), a member of
     /// `conv_model_tracker`.
     fn forget(self: *ConvModelTracker, conv_id: []const u8) void {
         if (conv_id.len == 0) {
@@ -921,7 +921,7 @@ const ConvModelTracker = struct {
     }
 };
 
-/// Ports `load_options` (server-models.h:342 @171527522), a member of
+/// Ports `load_options` (server-models.h:342 @1579b0254), a member of
 /// `server_models`.
 pub const LoadOptions = struct {
     role: RoleType = .instance,
@@ -933,7 +933,7 @@ pub const LoadOptions = struct {
     partials: []const mod.download.Partial = &.{},
 };
 
-/// Ports `update_status_args` (server-models.h:359 @171527522), a member of
+/// Ports `update_status_args` (server-models.h:359 @1579b0254), a member of
 /// `server_models`.
 pub const UpdateStatusArgs = struct {
     status: Status,
@@ -943,7 +943,7 @@ pub const UpdateStatusArgs = struct {
     memory: ?*const mod.models_sched.ServerModelMemory = null, // what the instance allocated, sent with READY
 };
 
-/// Ports `server_unfinished_download` (server-models.h:117 @171527522): a
+/// Ports `server_unfinished_download` (server-models.h:117 @1579b0254): a
 /// download that never finished: the tag it was asked under, the sidecar
 /// kinds it pulls and the partial files its plan writes.
 pub const UnfinishedDownload = struct {
@@ -961,13 +961,13 @@ pub const UnfinishedDownload = struct {
     }
 };
 
-/// Ports `has_sidecar` (server-models.cpp:507 @171527522).
+/// Ports `has_sidecar` (server-models.cpp:507 @1579b0254).
 fn hasSidecar(sidecars: []const []const u8, kind: []const u8) bool {
     for (sidecars) |s| if (std.mem.eql(u8, s, kind)) return true;
     return false;
 }
 
-/// Ports `check_sidecar` (server-models.cpp:512 @171527522): reject a
+/// Ports `check_sidecar` (server-models.cpp:512 @1579b0254): reject a
 /// sidecar kind no download can pull.
 fn checkSidecar(a: std.mem.Allocator, kind: []const u8) common_chat.exception.Error!void {
     var kinds: [mod.download.sidecars.len][]const u8 = undefined;
@@ -977,7 +977,7 @@ fn checkSidecar(a: std.mem.Allocator, kind: []const u8) common_chat.exception.Er
     }
 }
 
-/// Ports `parse_sidecars` (server-models.cpp:523 @171527522): the sidecars a
+/// Ports `parse_sidecars` (server-models.cpp:523 @1579b0254): the sidecars a
 /// download asks for; by default the ones `-hf` pulls without a draft type.
 fn parseSidecars(a: std.mem.Allocator, body: *const json.Value) common_chat.exception.Error![]const []const u8 {
     var defaults: std.ArrayList([]const u8) = .empty;
@@ -1002,7 +1002,7 @@ fn parseSidecars(a: std.mem.Allocator, body: *const json.Value) common_chat.exce
     return sidecars;
 }
 
-/// Ports `sidecar_download_opts` (server-models.cpp:538 @171527522): the
+/// Ports `sidecar_download_opts` (server-models.cpp:538 @1579b0254): the
 /// download options of a model with its sidecars, the plan a removal purges
 /// partials from.
 fn sidecarDownloadOpts(params: *const tools_common.params.Params, sidecars: []const []const u8) mod.download.Opts {
@@ -1014,7 +1014,7 @@ fn sidecarDownloadOpts(params: *const tools_common.params.Params, sidecars: []co
     return opts;
 }
 
-/// Ports `model_hf_repo` (server-models.cpp:549 @171527522): the HF repo a
+/// Ports `model_hf_repo` (server-models.cpp:549 @1579b0254): the HF repo a
 /// model resolves from: a preset names its own, a cached model is listed
 /// under it, and a local file or a models dir entry has none.
 fn modelHfRepo(meta: *const Meta) []const u8 {
@@ -1024,7 +1024,7 @@ fn modelHfRepo(meta: *const Meta) []const u8 {
     return if (meta.source == .cache) meta.name else "";
 }
 
-/// Ports `cached_sidecars` (server-models.cpp:558 @171527522): the sidecar
+/// Ports `cached_sidecars` (server-models.cpp:558 @1579b0254): the sidecar
 /// kinds of a HF repo present on disk, as the offline plan resolves them.
 fn cachedSidecars(a: std.mem.Allocator, hf_repo: []const u8) common_chat.exception.Error![]const []const u8 {
     var model: tools_common.params.Model = .{};
@@ -1039,7 +1039,7 @@ fn cachedSidecars(a: std.mem.Allocator, hf_repo: []const u8) common_chat.excepti
     return mod.download.planSidecars(a, &(try mod.download.getHfPlan(a, &model, &opts)));
 }
 
-/// Ports `set_child_env` (server-models.cpp:572 @171527522): replace any
+/// Ports `set_child_env` (server-models.cpp:572 @1579b0254): replace any
 /// inherited value of `key` in a child environment.
 fn setChildEnv(a: std.mem.Allocator, env: *std.ArrayList([]const u8), key: []const u8, value: []const u8) std.mem.Allocator.Error!void {
     const prefix = try std.mem.concat(a, u8, &.{ key, "=" });
@@ -1054,13 +1054,13 @@ fn setChildEnv(a: std.mem.Allocator, env: *std.ArrayList([]const u8), key: []con
     try env.append(a, try std.mem.concat(a, u8, &.{ prefix, value }));
 }
 
-/// Ports `unfinished_downloads_path` (server-models.cpp:580 @171527522):
+/// Ports `unfinished_downloads_path` (server-models.cpp:580 @1579b0254):
 /// where the unfinished downloads are remembered, inside the model cache.
 fn unfinishedDownloadsPath(a: std.mem.Allocator) common_chat.exception.Error![]const u8 {
     return std.mem.concat(a, u8, &.{ try mod.hf_cache.getCachePath(), "/unfinished-downloads.json" });
 }
 
-/// Ports `server_unfinished_downloads` (server-models.h:128 @171527522): the
+/// Ports `server_unfinished_downloads` (server-models.h:128 @1579b0254): the
 /// downloads that never finished, recorded next to the model cache. The
 /// cache names partial files after their content hash, so this record is the
 /// only trace of what is still incomplete: it lets a restarted router list,
@@ -1080,7 +1080,7 @@ pub const UnfinishedDownloads = struct {
         self.arena.deinit();
     }
 
-    /// Ports `load` (server-models.cpp:584 @171527522), a member of
+    /// Ports `load` (server-models.cpp:584 @1579b0254), a member of
     /// `server_unfinished_downloads`: read the record an earlier run left.
     fn load(self: *UnfinishedDownloads) !void {
         var scratch = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -1132,7 +1132,7 @@ pub const UnfinishedDownloads = struct {
         }
     }
 
-    /// Ports `save` (server-models.cpp:609 @171527522), a member of
+    /// Ports `save` (server-models.cpp:609 @1579b0254), a member of
     /// `server_unfinished_downloads`: write the record back; the caller holds
     /// the mutex.
     fn save(self: *UnfinishedDownloads) void {
@@ -1166,7 +1166,7 @@ pub const UnfinishedDownloads = struct {
         try mod.download.fsWriteAtomic(sa, try unfinishedDownloadsPath(sa), try json.dump(sa, &v, -1));
     }
 
-    /// Ports `delete_partials` (server-models.cpp:626 @171527522), a member
+    /// Ports `delete_partials` (server-models.cpp:626 @1579b0254), a member
     /// of `server_unfinished_downloads`: the partials of `parts` no recorded
     /// download writes; the caller holds the mutex.
     fn deletePartials(self: *UnfinishedDownloads, parts: []const mod.download.Partial) void {
@@ -1191,7 +1191,7 @@ pub const UnfinishedDownloads = struct {
         return null;
     }
 
-    /// Ports `add` (server-models.cpp:641 @171527522), a member of
+    /// Ports `add` (server-models.cpp:641 @1579b0254), a member of
     /// `server_unfinished_downloads`: record a download that starts,
     /// replacing an earlier record of the same model, and delete the partials
     /// of that record the new plan no longer writes.
@@ -1210,7 +1210,7 @@ pub const UnfinishedDownloads = struct {
         self.deletePartials(stale);
     }
 
-    /// Ports `forget` (server-models.cpp:655 @171527522), a member of
+    /// Ports `forget` (server-models.cpp:655 @1579b0254), a member of
     /// `server_unfinished_downloads`: forget a download whose files are
     /// complete.
     fn forget(self: *UnfinishedDownloads, model: []const u8) void {
@@ -1222,7 +1222,7 @@ pub const UnfinishedDownloads = struct {
         }
     }
 
-    /// Ports `remove` (server-models.cpp:664 @171527522), a member of
+    /// Ports `remove` (server-models.cpp:664 @1579b0254), a member of
     /// `server_unfinished_downloads`: forget a download and delete its
     /// partials.
     ///
@@ -1238,7 +1238,7 @@ pub const UnfinishedDownloads = struct {
         return true;
     }
 
-    /// Ports `remove_sidecar` (server-models.cpp:677 @171527522), a member of
+    /// Ports `remove_sidecar` (server-models.cpp:677 @1579b0254), a member of
     /// `server_unfinished_downloads`: drop the sidecar `kind` from a download
     /// and delete its partials.
     ///
@@ -1270,7 +1270,7 @@ pub const UnfinishedDownloads = struct {
         return true;
     }
 
-    /// Ports `get_all` (server-models.cpp:698 @171527522), a member of
+    /// Ports `get_all` (server-models.cpp:698 @1579b0254), a member of
     /// `server_unfinished_downloads`: every recorded download.
     ///
     /// Return: a copy, owned by `a`.
@@ -1283,7 +1283,7 @@ pub const UnfinishedDownloads = struct {
     }
 };
 
-/// Ports `server_models` (server-models.h:182 @171527522).
+/// Ports `server_models` (server-models.h:182 @1579b0254).
 pub const Models = struct {
     mutex: stdlib.sync.Mutex = .{},
     cv: stdlib.sync.Condition = .{},
@@ -1331,7 +1331,7 @@ pub const Models = struct {
     arena: std.heap.ArenaAllocator = .init(std.heap.c_allocator),
 
     /// Ports the constructor of `server_models` (server-models.cpp:413
-    /// @171527522). `self` must not move afterwards.
+    /// @1579b0254). `self` must not move afterwards.
     pub fn init(self: *Models, params: *const tools_common.params.Params, argv: []const [:0]const u8) !void {
         self.* = .{
             .ctx_preset = try mod.preset.Context.create(std.heap.c_allocator, .server),
@@ -1422,7 +1422,7 @@ pub const Models = struct {
         _ = self.mapping.orderedRemove(i);
     }
 
-    /// Ports `add_model` (server-models.cpp:449 @171527522): not thread-safe,
+    /// Ports `add_model` (server-models.cpp:449 @1579b0254): not thread-safe,
     /// the caller holds the mutex.
     fn addModel(self: *Models, meta: *Meta) common_chat.exception.Error!void {
         var scratch = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -1481,13 +1481,13 @@ pub const Models = struct {
         try self.putInstance(inst.meta.name, inst);
     }
 
-    /// Ports `notify_sse` (server-models.cpp:736 @171527522): an event to
+    /// Ports `notify_sse` (server-models.cpp:736 @1579b0254): an event to
     /// every `/models/sse` client.
     pub fn notifySse(self: *Models, event: []const u8, model_id: []const u8, data: ?*const json.Value) void {
         self.sse.notify(event, model_id, data);
     }
 
-    /// Ports `load_models` (server-models.cpp:740 @171527522): (re-)load the
+    /// Ports `load_models` (server-models.cpp:740 @1579b0254): (re-)load the
     /// list of models from various sources and prepare the metadata
     /// mapping -- on the first call, simply populate it; on a later one, a
     /// running model whose source changed or went is unloaded, and the
@@ -1572,7 +1572,7 @@ pub const Models = struct {
         var hidden_models: StringSet = .{};
         {
             var preset_paths: StringSet = .{};
-            // the `add_hf_path` lambda (server-models.cpp:798 @171527522)
+            // the `add_hf_path` lambda (server-models.cpp:798 @1579b0254)
             const AddHfPath = struct {
                 fn f(ar: std.mem.Allocator, paths: *StringSet, preset: *const mod.preset.Preset, repo_key: []const u8, file_key: []const u8) !void {
                     const hf_repo = preset.getOption(repo_key) orelse return;
@@ -1787,7 +1787,7 @@ pub const Models = struct {
         }
     }
 
-    /// The `log_available_models` (server-models.cpp:841 @171527522) lambda
+    /// The `log_available_models` (server-models.cpp:841 @1579b0254) lambda
     /// of `load_models`: each model with where it came from.
     fn logAvailableModels(self: *Models) !void {
         var scratch = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -1813,7 +1813,7 @@ pub const Models = struct {
         }
     }
 
-    /// The `apply_stop_timeout` (server-models.cpp:857 @171527522) lambda of
+    /// The `apply_stop_timeout` (server-models.cpp:857 @1579b0254) lambda of
     /// `load_models`.
     fn applyStopTimeout(self: *Models) void {
         for (self.mapping.items) |inst| {
@@ -1828,7 +1828,7 @@ pub const Models = struct {
         }
     }
 
-    /// The `apply_hidden` (server-models.cpp:871 @171527522) lambda of
+    /// The `apply_hidden` (server-models.cpp:871 @1579b0254) lambda of
     /// `load_models`.
     fn applyHidden(self: *Models, hidden_models: *const StringSet) void {
         for (self.mapping.items) |inst| {
@@ -1836,7 +1836,7 @@ pub const Models = struct {
         }
     }
 
-    /// Ports `load_startup_models` (server-models.cpp:1077 @171527522):
+    /// Ports `load_startup_models` (server-models.cpp:1077 @1579b0254):
     /// lazy-load the models marked `load-on-startup`, after `main()`'s setup.
     pub fn loadStartupModels(self: *Models) !void {
         var to_load: std.ArrayList([]const u8) = .empty;
@@ -1861,7 +1861,7 @@ pub const Models = struct {
         }
     }
 
-    /// Ports `has_model` (server-models.cpp:1102 @171527522): by name or
+    /// Ports `has_model` (server-models.cpp:1102 @1579b0254): by name or
     /// alias (thread-safe).
     pub fn hasModel(self: *Models, name: []const u8) bool {
         self.mutex.lock();
@@ -1877,7 +1877,7 @@ pub const Models = struct {
         return false;
     }
 
-    /// Ports `get_meta` (server-models.cpp:1115 @171527522): a copy of a
+    /// Ports `get_meta` (server-models.cpp:1115 @1579b0254): a copy of a
     /// model's metadata, by name or alias, reloading the list first when a
     /// download finished (thread-safe).
     pub fn getMeta(self: *Models, a: std.mem.Allocator, name: []const u8) !?Meta {
@@ -1900,7 +1900,7 @@ pub const Models = struct {
         return null;
     }
 
-    /// Ports `get_all_meta` (server-models.cpp:1135 @171527522): a copy of
+    /// Ports `get_all_meta` (server-models.cpp:1135 @1579b0254): a copy of
     /// every model's metadata (thread-safe).
     pub fn getAllMeta(self: *Models, a: std.mem.Allocator) ![]Meta {
         self.mutex.lock();
@@ -1918,14 +1918,14 @@ pub const Models = struct {
         return result;
     }
 
-    /// Ports `unfinished_downloads_get` (server-models.cpp:703 @171527522):
+    /// Ports `unfinished_downloads_get` (server-models.cpp:703 @1579b0254):
     /// downloads that never finished, with their sidecar kinds (thread-safe).
     pub fn unfinishedDownloadsGet(self: *Models, a: std.mem.Allocator) std.mem.Allocator.Error![]UnfinishedDownload {
         return self.unfinished_downloads.getAll(a);
     }
 
     /// Ports `unfinished_downloads_remove` (server-models.cpp:707
-    /// @171527522): drop a download that will never be resumed, its record
+    /// @1579b0254): drop a download that will never be resumed, its record
     /// and its partial files; throws for a name that is not recorded
     /// (thread-safe).
     pub fn unfinishedDownloadsRemove(self: *Models, name: []const u8) !void {
@@ -1948,7 +1948,7 @@ pub const Models = struct {
         self.notifySse("model_remove", name, null);
     }
 
-    /// Ports `remove_sidecar` (server-models.cpp:723 @171527522): the sidecar
+    /// Ports `remove_sidecar` (server-models.cpp:723 @1579b0254): the sidecar
     /// `kind` of a model that is not in use, its files and partials
     /// (thread-safe).
     pub fn removeSidecar(self: *Models, name: []const u8, kind: []const u8) !bool {
@@ -1970,7 +1970,7 @@ pub const Models = struct {
         return ok;
     }
 
-    /// Ports `load` (server-models.cpp:1155 @171527522), and the overload
+    /// Ports `load` (server-models.cpp:1155 @1579b0254), and the overload
     /// without options: spawn a child for the model (thread-safe); a model
     /// not unloaded is left alone.
     pub fn load(self: *Models, name: []const u8, opts: LoadOptions) !void {
@@ -2140,7 +2140,7 @@ pub const Models = struct {
         self.cv.broadcast();
     }
 
-    /// Ports `request_stop` (server-models.cpp:1314 @171527522): ask the
+    /// Ports `request_stop` (server-models.cpp:1314 @1579b0254): ask the
     /// monitor to stop a running instance; `send_exit` is false for a child
     /// already force-killed. The caller holds the mutex.
     pub fn requestStop(self: *Models, name: []const u8, send_exit: bool) void {
@@ -2154,14 +2154,14 @@ pub const Models = struct {
         };
     }
 
-    /// Ports `watch_child` (server-models.cpp:1323 @171527522): let the
+    /// Ports `watch_child` (server-models.cpp:1323 @1579b0254): let the
     /// monitor watch a child; `kill_after` above 0 force-kills it after that
     /// many seconds.
     pub fn watchChild(self: *Models, name: []const u8, proc: *SharedProc, role: RoleType, port: c_int, kill_after: c_int) !void {
         try self.monitor.?.watch(name, proc, role, port, kill_after);
     }
 
-    /// Ports `on_child_exit` (server-models.cpp:1327 @171527522): called by
+    /// Ports `on_child_exit` (server-models.cpp:1327 @1579b0254): called by
     /// the monitor once a child exited and was reaped. The name leaves
     /// `stopping_models` only once its entry is unloaded -- here for a
     /// download or a stale entry, in `update_status` otherwise -- so a
@@ -2205,7 +2205,7 @@ pub const Models = struct {
         }
     }
 
-    /// Ports `unload` (server-models.cpp:1353 @171527522): stop the model's
+    /// Ports `unload` (server-models.cpp:1353 @1579b0254): stop the model's
     /// child, or cancel its download (thread-safe).
     pub fn unload(self: *Models, name: []const u8) !void {
         self.mutex.lock();
@@ -2239,7 +2239,7 @@ pub const Models = struct {
         }
     }
 
-    /// Ports `unload_all` (server-models.cpp:1381 @171527522): stop every
+    /// Ports `unload_all` (server-models.cpp:1381 @1579b0254): stop every
     /// child and wait for each to exit; the monitor force-kills the ones
     /// that ignore the exit command.
     pub fn unloadAll(self: *Models) void {
@@ -2275,7 +2275,7 @@ pub const Models = struct {
         }
     }
 
-    /// Ports `update_status` (server-models.cpp:1412 @171527522): a model's
+    /// Ports `update_status` (server-models.cpp:1412 @1579b0254): a model's
     /// status, and the event on `/models/sse` (thread-safe).
     pub fn updateStatus(self: *Models, name: []const u8, args: UpdateStatusArgs) void {
         {
@@ -2338,7 +2338,7 @@ pub const Models = struct {
         self.mutex.unlock();
     }
 
-    /// Ports `update_download_progress` (server-models.cpp:1481 @171527522):
+    /// Ports `update_download_progress` (server-models.cpp:1481 @1579b0254):
     /// a download child's progress, or its end, which marks the instance to
     /// be erased on the next reload.
     pub fn updateDownloadProgress(self: *Models, name: []const u8, progress: *const mod.download.Progress, done: bool, ok: bool) void {
@@ -2410,7 +2410,7 @@ pub const Models = struct {
         }
     }
 
-    /// Ports `remove` (server-models.cpp:1526 @171527522): a cached model off
+    /// Ports `remove` (server-models.cpp:1526 @1579b0254): a cached model off
     /// the disk and out of the list; only cache models can be removed
     /// (thread-safe).
     pub fn remove(self: *Models, name: []const u8) !bool {
@@ -2468,7 +2468,7 @@ pub const Models = struct {
         return true;
     }
 
-    /// Ports `wait` (server-models.cpp:1578 @171527522), the overload
+    /// Ports `wait` (server-models.cpp:1578 @1579b0254), the overload
     /// taking a held lock: until `predicate` holds, or the model is gone.
     fn waitLocked(self: *Models, name: []const u8, comptime predicate: fn (*const Meta) bool) void {
         while (true) {
@@ -2483,7 +2483,7 @@ pub const Models = struct {
         }
     }
 
-    /// Ports `ensure_model_ready` (server-models.cpp:1591 @171527522): load
+    /// Ports `ensure_model_ready` (server-models.cpp:1591 @1579b0254): load
     /// the model if it is not, through the `models_max` queue -- whose entry
     /// protects it from eviction until its waiters leave -- and block until
     /// it is up (thread-safe). A stopping instance takes no new request: its
@@ -2546,7 +2546,7 @@ pub const Models = struct {
     }
 
     /// The waiting loop of `ensure_model_ready`, from `saw_loading`
-    /// (server-models.cpp:1632 @171527522) on, with the mutex held.
+    /// (server-models.cpp:1632 @1579b0254) on, with the mutex held.
     fn ensureWait(self: *Models, sa: std.mem.Allocator, name: []const u8, should_stop: ?mod.http.ShouldStop, queued: *bool, did_load: *bool) !void {
         const z = try mod.common.zs(sa, name);
         var saw_loading = false;
@@ -2619,7 +2619,7 @@ pub const Models = struct {
         }
     }
 
-    /// Ports `proxy_request` (server-models.cpp:1710 @171527522): the request
+    /// Ports `proxy_request` (server-models.cpp:1710 @1579b0254): the request
     /// forwarded to the model's child; a detached request (one belonging to
     /// a replay session) ignores its client hanging up.
     pub fn proxyRequest(self: *Models, req: *const mod.http.Req, method: []const u8, name: []const u8, update_last_used: bool, detached: bool) !*mod.http.Res {
@@ -2674,7 +2674,7 @@ pub const Models = struct {
         return res;
     }
 
-    /// Ports `proxy_ws` (server-models.cpp:1765 @171527522): forward a
+    /// Ports `proxy_ws` (server-models.cpp:1765 @1579b0254): forward a
     /// websocket connection to the child, returning when either side closes.
     pub fn proxyWs(self: *Models, req: *const mod.http.Req, conn: *mod.http.WsConn, name: []const u8) !void {
         var scratch = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -2775,7 +2775,7 @@ pub const Models = struct {
         }
     }
 
-    /// Ports `handle_child_state` (server-models.cpp:1841 @171527522): a
+    /// Ports `handle_child_state` (server-models.cpp:1841 @1579b0254): a
     /// state line from a child -- `CMD_CHILD_TO_ROUTER_STATE` and a JSON
     /// object -- called from the monitor thread.
     ///
@@ -2863,7 +2863,7 @@ pub const Models = struct {
         }
     }
 
-    /// The `request_exit` (server-models.cpp:1859 @171527522) lambda of
+    /// The `request_exit` (server-models.cpp:1859 @1579b0254) lambda of
     /// `handle_child_state`.
     fn requestExitLocked(self: *Models, name: []const u8) void {
         self.mutex.lock();
@@ -2874,7 +2874,7 @@ pub const Models = struct {
     }
 };
 
-/// The `cleanup` (server-models.cpp:1751 @171527522) lambda `proxy_request`
+/// The `cleanup` (server-models.cpp:1751 @1579b0254) lambda `proxy_request`
 /// gives the proxy: the request is over.
 const ProxyCleanup = struct {
     models: *Models,
@@ -2900,7 +2900,7 @@ const ProxyCleanup = struct {
     }
 };
 
-/// Ports `server_state_from_str` (server-common.h:831 @171527522): an
+/// Ports `server_state_from_str` (server-common.h:832 @1579b0254): an
 /// unknown name aborts.
 fn serverStateFromStr(str: []const u8) mod.context.ServerState {
     if (std.mem.eql(u8, str, "downloading")) return .downloading;
@@ -2908,11 +2908,11 @@ fn serverStateFromStr(str: []const u8) mod.context.ServerState {
     if (std.mem.eql(u8, str, "loading")) return .loading;
     if (std.mem.eql(u8, str, "ready")) return .ready;
     if (std.mem.eql(u8, str, "sleeping")) return .sleeping;
-    _ = llama.impl.llama_c.ggml_abort("tools/server/server-common.h", 837, "GGML_ASSERT(%s) failed", "false && \"invalid server_state string\"");
+    _ = llama.impl.llama_c.ggml_abort("tools/server/server-common.h", 838, "GGML_ASSERT(%s) failed", "false && \"invalid server_state string\"");
     unreachable;
 }
 
-/// The `preset_options_for_compare` (server-models.cpp:877 @171527522)
+/// The `preset_options_for_compare` (server-models.cpp:877 @1579b0254)
 /// lambda of `load_models`: `update_args()` injects HOST, PORT, ALIAS and
 /// LOG_COLORS, so they are stripped before comparing presets.
 fn presetOptionsEqualForCompare(a: std.mem.Allocator, x: *const mod.preset.Preset, y: *const mod.preset.Preset) !bool {
@@ -2938,7 +2938,7 @@ fn presetOptionsEqualForCompare(a: std.mem.Allocator, x: *const mod.preset.Prese
 // -----------------------------------------------------------------------------
 // server_role
 
-/// Ports `server_role` (server-common.h:844 @171527522): the role of this
+/// Ports `server_role` (server-common.h:845 @1579b0254): the role of this
 /// process and, when it is a child of a router, its side of the protocol.
 /// Construct it with `init` before anything is written to stdout, and
 /// `deinit` it.
@@ -2947,8 +2947,8 @@ pub const Role = struct {
     mtx_stdout: stdlib.sync.Mutex = .{},
     cmd_out: ?std.Io.File = null, // the stdout the router reads the commands from
 
-    /// Ports the constructor of `server_role` (server-common.cpp:2378
-    /// @171527522): in a child, keeps stdout for the commands to the
+    /// Ports the constructor of `server_role` (server-common.cpp:2389
+    /// @1579b0254): in a child, keeps stdout for the commands to the
     /// router, so it is created before anything is written; everything
     /// else written to stdout goes to stderr with the logs.
     pub fn init() Role {
@@ -2959,8 +2959,8 @@ pub const Role = struct {
         return self;
     }
 
-    /// Ports the destructor of `server_role` (server-common.cpp:2384
-    /// @171527522).
+    /// Ports the destructor of `server_role` (server-common.cpp:2395
+    /// @1579b0254).
     pub fn deinit(self: *Role) void {
         if (self.cmd_out) |f| {
             f.close(stdlib.file.defaultIo());
@@ -2968,13 +2968,13 @@ pub const Role = struct {
         }
     }
 
-    /// Ports `is_managed_by_router` (server-common.cpp:2406 @171527522):
+    /// Ports `is_managed_by_router` (server-common.cpp:2417 @1579b0254):
     /// true if the current process was spawned by a router.
     pub fn isManagedByRouter(_: *const Role) bool {
         return stdlib.env.get(env_router_port) != null;
     }
 
-    /// Ports `get_role` (server-common.cpp:2410 @171527522).
+    /// Ports `get_role` (server-common.cpp:2421 @1579b0254).
     pub fn getRole(_: *const Role) RoleType {
         return roleTypeFromStr(stdlib.env.get(env_child_role) orelse "");
     }
@@ -2985,7 +2985,7 @@ pub const Role = struct {
         func: *const fn (ctx: ?*anyopaque, signal: c_int) void,
     };
 
-    /// Ports `setup` (server-common.cpp:2415 @171527522): a thread reading
+    /// Ports `setup` (server-common.cpp:2426 @1579b0254): a thread reading
     /// stdin until the router's exit command, which calls the shutdown
     /// handler, or EOF, which exits.
     ///
@@ -3036,7 +3036,7 @@ pub const Role = struct {
         }.run, .{shutdown_handler}) catch null;
     }
 
-    /// Ports `notify_to_router` (server-common.cpp:2441 @171527522): a state
+    /// Ports `notify_to_router` (server-common.cpp:2452 @1579b0254): a state
     /// line on the reserved stdout, which the router reads.
     pub fn notifyToRouter(self: *Role, state: []const u8, payload: *const json.Value) void {
         var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -3061,10 +3061,10 @@ pub const Role = struct {
 // -----------------------------------------------------------------------------
 // server_models_sse
 
-/// Ports `sse_client_id_counter` (server-models.cpp:1929 @171527522).
+/// Ports `sse_client_id_counter` (server-models.cpp:1929 @1579b0254).
 var sse_client_id_counter: std.atomic.Value(c_int) = .init(0);
 
-/// Ports `server_models_sse_client` (server-models.cpp:1930 @171527522): like
+/// Ports `server_models_sse_client` (server-models.cpp:1930 @1579b0254): like
 /// `server_response_reader`, but without a task queue.
 const SseClient = struct {
     queue_results: *ResultQueue,
@@ -3086,7 +3086,7 @@ const SseClient = struct {
         self.ids.deinit();
     }
 
-    /// Ports `next` (server-models.cpp:1945 @171527522), a member of
+    /// Ports `next` (server-models.cpp:1945 @1579b0254), a member of
     /// `server_models_sse_client`.
     ///
     /// Return: null if `should_stop` holds before a result arrives.
@@ -3128,7 +3128,7 @@ pub const SseStop = struct {
     }
 };
 
-/// Ports `server_models_sse` (server-models.h:161 @171527522): broadcasts
+/// Ports `server_models_sse` (server-models.h:161 @1579b0254): broadcasts
 /// model events to the clients of GET /models/sse, used by both router and
 /// single-model mode. `self` must not move once a handler is made.
 pub const ModelsSse = struct {
@@ -3144,7 +3144,7 @@ pub const ModelsSse = struct {
     should_stop: ?SseStop = null,
 
     /// Ports the constructor of `server_models_sse` (server-models.h:165
-    /// @171527522).
+    /// @1579b0254).
     ///
     /// Parameters:
     /// - `replay_last`: each new client first gets the last event.
@@ -3159,7 +3159,7 @@ pub const ModelsSse = struct {
         self.last_arena.deinit();
     }
 
-    /// Ports `notify` (server-models.cpp:1964 @171527522), a member of
+    /// Ports `notify` (server-models.cpp:1964 @1579b0254), a member of
     /// `server_models_sse` (thread-safe).
     ///
     /// Parameters:
@@ -3194,7 +3194,7 @@ pub const ModelsSse = struct {
         try self.queue.broadcast(result);
     }
 
-    /// Ports `make_handler` (server-models.cpp:1982 @171527522), a member of
+    /// Ports `make_handler` (server-models.cpp:1982 @1579b0254), a member of
     /// `server_models_sse`: the handler of GET /models/sse; a client is
     /// disconnected once `should_stop` holds. The C's lambda captures
     /// `should_stop`; here `self` keeps it, one handler per broadcaster.
@@ -3243,13 +3243,13 @@ pub const ModelsSse = struct {
 // -----------------------------------------------------------------------------
 // server_models_routes
 
-/// Ports `res_ok` (server-models.cpp:2019 @171527522).
+/// Ports `res_ok` (server-models.cpp:2019 @1579b0254).
 fn resOk(res: *mod.http.Res, response_data: *const json.Value) !void {
     res.status = 200;
     try res.setData(try mod.common.safeJsonToStr(res.allocator(), response_data));
 }
 
-/// Ports `res_err` (server-models.cpp:2024 @171527522).
+/// Ports `res_err` (server-models.cpp:2024 @1579b0254).
 fn resErr(res: *mod.http.Res, error_data: *const json.Value) !void {
     const a = res.allocator();
     res.status = mod.common.jsonValue(error_data, "code", c_int, 500);
@@ -3259,7 +3259,7 @@ fn resErr(res: *mod.http.Res, error_data: *const json.Value) !void {
     try res.setData(try mod.common.safeJsonToStr(a, &v));
 }
 
-/// Ports `router_validate_model` (server-models.cpp:2029 @171527522): the
+/// Ports `router_validate_model` (server-models.cpp:2029 @1579b0254): the
 /// name resolved to its model's, or an error response.
 fn routerValidateModel(name: *[]const u8, models: *Models, models_autoload: bool, res: *mod.http.Res) !bool {
     const a = res.allocator();
@@ -3283,7 +3283,7 @@ fn routerValidateModel(name: *[]const u8, models: *Models, models_autoload: bool
     return true;
 }
 
-/// Ports `is_autoload` (server-models.cpp:2048 @171527522).
+/// Ports `is_autoload` (server-models.cpp:2048 @1579b0254).
 fn isAutoload(params: *const tools_common.params.Params, req: *const mod.http.Req) bool {
     const autoload = req.getParam("autoload", "");
     if (autoload.len == 0) {
@@ -3293,7 +3293,7 @@ fn isAutoload(params: *const tools_common.params.Params, req: *const mod.http.Re
     }
 }
 
-/// Ports `encode_qs` (server-models.cpp:2059 @171527522): percent encode one
+/// Ports `encode_qs` (server-models.cpp:2059 @1579b0254): percent encode one
 /// query or path component.
 fn encodeQs(a: std.mem.Allocator, in: []const u8) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -3310,7 +3310,7 @@ fn encodeQs(a: std.mem.Allocator, in: []const u8) ![]const u8 {
     return out.items;
 }
 
-/// Ports `resolve_child_for_conv` (server-models.cpp:2080 @171527522): the
+/// Ports `resolve_child_for_conv` (server-models.cpp:2080 @1579b0254): the
 /// ready child that owns a conversation's stream session, through the
 /// conv_id -> model map.
 fn resolveChildForConv(a: std.mem.Allocator, models: *Models, conversation_id: []const u8) !?Meta {
@@ -3325,7 +3325,7 @@ fn resolveChildForConv(a: std.mem.Allocator, models: *Models, conversation_id: [
     return null;
 }
 
-/// Ports `server_models_routes` (server-models.h:413 @171527522).
+/// Ports `server_models_routes` (server-models.h:413 @1579b0254).
 pub const ModelsRoutes = struct {
     params: tools_common.params.Params,
     ui_settings: json.Value = json.Value.emptyObject(), // Primary: new name
@@ -3353,7 +3353,7 @@ pub const ModelsRoutes = struct {
     router_stream_delete: mod.http.Handler = undefined,
 
     /// Ports the constructor of `server_models_routes` (server-models.h:413
-    /// @171527522). `self` must not move afterwards.
+    /// @1579b0254). `self` must not move afterwards.
     pub fn init(self: *ModelsRoutes, params: *const tools_common.params.Params, argv: []const [:0]const u8) !void {
         self.* = .{ .params = params.*, .models = undefined };
         try self.models.init(params, argv);
@@ -3383,7 +3383,7 @@ pub const ModelsRoutes = struct {
         }.call };
     }
 
-    /// Ports `init_routes` (server-models.cpp:2096 @171527522).
+    /// Ports `init_routes` (server-models.cpp:2096 @1579b0254).
     fn initRoutes(self: *ModelsRoutes) !void {
         if (!stdlib.subproc.Subproc.isSupported()) {
             return common_chat.exception.throw(error.RuntimeError, "subprocess is not enabled on this build", .{});
@@ -3404,7 +3404,7 @@ pub const ModelsRoutes = struct {
         self.router_stream_delete = self.handler(routerStreamDelete);
     }
 
-    /// The `get_router_props` lambda (server-models.cpp:2101 @171527522).
+    /// The `get_router_props` lambda (server-models.cpp:2101 @1579b0254).
     fn getRouterProps(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const name = req.getParam("model", "");
         if (name.len == 0) {
@@ -3439,7 +3439,7 @@ pub const ModelsRoutes = struct {
         return self.proxyGet(req);
     }
 
-    /// The `proxy_get` lambda (server-models.cpp:2133 @171527522).
+    /// The `proxy_get` lambda (server-models.cpp:2133 @1579b0254).
     fn proxyGet(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const method = "GET";
         var name: []const u8 = req.getParam("model", "");
@@ -3461,7 +3461,7 @@ pub const ModelsRoutes = struct {
         return self.models.proxyRequest(req, method, canonical, false, false);
     }
 
-    /// The `proxy_post` lambda (server-models.cpp:2165 @171527522).
+    /// The `proxy_post` lambda (server-models.cpp:2165 @1579b0254).
     fn proxyPost(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const method = "POST";
         const error_res = try mod.http.Res.create(std.heap.c_allocator);
@@ -3499,7 +3499,7 @@ pub const ModelsRoutes = struct {
         return self.models.proxyRequest(req, method, canonical, true, waited and ticket != 0); // update last usage for POST request only
     }
 
-    /// The `proxy_ws` lambda (server-models.cpp:2147 @171527522). The C++'s
+    /// The `proxy_ws` lambda (server-models.cpp:2147 @1579b0254). The C++'s
     /// handler has no `ex_wrapper`: an exception ends the connection, as a
     /// return from here does.
     fn proxyWsRoute(ctx: ?*anyopaque, req: *const mod.http.Req, conn: *mod.http.WsConn) void {
@@ -3529,7 +3529,7 @@ pub const ModelsRoutes = struct {
         try self.models.proxyWs(req, conn, name);
     }
 
-    /// The `post_router_models_load` lambda (server-models.cpp:2196 @171527522).
+    /// The `post_router_models_load` lambda (server-models.cpp:2196 @1579b0254).
     fn postRouterModelsLoad(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try mod.http.Res.create(std.heap.c_allocator);
         errdefer res.destroy();
@@ -3554,7 +3554,7 @@ pub const ModelsRoutes = struct {
         return res;
     }
 
-    /// The `get_router_models` lambda (server-models.cpp:2214 @171527522).
+    /// The `get_router_models` lambda (server-models.cpp:2214 @1579b0254).
     fn getRouterModels(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const reload = req.getParam("reload", "").len != 0;
         if (reload) {
@@ -3691,7 +3691,7 @@ pub const ModelsRoutes = struct {
         return res;
     }
 
-    /// The `post_router_models_unload` lambda (server-models.cpp:2344 @171527522).
+    /// The `post_router_models_unload` lambda (server-models.cpp:2344 @1579b0254).
     fn postRouterModelsUnload(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try mod.http.Res.create(std.heap.c_allocator);
         errdefer res.destroy();
@@ -3716,7 +3716,7 @@ pub const ModelsRoutes = struct {
         return res;
     }
 
-    /// The `post_router_models` lambda (server-models.cpp:2366 @171527522):
+    /// The `post_router_models` lambda (server-models.cpp:2366 @1579b0254):
     /// download a model from the hub in a child, with its sidecars.
     fn postRouterModels(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try mod.http.Res.create(std.heap.c_allocator);
@@ -3765,7 +3765,7 @@ pub const ModelsRoutes = struct {
         return res;
     }
 
-    /// The `del_router_models` lambda (server-models.cpp:2411 @171527522).
+    /// The `del_router_models` lambda (server-models.cpp:2411 @1579b0254).
     fn delRouterModels(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try mod.http.Res.create(std.heap.c_allocator);
         errdefer res.destroy();
@@ -3807,7 +3807,7 @@ pub const ModelsRoutes = struct {
         return res;
     }
 
-    /// The `router_stream_get` lambda (server-models.cpp:2441 @171527522):
+    /// The `router_stream_get` lambda (server-models.cpp:2441 @1579b0254):
     /// `GET /v1/stream?conv_id=<id>&from=N`, proxied to the child that owns
     /// the conversation.
     fn routerStreamGet(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
@@ -3862,7 +3862,7 @@ pub const ModelsRoutes = struct {
     }
 
     /// The `router_streams_lookup` lambda (server-models.cpp:2488
-    /// @171527522): `POST /v1/streams/lookup`, each id asked of only the
+    /// @1579b0254): `POST /v1/streams/lookup`, each id asked of only the
     /// child that owns it.
     fn routerStreamsLookup(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try mod.http.Res.create(std.heap.c_allocator);
@@ -3931,7 +3931,7 @@ pub const ModelsRoutes = struct {
     }
 
     /// The `router_stream_delete` lambda (server-models.cpp:2548
-    /// @171527522): `DELETE /v1/stream?conv_id=<id>`, forwarded to the
+    /// @1579b0254): `DELETE /v1/stream?conv_id=<id>`, forwarded to the
     /// owning child only.
     fn routerStreamDelete(self: *ModelsRoutes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try mod.http.Res.create(std.heap.c_allocator);
@@ -3984,7 +3984,7 @@ const SseRes = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// The `next` (server-models.cpp:1996 @171527522) lambda of
+    /// The `next` (server-models.cpp:1996 @1579b0254) lambda of
     /// `make_handler`.
     fn next(ctx: ?*anyopaque, out: *std.ArrayList(u8), a: std.mem.Allocator) anyerror!bool {
         const self: *SseRes = @ptrCast(@alignCast(ctx.?));

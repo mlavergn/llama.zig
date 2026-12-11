@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.0
-//! (`171527522`): `ggml_backend_vk_device_supports_op`. The device vtable
+//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.1
+//! (`1579b0254`): `ggml_backend_vk_device_supports_op`. The device vtable
 //! answers this AND-ed with `ops.ported`, so the scheduler sends nothing to
 //! host code the port does not have yet.
 
@@ -30,7 +30,14 @@ const quant_types = [_]ggml.impl.ggml_c.ggml_type{
 /// The types a CPY converts f32 to and from.
 const cpy_types = [_]ggml.impl.ggml_c.ggml_type{ ggml.impl.ggml_c.GGML_TYPE_Q1_0, ggml.impl.ggml_c.GGML_TYPE_Q2_0, ggml.impl.ggml_c.GGML_TYPE_Q4_0, ggml.impl.ggml_c.GGML_TYPE_Q4_1, ggml.impl.ggml_c.GGML_TYPE_Q5_0, ggml.impl.ggml_c.GGML_TYPE_Q5_1, ggml.impl.ggml_c.GGML_TYPE_Q8_0, ggml.impl.ggml_c.GGML_TYPE_IQ4_NL };
 
-/// Ports `ggml_backend_vk_device_supports_op` (ggml-vulkan.cpp:16687 @171527522).
+/// `(vk_tensor_offset(t) + t->view_offs) % minStorageBufferOffsetAlignment != 0`:
+/// a tensor the matmul and flash-attention paths could not bind at its raw
+/// offset.
+fn offsetMisaligned(device: *const ggml.vulkan.device.Device, t: *const ggml.impl.ggml_c.ggml_tensor) bool {
+    return (ggml.vulkan.buffer.tensorOffset(t) +% t.view_offs) % device.properties.limits.minStorageBufferOffsetAlignment != 0;
+}
+
+/// Ports `ggml_backend_vk_device_supports_op` (ggml-vulkan.cpp:17584 @1579b0254).
 pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool {
     const device = ggml.vulkan.device.getDevice(dev_idx);
 
@@ -85,6 +92,10 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
         },
         ggml.impl.ggml_c.GGML_OP_MUL_MAT, ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID => {
             const t0 = s(op, 0).type;
+            // matmul paths bind these at their raw offset
+            for ([_]?*const ggml.impl.ggml_c.ggml_tensor{ op.src[0], op.src[1], ggml.impl.getSrcScale(op, 0) }) |t_| {
+                if (t_) |t| if (offsetMisaligned(device, t)) return false;
+            }
             if (op.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) {
                 if (!ggml.vulkan.ops.useMulMatVecIdTensor(op)) {
                     const ids = s(op, 2);
@@ -96,10 +107,10 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
                 if (!device.mul_mat_id_s[ti] and !device.mul_mat_id_m[ti] and !device.mul_mat_id_l[ti]) return false;
             }
             if (ggml.ops.ggml_prec_get_src(op, 1) == ggml.impl.ggml_c.GGML_PREC_BF16 or ggml.ops.ggml_prec_get_src(op, 1) == ggml.impl.ggml_c.GGML_PREC_F32) return false;
-            if (!(isAny(t0, &.{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16 }) or isAny(t0, &quant_types))) return false;
+            if (!(isAny(t0, &.{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16 }) or isAny(t0, &quant_types) or t0 == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3)) return false;
             // MUL_MAT broadcasts src0 over dim 3 like dim 2, MUL_MAT_ID needs the ids to match src1
             if (op.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and s(op, 2).ne[3] != s(op, 1).ne[3]) return false;
-            if (!(ggml.vulkan.op_pipeline.dim01Contiguous(s(op, 0)) or isAny(t0, &.{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16 })) or
+            if (!(ggml.vulkan.op_pipeline.dim01Contiguous(s(op, 0)) or isAny(t0, &.{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 })) or
                 !(ggml.vulkan.op_pipeline.dim01Contiguous(s(op, 1)) or isAny(s(op, 1).type, &.{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16 }))) return false;
             // No bf16 x f16 shader, nor an fp16->bf16 copy shader.
             if (t0 == ggml.impl.ggml_c.GGML_TYPE_BF16 and s(op, 1).type == ggml.impl.ggml_c.GGML_TYPE_F16) return false;
@@ -108,7 +119,30 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
             return true;
         },
         ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT => {
-            if (op.src[5] != null or ggml.ops.ggml_flash_attn_ext_has_indexed_bias(op)) return false;
+            if (ggml.impl.flashAttnExtHasBias(op) and !ggml.impl.flashAttnExtBiasIsIndexed(op)) return false;
+            if (s(op, 1).ne[1] == 0 or (op.src[5] != null and s(op, 5).ne[0] == 0)) return false;
+            for (op.src) |t_| {
+                if (t_) |t| if (offsetMisaligned(device, t)) return false;
+            }
+            if (offsetMisaligned(device, op)) return false;
+            if (ggml.impl.flashAttnExtBiasIsIndexed(op) and
+                (@as(u64, @bitCast(ggml.types.ggml_nelements(s(op, 6)))) > std.math.maxInt(u32) or @as(u64, @bitCast(ggml.types.ggml_nelements(s(op, 7)))) > std.math.maxInt(u32))) return false;
+            if (op.src[5]) |kv_rows_| {
+                const kv_rows: *const ggml.impl.ggml_c.ggml_tensor = kv_rows_;
+                const mask_: ?*const ggml.impl.ggml_c.ggml_tensor = op.src[3];
+                if (kv_rows.type != ggml.impl.ggml_c.GGML_TYPE_I32 or !ggml.types.ggml_is_contiguous(kv_rows) or
+                    kv_rows.ne[1] != s(op, 0).ne[3] or kv_rows.ne[2] != 1 or kv_rows.ne[3] != 1 or
+                    mask_ == null or !ggml.types.ggml_is_contiguous(mask_.?) or mask_.?.ne[0] != kv_rows.ne[0] or
+                    s(op, 1).ne[3] != 1 or s(op, 2).ne[3] != 1) return false;
+                // f16/f32 K/V rows are read as vec4
+                const misaligned = struct {
+                    fn f(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
+                        return (t.type == ggml.impl.ggml_c.GGML_TYPE_F16 or t.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or t.type == ggml.impl.ggml_c.GGML_TYPE_F32) and
+                            (t.nb[1] | t.nb[2]) % (4 * ggml.types.ggml_type_size(t.type)) != 0;
+                    }
+                }.f;
+                if (misaligned(s(op, 1)) or misaligned(s(op, 2))) return false;
+            }
             const HSK = ggml.vulkan.ops.u32Of(s(op, 1).ne[0]);
             const HSV = ggml.vulkan.ops.u32Of(s(op, 2).ne[0]);
             if (HSK % 8 != 0 or HSV % 8 != 0) return false;
@@ -123,7 +157,7 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
             if (!device.coopmat2 and !(device.subgroup_shuffle and device.subgroup_vote)) return false;
             return true;
         },
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS => return isAny(s(op, 0).type, &.{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_I32 }) or isAny(s(op, 0).type, &quant_types),
+        ggml.impl.ggml_c.GGML_OP_GET_ROWS => return isAny(s(op, 0).type, &.{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, ggml.impl.ggml_c.GGML_TYPE_I32 }) or isAny(s(op, 0).type, &quant_types),
         ggml.impl.ggml_c.GGML_OP_GET_ROWS_BACK => return op.type == ggml.impl.ggml_c.GGML_TYPE_F32 and s(op, 0).type == ggml.impl.ggml_c.GGML_TYPE_F32,
         ggml.impl.ggml_c.GGML_OP_SET_ROWS => {
             if ((s(op, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 and s(op, 0).type != ggml.impl.ggml_c.GGML_TYPE_F16) or (s(op, 1).type != ggml.impl.ggml_c.GGML_TYPE_I32 and s(op, 1).type != ggml.impl.ggml_c.GGML_TYPE_I64)) return false;
@@ -288,10 +322,10 @@ pub fn supportsOp(dev_idx: usize, op: *const ggml.impl.ggml_c.ggml_tensor) bool 
         },
         ggml.impl.ggml_c.GGML_OP_SSM_SCAN => {
             for (0..6) |i| {
-                if (op.src[i]) |src| if (ggml.types.ggml_is_quantized(src.*.type)) return false;
+                if (s(op, i).type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
             }
             if (op.src[6] != null and s(op, 6).type != ggml.impl.ggml_c.GGML_TYPE_I32) return false;
-            if (s(op, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or op.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+            if (op.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
             const d_state = ggml.vulkan.ops.u32Of(s(op, 0).ne[0]);
             const head_dim = ggml.vulkan.ops.u32Of(s(op, 0).ne[1]);
             const is_mamba2 = op.src[3] != null and s(op, 3).nb[1] == @sizeOf(f32);

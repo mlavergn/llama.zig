@@ -4,14 +4,14 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/qwen3a.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/qwen3a.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration names what it ports and the line it began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// The `conv_block` lambda (qwen3a.cpp:35 @171527522) of `build`: conv
+/// The `conv_block` lambda (qwen3a.cpp:35 @1579b0254) of `build`: conv
 /// output `[OW, OH, C_out, n_chunks]`.
 fn convBlock(ctx0: ?*llama.impl.llama_c.ggml_context, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T) mtmd.graph.T {
     var x = llama.impl.llama_c.ggml_conv_2d(ctx0, w, x_in, 2, 2, 1, 1, 1, 1);
@@ -21,7 +21,7 @@ fn convBlock(ctx0: ?*llama.impl.llama_c.ggml_context, x_in: mtmd.graph.T, w: mtm
     return llama.impl.llama_c.ggml_gelu_erf(ctx0, x);
 }
 
-/// Ports `qwen3a_tokens_for_frames` (mtmd-model.cpp:4774 @171527522), a
+/// Ports `qwen3a_tokens_for_frames` (mtmd-model.cpp:4774 @1579b0254), a
 /// static member of `mtmd_graph_qwen3a`: audio tokens from `n_frames` mel
 /// frames, 13 per 100-frame chunk, ceil^3(tail) otherwise; shared with
 /// `n_output_tokens` so they cannot drift.
@@ -35,7 +35,7 @@ pub fn tokensForFrames(n_frames: i64) i64 {
     return n_full * tokens_per_chunk + n_tail_tokens;
 }
 
-/// Ports `build` (qwen3a.cpp:3 @171527522), a member of
+/// Ports `build` (qwen3a.cpp:3 @1579b0254), a member of
 /// `mtmd_graph_qwen3a`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;

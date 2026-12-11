@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), lines
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.1, `1579b0254`), lines
 //! 3914-4170 for `iq3_xxs`. Each function names the C function it replaces and
 //! the line it began at.
 //!
@@ -28,7 +28,7 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `iq3_find_best_neighbour` (ggml-quants.c:4027 @171527522).
+/// Ports `iq3_find_best_neighbour` (ggml-quants.c:4027 @1579b0254).
 ///
 /// Picks the weighted-closest entry from a precomputed neighbour list, and
 /// writes its digits back into `l_out`.
@@ -65,7 +65,7 @@ fn findBestNeighbour(
     return grid_index;
 }
 
-/// Ports `quantize_row_iq3_xxs_impl` (ggml-quants.c:4051 @171527522).
+/// Ports `quantize_row_iq3_xxs_impl` (ggml-quants.c:4051 @1579b0254).
 ///
 /// Handles both `iq3_xxs` (grid 256) and the grid-512 shape, which is why it
 /// takes the block stride rather than a block type: the two write different
@@ -288,7 +288,7 @@ fn iq3XxsImpl(grid_size: c_int, x: [*]const f32, vy: ?*anyopaque, n: i64, quant_
     }
 }
 
-/// Ports `quantize_iq3_xxs` (ggml-quants.c:4265 @171527522).
+/// Ports `quantize_iq3_xxs` (ggml-quants.c:4265 @1579b0254).
 pub fn quantize_iq3_xxs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     ggml.impl.assert(@rem(n_per_row, ggml.impl.ggml_c.QK_K) == 0, "n_per_row%QK_K == 0");
     const nblock: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
@@ -302,7 +302,7 @@ pub fn quantize_iq3_xxs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_r
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ3_XXS);
 }
 
-/// Ports `quantize_row_iq3_xxs_ref` (ggml-quants.c:4277 @171527522).
+/// Ports `quantize_row_iq3_xxs_ref` (ggml-quants.c:4277 @1579b0254).
 pub fn quantize_row_iq3_xxs_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.IQ3_XXS, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     iq3XxsImpl(256, x, @ptrCast(y), k, null);
@@ -316,10 +316,10 @@ pub fn quantize_row_iq3_xxs_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.IQ3_
 // get a byte each here rather than being packed seven-to-a-word, and the scale
 // is stored per pair of sub-blocks.
 
-/// Ports `IQ3S_BLOCK_SIZE` (ggml-quants.c:4465 @171527522).
+/// Ports `IQ3S_BLOCK_SIZE` (ggml-quants.c:4465 @1579b0254).
 const iq3s_block_size = 32;
 
-/// Ports `quantize_row_iq3_s_impl` (ggml-quants.c:4282 @171527522).
+/// Ports `quantize_row_iq3_s_impl` (ggml-quants.c:4282 @1579b0254).
 ///
 /// Two differences from `iq3XxsImpl` worth naming, because both look like
 /// mistakes and are not:
@@ -513,7 +513,7 @@ fn iq3SImpl(block_size: usize, x: [*]const f32, vy: ?*anyopaque, n: i64, quant_w
     }
 }
 
-/// Ports `quantize_iq3_s` (ggml-quants.c:4466 @171527522).
+/// Ports `quantize_iq3_s` (ggml-quants.c:4466 @1579b0254).
 pub fn quantize_iq3_s(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     ggml.impl.assert(@rem(n_per_row, ggml.impl.ggml_c.QK_K) == 0, "n_per_row%QK_K == 0");
     const nblock: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
@@ -527,7 +527,7 @@ pub fn quantize_iq3_s(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ3_S);
 }
 
-/// Ports `quantize_row_iq3_s_ref` (ggml-quants.c:4488 @171527522).
+/// Ports `quantize_row_iq3_s_ref` (ggml-quants.c:4488 @1579b0254).
 pub fn quantize_row_iq3_s_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.IQ3_S, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     _ = quantize_iq3_s(x, @ptrCast(y), 1, k, null);

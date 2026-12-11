@@ -5,15 +5,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/exaone-moe.cpp` at v1.1.0
-//! (`171527522`): `llama_model_exaone_moe`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/exaone-moe.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_exaone_moe`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_exaone_moe`'s `load_arch_hparams` (models/exaone-moe.cpp:3 @171527522).
+/// Ports `llama_model_exaone_moe`'s `load_arch_hparams` (models/exaone-moe.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -43,7 +43,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_exaone_moe`'s `load_arch_tensors` (models/exaone-moe.cpp:29 @171527522).
+/// Ports `llama_model_exaone_moe`'s `load_arch_tensors` (models/exaone-moe.cpp:29 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -127,7 +127,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_exaone_moe`'s `get_rope_params` (models/exaone-moe.cpp:105 @171527522).
+/// Ports `llama_model_exaone_moe`'s `get_rope_params` (models/exaone-moe.cpp:105 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -145,13 +145,13 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_exaone_moe`'s `build_arch_graph` (models/exaone-moe.cpp:115 @171527522).
+/// Ports `llama_model_exaone_moe`'s `build_arch_graph` (models/exaone-moe.cpp:115 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_exaone_moe`'s `graph`
-/// (models/exaone-moe.cpp:119 @171527522).
+/// (models/exaone-moe.cpp:119 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -197,7 +197,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn_iswa, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn_iswa, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
             b.cb(cur, "attn_out", il);
         }
         if (il == b.n_layer - 1) {
@@ -214,7 +214,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         // The feed-forward network.
         if (layer.ffn_gate_inp == null) {
             // The dense branch.
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             // The mixture of experts.
@@ -235,7 +235,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
             // The shared expert.
             {
-                const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il);
+                const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
                 b.cb(ffn_shexp, "ffn_shexp", il);
 
                 cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -260,7 +260,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

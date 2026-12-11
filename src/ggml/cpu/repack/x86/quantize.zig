@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/repack.cpp` at v1.1.0
-//! (`171527522`), the `__AVX2__` arms. Each declaration names the C++ it
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/repack.cpp` at v1.1.1
+//! (`1579b0254`), the `__AVX2__` arms. Each declaration names the C++ it
 //! replaces and the line it began at.
 //!
 //! # The same arithmetic as the row quantizers
@@ -23,7 +23,7 @@ const QK_K = 256;
 
 /// The rounding, the packs and the permute both
 /// `ggml_quantize_mat_q8_0_4x8` and `ggml_quantize_mat_q8_K_4x8` end on
-/// (arch/x86/repack.cpp:178, 290 @171527522): four registers of 32-bit
+/// (arch/x86/repack.cpp:178, 290 @1579b0254): four registers of 32-bit
 /// integers to 32 bytes in order.
 inline fn packBytes(v0: cpu.quants.arch.avx2.m256, v1: cpu.quants.arch.avx2.m256, v2: cpu.quants.arch.avx2.m256, v3: cpu.quants.arch.avx2.m256) cpu.quants.arch.avx2.m256i {
     // Round to nearest integer, then convert. The C's `i0`..`i3`, renamed
@@ -61,7 +61,7 @@ inline fn reduceMax(maxAbs: cpu.quants.arch.avx2.m256) f32 {
     return cpu.quants.arch.avx2.mm_cvtss_f32(max4);
 }
 
-/// Ports `ggml_quantize_mat_q8_0_4x8` (arch/x86/repack.cpp:178 @171527522),
+/// Ports `ggml_quantize_mat_q8_0_4x8` (arch/x86/repack.cpp:178 @1579b0254),
 /// the `__AVX2__ || __AVX__` arm with its `__AVX2__` pack.
 pub fn ggml_quantize_mat_q8_0_4x8(x: [*]const f32, vy: *anyopaque, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, QK8_0) == 0);
@@ -110,7 +110,7 @@ pub fn ggml_quantize_mat_q8_0_4x8(x: [*]const f32, vy: *anyopaque, k: i64) callc
     }
 }
 
-/// Ports `ggml_quantize_mat_q8_K_4x8` (arch/x86/repack.cpp:290 @171527522),
+/// Ports `ggml_quantize_mat_q8_K_4x8` (arch/x86/repack.cpp:290 @1579b0254),
 /// the `__AVX2__` arm.
 ///
 /// The scale's sign follows the element of largest magnitude: `maskAbs`
@@ -269,7 +269,7 @@ pub fn ggml_quantize_mat_q8_K_4x8(x: [*]const f32, vy: *anyopaque, k: i64) callc
 }
 
 /// The `bsums` step of `ggml_quantize_mat_q8_K_4x8` (arch/x86/repack.cpp:290
-/// @171527522): two values from each of four sub-blocks into one register,
+/// @1579b0254): two values from each of four sub-blocks into one register,
 /// the first as is and the other three shuffled into the second, third and
 /// fourth sixteen-bit lane of each group and blended in.
 inline fn blend4(a: cpu.quants.arch.avx2.m256i, b: cpu.quants.arch.avx2.m256i, c: cpu.quants.arch.avx2.m256i, d: cpu.quants.arch.avx2.m256i, sb2: cpu.quants.arch.avx2.m256i, sb3: cpu.quants.arch.avx2.m256i, sb4: cpu.quants.arch.avx2.m256i) cpu.quants.arch.avx2.m256i {

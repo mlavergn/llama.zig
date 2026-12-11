@@ -3,8 +3,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
-//! (`171527522`). The C++ keys `std::map`s by name and prints them in that order;
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.1
+//! (`1579b0254`). The C++ keys `std::map`s by name and prints them in that order;
 //! the port keeps the entries unordered and sorts the names when it prints,
 //! which is the same order.
 
@@ -15,7 +15,7 @@ fn oom() noreturn {
     ggml.impl.abort("ggml_vulkan: out of memory");
 }
 
-/// Ports `vk_perf_logger` (ggml-vulkan-types.h:1260 @171527522).
+/// Ports `vk_perf_logger` (ggml-vulkan-types.h:1301 @1579b0254).
 pub const PerfLogger = struct {
     device: *ggml.vulkan.device.Device,
     timings: std.StringHashMapUnmanaged(std.ArrayList(u64)) = .empty,
@@ -44,7 +44,7 @@ pub const PerfLogger = struct {
         map.clearRetainingCapacity();
     }
 
-    /// Ports `vk_perf_logger`'s `print_timings` (ggml-vulkan.cpp:17820 @171527522).
+    /// Ports `vk_perf_logger`'s `print_timings` (ggml-vulkan.cpp:18758 @1579b0254).
     pub fn printTimings(self: *PerfLogger, force: bool) void {
         if (self.timings.count() == 0) return;
         self.print_count += 1;
@@ -88,7 +88,7 @@ pub const PerfLogger = struct {
         clearMap(&self.flops);
     }
 
-    /// Ports `vk_perf_logger`'s `get_node_fusion_name` (ggml-vulkan.cpp:17865 @171527522):
+    /// Ports `vk_perf_logger`'s `get_node_fusion_name` (ggml-vulkan.cpp:18803 @1579b0254):
     /// the label a node's timing is filed under, with its flops.
     fn nodeFusionName(self: *const PerfLogger, w: *std.Io.Writer, node: *const ggml.impl.ggml_c.ggml_tensor, fusion_name: ?[*:0]const u8, n_flops: *u64) void {
         n_flops.* = ggml.vulkan.graph.getNodeFlops(node);
@@ -158,7 +158,7 @@ pub const PerfLogger = struct {
         gop.value_ptr.append(std.heap.c_allocator, value) catch oom();
     }
 
-    /// Ports `vk_perf_logger`'s `log_timing` (ggml-vulkan-types.h:1278 @171527522)
+    /// Ports `vk_perf_logger`'s `log_timing` (ggml-vulkan-types.h:1319 @1579b0254)
     /// for a fused run of nodes; one node is the first overload.
     pub fn logTiming(self: *PerfLogger, nodes: []const *ggml.impl.ggml_c.ggml_tensor, names: []const ?[*:0]const u8, time: u64) void {
         var buf: [4096]u8 = undefined;
@@ -180,7 +180,7 @@ pub const PerfLogger = struct {
 // The test-fusion interface (`tests/test-fusion.cpp`), reached through
 // `ggml_backend_reg_get_proc_address`
 
-/// Ports `ggml_vk_count_fusion` (ggml-vulkan-debug.cpp:15 @171527522): one
+/// Ports `ggml_vk_count_fusion` (ggml-vulkan-debug.cpp:15 @1579b0254): one
 /// more use of the fusion `label`, when the stats are on.
 pub fn countFusion(device: *ggml.vulkan.device.Device, label: []const u8) void {
     if (!device.fusion_stats_enabled.load(.monotonic)) return;
@@ -205,13 +205,13 @@ pub fn countFusion(device: *ggml.vulkan.device.Device, label: []const u8) void {
     device.fusion_counts.insert(std.heap.c_allocator, lo, .{ .label = owned, .count = 1 }) catch oom();
 }
 
-/// Ports `ggml_backend_vk_fusion_stats_init` (ggml-vulkan-debug.cpp:28 @171527522).
+/// Ports `ggml_backend_vk_fusion_stats_init` (ggml-vulkan-debug.cpp:28 @1579b0254).
 pub fn fusionStatsInit(finfo: ?*anyopaque) callconv(.c) void {
     const device: *ggml.vulkan.device.Device = @ptrCast(@alignCast(finfo.?));
     device.fusion_stats_enabled.store(true, .monotonic);
 }
 
-/// Ports `ggml_backend_vk_fusion_stats_reset` (ggml-vulkan-debug.cpp:33 @171527522).
+/// Ports `ggml_backend_vk_fusion_stats_reset` (ggml-vulkan-debug.cpp:33 @1579b0254).
 pub fn fusionStatsReset(finfo: ?*anyopaque) callconv(.c) void {
     const device: *ggml.vulkan.device.Device = @ptrCast(@alignCast(finfo.?));
     device.fusion_mutex.lock();
@@ -220,7 +220,7 @@ pub fn fusionStatsReset(finfo: ?*anyopaque) callconv(.c) void {
     for (device.fusion_counts.items) |*e| e.count = 0;
 }
 
-/// Ports `ggml_backend_vk_fusion_stats_get` (ggml-vulkan-debug.cpp:42 @171527522):
+/// Ports `ggml_backend_vk_fusion_stats_get` (ggml-vulkan-debug.cpp:42 @1579b0254):
 /// the label count when `labels` is null, else up to `n` labels and counts
 /// in label order.
 pub fn fusionStatsGet(finfo: ?*anyopaque, labels: [*c][*c]const u8, counts: [*c]u64, n: c_int) callconv(.c) c_int {
@@ -239,7 +239,7 @@ pub fn fusionStatsGet(finfo: ?*anyopaque, labels: [*c][*c]const u8, counts: [*c]
     return i;
 }
 
-/// Ports `ggml_backend_vk_fusion_set_enabled` (ggml-vulkan-debug.cpp:62 @171527522).
+/// Ports `ggml_backend_vk_fusion_set_enabled` (ggml-vulkan-debug.cpp:62 @1579b0254).
 pub fn fusionSetEnabled(finfo: ?*anyopaque, enabled: bool) callconv(.c) void {
     const device: *ggml.vulkan.device.Device = @ptrCast(@alignCast(finfo.?));
     device.disable_fusion = !enabled;

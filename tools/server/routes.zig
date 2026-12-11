@@ -4,8 +4,8 @@
 //! # Provenance
 //!
 //! Ports the rest of `llama.cpp/tools/server/server-context.cpp` and
-//! `llama.cpp/tools/server/server-context.h` (llama.cpp v1.1.0,
-//! `171527522`): `server_res_generator`, `server_routes` with every handler
+//! `llama.cpp/tools/server/server-context.h` (llama.cpp v1.1.1,
+//! `1579b0254`): `server_res_generator`, `server_routes` with every handler
 //! of `init_routes`, `handle_completions_impl`, the slot actions, the
 //! embeddings and token-count handlers, `update_cached_responses`, and
 //! `get_res_model_info`, `get_res_models` and `get_res_props`. Each
@@ -42,7 +42,7 @@ fn ggmlAssert(ok: bool, comptime line: c_int, comptime cond: [*:0]const u8) void
 // -----------------------------------------------------------------------------
 // server_res_generator
 
-/// Ports `server_res_generator` (server-context.cpp:5250 @171527522): a
+/// Ports `server_res_generator` (server-context.cpp:5260 @1579b0254): a
 /// generator-like response, its reader on the task queues, and the stream
 /// replay tee it derives from (`server_res_spipe`).
 pub const ResGenerator = struct {
@@ -61,8 +61,8 @@ pub const ResGenerator = struct {
 
     const vtable: mod.http.Res.VTable = .{ .on_complete = onComplete, .destroy = destroyGen };
 
-    /// Ports `server_res_generator`'s constructor (server-context.cpp:5253
-    /// @171527522): may bypass sleep if the task does not use the context;
+    /// Ports `server_res_generator`'s constructor (server-context.cpp:5263
+    /// @1579b0254): may bypass sleep if the task does not use the context;
     /// otherwise the server stays awake until the response is destroyed.
     fn create(queue_tasks: *mod.context.TaskQueue, queue_results: *mod.context.ResultQueue, sleep_idle_seconds: c_int, bypass_sleep_in: bool) !*ResGenerator {
         const self = try std.heap.c_allocator.create(ResGenerator);
@@ -85,8 +85,8 @@ pub const ResGenerator = struct {
         self.spipe.onComplete();
     }
 
-    /// Ports the destructor of `server_res_generator` (server-context.cpp:5262
-    /// @171527522), then its members' destructors.
+    /// Ports the destructor of `server_res_generator` (server-context.cpp:5272
+    /// @1579b0254), then its members' destructors.
     fn destroyGen(res: *mod.http.Res) void {
         const self: *ResGenerator = @fieldParentPtr("base", res);
         if (self.queue_awake) |q| {
@@ -106,13 +106,13 @@ pub const ResGenerator = struct {
         return self.base.allocator();
     }
 
-    /// Ports `server_res_generator`'s `ok` (server-context.cpp:5267 @171527522).
+    /// Ports `server_res_generator`'s `ok` (server-context.cpp:5277 @1579b0254).
     fn ok(self: *ResGenerator, response_data: *const json.Value) !void {
         self.base.status = 200;
         try self.base.setData(try mod.common.safeJsonToStr(self.alloc(), response_data));
     }
 
-    /// Ports `server_res_generator`'s `error` (server-context.cpp:5271 @171527522).
+    /// Ports `server_res_generator`'s `error` (server-context.cpp:5281 @1579b0254).
     fn err(self: *ResGenerator, error_data: *const json.Value) !void {
         const a = self.alloc();
         self.base.status = mod.common.jsonValue(error_data, "code", c_int, 500);
@@ -144,7 +144,7 @@ const ReqStop = struct {
 // -----------------------------------------------------------------------------
 // server_routes
 
-/// Ports `server_routes` (server-context.h:104 @171527522): every handler,
+/// Ports `server_routes` (server-context.h:104 @1579b0254): every handler,
 /// as a field so router mode can replace it, and what they share.
 pub const Routes = struct {
     // handlers using lambda function, so that they can capture `this` without `std::bind`
@@ -199,8 +199,8 @@ pub const Routes = struct {
     // set when a scrape during sleep already reported the throughput buckets
     should_reset_buckets: bool = false,
 
-    /// Ports the constructor of `server_routes` (server-context.cpp:5572
-    /// @171527522). `self` must not move afterwards: the handlers and the
+    /// Ports the constructor of `server_routes` (server-context.cpp:5582
+    /// @1579b0254). `self` must not move afterwards: the handlers and the
     /// sleeping callback point at it.
     pub fn init(self: *Routes, params: *const tools_common.params.Params, ctx_server: *mod.context.ServerContext) !void {
         self.* = .{
@@ -229,7 +229,7 @@ pub const Routes = struct {
     }
 
     /// Ports `server_routes`'s `update_meta` (server-context.h:110
-    /// @171527522): not thread-safe, only while `is_ready` is false.
+    /// @1579b0254): not thread-safe, only while `is_ready` is false.
     pub fn updateMeta(self: *Routes, ctx_server: *const mod.context.ServerContext) !void {
         _ = self.meta_arena.reset(.free_all);
         self.meta = try ctx_server.getMeta(self.meta_arena.allocator());
@@ -239,7 +239,7 @@ pub const Routes = struct {
         return &self.meta.?;
     }
 
-    /// Ports `server_routes`'s `create_response` (server-context.cpp:5568 @171527522).
+    /// Ports `server_routes`'s `create_response` (server-context.cpp:5578 @1579b0254).
     fn createResponse(self: *Routes, bypass_sleep: bool) !*ResGenerator {
         return ResGenerator.create(self.queue_tasks, self.queue_results, self.params.sleep_idle_seconds, bypass_sleep);
     }
@@ -252,8 +252,8 @@ pub const Routes = struct {
         }.call };
     }
 
-    /// Ports `server_routes`'s `init_routes` (server-context.cpp:5725
-    /// @171527522). IMPORTANT: all handlers must start with
+    /// Ports `server_routes`'s `init_routes` (server-context.cpp:5735
+    /// @1579b0254). IMPORTANT: all handlers must start with
     /// `createResponse`, so that the sleeping case is handled correctly.
     fn initRoutes(self: *Routes) void {
         self.get_health = self.handler(getHealth);
@@ -291,7 +291,7 @@ pub const Routes = struct {
     // -------------------------------------------------------------------------
     // the handlers
 
-    /// The `get_health` lambda (server-context.cpp:5729 @171527522): error
+    /// The `get_health` lambda (server-context.cpp:5739 @1579b0254): error
     /// and loading states are handled by the middleware; reachable during
     /// sleep.
     fn getHealth(self: *Routes, _: *const mod.http.Req) anyerror!*mod.http.Res {
@@ -305,7 +305,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The cached-metrics lambda of `get_metrics` (server-context.cpp:5742 @171527522).
+    /// The cached-metrics lambda of `get_metrics` (server-context.cpp:5752 @1579b0254).
     fn useCachedMetrics(self: *Routes, res: *ResGenerator) !void {
         self.mutex_cache.lock();
         defer self.mutex_cache.unlock();
@@ -322,7 +322,7 @@ pub const Routes = struct {
         self.should_reset_buckets = true;
     }
 
-    /// The `get_metrics` lambda (server-context.cpp:5742 @171527522).
+    /// The `get_metrics` lambda (server-context.cpp:5752 @1579b0254).
     fn getMetrics(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(true);
         errdefer res.destroy();
@@ -377,7 +377,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `get_slots` lambda (server-context.cpp:5804 @171527522).
+    /// The `get_slots` lambda (server-context.cpp:5814 @1579b0254).
     fn getSlots(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -422,7 +422,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `post_slots` lambda (server-context.cpp:5846 @171527522).
+    /// The `post_slots` lambda (server-context.cpp:5856 @1579b0254).
     fn postSlots(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         var res_alive = true;
@@ -461,7 +461,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `get_props` lambda (server-context.cpp:5879 @171527522): must be
+    /// The `get_props` lambda (server-context.cpp:5889 @1579b0254): must be
     /// reachable during sleep, so it never touches the context.
     fn getProps(self: *Routes, _: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(true);
@@ -477,7 +477,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `post_props` lambda (server-context.cpp:5891 @171527522).
+    /// The `post_props` lambda (server-context.cpp:5901 @1579b0254).
     fn postProps(self: *Routes, _: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -494,7 +494,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `post_infill` lambda (server-context.cpp:5903 @171527522). Its
+    /// The `post_infill` lambda (server-context.cpp:5913 @1579b0254). Its
     /// three "required" checks set an error on a response that is then
     /// dropped, as upstream's do; a missing field throws at `at` instead.
     fn postInfill(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
@@ -587,7 +587,7 @@ pub const Routes = struct {
         return self.handleCompletionsImpl(req, .infill, &data, &.{}, .none, null); // infill is not OAI compatible
     }
 
-    /// The `post_completions` lambda (server-context.cpp:5981 @171527522).
+    /// The `post_completions` lambda (server-context.cpp:5991 @1579b0254).
     fn postCompletions(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         defer res.destroy();
@@ -596,7 +596,7 @@ pub const Routes = struct {
         return self.handleCompletionsImpl(req, .completion, &body, &.{}, .none, null);
     }
 
-    /// The `post_completions_oai` lambda (server-context.cpp:5993 @171527522).
+    /// The `post_completions_oai` lambda (server-context.cpp:6003 @1579b0254).
     fn postCompletionsOai(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         defer res.destroy();
@@ -669,7 +669,7 @@ pub const Routes = struct {
         std.heap.c_allocator.destroy(p);
     }
 
-    /// The `post_chat_completions` lambda (server-context.cpp:6005 @171527522).
+    /// The `post_chat_completions` lambda (server-context.cpp:6015 @1579b0254).
     fn postChatCompletions(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         defer res.destroy();
@@ -678,12 +678,12 @@ pub const Routes = struct {
         return self.handleCompletionsImpl(req, .completion, &p.body, p.files.items, .oai_chat, &p.session);
     }
 
-    /// The `post_chat_completions_tok` lambda (server-context.cpp:6025 @171527522).
+    /// The `post_chat_completions_tok` lambda (server-context.cpp:6035 @1579b0254).
     fn postChatCompletionsTok(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         return self.handleCountTokens(req, .oai_chat);
     }
 
-    /// The `post_control` lambda (server-context.cpp:6029 @171527522).
+    /// The `post_control` lambda (server-context.cpp:6039 @1579b0254).
     fn postControl(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -724,7 +724,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `post_responses_oai` lambda (server-context.cpp:6066 @171527522):
+    /// The `post_responses_oai` lambda (server-context.cpp:6076 @1579b0254):
     /// the request converted from the Responses API, then run as chat.
     fn postResponsesOai(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
@@ -734,13 +734,13 @@ pub const Routes = struct {
         return self.handleCompletionsImpl(req, .completion, &p.body, p.files.items, .oai_resp, &p.session);
     }
 
-    /// The `post_responses_tok_oai` lambda (server-context.cpp:6088 @171527522).
+    /// The `post_responses_tok_oai` lambda (server-context.cpp:6098 @1579b0254).
     fn postResponsesTokOai(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         return self.handleCountTokens(req, .oai_resp);
     }
 
-    /// The `post_transcriptions_oai` lambda (server-context.cpp:6092
-    /// @171527522): refused without audio input; otherwise the upload and
+    /// The `post_transcriptions_oai` lambda (server-context.cpp:6102
+    /// @1579b0254): refused without audio input; otherwise the upload and
     /// its form converted into chat over the template's ASR preset.
     fn postTranscriptionsOai(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
@@ -757,8 +757,8 @@ pub const Routes = struct {
         return self.handleCompletionsImpl(req, .completion, &p.body, p.files.items, .oai_asr, &p.session);
     }
 
-    /// The `post_anthropic_messages` lambda (server-context.cpp:6365
-    /// @171527522): the request converted from the Anthropic Messages API,
+    /// The `post_anthropic_messages` lambda (server-context.cpp:6375
+    /// @1579b0254): the request converted from the Anthropic Messages API,
     /// then run as chat.
     fn postAnthropicMessages(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
@@ -768,13 +768,13 @@ pub const Routes = struct {
         return self.handleCompletionsImpl(req, .completion, &p.body, p.files.items, .anthropic, &p.session);
     }
 
-    /// The `post_anthropic_count_tokens` lambda (server-context.cpp:6387 @171527522).
+    /// The `post_anthropic_count_tokens` lambda (server-context.cpp:6397 @1579b0254).
     fn postAnthropicCountTokens(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         return self.handleCountTokens(req, .anthropic);
     }
 
-    /// The `post_apply_template` lambda (server-context.cpp:6392
-    /// @171527522): `handle_chat_completions` without the inference.
+    /// The `post_apply_template` lambda (server-context.cpp:6402
+    /// @1579b0254): `handle_chat_completions` without the inference.
     fn postApplyTemplate(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -788,7 +788,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `get_models` lambda (server-context.cpp:6407 @171527522).
+    /// The `get_models` lambda (server-context.cpp:6417 @1579b0254).
     fn getModels(self: *Routes, _: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(true);
         errdefer res.destroy();
@@ -804,7 +804,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `post_tokenize` lambda (server-context.cpp:6419 @171527522).
+    /// The `post_tokenize` lambda (server-context.cpp:6429 @1579b0254).
     fn postTokenize(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -851,7 +851,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `post_detokenize` lambda (server-context.cpp:6460 @171527522).
+    /// The `post_detokenize` lambda (server-context.cpp:6470 @1579b0254).
     fn postDetokenize(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -871,17 +871,17 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `post_embeddings` lambda (server-context.cpp:6474 @171527522).
+    /// The `post_embeddings` lambda (server-context.cpp:6484 @1579b0254).
     fn postEmbeddings(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         return self.handleEmbeddingsImpl(req, .none);
     }
 
-    /// The `post_embeddings_oai` lambda (server-context.cpp:6478 @171527522).
+    /// The `post_embeddings_oai` lambda (server-context.cpp:6488 @1579b0254).
     fn postEmbeddingsOai(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         return self.handleEmbeddingsImpl(req, .oai_embd);
     }
 
-    /// The `post_systemone` lambda (server-context.cpp:6497 @171527522): the
+    /// The `post_systemone` lambda (server-context.cpp:6507 @1579b0254): the
     /// typed decision API. One task per variant of each question, or one
     /// task for all the questions of a joint model, or one per packed set.
     fn postSystemone(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
@@ -1010,7 +1010,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `post_rerank` lambda (server-context.cpp:6482 @171527522).
+    /// The `post_rerank` lambda (server-context.cpp:6492 @1579b0254).
     fn postRerank(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         return self.handleRerankImpl(req);
     }
@@ -1058,7 +1058,7 @@ pub const Routes = struct {
         }
     }
 
-    /// Ports `server_routes`'s `handle_rerank_impl` (server-context.cpp:6880 @171527522).
+    /// Ports `server_routes`'s `handle_rerank_impl` (server-context.cpp:6890 @1579b0254).
     fn handleRerankImpl(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -1168,7 +1168,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// Ports `parse_tts_body` (server-context.cpp:5707 @171527522): the body of
+    /// Ports `parse_tts_body` (server-context.cpp:5717 @1579b0254): the body of
     /// `/tts` and `/v1/audio/speech`; multipart form fields arrive as
     /// strings, the numeric and boolean params get their types back.
     ///
@@ -1180,7 +1180,7 @@ pub const Routes = struct {
                 try body.set(a, k, .{ .number_integer = try mod.convert.stoll((try body.at(k)).string) });
             }
         }
-        for ([_][]const u8{ "top_p", "temperature", "repeat_penalty", "speed", "loudness", "cfg_scale" }) |k| {
+        for ([_][]const u8{ "top_p", "temperature", "repeat_penalty", "repetition_penalty", "speed", "loudness", "cfg_scale" }) |k| {
             if (body.contains(k) and (try body.at(k)).isString()) {
                 try body.set(a, k, try json.Value.from(a, try mod.convert.stof((try body.at(k)).string)));
             }
@@ -1191,7 +1191,7 @@ pub const Routes = struct {
         return body;
     }
 
-    /// The `post_tts` lambda (server-context.cpp:6486 @171527522).
+    /// The `post_tts` lambda (server-context.cpp:6496 @1579b0254).
     fn postTts(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
         defer arena.deinit();
@@ -1199,7 +1199,7 @@ pub const Routes = struct {
         return self.handleTtsImpl(req, &body);
     }
 
-    /// The `post_speech_oai` lambda (server-context.cpp:6490 @171527522): an
+    /// The `post_speech_oai` lambda (server-context.cpp:6500 @1579b0254): an
     /// OpenAI speech request, converted to `/tts`'s.
     fn postSpeechOai(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -1211,7 +1211,7 @@ pub const Routes = struct {
         return self.handleTtsImpl(req, &body);
     }
 
-    /// Ports `handle_tts_impl` (server-context.cpp:7028 @171527522), a member
+    /// Ports `handle_tts_impl` (server-context.cpp:7038 @1579b0254), a member
     /// of `server_routes`: `/tts` and `/v1/audio/speech`. A model with predefined
     /// voices speaks only with one of them: the one asked for, `--tts-voice`,
     /// or the first. `pcm16` is the float32 output converted to 16-bit.
@@ -1382,7 +1382,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `g2p` (server-context.cpp:7058 @171527522) lambda of
+    /// The `g2p` (server-context.cpp:7068 @1579b0254) lambda of
     /// `handle_tts_impl`: the letter-to-sound model of the template's
     /// `tts_g2p()`.
     ///
@@ -1398,7 +1398,7 @@ pub const Routes = struct {
         return "";
     }
 
-    /// Ports `take_audio` (server-context.cpp:7153 @171527522), a lambda of
+    /// Ports `take_audio` (server-context.cpp:7163 @1579b0254), a lambda of
     /// handle_tts_impl: the pipeline outputs float32 samples, converted to
     /// 16-bit for `pcm16`.
     ///
@@ -1412,7 +1412,7 @@ pub const Routes = struct {
         return mod.common.pcmF32ToS16(a, samples);
     }
 
-    /// The `set_next` lambda (server-context.cpp:7192 @171527522) of `handle_tts_impl`.
+    /// The `set_next` lambda (server-context.cpp:7202 @1579b0254) of `handle_tts_impl`.
     fn ttsNext(ctx: ?*anyopaque, output: *std.ArrayList(u8), oa: std.mem.Allocator) anyerror!bool {
         const res_this: *ResGenerator = @ptrCast(@alignCast(ctx.?));
         // flush buffered audio before is_done - the first result can already be final
@@ -1463,7 +1463,7 @@ pub const Routes = struct {
         };
     }
 
-    /// The `ws_realtime` lambda (server-context.cpp:6127 @171527522):
+    /// The `ws_realtime` lambda (server-context.cpp:6137 @1579b0254):
     /// realtime transcription over websocket, modeled after the OpenAI
     /// realtime API. Audio is PCM16 mono, at the model sample rate unless a
     /// session.update gives another one (resampled), sent as
@@ -1497,7 +1497,7 @@ pub const Routes = struct {
         try session.run();
     }
 
-    /// The `get_lora_adapters` lambda (server-context.cpp:6598 @171527522).
+    /// The `get_lora_adapters` lambda (server-context.cpp:6608 @1579b0254).
     fn getLoraAdapters(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -1512,7 +1512,7 @@ pub const Routes = struct {
         return self.finishSimple(res, req, .get_lora, 6621);
     }
 
-    /// The `post_lora_adapters` lambda (server-context.cpp:6626 @171527522).
+    /// The `post_lora_adapters` lambda (server-context.cpp:6636 @1579b0254).
     fn postLoraAdapters(self: *Routes, req: *const mod.http.Req) anyerror!*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -1595,8 +1595,8 @@ pub const Routes = struct {
         return self.finishSimple(res, req, kind, line);
     }
 
-    /// Ports `server_routes`'s `handle_slots_save` (server-context.cpp:6661
-    /// @171527522). Its result is not type-checked, as upstream's is not.
+    /// Ports `server_routes`'s `handle_slots_save` (server-context.cpp:6671
+    /// @1579b0254). Its result is not type-checked, as upstream's is not.
     fn handleSlotsSave(self: *Routes, req: *const mod.http.Req, id_slot: c_int) !*mod.http.Res {
         const res = try self.createResponse(false);
         errdefer res.destroy();
@@ -1629,17 +1629,17 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// Ports `server_routes`'s `handle_slots_restore` (server-context.cpp:6697 @171527522).
+    /// Ports `server_routes`'s `handle_slots_restore` (server-context.cpp:6707 @1579b0254).
     fn handleSlotsRestore(self: *Routes, req: *const mod.http.Req, id_slot: c_int) !*mod.http.Res {
         return self.postSlotAction(req, .slot_restore, id_slot, .slot_save_load, 6729);
     }
 
-    /// Ports `server_routes`'s `handle_slots_erase` (server-context.cpp:6734 @171527522).
+    /// Ports `server_routes`'s `handle_slots_erase` (server-context.cpp:6744 @1579b0254).
     fn handleSlotsErase(self: *Routes, req: *const mod.http.Req, id_slot: c_int) !*mod.http.Res {
         return self.postSlotAction(req, .slot_erase, id_slot, .slot_erase, 6756);
     }
 
-    /// Ports `server_routes`'s `handle_embeddings_impl` (server-context.cpp:6761 @171527522).
+    /// Ports `server_routes`'s `handle_embeddings_impl` (server-context.cpp:6771 @1579b0254).
     fn handleEmbeddingsImpl(self: *Routes, req: *const mod.http.Req, res_type_in: mod.task.ResponseType) !*mod.http.Res {
         var res_type = res_type_in;
         const res = try self.createResponse(false);
@@ -1782,8 +1782,8 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// Ports `server_routes`'s `handle_count_tokens` (server-context.cpp:7225
-    /// @171527522): the prompt a chat, Responses or Anthropic request would
+    /// Ports `server_routes`'s `handle_count_tokens` (server-context.cpp:7235
+    /// @1579b0254): the prompt a chat, Responses or Anthropic request would
     /// render, counted in tokens.
     fn handleCountTokens(self: *Routes, req: *const mod.http.Req, res_type: mod.task.ResponseType) !*mod.http.Res {
         const res = try self.createResponse(false);
@@ -1838,7 +1838,7 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// Ports `server_routes`'s `handle_completions_impl` (server-context.cpp:5289 @171527522).
+    /// Ports `server_routes`'s `handle_completions_impl` (server-context.cpp:5299 @1579b0254).
     /// `chat_session`: the request's, or null for the default one.
     fn handleCompletionsImpl(self: *Routes, req: *const mod.http.Req, ty: mod.task.TaskType, data: *json.Value, files: []const []u8, res_type: mod.task.ResponseType, chat_session: ?*const common_chat.session.Session) !*mod.http.Res {
         ggmlAssert(ty == .completion or ty == .infill, 5296, "type == SERVER_TASK_TYPE_COMPLETION || type == SERVER_TASK_TYPE_INFILL");
@@ -1950,8 +1950,8 @@ pub const Routes = struct {
         return &res.base;
     }
 
-    /// The `try` block of `handle_completions_impl` (server-context.cpp:5289
-    /// @171527522): tokenize, build one task per prompt (and its children),
+    /// The `try` block of `handle_completions_impl` (server-context.cpp:5299
+    /// @1579b0254): tokenize, build one task per prompt (and its children),
     /// post them.
     fn postCompletionTasks(self: *Routes, res: *ResGenerator, ty: mod.task.TaskType, data: *json.Value, files: []const []u8, res_type: mod.task.ResponseType, completion_id: []const u8, sse_ping_interval: *i32, chat_session: ?*const common_chat.session.Session) !void {
         const params = self.params;
@@ -2020,7 +2020,7 @@ pub const Routes = struct {
     }
 
     /// The `path_prompts_log_dir` block of `handle_completions_impl`
-    /// (server-context.cpp:5289 @171527522): the prompt, written to a file
+    /// (server-context.cpp:5299 @1579b0254): the prompt, written to a file
     /// named for the time.
     fn logPrompt(a: std.mem.Allocator, dir: []const u8, prompt: *const json.Value) !void {
         const name = try std.fmt.allocPrint(a, "{d:0>12}.txt", .{llama.impl.llama_c.ggml_time_ms()});
@@ -2040,7 +2040,7 @@ pub const Routes = struct {
     }
 
     /// The `set_next` lambda of `handle_completions_impl`
-    /// (server-context.cpp:5289 @171527522): one result per call as SSE, a
+    /// (server-context.cpp:5299 @1579b0254): one result per call as SSE, a
     /// ping when the stream stays silent, `[DONE]` at the end where the
     /// format has one.
     fn streamNext(ctx: ?*anyopaque, output: *std.ArrayList(u8), oa: std.mem.Allocator) anyerror!bool {
@@ -2060,7 +2060,7 @@ pub const Routes = struct {
         };
     }
 
-    /// The `format_error` lambda of the streaming lambda (server-context.cpp:5458 @171527522).
+    /// The `format_error` lambda of the streaming lambda (server-context.cpp:5468 @1579b0254).
     fn formatError(a: std.mem.Allocator, res_type: mod.task.ResponseType, res_json: *const json.Value) ![]u8 {
         if (res_type == .anthropic) {
             var o = mod.common.Obj.init(a);
@@ -2162,14 +2162,14 @@ pub const Routes = struct {
         return true;
     }
 
-    /// Ports `server_routes`'s `get_model_info` (server-context.cpp:5702
-    /// @171527522): for router mode.
+    /// Ports `server_routes`'s `get_model_info` (server-context.cpp:5712
+    /// @1579b0254): for router mode.
     pub fn getModelInfo(self: *const Routes, a: std.mem.Allocator) !json.Value {
         return getResModelInfo(a, self.metaRef());
     }
 
-    /// Ports `server_routes`'s `update_cached_responses` (server-context.cpp:7279
-    /// @171527522): the caller is the task queue, so the context can be
+    /// Ports `server_routes`'s `update_cached_responses` (server-context.cpp:7289
+    /// @1579b0254): the caller is the task queue, so the context can be
     /// read without holding locks.
     fn updateCachedResponses(self: *Routes, is_sleeping: bool) !void {
         self.mutex_cache.lock();
@@ -2215,7 +2215,7 @@ fn jsonValueStringsOr(a: std.mem.Allocator, body: *const json.Value, key: []cons
     return a.dupe([]const u8, default_value);
 }
 
-/// Ports `get_res_model_info` (server-context.cpp:5586 @171527522): do NOT
+/// Ports `get_res_model_info` (server-context.cpp:5596 @1579b0254): do NOT
 /// use the context here, so it works during sleep.
 fn getResModelInfo(a: std.mem.Allocator, meta: *const mod.context.Meta) !json.Value {
     var o = mod.common.Obj.init(a);
@@ -2234,7 +2234,7 @@ fn getResModelInfo(a: std.mem.Allocator, meta: *const mod.context.Meta) !json.Va
     try o.put("owned_by", "llamacpp");
     var m = mod.common.Obj.init(a);
     // an enum is its underlying type in a `common_json_value`
-    // (json.h:86 @171527522)
+    // (json.h:86 @1579b0254)
     try m.put("vocab_type", @as(c_uint, @intCast(meta.model_vocab_type)));
     try m.put("n_vocab", meta.model_vocab_n_tokens);
     try m.put("n_ctx", meta.slot_n_ctx);
@@ -2247,7 +2247,7 @@ fn getResModelInfo(a: std.mem.Allocator, meta: *const mod.context.Meta) !json.Va
     return o.done();
 }
 
-/// Ports `get_res_models` (server-context.cpp:5614 @171527522).
+/// Ports `get_res_models` (server-context.cpp:5624 @1579b0254).
 fn getResModels(a: std.mem.Allocator, meta: *const mod.context.Meta) !json.Value {
     var model = mod.common.Obj.init(a);
     try model.put("name", meta.model_name);
@@ -2285,7 +2285,7 @@ fn getResModels(a: std.mem.Allocator, meta: *const mod.context.Meta) !json.Value
     return o.done();
 }
 
-/// Ports `get_res_props` (server-context.cpp:5647 @171527522): do NOT use
+/// Ports `get_res_props` (server-context.cpp:5657 @1579b0254): do NOT use
 /// the context here, so it works during sleep.
 fn getResProps(a: std.mem.Allocator, meta: *const mod.context.Meta, params: *const tools_common.params.Params, is_sleeping: bool) !json.Value {
     var tparams = try mod.task.TaskParams.init(a);
@@ -2356,7 +2356,7 @@ fn valueOr(a: std.mem.Allocator, j: *const json.Value, key: []const u8) !json.Va
     return json.Value.emptyObject();
 }
 
-/// What the `ws_realtime` lambda (server-context.cpp:6127 @171527522) keeps
+/// What the `ws_realtime` lambda (server-context.cpp:6137 @1579b0254) keeps
 /// on its stack for a live transcription session.
 const LiveAsr = struct {
     routes: *Routes,

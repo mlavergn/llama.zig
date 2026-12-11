@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! **Not a port.** This is our own code. The *flag surface* it accepts is
-//! modelled on `llama.cpp/common/arg.cpp` (v1.1.0, `171527522`) and the
+//! modelled on `llama.cpp/common/arg.cpp` (v1.1.1, `1579b0254`) and the
 //! defaults on `llama.cpp/common/common.h`, so a command line written for
 //! upstream's `llama-cli` runs unchanged against this binary for the features
 //! that are ported. Each option below names the upstream spelling it matches.
@@ -68,7 +68,7 @@ pub const Args = struct {
     /// `-fitc, --fit-ctx N`: the least context `--fit` shrinks to. An
     /// explicit `-c 0` sets it to `maxInt(u32)`, which forbids shrinking:
     /// upstream's `-c` handler sets `fit_params_min_ctx` so
-    /// (common/arg.cpp:1628 @171527522). The later of the two flags wins.
+    /// (common/arg.cpp:1636 @1579b0254). The later of the two flags wins.
     fit_min_ctx: u32 = 4096,
     /// `-t, --threads`. 0 lets llama.cpp pick.
     n_threads: i32 = 0,
@@ -137,13 +137,18 @@ pub const Args = struct {
     /// `--grammar`, `--grammar-file`, `-j, --json-schema` and
     /// `-jf, --json-schema-file`: where the grammar constraining generation
     /// comes from. Each sets upstream's `params.sampling.grammar` outright
-    /// in its handler in `common_params_parser_init` (common/arg.cpp:1377 @171527522),
+    /// in its handler in `common_params_parser_init` (common/arg.cpp:1385 @1579b0254),
     /// so the last one given wins.
     grammar_source: GrammarSource = .none,
     /// The GBNF `grammar_source` resolves to, filled in by `main.zig` before
     /// the model loads -- upstream converts a schema while it parses the
     /// command line -- and empty for none.
     grammar: []const u8 = "",
+    /// The schema text `-j` or `-jf` gave, filled in by `main.zig` with
+    /// `grammar`, and empty otherwise: upstream's
+    /// `params.sampling.json_schema`, which a chat applies through the
+    /// template.
+    json_schema: []const u8 = "",
 
     /// `--reasoning-format FORMAT`: which parser the template's reply is read
     /// with -- `none` leaves the thinking in the answer, `deepseek` and
@@ -628,7 +633,7 @@ pub fn parse(argv: []const []const u8, w: *std.Io.Writer) !Result {
         }
     }
 
-    // `common_params_parse_ex` (common/arg.cpp:781 @171527522) refuses
+    // `common_params_parse_ex` (common/arg.cpp:789 @1579b0254) refuses
     // `--ignore-eos` with a grammar before it asks for a model. Upstream
     // tests the grammar text the handler set, so an empty `--grammar` is
     // none; a grammar file is read later here, and counts whatever it holds.
@@ -680,7 +685,7 @@ fn pushKwarg(args: *Args, op: KwargOp) bool {
 }
 
 /// The `what()` of the exception the flag's handler in
-/// `common_params_parser_init` throws on `v` (common/arg.cpp @171527522):
+/// `common_params_parser_init` throws on `v` (common/arg.cpp @1579b0254):
 /// `common_reasoning_format_from_name`'s, `--reasoning`'s and `--color`'s
 /// own, and `--reasoning-budget`'s "invalid value".
 fn writeWhat(w: *std.Io.Writer, flag: []const u8, v: []const u8) !void {
@@ -695,21 +700,21 @@ fn writeWhat(w: *std.Io.Writer, flag: []const u8, v: []const u8) !void {
     }
 }
 
-/// `llama_max_devices` (src/llama.cpp:86 @171527522), which sizes upstream's
+/// `llama_max_devices` (src/llama.cpp:86 @1579b0254), which sizes upstream's
 /// `fit_params_target`.
 pub const max_devices = 16;
 
-/// Ports `is_truthy` (arg.cpp:1317 @171527522), in `common_arg_utils`.
+/// Ports `is_truthy` (arg.cpp:1325 @1579b0254), in `common_arg_utils`.
 fn isTruthy(v: []const u8) bool {
     return eq(v, &.{ "on", "enabled", "true", "1" });
 }
 
-/// Ports `is_falsey` (arg.cpp:1321 @171527522), in `common_arg_utils`.
+/// Ports `is_falsey` (arg.cpp:1329 @1579b0254), in `common_arg_utils`.
 fn isFalsey(v: []const u8) bool {
     return eq(v, &.{ "off", "disabled", "false", "0" });
 }
 
-/// Ports `is_autoy` (arg.cpp:1325 @171527522), in `common_arg_utils`.
+/// Ports `is_autoy` (arg.cpp:1333 @1579b0254), in `common_arg_utils`.
 fn isAutoy(v: []const u8) bool {
     return eq(v, &.{ "auto", "-1" });
 }
@@ -938,7 +943,7 @@ test "a real upstream flag is refused differently from a typo" {
 test "upstream flags this CLI does not take are reported as unsupported" {
     // `--spec-draft-sampling` (no speculative decoding here), `--rpc` (no RPC
     // backend) and `--nextn` (llama-imatrix's) are refused as ours to add,
-    // not as typos: cli/upstream_flags.zig lists them at 171527522.
+    // not as typos: cli/upstream_flags.zig lists them at 1579b0254.
     for ([_][]const u8{ "--spec-draft-sampling", "--rpc", "--nextn" }) |f| {
         const r = try parseForTest(&.{ "llamazig", "-m", "m.gguf", f, "x" });
         try std.testing.expectEqual(Error.UnsupportedFlag, r.fail.err);

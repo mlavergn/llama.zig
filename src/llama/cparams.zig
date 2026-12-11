@@ -7,20 +7,20 @@
 //! - `llama.cpp/src/llama-cparams.h` -- `LLAMA_MAX_SEQ` and `llama_cparams`
 //! - `llama.cpp/src/llama-cparams.cpp` -- `llama_max_parallel_sequences`
 //!
-//! All at v1.1.0 (`171527522`).
+//! All at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const mod = @import("module.zig");
 
-/// `LLAMA_MAX_SEQ` (llama-cparams.h:8 @171527522).
+/// `LLAMA_MAX_SEQ` (llama-cparams.h:8 @1579b0254).
 pub const max_seq: u32 = 256;
 
-/// Ports `llama_max_parallel_sequences` (llama-cparams.cpp:3 @171527522).
+/// Ports `llama_max_parallel_sequences` (llama-cparams.cpp:3 @1579b0254).
 pub fn maxParallelSequences() usize {
     return max_seq;
 }
 
-/// Mirrors `llama_cparams` (llama-cparams.h:10 @171527522).
+/// Mirrors `llama_cparams` (llama-cparams.h:10 @1579b0254).
 pub const Cparams = struct {
     /// Context size used during inference.
     n_ctx: u32 = 0,
@@ -74,6 +74,9 @@ pub const Cparams = struct {
     no_perf: bool = false,
     op_offload: bool = false,
     kv_unified: bool = false,
+    /// A quantized K or V cache: the cache may rotate Q/K/V and the
+    /// attention output.
+    kv_quantized: bool = false,
     pipeline_parallel: bool = false,
     /// Set by `llama_opt_init`.
     training: bool = false,

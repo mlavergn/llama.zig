@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/metis16.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/metis16.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_metis16`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` with the helpers it declares.
 
@@ -16,7 +16,7 @@ const stdlib = @import("stdlib");
 
 /// Mirrors `llama_model_metis16`'s members, with their defaults: `n_pass`,
 /// `n_stream`, `n_mem`, `n_route`, `n_layer_phys` and `cont_limit`
-/// (src/models/models.h:1905, 1906, 1907, 1908, 1909, 1910 @171527522).
+/// (src/models/models.h:1909, 1910, 1911, 1912, 1913, 1914 @1579b0254).
 pub const State = struct {
     n_pass: u32 = 1,
     n_stream: u32 = 1,
@@ -26,7 +26,7 @@ pub const State = struct {
     cont_limit: f32 = 0.0,
 };
 
-/// Ports `llama_model_metis16`'s `load_arch_hparams` (models/metis16.cpp:5 @171527522).
+/// Ports `llama_model_metis16`'s `load_arch_hparams` (models/metis16.cpp:5 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -82,7 +82,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_metis16`'s `load_arch_tensors` (models/metis16.cpp:56 @171527522).
+/// Ports `llama_model_metis16`'s `load_arch_tensors` (models/metis16.cpp:56 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     _ = ml;
     const hp = &self.hparams;
@@ -210,7 +210,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // -----------------------------------------------------------------------------
 // The graph
 
-/// Ports `llama_model_metis16`'s `build_arch_graph` (models/metis16.cpp:168 @171527522).
+/// Ports `llama_model_metis16`'s `build_arch_graph` (models/metis16.cpp:168 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
     var g: Graph = .{ .b = b, .model = model };
@@ -228,7 +228,7 @@ const Graph = struct {
     bank_vt: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llama_model_metis16::graph`'s `stream_mean` (models/metis16.cpp:173
-    /// @171527522). Streams are kept stream-innermost: `[n_stream, n_embd, n_tokens]`.
+    /// @1579b0254). Streams are kept stream-innermost: `[n_stream, n_embd, n_tokens]`.
     fn streamMean(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         const mean = llama.impl.llama_c.ggml_mean(ctx, llama.impl.llama_c.ggml_reshape_2d(ctx, x, x.ne[0], x.ne[1] * x.ne[2]));
@@ -236,7 +236,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_metis16::graph`'s `hc_read` (models/metis16.cpp:179
-    /// @171527522): the normalized sublayer input.
+    /// @1579b0254): the normalized sublayer input.
     fn hcRead(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor, mix: *llama.impl.llama_c.ggml_tensor, read: *llama.impl.llama_c.ggml_tensor, norm: ?*llama.impl.llama_c.ggml_tensor, p: c_int, mixed: **llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         const pu: usize = @intCast(p);
@@ -244,26 +244,26 @@ const Graph = struct {
         const x2 = llama.impl.llama_c.ggml_reshape_2d(ctx, x, n_s, x.ne[1] * x.ne[2]);
 
         const m = llama.impl.llama_c.ggml_view_2d(ctx, mix, n_s, n_s, mix.nb[1], pu * mix.nb[2]);
-        mixed.* = llama.impl.llama_c.ggml_mul_mat(ctx, m, x2);
+        mixed.* = self.b.buildLoraMm(m, x2);
 
         const r = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_view_1d(ctx, read, n_s, pu * read.nb[1]), n_s, 1);
-        const src = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, r, x2), x.ne[1], x.ne[2]);
+        const src = llama.impl.llama_c.ggml_reshape_2d(ctx, self.b.buildLoraMm(r, x2), x.ne[1], x.ne[2]);
         return self.b.buildNorm(src, norm, null, .rms, il);
     }
 
-    /// Ports `llama_model_metis16::graph`'s `hc_write` (models/metis16.cpp:192 @171527522).
+    /// Ports `llama_model_metis16::graph`'s `hc_write` (models/metis16.cpp:192 @1579b0254).
     fn hcWrite(self: *const Graph, mixed: *llama.impl.llama_c.ggml_tensor, write: *llama.impl.llama_c.ggml_tensor, update: *llama.impl.llama_c.ggml_tensor, p: c_int) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         const pu: usize = @intCast(p);
         const n_s = mixed.ne[0];
         const w = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_view_1d(ctx, write, n_s, pu * write.nb[1]), 1, n_s);
         const u = llama.impl.llama_c.ggml_reshape_2d(ctx, update, 1, update.ne[0] * update.ne[1]);
-        const out = llama.impl.llama_c.ggml_add(ctx, mixed, llama.impl.llama_c.ggml_mul_mat(ctx, w, u));
+        const out = llama.impl.llama_c.ggml_add(ctx, mixed, self.b.buildLoraMm(w, u));
         return llama.impl.llama_c.ggml_reshape_3d(ctx, out, n_s, update.ne[0], update.ne[1]);
     }
 
     /// Ports `llama_model_metis16::graph`'s `mem_read` (models/metis16.cpp:201
-    /// @171527522): blends the retrieved entries into the streams and returns
+    /// @1579b0254): blends the retrieved entries into the streams and returns
     /// their summary.
     fn memRead(self: *const Graph, x: **llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -276,14 +276,14 @@ const Graph = struct {
 
         const x_e = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, x.*, 1, 0, 2, 3));
 
-        var q = llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_query, llama.impl.llama_c.ggml_reshape_2d(ctx, x_e, n_embd, n_s * n_tokens));
+        var q = b.buildLoraMm(model.depth_mem_query.?, llama.impl.llama_c.ggml_reshape_2d(ctx, x_e, n_embd, n_s * n_tokens));
         q = llama.impl.llama_c.ggml_reshape_3d(ctx, llama.impl.llama_c.ggml_add(ctx, q, model.depth_mem_query_b), n_m, n_s, n_tokens);
 
         var kq = llama.impl.llama_c.ggml_mul_mat(ctx, self.bank_k, q);
         kq = llama.impl.llama_c.ggml_soft_max_ext(ctx, kq, null, 1.0 / stdlib.libm.sqrtfInt(n_m), 0.0);
 
         const ret = llama.impl.llama_c.ggml_mul_mat(ctx, self.bank_vt, kq);
-        var proj = llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_out, llama.impl.llama_c.ggml_reshape_2d(ctx, ret, n_m, n_s * n_tokens));
+        var proj = b.buildLoraMm(model.depth_mem_out.?, llama.impl.llama_c.ggml_reshape_2d(ctx, ret, n_m, n_s * n_tokens));
         proj = llama.impl.llama_c.ggml_reshape_3d(ctx, llama.impl.llama_c.ggml_add(ctx, proj, model.depth_mem_out_b), n_embd, n_s, n_tokens);
 
         var gate = llama.impl.llama_c.ggml_sum_rows(ctx, llama.impl.llama_c.ggml_mul(ctx, x_e, model.depth_mem_stream_gate));
@@ -295,7 +295,7 @@ const Graph = struct {
         return self.streamMean(proj_s);
     }
 
-    /// Ports `llama_model_metis16::graph`'s `mem_write` (models/metis16.cpp:226 @171527522).
+    /// Ports `llama_model_metis16::graph`'s `mem_write` (models/metis16.cpp:226 @1579b0254).
     fn memWrite(self: *Graph, x: *llama.impl.llama_c.ggml_tensor, summary: ?*llama.impl.llama_c.ggml_tensor, entropy: ?*llama.impl.llama_c.ggml_tensor, confidence: ?*llama.impl.llama_c.ggml_tensor, cont_: ?*llama.impl.llama_c.ggml_tensor, entry: c_int) void {
         const b = self.b;
         const ctx = b.ctx0;
@@ -308,35 +308,35 @@ const Graph = struct {
         }
         const meta = llama.impl.llama_c.ggml_concat(ctx, llama.impl.llama_c.ggml_concat(ctx, summary, entropy, 0), llama.impl.llama_c.ggml_concat(ctx, confidence, cont, 0), 0);
 
-        var e = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_state_write, self.streamMean(x)), llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_meta_write, meta));
+        var e = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.depth_mem_state_write.?, self.streamMean(x)), b.buildLoraMm(model.depth_mem_meta_write.?, meta));
         e = llama.impl.llama_c.ggml_add(ctx, e, llama.impl.llama_c.ggml_view_1d(ctx, model.depth_mem_entry_bias, n_m, @as(usize, @intCast(entry)) * model.depth_mem_entry_bias.?.nb[1]));
 
-        var k = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_key, e), model.depth_mem_key_b);
-        var v = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_value, e), model.depth_mem_value_b);
+        var k = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.depth_mem_key.?, e), model.depth_mem_key_b);
+        var v = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.depth_mem_value.?, e), model.depth_mem_value_b);
         k = llama.impl.llama_c.ggml_reshape_3d(ctx, k, n_m, 1, b.n_tokens);
         v = llama.impl.llama_c.ggml_reshape_3d(ctx, v, 1, n_m, b.n_tokens);
         self.bank_k = if (self.bank_k) |bk| llama.impl.llama_c.ggml_concat(ctx, bk, k, 1) else k;
         self.bank_vt = if (self.bank_vt) |bv| llama.impl.llama_c.ggml_concat(ctx, bv, v, 0) else v;
     }
 
-    /// Ports `llama_model_metis16::graph`'s `route_features` (models/metis16.cpp:246 @171527522).
+    /// Ports `llama_model_metis16::graph`'s `route_features` (models/metis16.cpp:246 @1579b0254).
     fn routeFeatures(self: *const Graph, state: *llama.impl.llama_c.ggml_tensor, summary: ?*llama.impl.llama_c.ggml_tensor, diff: ?*llama.impl.llama_c.ggml_tensor, history: ?*llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         const model = self.model;
-        var f = llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_route_state, state);
+        var f = self.b.buildLoraMm(model.depth_mem_route_state.?, state);
         if (summary) |s| {
-            f = llama.impl.llama_c.ggml_add(ctx, f, llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_route_retr, s));
+            f = llama.impl.llama_c.ggml_add(ctx, f, self.b.buildLoraMm(model.depth_mem_route_retr.?, s));
         }
         if (diff) |d| {
-            f = llama.impl.llama_c.ggml_add(ctx, f, llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_route_diff, d));
+            f = llama.impl.llama_c.ggml_add(ctx, f, self.b.buildLoraMm(model.depth_mem_route_diff.?, d));
         }
         if (history) |h| {
-            f = llama.impl.llama_c.ggml_add(ctx, f, llama.impl.llama_c.ggml_mul_mat(ctx, model.depth_mem_route_hist, h));
+            f = llama.impl.llama_c.ggml_add(ctx, f, self.b.buildLoraMm(model.depth_mem_route_hist.?, h));
         }
         return llama.impl.llama_c.ggml_tanh(ctx, llama.impl.llama_c.ggml_add(ctx, f, model.depth_mem_route_b));
     }
 
-    /// Ports the constructor of `llama_model_metis16`'s `graph` (models/metis16.cpp:261 @171527522).
+    /// Ports the constructor of `llama_model_metis16`'s `graph` (models/metis16.cpp:261 @1579b0254).
     fn build(self: *Graph) void {
         const b = self.b;
         const ctx = b.ctx0;
@@ -386,8 +386,8 @@ const Graph = struct {
                 var mixed: *llama.impl.llama_c.ggml_tensor = undefined;
                 var cur = self.hcRead(x, layer.hc_attn_mix.?, layer.hc_attn_read.?, layer.attn_norm, p, &mixed, il);
                 if (is_attn) {
-                    var qkv = b.buildLoraMm(layer.wqkv.?, cur, null);
-                    const lora = llama.impl.llama_c.ggml_mul_mat(ctx, layer.attn_pass_lora_up, llama.impl.llama_c.ggml_mul_mat(ctx, layer.attn_pass_lora_down, cur));
+                    var qkv = b.buildLoraMm(layer.wqkv.?, cur);
+                    const lora = b.buildLoraMm(layer.attn_pass_lora_up.?, b.buildLoraMm(layer.attn_pass_lora_down.?, cur));
                     qkv = llama.impl.llama_c.ggml_add(ctx, qkv, llama.impl.llama_c.ggml_mul(ctx, lora, llama.impl.llama_c.ggml_view_1d(ctx, layer.attn_pass_gate, 1, @as(usize, @intCast(p)) * layer.attn_pass_gate.?.nb[0])));
 
                     const n_head: i64 = hp.nHead(ilu);
@@ -398,7 +398,7 @@ const Graph = struct {
                     const K = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, qkv, n_hd, n_head_kv, n_tokens, hd * es, qkv.nb[1], hd * @as(usize, @intCast(n_head)) * es));
                     const V = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, qkv, n_hd, n_head_kv, n_tokens, hd * es, qkv.nb[1], hd * @as(usize, @intCast(n_head + n_head_kv)) * es));
 
-                    cur = b.buildAttn(inp.getAttn(), layer.wo, null, null, Q, K, V, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_hd), il);
+                    cur = b.buildAttn(inp.getAttn(), layer.wo, null, Q, K, V, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_hd), il);
                 } else {
                     cur = llama.models.mamba_base.buildMamba2Layer(b, inp.getRecr(), cur, model, il);
                 }
@@ -407,8 +407,8 @@ const Graph = struct {
 
                 cur = self.hcRead(x, layer.hc_ffn_mix.?, layer.hc_ffn_read.?, layer.ffn_norm, p, &mixed, il);
                 {
-                    const latent = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_latent_down, cur);
-                    var logits = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_gate_inp, llama.impl.llama_c.ggml_concat(ctx, latent, feats, 0));
+                    const latent = b.buildLoraMm(layer.ffn_latent_down.?, cur);
+                    var logits = b.buildLoraMm(layer.ffn_gate_inp.?, llama.impl.llama_c.ggml_concat(ctx, latent, feats, 0));
                     logits = llama.impl.llama_c.ggml_add(ctx, logits, layer.ffn_gate_inp_b);
 
                     // The balance bias picks the experts; the weights come from the unbiased logits.
@@ -429,8 +429,8 @@ const Graph = struct {
                         .gate_up_exps = layer.ffn_gate_up_exps,
                         .selected_experts_in = selected,
                     }, il_p);
-                    const shexp = b.buildFfn(latent, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il_p);
-                    cur = llama.impl.llama_c.ggml_mul_mat(ctx, layer.ffn_latent_up, llama.impl.llama_c.ggml_add(ctx, moe_out, shexp));
+                    const shexp = b.buildFfn(latent, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il_p);
+                    cur = b.buildLoraMm(layer.ffn_latent_up.?, llama.impl.llama_c.ggml_add(ctx, moe_out, shexp));
                     b.cb(cur, "ffn_out", il);
 
                     // Routing summary: the chosen experts' identity vectors blended by their weights.
@@ -466,13 +466,13 @@ const Graph = struct {
             const diff = llama.impl.llama_c.ggml_sub(ctx, state, prev_state);
             const feats = self.routeFeatures(state, retrieved, diff, history);
 
-            var h = llama.impl.llama_c.ggml_mul_mat(ctx, model.cont_hidden_state, state);
-            h = llama.impl.llama_c.ggml_add(ctx, h, llama.impl.llama_c.ggml_mul_mat(ctx, model.cont_hidden_retr, retrieved));
-            h = llama.impl.llama_c.ggml_add(ctx, h, llama.impl.llama_c.ggml_mul_mat(ctx, model.cont_hidden_diff, diff));
-            h = llama.impl.llama_c.ggml_add(ctx, h, llama.impl.llama_c.ggml_mul_mat(ctx, model.cont_hidden_route, feats));
+            var h = b.buildLoraMm(model.cont_hidden_state.?, state);
+            h = llama.impl.llama_c.ggml_add(ctx, h, b.buildLoraMm(model.cont_hidden_retr.?, retrieved));
+            h = llama.impl.llama_c.ggml_add(ctx, h, b.buildLoraMm(model.cont_hidden_diff.?, diff));
+            h = llama.impl.llama_c.ggml_add(ctx, h, b.buildLoraMm(model.cont_hidden_route.?, feats));
             h = llama.impl.llama_c.ggml_silu(ctx, llama.impl.llama_c.ggml_add(ctx, h, model.cont_hidden_b));
 
-            var logit = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, model.cont_output, h), model.cont_output_b);
+            var logit = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.cont_output.?, h), model.cont_output_b);
             const scale = llama.impl.llama_c.ggml_clamp(ctx, llama.impl.llama_c.ggml_sqrt(ctx, llama.impl.llama_c.ggml_mean(ctx, llama.impl.llama_c.ggml_sqr(ctx, state))), 1.0e-6, std.math.inf(f32));
             const innov = llama.impl.llama_c.ggml_sqrt(ctx, llama.impl.llama_c.ggml_mean(ctx, llama.impl.llama_c.ggml_sqr(ctx, diff)));
             logit = llama.impl.llama_c.ggml_add(ctx, logit, llama.impl.llama_c.ggml_scale_bias(ctx, llama.impl.llama_c.ggml_tanh(ctx, llama.impl.llama_c.ggml_div(ctx, innov, scale)), 1.0, -0.5));
@@ -491,14 +491,14 @@ const Graph = struct {
         b.cb(cur, "result_norm", -1);
         b.res.t_embd = cur;
 
-        cur = b.buildLoraMm(model.output.?, cur, null);
+        cur = b.buildLoraMm(model.output.?, cur);
         b.cb(cur, "result_output", -1);
         b.res.t_logits = cur;
     }
 };
 
-/// Ports `llama_model_metis16`'s `graph_nodes_per_tensor` (src/models/models.h:1903
-/// @171527522): the graph size budget, in nodes per model tensor.
+/// Ports `llama_model_metis16`'s `graph_nodes_per_tensor` (src/models/models.h:1907
+/// @1579b0254): the graph size budget, in nodes per model tensor.
 ///
 /// Return: 32.
 pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {

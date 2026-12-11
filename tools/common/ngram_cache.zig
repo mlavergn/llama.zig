@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/ngram-cache.h` and
-//! `llama.cpp/common/ngram-cache.cpp` at v1.1.0 (`171527522`). Each
+//! `llama.cpp/common/ngram-cache.cpp` at v1.1.1 (`1579b0254`). Each
 //! declaration names the C++ it replaces and the line it began at.
 //!
 //! # Iteration order
@@ -22,12 +22,12 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `LLAMA_NGRAM_MIN`, `LLAMA_NGRAM_MAX`, `LLAMA_NGRAM_STATIC`
-/// (ngram-cache.h:9, 10, 11 @171527522).
+/// (ngram-cache.h:9, 10, 11 @1579b0254).
 pub const ngram_min = 1;
 pub const ngram_max = 4;
 pub const ngram_static = 2;
 
-/// Ports `common_ngram` (ngram-cache.h:15 @171527522): up to four tokens,
+/// Ports `common_ngram` (ngram-cache.h:15 @1579b0254): up to four tokens,
 /// padded with `LLAMA_TOKEN_NULL`. Saved to disk as its 16 bytes.
 pub const Ngram = extern struct {
     tokens: [ngram_max]llama.impl.llama_c.llama_token,
@@ -61,13 +61,13 @@ pub const Ngram = extern struct {
     }
 };
 
-/// Ports `common_token_hash_function` (ngram-cache.h:40 @171527522):
+/// Ports `common_token_hash_function` (ngram-cache.h:40 @1579b0254):
 /// Fibonacci hashing, the token widened to 64 bits with its sign.
 pub fn tokenHash(token: llama.impl.llama_c.llama_token) u64 {
     return @as(u64, @bitCast(@as(i64, token))) *% 11400714819323198485;
 }
 
-/// Ports `common_ngram_hash_function` (ngram-cache.h:47 @171527522).
+/// Ports `common_ngram_hash_function` (ngram-cache.h:47 @1579b0254).
 pub fn ngramHash(ngram: Ngram) u64 {
     var hash = tokenHash(ngram.tokens[0]);
     for (1..ngram_max) |i| {
@@ -76,11 +76,11 @@ pub fn ngramHash(ngram: Ngram) u64 {
     return hash;
 }
 
-/// Ports `common_ngram_cache_part` (ngram-cache.h:58 @171527522): token to
+/// Ports `common_ngram_cache_part` (ngram-cache.h:58 @1579b0254): token to
 /// the number of times it has been seen, keyed by `std::hash<int>`.
 pub const CachePart = mod.hash_map.HashMap(llama.impl.llama_c.llama_token, i32, mod.hash_map.hashInt, mod.hash_map.eqlInt);
 
-/// Ports `common_ngram_cache` (ngram-cache.h:61 @171527522): n-gram to the
+/// Ports `common_ngram_cache` (ngram-cache.h:61 @1579b0254): n-gram to the
 /// empirical distribution of the tokens following it. Owns its parts.
 pub const Cache = mod.hash_map.HashMap(Ngram, CachePart, ngramHash, Ngram.eql);
 
@@ -96,7 +96,7 @@ pub fn cloneCache(allocator: std.mem.Allocator, cache: *const Cache) error{OutOf
     return cache.clone(allocator);
 }
 
-/// Ports `common_ngram_cache_update` (ngram-cache.cpp:12 @171527522): count
+/// Ports `common_ngram_cache_update` (ngram-cache.cpp:12 @1579b0254): count
 /// every n-gram ending in the last `nnew` tokens of `inp`.
 ///
 /// Parameters:
@@ -147,7 +147,7 @@ pub fn update(cache: *Cache, ngram_min_: i32, ngram_max_: i32, inp: []const llam
     }
 }
 
-/// Ports `get_token` (ngram-cache.cpp:55 @171527522): token `i` of `inp`
+/// Ports `get_token` (ngram-cache.cpp:55 @1579b0254): token `i` of `inp`
 /// followed by `draft` without its first token. An index the C++ would read
 /// out of bounds -- `i` wrapped from a negative start, when `inp` is
 /// shorter than an n-gram -- is undefined there and `LLAMA_TOKEN_NULL` here.
@@ -159,13 +159,13 @@ fn getToken(inp: []const llama.impl.llama_c.llama_token, draft_: []const llama.i
 
 /// Ports `draft_min_sample_size_lax`, `draft_min_percent_lax`,
 /// `draft_min_sample_size_strict`, `draft_min_percent_strict`
-/// (ngram-cache.cpp:60, 61, 62, 63 @171527522): below these the draft stops.
+/// (ngram-cache.cpp:60, 61, 62, 63 @1579b0254): below these the draft stops.
 const draft_min_sample_size_lax = [ngram_max]i32{ 2, 2, 1, 1 };
 const draft_min_percent_lax = [ngram_max]i32{ 66, 50, 50, 50 };
 const draft_min_sample_size_strict = [ngram_max]i32{ 4, 3, 2, 2 };
 const draft_min_percent_strict = [ngram_max]i32{ 75, 66, 66, 66 };
 
-/// Ports `try_draft` (ngram-cache.cpp:66 @171527522), the overload over the
+/// Ports `try_draft` (ngram-cache.cpp:66 @1579b0254), the overload over the
 /// static cache alone: its most frequent token, if seen often enough.
 fn tryDraftStatic(nc_static: *const Cache, ngram_static_: Ngram) llama.impl.llama_c.llama_token {
     const part_static = nc_static.get(ngram_static_) orelse return llama.impl.llama_c.LLAMA_TOKEN_NULL;
@@ -195,7 +195,7 @@ fn tryDraftStatic(nc_static: *const Cache, ngram_static_: Ngram) llama.impl.llam
     return max_token;
 }
 
-/// Ports `try_draft` (ngram-cache.cpp:98 @171527522), the overload over a
+/// Ports `try_draft` (ngram-cache.cpp:98 @1579b0254), the overload over a
 /// primary cache (context or dynamic), validated against the static part:
 /// the longest n-gram first.
 fn tryDraft(nc_primary: *const Cache, ngrams_primary: []const Ngram, part_static: ?*const CachePart, min_sample_size: *const [ngram_max]i32, min_percent: *const [ngram_max]i32) llama.impl.llama_c.llama_token {
@@ -241,7 +241,7 @@ fn tryDraft(nc_primary: *const Cache, ngrams_primary: []const Ngram, part_static
     return drafted_token;
 }
 
-/// Ports `common_ngram_cache_draft` (ngram-cache.cpp:146 @171527522): extend
+/// Ports `common_ngram_cache_draft` (ngram-cache.cpp:146 @1579b0254): extend
 /// `draft_out` one token at a time from the context cache, then the dynamic
 /// one, then the static one, until none answers or `n_draft` are drafted.
 ///
@@ -321,7 +321,7 @@ const Out = struct {
     }
 };
 
-/// Ports `common_ngram_cache_save` (ngram-cache.cpp:198 @171527522): each
+/// Ports `common_ngram_cache_save` (ngram-cache.cpp:198 @1579b0254): each
 /// n-gram's 16 bytes, its token count, and its `(token, count)` pairs, in
 /// iteration order. A file that cannot be opened is written to as the
 /// C++'s failed `std::ofstream` is: not at all, silently.
@@ -379,7 +379,7 @@ const Reader = struct {
     }
 };
 
-/// Ports `common_ngram_cache_load` (ngram-cache.cpp:220 @171527522). Records
+/// Ports `common_ngram_cache_load` (ngram-cache.cpp:220 @1579b0254). Records
 /// end at the first n-gram that does not read whole; a record cut short
 /// after its n-gram aborts, as the C++'s assertions do.
 ///
@@ -430,7 +430,7 @@ pub fn load(allocator: std.mem.Allocator, filename: [:0]const u8) error{ OutOfMe
     return ngram_cache;
 }
 
-/// Ports `common_ngram_cache_merge` (ngram-cache.cpp:258 @171527522): add
+/// Ports `common_ngram_cache_merge` (ngram-cache.cpp:258 @1579b0254): add
 /// every count in `add` to `target`.
 ///
 /// Parameters:

@@ -453,6 +453,42 @@ static struct ggml_cgraph * graph_patterns(struct ggml_context * ctx) {
     return g;
 }
 
+/* llama's MoE router with the normalisation denominator as a SCALE by one
+ * with a bias (`expert_weights_norm_eps`, DeepSeek-V4.1's 1e-20) in place of
+ * the CLAMP: early softmax, sigmoid with a selection bias, and sqrt(softplus)
+ * with one, each kept whole by the reorder through the SCALE form of its
+ * pattern. Then the same early-softmax router with a SCALE by two, which is
+ * not a bias: neither form matches, so the reorder may split it. Each router
+ * follows independent work the first pass can pull ahead. */
+static struct ggml_tensor * moe_router_norm(struct ggml_context * ctx, struct ggml_tensor * x, int gating, float denom_scale, float denom_bias) {
+    const int64_t n_exp = 8, k_used = 2;
+    const int64_t d = x->ne[0], nt = x->ne[1];
+    struct ggml_tensor * logits = ggml_mul_mat(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, d, n_exp), x);
+    struct ggml_tensor * probs = gating == 0 ? ggml_soft_max(ctx, logits) :
+                                 gating == 1 ? ggml_sigmoid(ctx, logits) :
+                                               ggml_sqrt(ctx, ggml_softplus(ctx, logits));
+    struct ggml_tensor * selection = gating == 0 ? probs : ggml_add(ctx, probs, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_exp));
+    struct ggml_tensor * sel = ggml_argsort_top_k(ctx, selection, (int) k_used);
+    struct ggml_tensor * w = ggml_get_rows(ctx, ggml_reshape_3d(ctx, probs, 1, n_exp, nt), sel);
+    w = ggml_reshape_2d(ctx, w, k_used, nt);
+    w = ggml_div(ctx, w, ggml_scale_bias(ctx, ggml_sum_rows(ctx, w), denom_scale, denom_bias));
+    return ggml_reshape_3d(ctx, w, 1, k_used, nt);
+}
+
+static struct ggml_cgraph * graph_moe_norm_bias(struct ggml_context * ctx) {
+    const int64_t d = 32, nt = 4;
+    struct ggml_cgraph * g = ggml_new_graph(ctx);
+    struct ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, d, nt);
+    const float scales[4] = { 1.0f, 1.0f, 1.0f, 2.0f };
+    const float biases[4] = { 1e-20f, 1e-6f, 1e-6f, 1e-6f };
+    const int gatings[4] = { 0, 1, 2, 0 };
+    for (int r = 0; r < 4; r++) {
+        ggml_build_forward_expand(g, ggml_sqr(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, d, nt)));
+        ggml_build_forward_expand(g, moe_router_norm(ctx, x, gatings[r], scales[r], biases[r]));
+    }
+    return g;
+}
+
 /* A seeded random DAG: each node is an elementwise op, an rms_norm, a view
  * or a reshape of one or two recent tensors, so dependencies reach back a
  * few nodes -- within and beyond the reorder's 20-node window. */
@@ -652,6 +688,7 @@ static void ask_fusion(size_t i, ggml_backend_dev_t dev, ggml_backend_reg_t reg)
     compute_zeroed(be, graph_decoder);
     compute_zeroed(be, graph_fusions_041);
     compute_zeroed(be, graph_hc_post_gate);
+    compute_zeroed(be, graph_moe_norm_bias);
     compute_zeroed(be, graph_snake_tail);
     compute_zeroed(be, graph_add_rms_row);
     compute_zeroed(be, graph_add_rms_row);
@@ -678,6 +715,7 @@ static void ask_graph_optimize(size_t i, ggml_backend_dev_t dev) {
     print_order(i, "snake_tail", graph_snake_tail(ctx), be);
     print_order(i, "fusions_041", graph_fusions_041(ctx), be);
     print_order(i, "hc_post_gate", graph_hc_post_gate(ctx), be);
+    print_order(i, "moe_norm_bias", graph_moe_norm_bias(ctx), be);
     for (uint32_t seed = 1; seed <= 4; seed++) {
         char name[32];
         snprintf(name, sizeof(name), "random%u", seed);

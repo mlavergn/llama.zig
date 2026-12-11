@@ -10,7 +10,7 @@
 //! `server_chat_convert_anthropic_to_oai`,
 //! `convert_transcriptions_to_chatcmpl` and `server_chat_get_asr_prompt` from
 //! `llama.cpp/tools/server/server-chat.cpp` and
-//! `llama.cpp/tools/server/server-chat.h` (llama.cpp v1.1.0, `171527522`);
+//! `llama.cpp/tools/server/server-chat.h` (llama.cpp v1.1.1, `1579b0254`);
 //! the file's fourth function, `server_chat_msg_diff_to_json_oaicompat`, is
 //! `result.zig`'s. Each declaration names what it ports and the line it
 //! began at.
@@ -68,7 +68,7 @@ fn arrayOf(a: std.mem.Allocator, v: json.Value) common_chat.exception.Error!json
 // the Responses API
 
 /// Ports `server_chat_convert_responses_tools` (server-chat.cpp:6
-/// @171527522): OpenAI Responses API tools as Chat Completions API tools,
+/// @1579b0254): OpenAI Responses API tools as Chat Completions API tools,
 /// non-function tools skipped.
 ///
 /// Return: owned by `a`.
@@ -102,7 +102,7 @@ pub fn responsesTools(a: std.mem.Allocator, tools_in: *const json.Value) common_
 }
 
 /// Ports `server_chat_convert_responses_to_chatcmpl` (server-chat.cpp:32
-/// @171527522): an OpenAI Responses request as a `/chat/completions` one --
+/// @1579b0254): an OpenAI Responses request as a `/chat/completions` one --
 /// `instructions` a system message, each input item a message (an output
 /// item, a function call or a reasoning item following an assistant
 /// message merged into it), function tools unwrapped, `max_output_tokens`
@@ -437,7 +437,7 @@ pub fn responsesToChatcmpl(a: std.mem.Allocator, response_body: *const json.Valu
 // the Anthropic Messages API
 
 /// Ports `normalize_anthropic_billing_header` (server-chat.cpp:369
-/// @171527522): the five-character `cch=` stamp of an
+/// @1579b0254): the five-character `cch=` stamp of an
 /// `x-anthropic-billing-header:` system prompt overwritten with `f`s, so it
 /// does not break prefix caching. Any other prompt is left alone.
 ///
@@ -488,7 +488,7 @@ fn imageUrlOf(a: std.mem.Allocator, source: *const json.Value) common_chat.excep
 }
 
 /// Ports `server_chat_convert_anthropic_to_oai` (server-chat.cpp:391
-/// @171527522): an Anthropic Messages request as a `/chat/completions`
+/// @1579b0254): an Anthropic Messages request as a `/chat/completions`
 /// one -- the system prompt a message, content blocks as parts, thinking
 /// blocks as reasoning, `tool_use` blocks as tool calls and `tool_result`
 /// blocks as tool messages after their turn; tools, `tool_choice`,
@@ -802,7 +802,7 @@ pub fn stof(s: []const u8) common_chat.exception.Error!f32 {
 }
 
 /// Ports `convert_transcriptions_to_chatcmpl` (server-chat.cpp:720
-/// @171527522): a transcription request -- its form fields as JSON, its
+/// @1579b0254): a transcription request -- its form fields as JSON, its
 /// uploaded `file` -- as a `/chat/completions` body: the template's ASR
 /// preset as the system and user messages, the media marker at the end of
 /// the prompt or before it, and the form's string fields typed.
@@ -895,7 +895,7 @@ pub fn transcriptionsToChatcmpl(
 // -----------------------------------------------------------------------------
 // the speech API
 
-/// Ports `convert_speech_to_tts` (server-chat.cpp:785 @171527522): an OpenAI
+/// Ports `convert_speech_to_tts` (server-chat.cpp:785 @1579b0254): an OpenAI
 /// speech request as a `/tts` one -- a custom voice `{"id": ...}` as its
 /// name, `response_format` `wav` or `pcm` (16-bit, `pcm16` in `/tts`),
 /// `stream_format` `audio` as streaming; `instructions` ignored with a
@@ -940,7 +940,7 @@ pub fn speechToTts(a: std.mem.Allocator, inp_body: *const json.Value) common_cha
 // -----------------------------------------------------------------------------
 // the "asr" chat template
 
-/// Ports `server_chat_get_asr_prompt` (server-chat.cpp:817 @171527522):
+/// Ports `server_chat_get_asr_prompt` (server-chat.cpp:817 @1579b0254):
 /// prompt of the "asr" chat template, live ASR models (e.g. LFM3-Audio live
 /// ASR) transcribe with it; empty if the model has no such template,
 /// `error.RuntimeError` on a template error.

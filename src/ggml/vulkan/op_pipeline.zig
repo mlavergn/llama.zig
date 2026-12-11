@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.0
-//! (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` at v1.1.1
+//! (`1579b0254`).
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -18,7 +18,7 @@ fn isF16(t: *const ggml.impl.ggml_c.ggml_tensor) usize {
     return @intFromBool(t.type == ggml.impl.ggml_c.GGML_TYPE_F16);
 }
 
-/// Ports `ggml_vk_concat_unit_size` (ggml-vulkan.cpp:299 @171527522): the
+/// Ports `ggml_vk_concat_unit_size` (ggml-vulkan.cpp:309 @1579b0254): the
 /// widest copy unit, for a quantized type the widest that divides a block.
 pub fn concatUnitSize(ty: ggml.impl.ggml_c.ggml_type) u32 {
     const type_size: u32 = @intCast(ggml.types.ggml_type_size(ty));
@@ -29,7 +29,7 @@ pub fn concatUnitSize(ty: ggml.impl.ggml_c.ggml_type) u32 {
     return 1;
 }
 
-/// Ports `ggml_vk_concat_supported` (ggml-vulkan.cpp:318 @171527522).
+/// Ports `ggml_vk_concat_supported` (ggml-vulkan.cpp:328 @1579b0254).
 pub fn concatSupported(src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
     if (src0.type != src1.type or src0.type != dst.type) return false;
     if (!ggml.types.ggml_is_quantized(src0.type)) {
@@ -40,14 +40,14 @@ pub fn concatSupported(src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const g
     return ggml.types.ggml_is_contiguous_rows(src0) and ggml.types.ggml_is_contiguous_rows(src1) and ggml.types.ggml_is_contiguous_rows(dst);
 }
 
-/// Ports `ggml_vk_dim01_contiguous` (ggml-vulkan.cpp:6931 @171527522).
+/// Ports `ggml_vk_dim01_contiguous` (ggml-vulkan.cpp:7245 @1579b0254).
 pub fn dim01Contiguous(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return t.nb[0] == ggml.types.ggml_type_size(t.type) and
         t.nb[1] == (t.nb[0] * @as(usize, @intCast(t.ne[0]))) / @as(usize, @intCast(ggml.types.ggml_blck_size(t.type))) and
         (t.ne[3] == 1 or t.nb[3] == t.nb[2] * @as(usize, @intCast(t.ne[2])));
 }
 
-/// Ports `ggml_vk_get_cpy_pipeline` (ggml-vulkan.cpp:6943 @171527522): a
+/// Ports `ggml_vk_get_cpy_pipeline` (ggml-vulkan.cpp:7257 @1579b0254): a
 /// copy from `src`'s type to `to`, the contiguous variant when both sides
 /// are, the transposing ones when a swap puts the innermost dimension
 /// elsewhere.
@@ -79,6 +79,7 @@ pub fn getCpyPipeline(ctx: *ggml.vulkan.context.BackendCtx, src: *const ggml.imp
         .{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_BF16, "f32_bf16" },
         .{ ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_F32, "bf16_f32" },
         .{ ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_F16, "bf16_f16" },
+        .{ ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, ggml.impl.ggml_c.GGML_TYPE_F16, "f8_e4m3_f16" },
         .{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_I32, "f32_i32" },
         .{ ggml.impl.ggml_c.GGML_TYPE_I32, ggml.impl.ggml_c.GGML_TYPE_F32, "i32_f32" },
     };
@@ -92,6 +93,9 @@ pub fn getCpyPipeline(ctx: *ggml.vulkan.context.BackendCtx, src: *const ggml.imp
     if (src.type == ggml.impl.ggml_c.GGML_TYPE_F32 and std.mem.indexOfScalar(ggml.impl.ggml_c.ggml_type, &cpy_quants, to) != null) return dev.pipeline_cpy_f32_quant[@intCast(to)];
     if (to == ggml.impl.ggml_c.GGML_TYPE_F32 and std.mem.indexOfScalar(ggml.impl.ggml_c.ggml_type, &cpy_quants, src.type) != null) return dev.pipeline_cpy_quant_f32[@intCast(src.type)];
 
+    if (src.type == to and !ggml.types.ggml_is_quantized(to) and ggml.types.ggml_type_size(to) == 1) {
+        return if (contig) dev.pipeline_contig_cpy_8 else dev.pipeline_cpy_8;
+    }
     if (src.type == to) {
         // Copy two or four bytes at a time, depending on block size.
         const src_size = ggml.types.ggml_type_size(src.type);
@@ -104,70 +108,103 @@ pub fn getCpyPipeline(ctx: *ggml.vulkan.context.BackendCtx, src: *const ggml.imp
     ggml.impl.abort("fatal error");
 }
 
-/// Ports `ggml_vk_conv_select_shape` (ggml-vulkan.cpp:9667 @171527522):
+/// Ports `ggml_vk_conv_base_shape` (ggml-vulkan.cpp:10166 @1579b0254):
 /// the largest tile that still gives every shader core two tiles.
-pub fn convSelectShape(ctx: *const ggml.vulkan.context.BackendCtx, K: u32, NPQ: u32) ggml.vulkan.backend.ConvShape {
+pub fn convBaseShape(ctx: *const ggml.vulkan.context.BackendCtx, K: u32, NPQ: u32) ggml.vulkan.backend.ConvShape {
     const nTiles = struct {
         fn f(k: u32, npq: u32, s: ggml.vulkan.backend.ConvShape) u32 {
             const bs = ggml.vulkan.backend.conv_block_sizes[@backingInt(s)];
-            return (std.math.divCeil(u32, k, bs.K) catch unreachable) * (std.math.divCeil(u32, npq, bs.NPQ) catch unreachable);
+            return (std.math.divCeil(u32, k, bs.K) catch unreachable) *% (std.math.divCeil(u32, npq, bs.NPQ) catch unreachable);
         }
     }.f;
-    // We can't query number of shader cores on Intel, use 32 as a placeholder.
+    // We can't query number of shader cores on Intel, use 32 as a placeholder
+    // so small convolutions will still choose a smaller tile.
     const shader_core_count: u32 = if (ctx.device.shader_core_count > 0) ctx.device.shader_core_count else 32;
 
-    // 128x128 isn't used with cm1 due to shared memory size.
+    // 128x128 isn't used with cm1 due to shared memory size; fall through to a smaller tile.
     var allow_128x128 = true;
     if (ggml.vulkan.instance.glslc.coopmat and !ctx.device.coopmat2 and ctx.device.coopmat_support and ctx.device.coopmat_support_16x16x16_f16acc) allow_128x128 = false;
 
-    if (allow_128x128 and K > 64 and nTiles(K, NPQ, .@"128x128") >= shader_core_count * 2) return .@"128x128";
-    if (K <= 32 and nTiles(K, NPQ, .@"32x256") >= shader_core_count * 2) return .@"32x256";
-    if (K <= 64 and nTiles(K, NPQ, .@"64x128") >= shader_core_count * 2) return .@"64x128";
+    if (allow_128x128 and K > 64 and nTiles(K, NPQ, .@"128x128") >= shader_core_count *% 2) return .@"128x128";
+    if (K <= 32 and nTiles(K, NPQ, .@"32x256") >= shader_core_count *% 2) return .@"32x256";
+    if (K <= 64 and nTiles(K, NPQ, .@"64x128") >= shader_core_count *% 2) return .@"64x128";
     // cm1 fallback for large K when 128x128 isn't available
-    if (!allow_128x128 and K > 64 and nTiles(K, NPQ, .@"64x128") >= shader_core_count * 2) return .@"64x128";
+    if (!allow_128x128 and K > 64 and nTiles(K, NPQ, .@"64x128") >= shader_core_count *% 2) return .@"64x128";
     return .@"64x32";
 }
 
-/// `GGML_VK_DISABLE_CONV3D_SPLIT_K`, read once as the C++'s function-local
-/// `static` is.
+/// `GGML_VK_DISABLE_CONV3D_SPLIT_K` and `GGML_VK_DISABLE_CONV2D_SPLIT_K`,
+/// each read once as the C++'s function-local `static`s are.
 var conv3d_split_k_disabled: ?bool = null;
+var conv2d_split_k_disabled: ?bool = null;
 
-/// Ports `ggml_vk_conv3d_select_shape` (ggml-vulkan.cpp:9699 @171527522):
-/// the 256x128 coopmat2 tile, which reuses each loaded input across 256
-/// output channels instead of 128 -- with whole channel tiles when the grid
-/// fills the GPU, or else split over K into scratch when that pays --
-/// otherwise `convSelectShape`'s answer.
+/// Ports `ggml_vk_conv_select_shape` (ggml-vulkan.cpp:10199 @1579b0254): on
+/// coopmat2, a larger tile split over K into scratch to fill the GPU --
+/// the 256x128 tile for CONV_3D, which reuses each loaded input across 256
+/// output channels, and 256x128 or 128x128 for a CONV_2D that would get a
+/// small tile -- with whole channel tiles when the grid already fills the
+/// GPU; otherwise `convBaseShape`'s answer.
 ///
 /// Parameters: `split_k` receives the number of K splits, 1 for none.
-pub fn conv3dSelectShape(ctx: *const ggml.vulkan.context.BackendCtx, kernel: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, split_k: *u32) ggml.vulkan.backend.ConvShape {
+pub fn convSelectShape(ctx: *const ggml.vulkan.context.BackendCtx, kernel: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, split_k: *u32) ggml.vulkan.backend.ConvShape {
     split_k.* = 1;
-    const K: u32 = opI32(dst, 11);
-    const NPQ: u32 = @truncate(@as(u64, @bitCast(@as(i64, dst.op_params[10]) *% dst.ne[0] *% dst.ne[1] *% dst.ne[2])));
-    const fallback = convSelectShape(ctx, K, NPQ);
+    const is_3d = dst.op == ggml.impl.ggml_c.GGML_OP_CONV_3D;
+    var K: u32 = undefined;
+    var NPQ: u32 = undefined;
+    var crs: u64 = undefined;
+    if (is_3d) {
+        K = opI32(dst, 11);
+        NPQ = @truncate(@as(u64, @bitCast(@as(i64, dst.op_params[10]) *% dst.ne[0] *% dst.ne[1] *% dst.ne[2])));
+        crs = @as(u64, @bitCast(@as(i64, dst.op_params[9]) *% kernel.ne[0] *% kernel.ne[1] *% kernel.ne[2]));
+    } else {
+        K = ggml.vulkan.ops.u32Of(dst.ne[2]);
+        NPQ = ggml.vulkan.ops.u32Of(dst.ne[3] *% dst.ne[1] *% dst.ne[0]);
+        crs = @as(u64, @bitCast(kernel.ne[0] *% kernel.ne[1] *% kernel.ne[2]));
+    }
+    const fallback = convBaseShape(ctx, K, NPQ);
     const dev = ctx.device;
     const shader_core_count = dev.shader_core_count;
+    if (!dev.coopmat2 or shader_core_count == 0 or K == 0 or NPQ == 0) return fallback;
+    const nTiles = struct {
+        fn f(k: u32, npq: u32, s: ggml.vulkan.backend.ConvShape) u64 {
+            const bs = ggml.vulkan.backend.conv_block_sizes[@backingInt(s)];
+            return @as(u64, ggml.vulkan.ops.ceilDiv(k, bs.K)) *% ggml.vulkan.ops.ceilDiv(npq, bs.NPQ);
+        }
+    }.f;
+    const limits = &dev.properties.limits;
     // Slowdowns were observed on DGX Spark with drivers older than R615.
     const driver_supported = dev.driver_id != ggml.vulkan.common.vulkan_c.VK_DRIVER_ID_NVIDIA_PROPRIETARY or
         (dev.properties.driverVersion >> 22) >= 615;
-    if (!dev.coopmat2 or shader_core_count == 0 or K == 0 or NPQ == 0 or !driver_supported) return fallback;
-    const block = ggml.vulkan.backend.conv_block_sizes[@backingInt(ggml.vulkan.backend.ConvShape.@"256x128")];
-    const limits = &dev.properties.limits;
     // Use the largest cm2 padding and include the dummy Csh[8].
+    const large = ggml.vulkan.backend.conv_block_sizes[@backingInt(ggml.vulkan.backend.ConvShape.@"256x128")];
     const pad: u32 = 8;
     const csh_elems: u32 = 8;
-    const shmem: u32 = (block.K * (block.CRS + pad) + block.CRS * (block.NPQ + pad) + csh_elems) * @sizeOf(u16);
-    if (shmem > limits.maxComputeSharedMemorySize) return fallback;
+    const shmem: u32 = (large.K * (large.CRS + pad) + large.CRS * (large.NPQ + pad) + csh_elems) * @sizeOf(u16);
+    const large_ok = driver_supported and shmem <= limits.maxComputeSharedMemorySize;
+
+    var shape: ggml.vulkan.backend.ConvShape = undefined;
+    if (is_3d) {
+        if (!large_ok) return fallback;
+        shape = .@"256x128";
+        // Keep full channel tiles when the grid already fills the GPU.
+        if (nTiles(K, NPQ, shape) >= shader_core_count) return if (K % ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)].K == 0) shape else fallback;
+        if (conv3d_split_k_disabled == null) conv3d_split_k_disabled = ggml.vulkan.common.envSet("GGML_VK_DISABLE_CONV3D_SPLIT_K");
+        // Do not use a tile with more than half its output channels padded.
+        if (conv3d_split_k_disabled.? or K < ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)].K / 2) return fallback;
+    } else {
+        if (conv2d_split_k_disabled == null) conv2d_split_k_disabled = ggml.vulkan.common.envSet("GGML_VK_DISABLE_CONV2D_SPLIT_K");
+        // Only layers that would get a small tile change.
+        if (dst.op != ggml.impl.ggml_c.GGML_OP_CONV_2D or conv2d_split_k_disabled.? or K <= 64 or fallback == .@"128x128") return fallback;
+        shape = if (K % 256 == 0 and large_ok) .@"256x128" else .@"128x128";
+        if (nTiles(K, NPQ, shape) >= shader_core_count) return if (K % ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)].K == 0) shape else fallback;
+    }
+
+    if (!ggml.types.ggml_is_contiguous(dst) or ggml.vulkan.context.getMisalignBytes(ctx, dst) != 0) return fallback;
+    const block = ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)];
     const channel_tiles: u32 = ggml.vulkan.ops.ceilDiv(K, block.K);
-    const n_tiles: u64 = @as(u64, channel_tiles) * ggml.vulkan.ops.ceilDiv(NPQ, block.NPQ);
-    // Keep full channel tiles when the grid already fills the GPU.
-    if (n_tiles >= shader_core_count) return if (K % block.K == 0) .@"256x128" else fallback;
-    if (conv3d_split_k_disabled == null) conv3d_split_k_disabled = ggml.vulkan.common.envSet("GGML_VK_DISABLE_CONV3D_SPLIT_K");
-    // Do not use a tile with more than half its output channels padded.
-    if (conv3d_split_k_disabled.? or K < block.K / 2 or !ggml.types.ggml_is_contiguous(dst) or ggml.vulkan.context.getMisalignBytes(ctx, dst) != 0) return fallback;
     // Use power-of-two splits to give each core at least one workgroup.
     var splits: u64 = 1;
-    while (n_tiles *% splits < shader_core_count) splits *%= 2;
-    const crs: u64 = @as(u64, @bitCast(@as(i64, dst.op_params[9]) *% kernel.ne[0] *% kernel.ne[1] *% kernel.ne[2]));
+    while (nTiles(K, NPQ, shape) *% splits < shader_core_count) splits *%= 2;
     const operand_bytes: u64 = @as(u64, block.K) *% ggml.types.ggml_type_size(kernel.type) +% @as(u64, block.NPQ) *% @sizeOf(f32);
     const scratch_bytes: u64 = 2 *% @sizeOf(f32) *% @as(u64, block.K) *% block.NPQ;
     // Do not add more scratch bytes than the estimated operand load bytes.
@@ -181,10 +218,10 @@ pub fn conv3dSelectShape(ctx: *const ggml.vulkan.context.BackendCtx, kernel: *co
         return fallback;
     }
     split_k.* = @truncate(splits);
-    return .@"256x128";
+    return shape;
 }
 
-/// Ports `ggml_vk_rms_norm_pipeline` (ggml-vulkan.cpp:9753 @171527522): the
+/// Ports `ggml_vk_rms_norm_pipeline` (ggml-vulkan.cpp:10285 @1579b0254): the
 /// 128, 256 or 512 block size, by row length.
 ///
 /// Return: the pipeline, borrowed from the device.
@@ -194,7 +231,7 @@ pub fn rmsNormPipeline(pipelines: *const [3]?*ggml.vulkan.pipeline.Pipeline, nco
     return pipelines[2];
 }
 
-/// Ports `ggml_vk_concat_is_transposed` (ggml-vulkan.cpp:9763 @171527522):
+/// Ports `ggml_vk_concat_is_transposed` (ggml-vulkan.cpp:10295 @1579b0254):
 /// whether a dim-0 concat of 2-d tensors has a transposed `src1` the
 /// tiled-transpose shader can read, one 32x32 tile per workgroup.
 pub fn concatIsTransposed(device: *const ggml.vulkan.device.Device, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
@@ -207,23 +244,23 @@ pub fn concatIsTransposed(device: *const ggml.vulkan.device.Device, src0: *const
     return src0.ne[1] == src1.ne[1] and dst.ne[1] == src1.ne[1];
 }
 
-/// Ports `ggml_vk_is_float_type` (ggml-vulkan.cpp:9783 @171527522).
+/// Ports `ggml_vk_is_float_type` (ggml-vulkan.cpp:10315 @1579b0254).
 pub fn isFloatType(t: ggml.impl.ggml_c.ggml_type) bool {
     return t == ggml.impl.ggml_c.GGML_TYPE_F32 or t == ggml.impl.ggml_c.GGML_TYPE_F16 or t == ggml.impl.ggml_c.GGML_TYPE_BF16;
 }
 
-/// Ports `ggml_vk_float_type_idx` (ggml-vulkan.cpp:9787 @171527522): the
+/// Ports `ggml_vk_float_type_idx` (ggml-vulkan.cpp:10319 @1579b0254): the
 /// index of a float type in the device's `[3]` pipeline arrays.
 pub fn floatTypeIdx(t: ggml.impl.ggml_c.ggml_type) usize {
     return if (t == ggml.impl.ggml_c.GGML_TYPE_BF16) 2 else if (t == ggml.impl.ggml_c.GGML_TYPE_F16) 1 else 0;
 }
 
-/// Ports `ggml_vk_is_float_elementwise` (ggml-vulkan.cpp:9791 @171527522).
+/// Ports `ggml_vk_is_float_elementwise` (ggml-vulkan.cpp:10323 @1579b0254).
 pub fn isFloatElementwise(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
     return isFloatType(op.type) and op.src[0].*.type == op.type;
 }
 
-/// Ports `ggml_vk_binary_types_supported` (ggml-vulkan.cpp:9796 @171527522):
+/// Ports `ggml_vk_binary_types_supported` (ggml-vulkan.cpp:10328 @1579b0254):
 /// bf16 needs bf16 src0 and dst, and an f32 or bf16 src1.
 pub fn binaryTypesSupported(src0: ggml.impl.ggml_c.ggml_type, src1: ggml.impl.ggml_c.ggml_type, dst: ggml.impl.ggml_c.ggml_type) bool {
     const BF16 = ggml.impl.ggml_c.GGML_TYPE_BF16;
@@ -233,7 +270,7 @@ pub fn binaryTypesSupported(src0: ggml.impl.ggml_c.ggml_type, src1: ggml.impl.gg
     return isFloatType(src0) and isFloatType(src1) and isFloatType(dst);
 }
 
-/// Ports `ggml_vk_float_pipeline` (ggml-vulkan.cpp:9803 @171527522).
+/// Ports `ggml_vk_float_pipeline` (ggml-vulkan.cpp:10335 @1579b0254).
 ///
 /// Return: the pipeline for dst's float type, borrowed from the device, or
 /// null unless src0 and dst share one.
@@ -253,11 +290,223 @@ fn dynamicPipeline(ctx: *ggml.vulkan.context.BackendCtx, map: anytype, key: anyt
     return gop.value_ptr.*.?;
 }
 
+/// Ports `vk_conv_halo_params` (ggml-vulkan.cpp:10344 @1579b0254): each
+/// workgroup computes `bs_k` output channels for an `out_rows` x
+/// `out_cols` tile of one output depth slice. `filter_copy`: transpose the
+/// filter to make output channels contiguous; `fn_`: the accumulator
+/// fragment width in pixels, 16 or 8 (FRAG_N8); `tiles`: the number of
+/// output tiles, over all batches and depth slices.
+pub const ConvHaloParams = struct {
+    bs_k: u32 = 0,
+    out_rows: u32 = 0,
+    out_cols: u32 = 0,
+    KW: u32 = 0,
+    KH: u32 = 0,
+    a_pad: u32 = 0,
+    pad_w: u32 = 0,
+    pad_h: u32 = 0,
+    filter_copy: u32 = 0,
+    KD: u32 = 0,
+    pad_d: u32 = 0,
+    fn_: u32 = 0,
+    tiles: u32 = 0,
+    split_k: u32 = 0,
+
+    /// Ports `vk_conv_halo_params::key`: the pipeline's specialization
+    /// values.
+    pub fn key(self: *const ConvHaloParams) ggml.vulkan.device.ConvHaloKey {
+        return .{ self.bs_k, self.out_rows, self.out_cols, self.KW, self.KH, self.a_pad, self.pad_w, self.pad_h, self.filter_copy, self.KD, self.pad_d, self.fn_ };
+    }
+};
+
+/// Ports `ggml_vk_conv_halo_params` (ggml-vulkan.cpp:10361 @1579b0254):
+/// whether the halo shader handles this convolution and, if so, its tile
+/// shape, split-K and filter staging. The shader needs stride 1, dilation
+/// 1, padding smaller than the filter, a contiguous f16 or f32 filter, f32
+/// input and output, and input channels in blocks of 16.
+///
+/// Parameters: `hp` receives the choice; it is left partly written on a
+/// false return, as the C++'s is.
+pub fn convHaloParams(ctx: *const ggml.vulkan.context.BackendCtx, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, hp: *ConvHaloParams) bool {
+    if (!ggml.vulkan.instance.glslc.coopmat) return false;
+    const F16 = ggml.impl.ggml_c.GGML_TYPE_F16;
+    const F32 = ggml.impl.ggml_c.GGML_TYPE_F32;
+    if (conv_halo_disabled == null) conv_halo_disabled = ggml.vulkan.common.envSet("GGML_VK_DISABLE_CONV_HALO");
+    const is_3d = dst.op == ggml.impl.ggml_c.GGML_OP_CONV_3D;
+    if (conv_halo_disabled.? or (dst.op != ggml.impl.ggml_c.GGML_OP_CONV_2D and !is_3d) or !ggml.vulkan.shaders.convHaloCm1(ctx.device) or
+        (src0.type != F16 and src0.type != F32) or src1.type != F32 or dst.type != F32 or
+        !ggml.types.ggml_is_contiguous(src0))
+    {
+        return false;
+    }
+    const op = &dst.op_params;
+    var s: [3]i32 = undefined; // width, height, depth
+    var pd: [3]i32 = undefined;
+    var dl: [3]i32 = undefined;
+    var Cin: u32 = undefined;
+    var Cout: u32 = undefined;
+    var N: u32 = undefined;
+    var OD: u32 = undefined;
+    if (is_3d) {
+        // op params: s0, s1, s2, p0, p1, p2, d0, d1, d2, IC, N, OC
+        for (0..3) |i| {
+            s[i] = op[i];
+            pd[i] = op[3 + i];
+            dl[i] = op[6 + i];
+        }
+        Cin = @bitCast(op[9]);
+        N = @bitCast(op[10]);
+        Cout = @bitCast(op[11]);
+        hp.KD = ggml.vulkan.ops.u32Of(src0.ne[2]);
+        OD = ggml.vulkan.ops.u32Of(dst.ne[2]);
+    } else {
+        // op params: s0, s1, p0, p1, d0, d1
+        s = .{ op[0], op[1], 1 };
+        pd = .{ op[2], op[3], 0 };
+        dl = .{ op[4], op[5], 1 };
+        Cin = ggml.vulkan.ops.u32Of(src1.ne[2]);
+        Cout = ggml.vulkan.ops.u32Of(dst.ne[2]);
+        N = ggml.vulkan.ops.u32Of(dst.ne[3]);
+        hp.KD = 1;
+        OD = 1;
+    }
+    hp.KW = ggml.vulkan.ops.u32Of(src0.ne[0]);
+    hp.KH = ggml.vulkan.ops.u32Of(src0.ne[1]);
+    const ksize = [3]u32{ hp.KW, hp.KH, hp.KD };
+    // Stride 1, dilation 1, and padding smaller than the filter, in every dimension.
+    for (0..3) |i| {
+        if (s[i] != 1 or dl[i] != 1 or pd[i] < 0 or @as(u32, @bitCast(pd[i])) >= ksize[i]) return false;
+    }
+    hp.pad_w = @bitCast(pd[0]);
+    hp.pad_h = @bitCast(pd[1]);
+    hp.pad_d = @bitCast(pd[2]);
+    // All spatial taps in the pass must fit in shared memory together.
+    const taps = hp.KW *% hp.KH;
+    if (Cin % 16 != 0 or taps > 16 or hp.KW > 9) return false;
+    // 1x1 filters have nothing to reuse; conv2d_mm/conv3d_mm are faster.
+    if (taps == 1) return false;
+    const OW = ggml.vulkan.ops.u32Of(dst.ne[0]);
+    const OH = ggml.vulkan.ops.u32Of(dst.ne[1]);
+    // The transpose pays for itself at about 8K output positions. 3D also needs it to align filter slices to 8 bytes.
+    const npq: u64 = @as(u64, N) *% OD *% OH *% OW;
+    hp.filter_copy = @intFromBool(is_3d or npq >= 8192);
+    // The in-place path loads 8-byte packets of f16 weights.
+    if (hp.filter_copy == 0 and (src0.type != F16 or ggml.vulkan.context.getMisalignBytes(ctx, src0) % 8 != 0)) hp.filter_copy = 1;
+    const ocp8: u32 = (Cout +% 7) & ~@as(u32, 7);
+    if (hp.filter_copy != 0 and @as(u64, Cin) *% ocp8 *% taps *% hp.KD *% @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) > ctx.device.properties.limits.maxStorageBufferRange) return false;
+    // Match conv_halo.comp: the filter and input box share storage with the output staging tile.
+    const limit: usize = ctx.device.properties.limits.maxComputeSharedMemorySize;
+    const Shmem = struct {
+        hp: *const ConvHaloParams,
+        taps: u32,
+        fn f(self: @This(), cols: u32, rows: u32, bs_k: u32, pad: u32) usize {
+            const filter: usize = if (self.hp.filter_copy != 0) @as(usize, self.taps) * 16 * (bs_k + pad) * 2 else @as(usize, self.taps) * bs_k * (16 + pad) * 2;
+            const pass = filter + @as(usize, rows + self.hp.KH - 1) * (cols + self.hp.KW - 1) * 24 * 2;
+            const out = @as(usize, bs_k) * (rows * cols + 8) * 2;
+            return @max(pass, out);
+        }
+    };
+    const shmem: Shmem = .{ .hp = hp, .taps = taps };
+    // A small spatial tile can fit all channels in one workgroup and avoid padding to a multiple of 64.
+    const bs_k_all: u32 = if (Cout > 64 and Cout <= 128 and Cout % 64 != 0) (Cout + 15) & ~@as(u32, 15) else 0;
+    const Fit = struct {
+        shmem: Shmem,
+        bs_k_all: u32,
+        Cout: u32,
+        limit: usize,
+        fn f(self: @This(), cols: u32, rows: u32, bs_k: *u32, a_pad: *u32) bool {
+            if (self.bs_k_all != 0 and cols * rows <= 128) {
+                bs_k.* = self.bs_k_all;
+                a_pad.* = 8;
+                if (self.shmem.f(cols, rows, bs_k.*, a_pad.*) <= self.limit) return true;
+            }
+            bs_k.* = if (self.Cout <= 32) 32 else 64;
+            while (true) {
+                // Padding avoids up to eight-way bank conflicts in the copied layout. The in-place layout can tolerate two-way conflicts.
+                a_pad.* = if (self.shmem.hp.filter_copy != 0 or self.shmem.f(cols, rows, bs_k.*, 8) <= self.limit) 8 else 0;
+                if (self.shmem.f(cols, rows, bs_k.*, a_pad.*) <= self.limit) return true;
+                if (bs_k.* <= 32) return false;
+                bs_k.* = 32;
+            }
+        }
+    };
+    const fit: Fit = .{ .shmem = shmem, .bs_k_all = bs_k_all, .Cout = Cout, .limit = limit };
+    // Output tile: the shape with the lowest padded area (output pixels and
+    // channels) times its cost per output.
+    const sms: u32 = if (ctx.device.shader_core_count > 0) ctx.device.shader_core_count else 32;
+    var best: f64 = 0;
+    const shapes = [10][2]u32{ .{ 32, 8 }, .{ 16, 16 }, .{ 8, 32 }, .{ 56, 4 }, .{ 16, 8 }, .{ 8, 16 }, .{ 32, 4 }, .{ 8, 8 }, .{ 16, 4 }, .{ 32, 2 } };
+    for (shapes) |shape| {
+        // 8-pixel fragments need 16x8x16 cooperative matrices.
+        if (shape[0] % 16 != 0 and !ctx.device.coopmat_support_16x8x16_f16acc) continue;
+        // The 56 x 4 tile saves padding for widths 49 to 56 when the grid is large enough.
+        if (shape[0] == 56 and @as(u64, ggml.vulkan.ops.ceilDiv(Cout, 64)) *% N *% OD *% ggml.vulkan.ops.ceilDiv(OH, shape[1]) *% ggml.vulkan.ops.ceilDiv(OW, shape[0]) < sms / 2) continue;
+        var bs_k: u32 = undefined;
+        var a_pad: u32 = undefined;
+        if (!fit.f(shape[0], shape[1], &bs_k, &a_pad)) continue;
+        const nt = shape[0] * shape[1];
+        const cost: f64 = (if (shape[0] % 16 != 0) @as(f64, 1.15) else 1.0) * (if (nt >= 192) @as(f64, 1.0) else if (nt >= 128) @as(f64, 1.2) else 1.4) * (if (bs_k < 64 and Cout > 32) @as(f64, 1.15) else 1.0);
+        const area: f64 = @as(f64, @floatFromInt(ggml.vulkan.ops.ceilDiv(OW, shape[0]))) * @as(f64, @floatFromInt(shape[0])) * @as(f64, @floatFromInt(ggml.vulkan.ops.ceilDiv(OH, shape[1]))) * @as(f64, @floatFromInt(shape[1])) * cost * @as(f64, @floatFromInt(ggml.vulkan.ops.ceilDiv(Cout, bs_k))) * @as(f64, @floatFromInt(bs_k)) / @as(f64, @floatFromInt(Cout));
+        if (best == 0 or area < best) {
+            best = area;
+            hp.out_cols = shape[0];
+            hp.out_rows = shape[1];
+            hp.bs_k = bs_k;
+            hp.a_pad = a_pad;
+        }
+    }
+    if (best == 0) return false;
+    hp.fn_ = if (hp.out_cols % 16 == 0) 16 else 8;
+    const slices: u64 = @as(u64, N) *% OD;
+    const TilesFor = struct {
+        hp: *const ConvHaloParams,
+        slices: u64,
+        Cout: u32,
+        OH: u32,
+        OW: u32,
+        fn f(self: @This(), rows: u32) u64 {
+            return @as(u64, ggml.vulkan.ops.ceilDiv(self.Cout, self.hp.bs_k)) *% self.slices *% ggml.vulkan.ops.ceilDiv(self.OH, rows) *% ggml.vulkan.ops.ceilDiv(self.OW, self.hp.out_cols);
+        }
+    };
+    const tiles_for: TilesFor = .{ .hp = hp, .slices = slices, .Cout = Cout, .OH = OH, .OW = OW };
+    // For in-place filters, a smaller channel tile can fill the SMs without writing split-K partials.
+    if (tiles_for.f(hp.out_rows) < 2 * @as(u64, sms) and hp.bs_k == 64 and hp.filter_copy == 0 and taps *% hp.KD > 1 and Cin / 16 *% hp.KD >= 8) {
+        hp.bs_k = 32;
+        hp.a_pad = if (shmem.f(hp.out_cols, hp.out_rows, 32, 8) <= limit) 8 else 0;
+    }
+    // Use split-K to target two workgroups per SM, then shrink the tiles if the grid is still too small.
+    const stages = Cin / 16 *% hp.KD;
+    hp.split_k = 1;
+    if (tiles_for.f(hp.out_rows) < 2 * @as(u64, sms)) {
+        hp.split_k = @truncate(@max(@as(u64, 1), @min(2 * @as(u64, sms) / tiles_for.f(hp.out_rows), @as(u64, stages / 4))));
+        while (tiles_for.f(hp.out_rows) *% hp.split_k < sms / 2 and hp.out_rows > 2) hp.out_rows /= 2;
+        if (tiles_for.f(hp.out_rows) *% hp.split_k < sms and hp.bs_k > 32) {
+            hp.bs_k = 32;
+            hp.a_pad = if (hp.filter_copy != 0 or shmem.f(hp.out_cols, hp.out_rows, 32, 8) <= limit) 8 else 0;
+        }
+    }
+    // Split-K scratch uses the dense output layout with no descriptor offset.
+    if (hp.split_k > 1 and (!ggml.types.ggml_is_contiguous(dst) or ggml.vulkan.context.getMisalignBytes(ctx, dst) != 0)) hp.split_k = 1;
+    hp.tiles = @truncate(slices *% ggml.vulkan.ops.ceilDiv(OH, hp.out_rows) *% ggml.vulkan.ops.ceilDiv(OW, hp.out_cols));
+    return true;
+}
+
+/// `GGML_VK_DISABLE_CONV_HALO`, read once as the C++'s function-local
+/// `static` is.
+var conv_halo_disabled: ?bool = null;
+
+/// Ports `ggml_vk_conv_halo_pipeline` (ggml-vulkan.cpp:10527 @1579b0254): the
+/// halo pipeline for `hp`'s key, made and recorded on first use.
+pub fn convHaloPipeline(ctx: *ggml.vulkan.context.BackendCtx, hp: *const ConvHaloParams, is_3d: bool) *ggml.vulkan.pipeline.Pipeline {
+    const dev = ctx.device;
+    return dynamicPipeline(ctx, if (is_3d) &dev.pipeline_conv3d_halo_f16_f32 else &dev.pipeline_conv2d_halo_f16_f32, hp.key());
+}
+
 fn opI32(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) u32 {
     return @bitCast(t.op_params[i]);
 }
 
-/// Ports `ggml_vk_op_get_pipeline` (ggml-vulkan.cpp:9810 @171527522).
+/// Ports `ggml_vk_op_get_pipeline` (ggml-vulkan.cpp:10537 @1579b0254).
 ///
 /// Return: the pipeline, or null where the op has none for these types.
 pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.impl.ggml_c.ggml_tensor, src1_: ?*const ggml.impl.ggml_c.ggml_tensor, src2_: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, op: ggml.impl.ggml_c.enum_ggml_op) ?*ggml.vulkan.pipeline.Pipeline {
@@ -448,9 +697,11 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
                 return dev.pipeline_topk_moe[idx][@intFromBool(use_push)];
             }
             if (src0.type == F32 and (src1_ == null or src1_.?.type == F32) and dst.type == F32) {
+                if (src0.ne[0] <= 8) return dev.pipeline_soft_max_short_f32;
                 return if (src0.ne[0] > 1024) dev.pipeline_soft_max_f32_wg512 else dev.pipeline_soft_max_f32;
             }
             if (src0.type == F32 and src1_.?.type == F16 and dst.type == F32) {
+                if (src0.ne[0] <= 8) return dev.pipeline_soft_max_short_f32_f16;
                 return if (src0.ne[0] > 1024) dev.pipeline_soft_max_f32_f16_wg512 else dev.pipeline_soft_max_f32_f16;
             }
             return null;
@@ -489,7 +740,10 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             return null;
         },
         ggml.impl.ggml_c.GGML_OP_SUM, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_MEAN => {
-            if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_sum_rows_f32;
+            if (src0_.?.type == F32 and dst.type == F32) {
+                if (op != ggml.impl.ggml_c.GGML_OP_SUM and src0_.?.ne[0] <= 8) return dev.pipeline_sum_rows_short_f32;
+                return dev.pipeline_sum_rows_f32;
+            }
             return null;
         },
         ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS => {
@@ -549,7 +803,12 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             else => null,
         },
         ggml.impl.ggml_c.GGML_OP_POOL_1D => {
-            if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_pool1d_f32;
+            if (src0_.?.type == F32 and dst.type == F32) {
+                if (dev.pipeline_pool1d_subgroup_f32 != null and dst.op_params[1] >= @as(i32, @bitCast(dev.subgroup_size))) {
+                    return dev.pipeline_pool1d_subgroup_f32;
+                }
+                return dev.pipeline_pool1d_f32;
+            }
             return null;
         },
         ggml.impl.ggml_c.GGML_OP_POOL_2D => {
@@ -627,9 +886,12 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             const src0 = src0_.?;
             const src1 = src1_.?;
             if (src1.type == F32 and dst.type == F32) {
+                var hp: ConvHaloParams = undefined;
+                if (convHaloParams(ctx, src0, src1, dst, &hp)) return convHaloPipeline(ctx, &hp, false);
                 const K: u32 = @truncate(@as(u64, @bitCast(dst.ne[2]))); // Cout
                 const NPQ: u32 = @truncate(@as(u64, @bitCast(dst.ne[3] *% dst.ne[1] *% dst.ne[0]))); // N * OH * OW
-                const shape = convSelectShape(ctx, K, NPQ);
+                var split_k: u32 = undefined;
+                const shape = convSelectShape(ctx, src0, dst, &split_k);
 
                 const transpose = dst.op == ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D;
                 const KW: u32 = @truncate(@as(u64, @bitCast(src0.ne[0])));
@@ -646,7 +908,7 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
                 const CRS = Cin *% KW *% KH;
                 const bs = ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)];
                 const aligned: u32 = @intFromBool(K % bs.K == 0 and CRS % bs.CRS == 0 and NPQ % bs.NPQ == 0);
-                const key: ggml.vulkan.device.Conv2dPipelineState = .{ .s0 = s0, .s1 = s1, .p0 = p0, .p1 = p1, .d0 = d0, .d1 = d1, .KW = KW, .KH = KH, .aligned = aligned };
+                const key: ggml.vulkan.device.Conv2dPipelineState = .{ .s0 = s0, .s1 = s1, .p0 = p0, .p1 = p1, .d0 = d0, .d1 = d1, .KW = KW, .KH = KH, .aligned = aligned, .split_k = split_k };
 
                 const si = @backingInt(shape);
                 const map = if (op == ggml.impl.ggml_c.GGML_OP_CONV_2D)
@@ -672,12 +934,14 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
         ggml.impl.ggml_c.GGML_OP_CONV_3D => {
             const src0 = src0_.?;
             if (src1_.?.type == F32 and dst.type == F32) {
+                var hp: ConvHaloParams = undefined;
+                if (convHaloParams(ctx, src0, src1_.?, dst, &hp)) return convHaloPipeline(ctx, &hp, true);
                 const OC = opI32(dst, 11);
                 const IC = opI32(dst, 9);
                 const N = opI32(dst, 10);
                 const NPQ: u32 = N *% @as(u32, @truncate(@as(u64, @bitCast(dst.ne[2] *% dst.ne[1] *% dst.ne[0]))));
                 var split_k: u32 = undefined;
-                const shape = conv3dSelectShape(ctx, src0, dst, &split_k);
+                const shape = convSelectShape(ctx, src0, dst, &split_k);
 
                 const KW: u32 = @truncate(@as(u64, @bitCast(src0.ne[0])));
                 const KH: u32 = @truncate(@as(u64, @bitCast(src0.ne[1])));
@@ -728,7 +992,7 @@ test "rmsNormPipeline picks the block by row length, and skips a slot with no pi
     try std.testing.expectEqual(none[2], rmsNormPipeline(&none, 64));
 }
 
-test "conv3dSelectShape takes 256x128 only on coopmat2, past R615 on NVIDIA, with a workgroup per core" {
+test "convSelectShape takes 256x128 for CONV_3D only on coopmat2, past R615 on NVIDIA, with a workgroup per core" {
     // Only these fields are read on the paths this test takes.
     var device: ggml.vulkan.device.Device = undefined;
     device.coopmat2 = true;
@@ -749,11 +1013,12 @@ test "conv3dSelectShape takes 256x128 only on coopmat2, past R615 on NVIDIA, wit
     const Shape = struct {
         fn of(cx: *const ggml.vulkan.context.BackendCtx, k: *const ggml.impl.ggml_c.ggml_tensor, K: i32, NPQ: i64) ggml.vulkan.backend.ConvShape {
             var dst = std.mem.zeroes(ggml.impl.ggml_c.ggml_tensor);
+            dst.op = ggml.impl.ggml_c.GGML_OP_CONV_3D;
             dst.op_params[11] = K;
             dst.op_params[10] = 1;
             dst.ne = .{ NPQ, 1, 1, 1 };
             var split_k: u32 = 0;
-            const shape = conv3dSelectShape(cx, k, &dst, &split_k);
+            const shape = convSelectShape(cx, k, &dst, &split_k);
             std.debug.assert(split_k == 1);
             return shape;
         }

@@ -11,8 +11,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/deepseek2.cpp` at v1.1.0
-//! (`171527522`): `llama_model_deepseek2`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/deepseek2.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_deepseek2`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` and
 //! `graph_mtp`. `graph` also carries DeepSeek-OCR's attention, which
 //! `llama_model_deepseek2ocr` (`deepseek2ocr.zig`) and
@@ -22,7 +22,29 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_deepseek2`'s `load_arch_hparams` (models/deepseek2.cpp:3 @171527522).
+/// Ports `llama_model_deepseek2`'s `get_yarn_attn_factor` (models/deepseek2.cpp:3
+/// @1579b0254): DeepSeek-V2's configs set `mscale` equal to
+/// `mscale_all_dim` (`yarn_apply_mscale` in `modeling_deepseek_v2.py`), so
+/// the YaRN magnitude of its cos/sin cancels out to 1
+/// ([TAG_DEEPSEEK2_YARN_LOG_MUL_FIX]); every other case is
+/// `llama_model::get_yarn_attn_factor`'s.
+///
+/// Parameters:
+///   - `model`: the model, borrowed for the call.
+///   - `cparams`: the context's parameters, borrowed for the call.
+///
+/// Return: the YaRN attention factor.
+pub fn getYarnAttnFactor(model: *const llama.model.Model, cparams: *const llama.cparams.Cparams) f32 {
+    // ref: https://huggingface.co/deepseek-ai/DeepSeek-V2-Lite-Chat/blob/main/config.json#L42-L43
+    const mscale_all_dims: f32 = model.hparams.rope_yarn_log_mul;
+    if (model.arch != .deepseek2 or cparams.yarn_ext_factor == 0.0 or mscale_all_dims == 0.0 or mscale_all_dims == 1.0) {
+        return model.getYarnAttnFactorBase(cparams);
+    }
+
+    return 1.0;
+}
+
+/// Ports `llama_model_deepseek2`'s `load_arch_hparams` (models/deepseek2.cpp:15 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -85,7 +107,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_deepseek2`'s `load_arch_tensors` (models/deepseek2.cpp:55 @171527522).
+/// Ports `llama_model_deepseek2`'s `load_arch_tensors` (models/deepseek2.cpp:67 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -105,7 +127,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 
     const n_embd_head_qk_rope: i64 = hp.nRot(0);
     const n_embd_head_qk_nope = n_embd_head_k_mla - n_embd_head_qk_rope;
-    llama.impl.assert(n_embd_head_qk_nope >= 1, "models/deepseek2.cpp", 71, "n_embd_head_qk_nope >= 1");
+    llama.impl.assert(n_embd_head_qk_nope >= 1, "models/deepseek2.cpp", 83, "n_embd_head_qk_nope >= 1");
 
     const q_lora_rank: i64 = hp.n_lora_q;
     const kv_lora_rank: i64 = hp.n_lora_kv;
@@ -195,8 +217,8 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // -----------------------------------------------------------------------------
 // The graph
 
-/// Ports `llama_model_deepseek2`'s `build_arch_graph` (models/deepseek2.cpp:157
-/// @171527522): the MTP draft head for that graph type, the main model
+/// Ports `llama_model_deepseek2`'s `build_arch_graph` (models/deepseek2.cpp:169
+/// @1579b0254): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(model, b);
@@ -213,52 +235,52 @@ fn mlaKqScale(b: *const llama.graph.Builder, n_embd_head_k: i64) f32 {
 }
 
 /// Ports the constructor of `llama_model_deepseek2`'s `graph_mtp`
-/// (models/deepseek2.cpp:164 @171527522).
+/// (models/deepseek2.cpp:176 @1579b0254).
 fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
-    llama.impl.assert(hp.n_layer_nextn > 0, "models/deepseek2.cpp", 166, "hparams.n_layer_nextn > 0 && \"GLM4 MTP requires n_layer_nextn > 0\"");
-    llama.impl.assert(hp.n_layer_nextn == 1, "models/deepseek2.cpp", 167, "hparams.n_layer_nextn == 1 && \"GLM4 MTP currently only supports a single MTP block\"");
-    llama.impl.assert(hp.isMla(), "models/deepseek2.cpp", 168, "hparams.is_mla() && \"GLM4 MTP requires MLA\"");
-    llama.impl.assert(hp.f_attn_temp_scale == 0.0, "models/deepseek2.cpp", 169, "hparams.f_attn_temp_scale == 0.0f && \"GLM4 MTP does not support attention temperature scaling\"");
+    llama.impl.assert(hp.n_layer_nextn > 0, "models/deepseek2.cpp", 178, "hparams.n_layer_nextn > 0 && \"GLM4 MTP requires n_layer_nextn > 0\"");
+    llama.impl.assert(hp.n_layer_nextn == 1, "models/deepseek2.cpp", 179, "hparams.n_layer_nextn == 1 && \"GLM4 MTP currently only supports a single MTP block\"");
+    llama.impl.assert(hp.isMla(), "models/deepseek2.cpp", 180, "hparams.is_mla() && \"GLM4 MTP requires MLA\"");
+    llama.impl.assert(hp.f_attn_temp_scale == 0.0, "models/deepseek2.cpp", 181, "hparams.f_attn_temp_scale == 0.0f && \"GLM4 MTP does not support attention temperature scaling\"");
 
     // The appended MTP block is stored straight after the decoder layers.
     const il: c_int = @intCast(hp.nLayer());
     const layer = &model.layers[@intCast(il)];
 
-    llama.impl.assert(layer.nextn.eh_proj != null, "models/deepseek2.cpp", 175, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
-    llama.impl.assert(layer.nextn.enorm != null, "models/deepseek2.cpp", 176, "layer.nextn.enorm   && \"MTP block missing nextn.enorm\"");
-    llama.impl.assert(layer.nextn.hnorm != null, "models/deepseek2.cpp", 177, "layer.nextn.hnorm   && \"MTP block missing nextn.hnorm\"");
+    llama.impl.assert(layer.nextn.eh_proj != null, "models/deepseek2.cpp", 187, "layer.nextn.eh_proj && \"MTP block missing nextn.eh_proj\"");
+    llama.impl.assert(layer.nextn.enorm != null, "models/deepseek2.cpp", 188, "layer.nextn.enorm   && \"MTP block missing nextn.enorm\"");
+    llama.impl.assert(layer.nextn.hnorm != null, "models/deepseek2.cpp", 189, "layer.nextn.hnorm   && \"MTP block missing nextn.hnorm\"");
 
-    llama.impl.assert(@as(u32, @intCast(il)) >= hp.n_layer_dense_lead, "models/deepseek2.cpp", 179, "(uint32_t) il >= hparams.n_layer_dense_lead && \"GLM4 MTP block expected to use MoE FFN\"");
+    llama.impl.assert(@as(u32, @intCast(il)) >= hp.n_layer_dense_lead, "models/deepseek2.cpp", 191, "(uint32_t) il >= hparams.n_layer_dense_lead && \"GLM4 MTP block expected to use MoE FFN\"");
 
     const n_embd_head_k_mla: i64 = hp.nEmbdHeadKMla();
     const n_embd_head_qk_rope: i64 = hp.nRot(0);
     const n_embd_head_qk_nope = n_embd_head_k_mla - n_embd_head_qk_rope;
     const kv_lora_rank: i64 = hp.n_lora_kv;
 
-    llama.impl.assert(n_embd_head_qk_nope >= 1, "models/deepseek2.cpp", 186, "n_embd_head_qk_nope >= 1");
-    llama.impl.assert(hp.n_lora_q > 0, "models/deepseek2.cpp", 187, "hparams.n_lora_q > 0");
-    llama.impl.assert(layer.wq_a != null, "models/deepseek2.cpp", 188, "layer.wq_a");
-    llama.impl.assert(layer.attn_q_a_norm != null, "models/deepseek2.cpp", 189, "layer.attn_q_a_norm");
-    llama.impl.assert(layer.wq_b != null, "models/deepseek2.cpp", 190, "layer.wq_b");
-    llama.impl.assert(layer.wkv_a_mqa != null, "models/deepseek2.cpp", 191, "layer.wkv_a_mqa");
-    llama.impl.assert(layer.attn_kv_a_norm != null, "models/deepseek2.cpp", 192, "layer.attn_kv_a_norm");
-    llama.impl.assert(layer.wk_b != null, "models/deepseek2.cpp", 193, "layer.wk_b");
+    llama.impl.assert(n_embd_head_qk_nope >= 1, "models/deepseek2.cpp", 198, "n_embd_head_qk_nope >= 1");
+    llama.impl.assert(hp.n_lora_q > 0, "models/deepseek2.cpp", 199, "hparams.n_lora_q > 0");
+    llama.impl.assert(layer.wq_a != null, "models/deepseek2.cpp", 200, "layer.wq_a");
+    llama.impl.assert(layer.attn_q_a_norm != null, "models/deepseek2.cpp", 201, "layer.attn_q_a_norm");
+    llama.impl.assert(layer.wq_b != null, "models/deepseek2.cpp", 202, "layer.wq_b");
+    llama.impl.assert(layer.wkv_a_mqa != null, "models/deepseek2.cpp", 203, "layer.wkv_a_mqa");
+    llama.impl.assert(layer.attn_kv_a_norm != null, "models/deepseek2.cpp", 204, "layer.attn_kv_a_norm");
+    llama.impl.assert(layer.wk_b != null, "models/deepseek2.cpp", 205, "layer.wk_b");
 
     const has_split_exps = layer.ffn_up_exps != null and layer.ffn_gate_exps != null;
 
     const has_fused_exps = layer.ffn_gate_up_exps != null;
 
-    llama.impl.assert(has_split_exps or has_fused_exps, "models/deepseek2.cpp", 201, "has_split_exps || has_fused_exps");
-    llama.impl.assert(layer.ffn_norm != null, "models/deepseek2.cpp", 202, "layer.ffn_norm");
-    llama.impl.assert(layer.ffn_gate_inp != null, "models/deepseek2.cpp", 203, "layer.ffn_gate_inp");
-    llama.impl.assert(layer.ffn_down_exps != null, "models/deepseek2.cpp", 204, "layer.ffn_down_exps");
-    llama.impl.assert(layer.ffn_gate_shexp != null, "models/deepseek2.cpp", 205, "layer.ffn_gate_shexp");
-    llama.impl.assert(layer.ffn_down_shexp != null, "models/deepseek2.cpp", 206, "layer.ffn_down_shexp");
-    llama.impl.assert(layer.ffn_up_shexp != null, "models/deepseek2.cpp", 207, "layer.ffn_up_shexp");
+    llama.impl.assert(has_split_exps or has_fused_exps, "models/deepseek2.cpp", 213, "has_split_exps || has_fused_exps");
+    llama.impl.assert(layer.ffn_norm != null, "models/deepseek2.cpp", 214, "layer.ffn_norm");
+    llama.impl.assert(layer.ffn_gate_inp != null, "models/deepseek2.cpp", 215, "layer.ffn_gate_inp");
+    llama.impl.assert(layer.ffn_down_exps != null, "models/deepseek2.cpp", 216, "layer.ffn_down_exps");
+    llama.impl.assert(layer.ffn_gate_shexp != null, "models/deepseek2.cpp", 217, "layer.ffn_gate_shexp");
+    llama.impl.assert(layer.ffn_down_shexp != null, "models/deepseek2.cpp", 218, "layer.ffn_down_shexp");
+    llama.impl.assert(layer.ffn_up_shexp != null, "models/deepseek2.cpp", 219, "layer.ffn_up_shexp");
 
-    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/deepseek2.cpp", 209, "out of memory");
+    const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/deepseek2.cpp", 221, "out of memory");
     inp.* = .{ .n_embd = hp.nEmbdInp(), .n_embd_state = hp.n_embd };
 
     inp.tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
@@ -268,7 +290,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     llama.impl.llama_c.ggml_set_input(inp.embd);
 
     var tok_embd: *llama.impl.llama_c.ggml_tensor = undefined;
-    b.ubatch.assertEmbdOrToken("models/deepseek2.cpp", 218);
+    b.ubatch.assertEmbdOrToken("models/deepseek2.cpp", 230);
     if (b.ubatch.token != null) {
         const tok_embd_w = layer.nextn.embed_tokens orelse model.tok_embd.?;
         tok_embd = llama.impl.llama_c.ggml_get_rows(ctx, tok_embd_w, inp.tokens);
@@ -297,7 +319,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const concat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0);
     b.cb(concat, "mtp_concat", il);
 
-    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat, layer.nextn.eh_proj_s);
+    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat);
     b.cb(cur, "mtp_eh_proj", il);
 
     const inpSA = cur;
@@ -305,13 +327,13 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     cur = b.buildNorm(cur, layer.attn_norm, null, .rms, il);
     b.cb(cur, "mtp_attn_norm", il);
 
-    var q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
+    var q: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq_a.?, cur);
     b.cb(q, "mtp_q_a", il);
 
     q = b.buildNorm(q, layer.attn_q_a_norm, null, .rms, il);
     b.cb(q, "mtp_q_a_norm", il);
 
-    q = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_b, q);
+    q = b.buildLoraMm(layer.wq_b.?, q);
     b.cb(q, "mtp_q_b", il);
 
     var q_nope: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q, n_embd_head_qk_nope, b.n_head, b.n_tokens, llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k_mla), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k_mla) * @as(usize, @intCast(b.n_head)), 0);
@@ -320,7 +342,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     var q_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q, n_embd_head_qk_rope, b.n_head, b.n_tokens, llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k_mla), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k_mla) * @as(usize, @intCast(b.n_head)), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_qk_nope));
     b.cb(q_pe, "mtp_q_pe", il);
 
-    const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, cur);
+    const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
     b.cb(kv_cmpr_pe, "mtp_kv_cmpr_pe", il);
 
     var kv_cmpr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, kv_cmpr_pe, kv_lora_rank, b.n_tokens, llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, kv_lora_rank + n_embd_head_qk_rope), 0);
@@ -332,7 +354,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     kv_cmpr = b.buildNorm(kv_cmpr, layer.attn_kv_a_norm, null, .rms, il);
     b.cb(kv_cmpr, "mtp_kv_cmpr_norm", il);
 
-    llama.impl.assert(b.ext_factor >= 0.0, "models/deepseek2.cpp", 298, "ext_factor >= 0.0f");
+    llama.impl.assert(b.ext_factor >= 0.0, "models/deepseek2.cpp", 310, "ext_factor >= 0.0f");
 
     const kq_scale = mlaKqScale(b, n_embd_head_k_mla);
 
@@ -345,7 +367,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
     b.cb(q_nope, "mtp_q_nope_perm", il);
 
-    var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+    var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wk_b.?, q_nope);
     b.cb(q_nope_absorbed, "mtp_q_nope_absorbed", il);
 
     q_nope_absorbed = llama.impl.llama_c.ggml_permute(ctx, q_nope_absorbed, 0, 2, 1, 3);
@@ -363,7 +385,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const Vcur = kv_cmpr;
     b.cb(Vcur, "mtp_Vcur", il);
 
-    cur = b.buildAttn(inp_attn_k, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, layer.wv_b, kq_scale, il);
+    cur = b.buildAttn(inp_attn_k, layer.wo, null, Qcur, Kcur, Vcur, null, null, layer.wv_b, kq_scale, il);
     b.cb(cur, "mtp_attn_out", il);
 
     const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
@@ -389,7 +411,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     }, il);
     b.cb(moe_out, "mtp_ffn_moe_out", il);
 
-    const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il);
+    const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
     b.cb(ffn_shexp, "mtp_ffn_shexp", il);
 
     cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -399,7 +421,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_post_ffn", il);
 
     const head_norm_w = layer.nextn.shared_head_norm orelse model.output_norm;
-    llama.impl.assert(head_norm_w != null, "models/deepseek2.cpp", 378, "head_norm_w && \"GLM4 MTP: missing both nextn.shared_head_norm and output_norm\"");
+    llama.impl.assert(head_norm_w != null, "models/deepseek2.cpp", 390, "head_norm_w && \"GLM4 MTP: missing both nextn.shared_head_norm and output_norm\"");
 
     cur = b.buildNorm(cur, head_norm_w, null, .rms, -1);
     b.cb(cur, "h_nextn", -1);
@@ -409,18 +431,17 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "mtp_shared_head_norm", -1);
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
-    const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
 
-    llama.impl.assert(head_w != null, "models/deepseek2.cpp", 397, "head_w && \"GLM4 MTP: missing LM head (nextn.shared_head_head or model.output)\"");
+    llama.impl.assert(head_w != null, "models/deepseek2.cpp", 405, "head_w && \"GLM4 MTP: missing LM head (nextn.shared_head_head or model.output)\"");
 
-    cur = b.buildLoraMm(head_w.?, cur, head_s);
+    cur = b.buildLoraMm(head_w.?, cur);
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;
 }
 
 /// Ports the constructor of `llama_model_deepseek2`'s `graph`
-/// (models/deepseek2.cpp:405 @171527522).
+/// (models/deepseek2.cpp:413 @1579b0254).
 pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -445,7 +466,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
     // [TAG_DEEPSEEK2_YARN_LOG_MUL_FIX]): first the adjustment from
     // `llama_hparams`'s `yarn_attn_factor_adjust` is cancelled to recover
     // the original `attn_factor`, which then pre-scales `kq_scale`.
-    llama.impl.assert(b.ext_factor >= 0.0, "models/deepseek2.cpp", 426, "ext_factor >= 0.0f");
+    llama.impl.assert(b.ext_factor >= 0.0, "models/deepseek2.cpp", 434, "ext_factor >= 0.0f");
     const kq_scale = mlaKqScale(b, n_embd_head_k);
 
     // `{n_embd, n_tokens}`.
@@ -477,7 +498,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
         // Self-attention.
         if (is_ocr) {
             const n_embed_head: c_int = @intCast(@divTrunc(hp.n_embd, hp.nHead(0)));
-            llama.impl.assert(n_embed_head == n_embd_head_k and n_embed_head == n_embd_head_v, "models/deepseek2.cpp", 463, "n_embed_head == n_embd_head_k && n_embed_head == n_embd_head_v");
+            llama.impl.assert(n_embed_head == n_embd_head_k and n_embed_head == n_embd_head_v, "models/deepseek2.cpp", 471, "n_embed_head == n_embd_head_k && n_embed_head == n_embd_head_v");
 
             const qkv = b.buildQkv(layer, cur, n_embed_head, b.n_head, b.n_head, il);
             var Qcur = qkv.q;
@@ -487,13 +508,13 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
             b.cb(Kcur, "k", il);
             b.cb(Vcur, "v", il);
 
-            llama.impl.assert(@abs(@as(f64, b.freq_base) - 10000.0) < 1e-4, "models/deepseek2.cpp", 471, "fabs(freq_base - 10000.0) < 1e-4");
+            llama.impl.assert(@abs(@as(f64, b.freq_base) - 10000.0) < 1e-4, "models/deepseek2.cpp", 479, "fabs(freq_base - 10000.0) < 1e-4");
             Qcur = b.buildRope(Qcur, inp_pos, il);
             Kcur = b.buildRope(Kcur, inp_pos, il);
             b.cb(Qcur, "q_pe", il);
             b.cb(Kcur, "k_pe", il);
 
-            cur = b.buildAttn(inp_attn_kv.?, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn_kv.?, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
         } else {
             var q: *llama.impl.llama_c.ggml_tensor = undefined;
@@ -501,23 +522,23 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
             const is_lite = layer.wq != null;
 
             if (!is_lite) {
-                q = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
+                q = b.buildLoraMm(layer.wq_a.?, cur);
                 b.cb(q, "q", il);
 
                 q = b.buildNorm(q, layer.attn_q_a_norm, null, .rms, il);
                 b.cb(q, "q", il);
 
-                q = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_b, q);
+                q = b.buildLoraMm(layer.wq_b.?, q);
                 b.cb(q, "q", il);
             } else {
-                q = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq, cur);
+                q = b.buildLoraMm(layer.wq.?, cur);
                 b.cb(q, "q", il);
             }
             // `{n_embd_head_k, n_head, n_tokens}`.
             q = llama.impl.llama_c.ggml_reshape_3d(ctx, q, n_embd_head_k, b.n_head, b.n_tokens);
             b.cb(q, "q", il);
 
-            const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, cur);
+            const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
             b.cb(kv_cmpr_pe, "kv_cmpr_pe", il);
 
             // Split into `{kv_lora_rank, n_tokens}`.
@@ -552,7 +573,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
 
                 // `{n_embd_head_qk_nope, kv_lora_rank, n_head}` x
                 // `{n_embd_head_qk_nope, n_tokens, n_head}`.
-                var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+                var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wk_b.?, q_nope);
                 b.cb(q_nope_absorbed, "q_nope_absorbed", il);
 
                 // `{kv_lora_rank, n_head, n_tokens}`.
@@ -584,9 +605,9 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
 
                 // MLA with the absorption optimization turns into MQA (GQA
                 // with one group).
-                cur = b.buildAttn(inp_attn_k.?, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, layer.wv_b, kq_scale, il);
+                cur = b.buildAttn(inp_attn_k.?, layer.wo, null, Qcur, Kcur, Vcur, null, null, layer.wv_b, kq_scale, il);
             } else {
-                const kv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_b, kv_cmpr);
+                const kv: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_b.?, kv_cmpr);
                 b.cb(kv, "kv", il);
 
                 // Split into `{n_embd_head_qk_nope, n_head, n_tokens}`.
@@ -616,7 +637,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
 
                 // MLA without the absorption optimization turns into MHA
                 // (GQA with `n_head` groups).
-                cur = b.buildAttn(inp_attn_kv.?, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+                cur = b.buildAttn(inp_attn_kv.?, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             }
         }
         if (il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids)) {
@@ -630,7 +651,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
         b.cb(cur, "ffn_norm", il);
 
         if (@as(u32, @intCast(il)) < hp.n_layer_dense_lead) {
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             // The routed experts.
@@ -653,7 +674,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
 
             // The shared experts.
             {
-                const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il);
+                const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
                 b.cb(ffn_shexp, "ffn_shexp", il);
 
                 cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -683,7 +704,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = llama.impl.llama_c.ggml_mul_mat(ctx, model.output, cur);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

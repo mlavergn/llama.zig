@@ -8,8 +8,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/deepseek32.cpp` at v1.1.0
-//! (`171527522`): `llama_model_deepseek32`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/deepseek32.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_deepseek32`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` and
 //! `graph_mtp`.
 
@@ -17,7 +17,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_deepseek32`'s `load_arch_hparams` (models/deepseek32.cpp:6 @171527522).
+/// Ports `llama_model_deepseek32`'s `load_arch_hparams` (models/deepseek32.cpp:6 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -63,7 +63,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_deepseek32`'s `load_arch_tensors` (models/deepseek32.cpp:46 @171527522).
+/// Ports `llama_model_deepseek32`'s `load_arch_tensors` (models/deepseek32.cpp:46 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -178,7 +178,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // The graph
 
 /// Ports `llama_model_deepseek32`'s `build_arch_graph` (models/deepseek32.cpp:149
-/// @171527522): the MTP draft head for that graph type, the main model
+/// @1579b0254): the MTP draft head for that graph type, the main model
 /// otherwise.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     if (params.gtype == .decoder_mtp) return buildGraphMtp(variant, model, b);
@@ -217,11 +217,11 @@ const variant: Variant = .{
     .line_is_mla = 159,
     .line_n_rot = 174,
     .line_ext_factor = 183,
-    .line_mtp = 483,
-    .line_mtp_inp = 515,
-    .line_mtp_embd_or_token = 524,
-    .line_mtp_head_norm = 691,
-    .line_mtp_head = 702,
+    .line_mtp = 442,
+    .line_mtp_inp = 474,
+    .line_mtp_embd_or_token = 483,
+    .line_mtp_head_norm = 647,
+    .line_mtp_head = 657,
 };
 
 /// The YaRN pre-scaling both graphs share: the KQ scale, from the
@@ -234,7 +234,7 @@ fn mlaKqScale(b: *const llama.graph.Builder, n_embd_head_k: i64) f32 {
 }
 
 /// Ports the constructor of `llama_model_deepseek32`'s `graph`
-/// (models/deepseek32.cpp:156 @171527522), and with `v` GLM-DSA's.
+/// (models/deepseek32.cpp:156 @1579b0254), and with `v` GLM-DSA's.
 pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -292,7 +292,7 @@ pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *cons
 
         // Self-attention.
         {
-            var qr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
+            var qr: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq_a.?, cur);
             b.cb(qr, "qr", il);
 
             qr = b.buildNorm(qr, layer.attn_q_a_norm, null, .rms, il);
@@ -312,7 +312,7 @@ pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *cons
                 b.cb(top_k, "top_k", il);
             }
 
-            const q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_b, qr);
+            const q: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq_b.?, qr);
             b.cb(q, "q", il);
 
             // Split into `{n_embd_head_qk_nope, n_head, n_tokens}`.
@@ -323,7 +323,7 @@ pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *cons
             var q_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q, n_embd_head_qk_rope, b.n_head, b.n_tokens, llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k) * @as(usize, @intCast(b.n_head)), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_qk_nope));
             b.cb(q_pe, "q_pe", il);
 
-            const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, cur);
+            const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
             b.cb(kv_cmpr_pe, "kv_cmpr_pe", il);
 
             // Split into `{kv_lora_rank, n_tokens}`.
@@ -351,7 +351,7 @@ pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *cons
 
                 // `{n_embd_head_qk_nope, kv_lora_rank, n_head}` x
                 // `{n_embd_head_qk_nope, n_tokens, n_head}`.
-                var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+                var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wk_b.?, q_nope);
                 b.cb(q_nope_absorbed, "q_nope_absorbed", il);
 
                 // `{kv_lora_rank, n_head, n_tokens}`.
@@ -377,7 +377,7 @@ pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *cons
 
                 // MLA with the absorption optimization turns into MQA (GQA
                 // with one group).
-                cur = b.buildAttnDsa(inp_attn_dsa, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, layer.wv_b, top_k, kq_scale, il);
+                cur = b.buildAttnDsa(inp_attn_dsa, layer.wo, null, Qcur, Kcur, Vcur, null, null, layer.wv_b, top_k, kq_scale, il);
             }
         }
         // When unmasked nextn embeddings are requested, `t_h_nextn` must
@@ -394,7 +394,7 @@ pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *cons
         b.cb(cur, "ffn_norm", il);
 
         if (@as(u32, @intCast(il)) < hp.n_layer_dense_lead) {
-            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             // The routed experts.
@@ -403,7 +403,7 @@ pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *cons
 
             // The shared experts.
             {
-                const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .silu, .par, il);
+                const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
                 b.cb(ffn_shexp, "ffn_shexp", il);
 
                 cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -434,7 +434,7 @@ pub fn buildGraph(comptime v: Variant, model: *const llama.model.Model, b: *cons
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = llama.impl.llama_c.ggml_mul_mat(ctx, model.output, cur);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
@@ -462,7 +462,7 @@ pub fn lightningIndexer(
 ) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
 
-    var indexer_q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_attn_q_b, qr);
+    var indexer_q: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.indexer_attn_q_b.?, qr);
     b.cb(indexer_q, "indexer_q", il);
 
     // `{n_embd_indexer_head, n_indexer_head, n_tokens}`.
@@ -470,7 +470,7 @@ pub fn lightningIndexer(
     indexer_q = b.buildRopeIndexer(indexer_q, inp_pos, il);
     b.cb(indexer_q, "indexer_q", il);
 
-    var indexer_k: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_attn_k, cur);
+    var indexer_k: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.indexer_attn_k.?, cur);
     b.cb(indexer_k, "indexer_k", il);
 
     indexer_k = b.buildNorm(indexer_k, layer.indexer_k_norm, layer.indexer_k_norm_b, .norm, il);
@@ -493,7 +493,7 @@ pub fn lightningIndexer(
     llama.impl.llama_c.ggml_build_forward_expand(b.gf, mctx_lid.cpyK(ctx, indexer_k, k_idxs_lid, il));
 
     // The indexer weights.
-    var indexer_weights: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.indexer_proj, cur);
+    var indexer_weights: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.indexer_proj.?, cur);
     b.cb(indexer_weights, "indexer_weights", il);
 
     // The cached indexer keys.
@@ -538,7 +538,7 @@ pub fn buildMoe(b: *const llama.graph.Builder, layer: *const llama.model.Layer, 
 }
 
 /// Ports the constructor of `llama_model_deepseek32`'s `graph_mtp`
-/// (models/deepseek32.cpp:440 @171527522): the `LLM_GRAPH_TYPE_DECODER_MTP`
+/// (models/deepseek32.cpp:440 @1579b0254): the `LLM_GRAPH_TYPE_DECODER_MTP`
 /// draft head, the DeepSeek family's NextN/MTP layer -- `enorm(embed) +
 /// hnorm(prev_hidden)`, concatenated, through `eh_proj`, then a whole
 /// decoder block of dense MLA and the sigmoid-gated MoE with its shared
@@ -619,7 +619,7 @@ pub fn buildGraphMtp(comptime v: Variant, model: *const llama.model.Model, b: *c
     const concat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0);
     b.cb(concat, "mtp_concat", il);
 
-    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat, layer.nextn.eh_proj_s);
+    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat);
     b.cb(cur, "mtp_eh_proj", il);
 
     const inpSA = cur;
@@ -629,13 +629,13 @@ pub fn buildGraphMtp(comptime v: Variant, model: *const llama.model.Model, b: *c
 
     // Self-attention: dense MLA, built as the trunk builds it.
     {
-        var q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_a, cur);
+        var q: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq_a.?, cur);
         b.cb(q, "mtp_q", il);
 
         q = b.buildNorm(q, layer.attn_q_a_norm, null, .rms, il);
         b.cb(q, "mtp_q", il);
 
-        q = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq_b, q);
+        q = b.buildLoraMm(layer.wq_b.?, q);
         b.cb(q, "mtp_q", il);
 
         // Split into `{n_embd_head_qk_nope, n_head, n_tokens}`.
@@ -646,7 +646,7 @@ pub fn buildGraphMtp(comptime v: Variant, model: *const llama.model.Model, b: *c
         var q_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q, n_embd_head_qk_rope, b.n_head, b.n_tokens, llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k) * @as(usize, @intCast(b.n_head)), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_qk_nope));
         b.cb(q_pe, "mtp_q_pe", il);
 
-        const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, cur);
+        const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
         b.cb(kv_cmpr_pe, "mtp_kv_cmpr_pe", il);
 
         // Split into `{kv_lora_rank, n_tokens}`.
@@ -672,7 +672,7 @@ pub fn buildGraphMtp(comptime v: Variant, model: *const llama.model.Model, b: *c
 
         // `{n_embd_head_qk_nope, kv_lora_rank, n_head}` x
         // `{n_embd_head_qk_nope, n_tokens, n_head}`.
-        var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+        var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wk_b.?, q_nope);
         b.cb(q_nope_absorbed, "mtp_q_nope_absorbed", il);
 
         // `{kv_lora_rank, n_head, n_tokens}`.
@@ -697,7 +697,7 @@ pub fn buildGraphMtp(comptime v: Variant, model: *const llama.model.Model, b: *c
 
         // MLA with the absorption optimization turns into MQA (GQA with
         // one group).
-        cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, layer.wv_b, kq_scale, il);
+        cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, layer.wv_b, kq_scale, il);
         b.cb(cur, "mtp_attn_out", il);
     }
 
@@ -712,7 +712,7 @@ pub fn buildGraphMtp(comptime v: Variant, model: *const llama.model.Model, b: *c
     b.cb(moe_out, "mtp_ffn_moe_out", il);
 
     // The shared expert.
-    const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .silu, .par, il);
+    const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
     b.cb(ffn_shexp, "mtp_ffn_shexp", il);
 
     cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -734,16 +734,15 @@ pub fn buildGraphMtp(comptime v: Variant, model: *const llama.model.Model, b: *c
     b.cb(cur, "mtp_shared_head_norm", -1);
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
-    const head_s = if (layer.nextn.shared_head_head != null) layer.nextn.shared_head_head_s else model.output_s;
     llama.impl.assert(head_w != null, v.file, v.line_mtp_head, "head_w && \"" ++ v.name ++ " MTP: missing LM head (nextn.shared_head_head or model.output)\"");
-    cur = b.buildLoraMm(head_w.?, cur, head_s);
+    cur = b.buildLoraMm(head_w.?, cur);
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;
 }
 
-/// Ports `llama_model_deepseek32`'s `lid_k_hdmd` (src/models/models.h:1300
-/// @171527522): whether the lightning indexer keys take a Hadamard
+/// Ports `llama_model_deepseek32`'s `lid_k_hdmd` (src/models/models.h:1304
+/// @1579b0254): whether the lightning indexer keys take a Hadamard
 /// transform.
 ///
 /// Return: true.

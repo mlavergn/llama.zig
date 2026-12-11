@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/zaya1.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/zaya1.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_zaya1`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, `zaya1_residual_scale`, `zaya1_conv_grouped`, and its
 //! `graph` with `build_cca_block` and `build_router_moe`. Also from
@@ -18,9 +18,9 @@ const stdlib = @import("stdlib");
 
 const src = "models/zaya1.cpp";
 
-// Mirrors the declaration of `llama_model_zaya1` (src/models/models.h:2776 @171527522).
+// Mirrors the declaration of `llama_model_zaya1` (src/models/models.h:2804 @1579b0254).
 
-/// Ports `llama_model_zaya1`'s `load_arch_hparams` (models/zaya1.cpp:4 @171527522).
+/// Ports `llama_model_zaya1`'s `load_arch_hparams` (models/zaya1.cpp:4 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose hyperparameters are read.
@@ -58,7 +58,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_zaya1`'s `load_arch_tensors` (models/zaya1.cpp:30 @171527522).
+/// Ports `llama_model_zaya1`'s `load_arch_tensors` (models/zaya1.cpp:30 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose tensors are created.
@@ -105,7 +105,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 
         layer.ssm_conv1d = try self.createTensor(.{ .tensor = .ssm_conv1d, .suffix = "weight", .bid = i }, &.{ d_conv, n_qk }, 0, exc);
         layer.ssm_conv1d_b = try self.createTensor(.{ .tensor = .ssm_conv1d, .suffix = "bias", .bid = i }, &.{n_qk}, 0, exc);
-        z.cca_conv_grp = try self.createTensor(.{ .tensor = .cca_conv_grp, .suffix = "weight", .bid = i }, &.{ n_embd_head, n_embd_head, n_group, d_conv }, 0, exc);
+        z.cca_conv_grp = try self.createTensor(.{ .tensor = .cca_conv_grp, .suffix = "weight", .bid = i }, &.{ n_embd_head, n_embd_head, n_group, d_conv }, llama.loader.tensor_no_scale, exc);
         z.cca_conv_grp_b = try self.createTensor(.{ .tensor = .cca_conv_grp, .suffix = "bias", .bid = i }, &.{n_qk}, 0, exc);
         z.cca_temp = try self.createTensor(.{ .tensor = .cca_temp, .suffix = "weight", .bid = i }, &.{n_head_kv}, 0, exc);
 
@@ -138,7 +138,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_zaya1`'s `build_arch_graph` (models/zaya1.cpp:96 @171527522).
+/// Ports `llama_model_zaya1`'s `build_arch_graph` (models/zaya1.cpp:96 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model, borrowed for the build.
@@ -149,13 +149,13 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     buildGraph(model, b);
 }
 
-/// Ports `zaya1_residual_scale` (models/zaya1.cpp:100 @171527522):
+/// Ports `zaya1_residual_scale` (models/zaya1.cpp:100 @1579b0254):
 /// `hs * s_hs + (res * s_res + b)`.
 fn residualScale(ctx: *llama.impl.llama_c.ggml_context, hs: *llama.impl.llama_c.ggml_tensor, res: *llama.impl.llama_c.ggml_tensor, s_hs: ?*llama.impl.llama_c.ggml_tensor, s_res: ?*llama.impl.llama_c.ggml_tensor, b: ?*llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, hs, s_hs), llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, res, s_res), b));
 }
 
-/// Ports `zaya1_conv_grouped` (models/zaya1.cpp:108 @171527522): the
+/// Ports `zaya1_conv_grouped` (models/zaya1.cpp:108 @1579b0254): the
 /// grouped causal conv1d with kernel 2, as one mul_mat per tap broadcast
 /// over the groups. `x` is `[n_embd_head * n_group, n_t + 1, n_seqs]`, `w`
 /// `[n_embd_head (in), n_embd_head (out), n_group, 2]`; the result is
@@ -183,7 +183,7 @@ fn convGrouped(ctx: *llama.impl.llama_c.ggml_context, x_: *llama.impl.llama_c.gg
 }
 
 /// Ports `llama_model_zaya1::graph`'s `build_cca_block`
-/// (models/zaya1.cpp:130 @171527522): compressed convolutional attention,
+/// (models/zaya1.cpp:130 @1579b0254): compressed convolutional attention,
 /// with the conv history and the delayed value written back to the
 /// recurrent state.
 fn buildCcaBlock(b: *const llama.graph.Builder, model: *const llama.model.Model, cur: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, inp: *llama.graph.InpMemHybrid, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -300,11 +300,11 @@ fn buildCcaBlock(b: *const llama.graph.Builder, model: *const llama.model.Model,
     Vcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Vcur, n_embd_head, n_head_kv, n_tokens);
     b.cb(Vcur, "cca_v", il);
 
-    return b.buildAttn(inp.getAttn(), layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+    return b.buildAttn(inp.getAttn(), layer.wo, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
 }
 
 /// Ports `llama_model_zaya1::graph`'s `build_router_moe`
-/// (models/zaya1.cpp:240 @171527522): the MLP router, its state carried to
+/// (models/zaya1.cpp:240 @1579b0254): the MLP router, its state carried to
 /// the next layer in `router_state`, the one expert it picks, and the skip
 /// class zeroing the MoE where it beats that expert.
 fn buildRouterMoe(b: *const llama.graph.Builder, model: *const llama.model.Model, cur: *llama.impl.llama_c.ggml_tensor, router_state: *?*llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -313,16 +313,16 @@ fn buildRouterMoe(b: *const llama.graph.Builder, model: *const llama.model.Model
     const z = &layer.zaya1;
     const n_expert = b.n_expert;
 
-    var r: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(layer.ffn_gate_inp.?, cur, null), layer.ffn_gate_inp_b);
+    var r: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(layer.ffn_gate_inp.?, cur), layer.ffn_gate_inp_b);
     if (router_state.*) |rs| {
         r = llama.impl.llama_c.ggml_add(ctx, r, llama.impl.llama_c.ggml_mul(ctx, rs, z.router_eda));
     }
     router_state.* = r;
 
     r = b.buildNorm(r, z.router_norm, null, .rms, il);
-    r = llama.impl.llama_c.ggml_gelu_erf(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(z.router_fc1.?, r, null), z.router_fc1_b));
-    r = llama.impl.llama_c.ggml_gelu_erf(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(z.router_fc2.?, r, null), z.router_fc2_b));
-    const logits = b.buildLoraMm(z.router_out.?, r, null); // {n_expert + 1, n_tokens}
+    r = llama.impl.llama_c.ggml_gelu_erf(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(z.router_fc1.?, r), z.router_fc1_b));
+    r = llama.impl.llama_c.ggml_gelu_erf(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(z.router_fc2.?, r), z.router_fc2_b));
+    const logits = b.buildLoraMm(z.router_out.?, r); // {n_expert + 1, n_tokens}
     const probs: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_soft_max(ctx, logits);
     b.cb(probs, "router_probs", il);
 
@@ -356,7 +356,7 @@ fn buildRouterMoe(b: *const llama.graph.Builder, model: *const llama.model.Model
 }
 
 /// Ports the constructor of `llama_model_zaya1`'s `graph`
-/// (models/zaya1.cpp:285 @171527522).
+/// (models/zaya1.cpp:285 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
 
@@ -409,7 +409,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, null);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }

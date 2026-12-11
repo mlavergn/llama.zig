@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/plamo2.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/plamo2.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_plamo2`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` with `build_plamo2_attn_layer` and
 //! `build_plamo2_mamba_layer`.
@@ -18,7 +18,7 @@ fn dtDim(n_embd: u32) i64 {
     return @max(64, @as(c_int, @bitCast(n_embd / 16)));
 }
 
-/// Ports `llama_model_plamo2`'s `load_arch_hparams` (models/plamo2.cpp:4 @171527522).
+/// Ports `llama_model_plamo2`'s `load_arch_hparams` (models/plamo2.cpp:4 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -53,7 +53,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     }
 }
 
-/// Ports `llama_model_plamo2`'s `load_arch_tensors` (models/plamo2.cpp:35 @171527522).
+/// Ports `llama_model_plamo2`'s `load_arch_tensors` (models/plamo2.cpp:35 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -127,12 +127,12 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_plamo2`'s `build_arch_graph` (models/plamo2.cpp:106 @171527522).
+/// Ports `llama_model_plamo2`'s `build_arch_graph` (models/plamo2.cpp:106 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports the constructor of `llama_model_plamo2`'s `graph` (models/plamo2.cpp:110 @171527522).
+/// Ports the constructor of `llama_model_plamo2`'s `graph` (models/plamo2.cpp:110 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -184,7 +184,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "ffn_pre_norm", il);
 
         // The feed-forward network.
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, null, null, null, layer.ffn_down, null, null, null, .swiglu, .seq, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, null, null, layer.ffn_down, null, null, .swiglu, .seq, il);
         b.cb(cur, "ffn_out", il);
 
         // The post-FFN norm.
@@ -208,7 +208,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
 
     // Marked as an output explicitly, for the backend assignment.
@@ -218,7 +218,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports `llama_model_plamo2::graph`'s `build_plamo2_attn_layer`
-/// (models/plamo2.cpp:201 @171527522).
+/// (models/plamo2.cpp:201 @1579b0254).
 fn buildPlamo2AttnLayer(b: *const llama.graph.Builder, inp: *llama.graph.InpAttnKv, inp_pos: *llama.impl.llama_c.ggml_tensor, cur_: *llama.impl.llama_c.ggml_tensor, model: *const llama.model.Model, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -228,7 +228,7 @@ fn buildPlamo2AttnLayer(b: *const llama.graph.Builder, inp: *llama.graph.InpAttn
     // Self-attention.
     {
         // PLaMo-2 uses a combined QKV tensor.
-        const qkv = b.buildLoraMm(layer.wqkv.?, cur_, null);
+        const qkv = b.buildLoraMm(layer.wqkv.?, cur_);
         b.cb(qkv, "wqkv", il);
 
         // Split it into Q, K and V. The strides assume F32 whatever the type.
@@ -261,7 +261,7 @@ fn buildPlamo2AttnLayer(b: *const llama.graph.Builder, inp: *llama.graph.InpAttn
 
         Kcur = b.buildRope(Kcur, inp_pos, il);
 
-        cur = b.buildAttn(inp, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head_v), il);
+        cur = b.buildAttn(inp, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head_v), il);
     }
 
     b.cb(cur, "attn_out", il);
@@ -270,7 +270,7 @@ fn buildPlamo2AttnLayer(b: *const llama.graph.Builder, inp: *llama.graph.InpAttn
 }
 
 /// Ports `llama_model_plamo2::graph`'s `build_plamo2_mamba_layer`
-/// (models/plamo2.cpp:253 @171527522).
+/// (models/plamo2.cpp:253 @1579b0254).
 fn buildPlamo2MambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, model: *const llama.model.Model, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -306,7 +306,7 @@ fn buildPlamo2MambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.
     var cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, cur_, cur_.ne[0], n_seq_tokens, n_seqs);
 
     // in_proj: {n_embd, 2*d_inner} @ {n_embd, n_seq_tokens, n_seqs} => {2*d_inner, n_seq_tokens, n_seqs}
-    var zx = b.buildLoraMm(layer.ssm_in.?, cur, null);
+    var zx = b.buildLoraMm(layer.ssm_in.?, cur);
     b.cb(zx, "mamba_in_proj", il);
     // {8192, 5, 1, 1} -> {8192, 1, 5, 1}
     zx = llama.impl.llama_c.ggml_permute(ctx, zx, 0, 2, 1, 3);
@@ -344,7 +344,7 @@ fn buildPlamo2MambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.
     // The SSM.
     {
         // bcdt_proj: {d_inner, dt_rank + 2*d_state} @ {d_inner, n_seq_tokens, n_seqs} => {dt_rank + 2*d_state, n_seq_tokens, n_seqs}
-        const x_bcdt = b.buildLoraMm(layer.ssm_x.?, x, null);
+        const x_bcdt = b.buildLoraMm(layer.ssm_x.?, x);
         b.cb(x_bcdt, "mamba_bcdt_proj", il);
 
         // Split into dt, B and C.
@@ -365,7 +365,7 @@ fn buildPlamo2MambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.
         b.cb(dt, "mamba_dt_normed", il);
 
         // dt_proj: {dt_rank, d_inner} @ {dt_rank, n_seq_tokens, n_seqs} => {d_inner, n_seq_tokens, n_seqs}
-        dt = b.buildLoraMm(layer.ssm_dt.?, dt, null);
+        dt = b.buildLoraMm(layer.ssm_dt.?, dt);
         dt = llama.impl.llama_c.ggml_add(ctx, dt, layer.ssm_dt_b);
         b.cb(dt, "mamba_dt_proj", il);
 
@@ -407,7 +407,7 @@ fn buildPlamo2MambaLayer(b: *const llama.graph.Builder, inp: *const llama.graph.
 
         // out_proj: {d_inner, n_embd} @ {d_inner, n_seq_tokens, n_seqs} => {n_embd, n_seq_tokens, n_seqs}
         y = llama.impl.llama_c.ggml_view_3d(ctx, y, head_dim * n_heads, n_seq_tokens, n_seqs, y.nb[2], y.nb[3], 0);
-        cur = b.buildLoraMm(layer.ssm_out.?, y, null);
+        cur = b.buildLoraMm(layer.ssm_out.?, y);
         b.cb(cur, "mamba_out_proj", il);
     }
 

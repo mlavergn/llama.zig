@@ -6,15 +6,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/muse-spark.cpp` at v1.1.0
-//! (`171527522`): `llama_model_muse_spark`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/muse-spark.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_muse_spark`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_muse_spark`'s `load_arch_hparams` (models/muse-spark.cpp:3 @171527522).
+/// Ports `llama_model_muse_spark`'s `load_arch_hparams` (models/muse-spark.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -41,7 +41,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_muse_spark`'s `load_arch_tensors` (models/muse-spark.cpp:26 @171527522).
+/// Ports `llama_model_muse_spark`'s `load_arch_tensors` (models/muse-spark.cpp:26 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -101,13 +101,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_muse_spark`'s `build_arch_graph` (models/muse-spark.cpp:223 @171527522).
+/// Ports `llama_model_muse_spark`'s `build_arch_graph` (models/muse-spark.cpp:223 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_muse_spark`'s `graph`
-/// (models/muse-spark.cpp:79 @171527522).
+/// (models/muse-spark.cpp:79 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -140,7 +140,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             var Kcur = qkv.k;
             const Vcur = qkv.v;
 
-            var gate = b.buildLoraMm(layer.wqkv_gate.?, cur, null);
+            var gate = b.buildLoraMm(layer.wqkv_gate.?, cur);
             b.cb(gate, "attn_gate_proj", il);
 
             // `attn_q_norm` carries the metap scale, `attn_k_norm` is the
@@ -156,7 +156,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             Kcur = b.buildRope(Kcur, inp_pos, il);
             b.cb(Kcur, "Kcur_rope", il);
 
-            cur = b.buildAttn(inp_attn, null, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
 
             // A weightless norm on the attention output, per head.
@@ -170,7 +170,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
             b.cb(cur, "attn_gated", il);
 
-            cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+            cur = b.buildLoraMm(layer.wo.?, cur);
             b.cb(cur, "attn_o_proj", il);
         }
 
@@ -190,14 +190,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "ffn_norm", il);
 
         // Enter the latent space, run the experts, leave it.
-        var moe_inp = b.buildLoraMm(layer.ffn_latent_down.?, cur, null);
+        var moe_inp = b.buildLoraMm(layer.ffn_latent_down.?, cur);
         b.cb(moe_inp, "ffn_latent_down", il);
 
         moe_inp = b.buildNorm(moe_inp, layer.ffn_pre_exp_norm, null, .rms, il);
         b.cb(moe_inp, "ffn_pre_exp_norm", il);
 
         // The router reads the full stream, not the latent one.
-        const router_logits = b.buildLoraMm(layer.ffn_gate_inp.?, cur, null);
+        const router_logits = b.buildLoraMm(layer.ffn_gate_inp.?, cur);
         b.cb(router_logits, "ffn_moe_logits", il);
 
         const moe_out = b.buildMoeFfn(moe_inp, .{
@@ -218,7 +218,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }, il);
         b.cb(moe_out, "ffn_moe_out", il);
 
-        cur = b.buildLoraMm(layer.ffn_latent_up.?, moe_out, null);
+        cur = b.buildLoraMm(layer.ffn_latent_up.?, moe_out);
         b.cb(cur, "ffn_latent_up", il);
 
         // The post-FFN norm scales the input, then normalizes.
@@ -239,7 +239,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);
 
     if (hp.f_final_logit_softcapping != 0.0) {

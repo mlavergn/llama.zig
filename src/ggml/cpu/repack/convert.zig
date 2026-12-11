@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.0
-//! (`171527522`). Each declaration names the C function and the line it
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration names the C function and the line it
 //! began at.
 //!
 //! # What is here and what is not
@@ -12,7 +12,7 @@
 //! Twelve converters, one per live `tensor_traits` block type. The five
 //! `*_16_bl` drivers and the four `make_block_*x16` interleavers next to
 //! them in the C are reachable only from the `<…, 1, 16>` specialisations
-//! of `repack` (ggml-cpu/repack.cpp:4319 @171527522), and every one of
+//! of `repack` (ggml-cpu/repack.cpp:4319 @1579b0254), and every one of
 //! those is inside `#if defined __riscv_zvfh`. They are `static` and
 //! unreferenced on this target, so they export nothing and there is no
 //! contract to meet. `blocks.zig` still carries their layouts.
@@ -57,7 +57,7 @@ inline fn copyXor(comptime W: type, dst: []u8, src: []const u8, mask: W) void {
 // -----------------------------------------------------------------------------
 // The interleavers
 
-/// Ports `make_block_q8_0x4` (ggml-cpu/repack.cpp:3022 @171527522).
+/// Ports `make_block_q8_0x4` (ggml-cpu/repack.cpp:3022 @1579b0254).
 fn makeBlockQ8_0x4(in: *const [4]ggml.quants.blocks.Q8_0, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_q8_0x4 {
     var out: ggml.cpu.repack.blocks.block_q8_0x4 = undefined;
 
@@ -77,7 +77,7 @@ fn makeBlockQ8_0x4(in: *const [4]ggml.quants.blocks.Q8_0, blck_size_interleave: 
     return out;
 }
 
-/// Ports `make_block_q1_0x4` (ggml-cpu/repack.cpp:3039 @171527522).
+/// Ports `make_block_q1_0x4` (ggml-cpu/repack.cpp:3039 @1579b0254).
 ///
 /// The one interleaver that moves bits rather than bytes. At interleave 4
 /// it packs four weights of two rows into each byte -- rows 0 and 1 into
@@ -127,7 +127,7 @@ fn makeBlockQ1_0x4(in: *const [4]ggml.quants.blocks.Q1_0, blck_size_interleave: 
     return out;
 }
 
-/// Ports `make_block_q4_0x4` (ggml-cpu/repack.cpp:3083 @171527522).
+/// Ports `make_block_q4_0x4` (ggml-cpu/repack.cpp:3083 @1579b0254).
 fn makeBlockQ4_0x4(in: *const [4]ggml.quants.blocks.Q4_0, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_q4_0x4 {
     var out: ggml.cpu.repack.blocks.block_q4_0x4 = undefined;
 
@@ -158,7 +158,7 @@ fn makeBlockQ4_0x4(in: *const [4]ggml.quants.blocks.Q4_0, blck_size_interleave: 
     return out;
 }
 
-/// Ports `make_block_q4_0x8` (ggml-cpu/repack.cpp:3128 @171527522).
+/// Ports `make_block_q4_0x8` (ggml-cpu/repack.cpp:3128 @1579b0254).
 fn makeBlockQ4_0x8(in: *const [8]ggml.quants.blocks.Q4_0, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_q4_0x8 {
     var out: ggml.cpu.repack.blocks.block_q4_0x8 = undefined;
 
@@ -179,7 +179,7 @@ fn makeBlockQ4_0x8(in: *const [8]ggml.quants.blocks.Q4_0, blck_size_interleave: 
 
 /// The 12-byte scale/min repacking carried verbatim by both
 /// `make_block_q4_Kx8` and `make_block_q5_Kx8`
-/// (ggml-cpu/repack.cpp:3177, 3348 @171527522).
+/// (ggml-cpu/repack.cpp:3177, 3348 @1579b0254).
 ///
 /// Q4_K and Q5_K both hold 8 six-bit scales and 8 six-bit mins in 12 bytes.
 /// The interleaved form groups them the other way round: each 12 bytes of
@@ -221,7 +221,7 @@ inline fn packTwelve(dst: *[12]u8, s: *const [8]u8, m: *const [8]u8) void {
     }
 }
 
-/// Ports `make_block_q4_Kx8` (ggml-cpu/repack.cpp:3177 @171527522).
+/// Ports `make_block_q4_Kx8` (ggml-cpu/repack.cpp:3177 @1579b0254).
 fn makeBlockQ4_Kx8(in: *const [8]ggml.quants.blocks.Q4_K, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_q4_Kx8 {
     var out: ggml.cpu.repack.blocks.block_q4_Kx8 = undefined;
 
@@ -244,7 +244,7 @@ fn makeBlockQ4_Kx8(in: *const [8]ggml.quants.blocks.Q4_K, blck_size_interleave: 
     return out;
 }
 
-/// Ports `make_block_q2_Kx8` (ggml-cpu/repack.cpp:3306 @171527522).
+/// Ports `make_block_q2_Kx8` (ggml-cpu/repack.cpp:3306 @1579b0254).
 fn makeBlockQ2_Kx8(in: *const [8]ggml.quants.blocks.Q2_K, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_q2_Kx8 {
     var out: ggml.cpu.repack.blocks.block_q2_Kx8 = undefined;
 
@@ -270,7 +270,7 @@ fn makeBlockQ2_Kx8(in: *const [8]ggml.quants.blocks.Q2_K, blck_size_interleave: 
     return out;
 }
 
-/// Ports `make_block_q5_Kx8` (ggml-cpu/repack.cpp:3348 @171527522).
+/// Ports `make_block_q5_Kx8` (ggml-cpu/repack.cpp:3348 @1579b0254).
 fn makeBlockQ5_Kx8(in: *const [8]ggml.quants.blocks.Q5_K, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_q5_Kx8 {
     var out: ggml.cpu.repack.blocks.block_q5_Kx8 = undefined;
 
@@ -302,7 +302,7 @@ fn makeBlockQ5_Kx8(in: *const [8]ggml.quants.blocks.Q5_K, blck_size_interleave: 
     return out;
 }
 
-/// Ports `make_block_q6_Kx8` (ggml-cpu/repack.cpp:3433 @171527522).
+/// Ports `make_block_q6_Kx8` (ggml-cpu/repack.cpp:3433 @1579b0254).
 fn makeBlockQ6_Kx8(in: *const [8]ggml.quants.blocks.Q6_K, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_q6_Kx8 {
     var out: ggml.cpu.repack.blocks.block_q6_Kx8 = undefined;
     const n_blocks = 8;
@@ -337,7 +337,7 @@ fn makeBlockQ6_Kx8(in: *const [8]ggml.quants.blocks.Q6_K, blck_size_interleave: 
     return out;
 }
 
-/// Ports `make_block_iq4_nlx4` (ggml-cpu/repack.cpp:3939 @171527522).
+/// Ports `make_block_iq4_nlx4` (ggml-cpu/repack.cpp:3939 @1579b0254).
 fn makeBlockIq4NlX4(in: *const [4]ggml.quants.blocks.IQ4_NL, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_iq4_nlx4 {
     var out: ggml.cpu.repack.blocks.block_iq4_nlx4 = undefined;
 
@@ -361,7 +361,7 @@ fn makeBlockIq4NlX4(in: *const [4]ggml.quants.blocks.IQ4_NL, blck_size_interleav
     return out;
 }
 
-/// Ports `make_block_iq4_nlx8` (ggml-cpu/repack.cpp:4007 @171527522).
+/// Ports `make_block_iq4_nlx8` (ggml-cpu/repack.cpp:4007 @1579b0254).
 fn makeBlockIq4NlX8(in: *const [8]ggml.quants.blocks.IQ4_NL, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_iq4_nlx8 {
     var out: ggml.cpu.repack.blocks.block_iq4_nlx8 = undefined;
 
@@ -383,7 +383,7 @@ fn makeBlockIq4NlX8(in: *const [8]ggml.quants.blocks.IQ4_NL, blck_size_interleav
     return out;
 }
 
-/// Ports `make_block_mxfp4x4` (ggml-cpu/repack.cpp:4121 @171527522).
+/// Ports `make_block_mxfp4x4` (ggml-cpu/repack.cpp:4121 @1579b0254).
 fn makeBlockMxfp4x4(in: *const [4]ggml.quants.blocks.MXFP4, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_mxfp4x4 {
     var out: ggml.cpu.repack.blocks.block_mxfp4x4 = undefined;
 
@@ -405,7 +405,7 @@ fn makeBlockMxfp4x4(in: *const [4]ggml.quants.blocks.MXFP4, blck_size_interleave
     return out;
 }
 
-/// Ports `make_block_mxfp4x8` (ggml-cpu/repack.cpp:4178 @171527522).
+/// Ports `make_block_mxfp4x8` (ggml-cpu/repack.cpp:4178 @1579b0254).
 fn makeBlockMxfp4x8(in: *const [8]ggml.quants.blocks.MXFP4, blck_size_interleave: u32) ggml.cpu.repack.blocks.block_mxfp4x8 {
     var out: ggml.cpu.repack.blocks.block_mxfp4x8 = undefined;
 
@@ -438,8 +438,8 @@ fn makeBlockMxfp4x8(in: *const [8]ggml.quants.blocks.MXFP4, blck_size_interleave
 /// - `rows`: `nrows_interleaved` — how many rows one `Dst` holds.
 /// - `qk`: elements per `Src` block.
 /// - `require_ne0_mul8`: whether the guard includes `t->ne[0] % 8 != 0`.
-///   `repack_iq4_nl_to_iq4_nl_8_bl` (ggml-cpu/repack.cpp:4031 @171527522),
-///   `repack_mxfp4_to_mxfp4_8_bl` (ggml-cpu/repack.cpp:4202 @171527522)
+///   `repack_iq4_nl_to_iq4_nl_8_bl` (ggml-cpu/repack.cpp:4031 @1579b0254),
+///   `repack_mxfp4_to_mxfp4_8_bl` (ggml-cpu/repack.cpp:4202 @1579b0254)
 ///   and `repack_q1_0_to_q1_0_4_bl` are the three that omit
 ///   it; the other nine have it.
 /// - `make`: the interleaver.
@@ -486,41 +486,41 @@ fn Repacker(
     };
 }
 
-/// Ports `repack_q1_0_to_q1_0_4_bl` (ggml-cpu/repack.cpp:3853 @171527522),
+/// Ports `repack_q1_0_to_q1_0_4_bl` (ggml-cpu/repack.cpp:3853 @1579b0254),
 /// one of the three without the `t->ne[0] % 8` guard.
 pub const repackQ1_0toQ1_0_4 = Repacker(ggml.quants.blocks.Q1_0, ggml.cpu.repack.blocks.block_q1_0x4, 4, ggml.impl.ggml_c.QK1_0, false, makeBlockQ1_0x4).run;
 
-/// Ports `repack_q4_0_to_q4_0_4_bl` (ggml-cpu/repack.cpp:3541 @171527522).
+/// Ports `repack_q4_0_to_q4_0_4_bl` (ggml-cpu/repack.cpp:3541 @1579b0254).
 pub const repackQ4_0toQ4_0_4 = Repacker(ggml.quants.blocks.Q4_0, ggml.cpu.repack.blocks.block_q4_0x4, 4, QK4_0, true, makeBlockQ4_0x4).run;
 
-/// Ports `repack_q4_0_to_q4_0_8_bl` (ggml-cpu/repack.cpp:3790 @171527522).
+/// Ports `repack_q4_0_to_q4_0_8_bl` (ggml-cpu/repack.cpp:3790 @1579b0254).
 pub const repackQ4_0toQ4_0_8 = Repacker(ggml.quants.blocks.Q4_0, ggml.cpu.repack.blocks.block_q4_0x8, 8, QK4_0, true, makeBlockQ4_0x8).run;
 
-/// Ports `repack_q4_K_to_q4_K_8_bl` (ggml-cpu/repack.cpp:3572 @171527522).
+/// Ports `repack_q4_K_to_q4_K_8_bl` (ggml-cpu/repack.cpp:3572 @1579b0254).
 pub const repackQ4_KtoQ4_K_8 = Repacker(ggml.quants.blocks.Q4_K, ggml.cpu.repack.blocks.block_q4_Kx8, 8, QK_K, true, makeBlockQ4_Kx8).run;
 
-/// Ports `repack_q2_K_to_q2_K_8_bl` (ggml-cpu/repack.cpp:3633 @171527522).
+/// Ports `repack_q2_K_to_q2_K_8_bl` (ggml-cpu/repack.cpp:3633 @1579b0254).
 pub const repackQ2_KtoQ2_K_8 = Repacker(ggml.quants.blocks.Q2_K, ggml.cpu.repack.blocks.block_q2_Kx8, 8, QK_K, true, makeBlockQ2_Kx8).run;
 
-/// Ports `repack_q5_K_to_q5_K_8_bl` (ggml-cpu/repack.cpp:3729 @171527522).
+/// Ports `repack_q5_K_to_q5_K_8_bl` (ggml-cpu/repack.cpp:3729 @1579b0254).
 pub const repackQ5_KtoQ5_K_8 = Repacker(ggml.quants.blocks.Q5_K, ggml.cpu.repack.blocks.block_q5_Kx8, 8, QK_K, true, makeBlockQ5_Kx8).run;
 
-/// Ports `repack_q6_K_to_q6_K_8_bl` (ggml-cpu/repack.cpp:3761 @171527522).
+/// Ports `repack_q6_K_to_q6_K_8_bl` (ggml-cpu/repack.cpp:3761 @1579b0254).
 pub const repackQ6_KtoQ6_K_8 = Repacker(ggml.quants.blocks.Q6_K, ggml.cpu.repack.blocks.block_q6_Kx8, 8, QK_K, true, makeBlockQ6_Kx8).run;
 
-/// Ports `repack_q8_0_to_q8_0_4_bl` (ggml-cpu/repack.cpp:3821 @171527522).
+/// Ports `repack_q8_0_to_q8_0_4_bl` (ggml-cpu/repack.cpp:3821 @1579b0254).
 pub const repackQ8_0toQ8_0_4 = Repacker(ggml.quants.blocks.Q8_0, ggml.cpu.repack.blocks.block_q8_0x4, 4, QK8_0, true, makeBlockQ8_0x4).run;
 
-/// Ports `repack_iq4_nl_to_iq4_nl_4_bl` (ggml-cpu/repack.cpp:3974 @171527522).
+/// Ports `repack_iq4_nl_to_iq4_nl_4_bl` (ggml-cpu/repack.cpp:3974 @1579b0254).
 pub const repackIq4NltoIq4Nl_4 = Repacker(ggml.quants.blocks.IQ4_NL, ggml.cpu.repack.blocks.block_iq4_nlx4, 4, QK4_NL, true, makeBlockIq4NlX4).run;
 
-/// Ports `repack_iq4_nl_to_iq4_nl_8_bl` (ggml-cpu/repack.cpp:4031 @171527522).
+/// Ports `repack_iq4_nl_to_iq4_nl_8_bl` (ggml-cpu/repack.cpp:4031 @1579b0254).
 pub const repackIq4NltoIq4Nl_8 = Repacker(ggml.quants.blocks.IQ4_NL, ggml.cpu.repack.blocks.block_iq4_nlx8, 8, QK4_NL, false, makeBlockIq4NlX8).run;
 
-/// Ports `repack_mxfp4_to_mxfp4_4_bl` (ggml-cpu/repack.cpp:4145 @171527522).
+/// Ports `repack_mxfp4_to_mxfp4_4_bl` (ggml-cpu/repack.cpp:4145 @1579b0254).
 pub const repackMxfp4toMxfp4_4 = Repacker(ggml.quants.blocks.MXFP4, ggml.cpu.repack.blocks.block_mxfp4x4, 4, QK_MXFP4, true, makeBlockMxfp4x4).run;
 
-/// Ports `repack_mxfp4_to_mxfp4_8_bl` (ggml-cpu/repack.cpp:4202 @171527522).
+/// Ports `repack_mxfp4_to_mxfp4_8_bl` (ggml-cpu/repack.cpp:4202 @1579b0254).
 pub const repackMxfp4toMxfp4_8 = Repacker(ggml.quants.blocks.MXFP4, ggml.cpu.repack.blocks.block_mxfp4x8, 8, QK_MXFP4, false, makeBlockMxfp4x8).run;
 
 // -----------------------------------------------------------------------------

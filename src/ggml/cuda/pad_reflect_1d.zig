@@ -3,8 +3,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/pad_reflect_1d.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/pad_reflect_1d.cuh` at v1.1.0
-//! (`171527522`). The kernel, `pad_reflect_1d_kernel_f32`, stays CUDA.
+//! `llama.cpp/ggml/src/ggml-cuda/pad_reflect_1d.cuh` at v1.1.1
+//! (`1579b0254`). The kernel, `pad_reflect_1d_kernel_f32`, stays CUDA.
 //!
 //! The grid's x covers rows and column tiles together, `ne01 * tiles0`, in
 //! chunks of at most `UINT32_MAX / block` blocks, one launch per chunk; the
@@ -13,14 +13,14 @@
 
 const std = @import("std");
 const ggml = @import("../module.zig");
-/// Ports `CUDA_PAD_REFLECT_1D_BLOCK_SIZE` (pad_reflect_1d.cuh:3 @171527522).
+/// Ports `CUDA_PAD_REFLECT_1D_BLOCK_SIZE` (pad_reflect_1d.cuh:3 @1579b0254).
 const block_size = 256;
 
 fn uint(x: i64) u32 {
     return @truncate(@as(u64, @bitCast(x)));
 }
 
-/// Ports `ggml_cuda_op_pad_reflect_1d` (pad_reflect_1d.cu:59 @171527522),
+/// Ports `ggml_cuda_op_pad_reflect_1d` (pad_reflect_1d.cu:59 @1579b0254),
 /// which launches with `<<<>>>`.
 pub fn opPadReflect1d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);

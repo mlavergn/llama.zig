@@ -162,6 +162,12 @@ static struct ggml_backend_meta_split_state split_cb(const struct ggml_tensor * 
             split_even(tmp, 1, nd - 1, t->ne[axis], axis == 0 ? blck : 1);
             for (int j = 0, k = 0; j < nd; j++) ss.ne[j] = j == 1 ? 0 : tmp[k++];
         }
+    } else if (PFX("ax0o_") || PFX("ax1o_")) {
+        /* the last device holds it all: a dimension split that the meta
+         * device turns into NONE (#32983) whenever there are two or more */
+        const int axis = PFX("ax0o_") ? 0 : 1;
+        ss.axis = (enum ggml_backend_meta_split_axis) axis;
+        ss.ne[nd - 1] = t->ne[axis];
     } else if (PFX("ax0nr_")) {
         /* one segment of a third, repeated three times */
         ss.axis = GGML_BACKEND_SPLIT_AXIS_0;
@@ -278,6 +284,9 @@ static void build_weights(weights_t * w) {
     mk(w, "ax0h_kcache", GGML_TYPE_F32,  2, NH * HD, KV, 1);
     mk(w, "ax0h_vcache", GGML_TYPE_F32,  2, NH * HD, KV, 1);
     mk(w, "ax0h_emb",     GGML_TYPE_F32,  2, E, 10, 1);
+    mk(w, "ax1o_up",     GGML_TYPE_F32,  2, E, FF, 1);
+    mk(w, "ax0o_down",   GGML_TYPE_F32,  2, FF, E, 1);
+    mk(w, "ax1o_q8",     GGML_TYPE_Q8_0, 2, E, FF, 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -404,7 +413,7 @@ static void transfers(weights_t * w) {
     }
 
     /* memset: on every readable layout, a slab, then restore */
-    const char * memsets[] = { "mir_scale", "ax0_down", "ax0nr_y", "ax1nr_x", "ax1seg_qkv", "ax2_t", "ax1_3d", "ax1z_up", "ax0z_down" };
+    const char * memsets[] = { "mir_scale", "ax0_down", "ax0nr_y", "ax1nr_x", "ax1seg_qkv", "ax2_t", "ax1_3d", "ax1z_up", "ax0z_down", "ax1o_up", "ax0o_down" };
     for (size_t r = 0; r < sizeof(memsets) / sizeof(memsets[0]); r++) {
         struct ggml_tensor * t = W(w, memsets[r]);
         int idx = 0;
@@ -528,6 +537,22 @@ static void graph_two_partials(graph_t * g, weights_t * w) {
     struct ggml_tensor * o2 = ggml_mul_mat(g->ctx, W(w, "ax0_down2"), ggml_mul_mat(g->ctx, W(w, "ax1_gate"), n));
     struct ggml_tensor * s = ggml_add(g->ctx, o1, o2);
     output(g, ggml_add(g->ctx, s, x), "r");
+}
+
+/* Single-device weights (NONE once split across two or more): the up
+ * projection pins its result to that device, every node after it follows,
+ * and the second product of two NONE operands goes back to MIRRORED (or
+ * PARTIAL) for the residual add. */
+static void graph_none(graph_t * g, weights_t * w) {
+    graph_begin(g);
+    struct ggml_tensor * x = input(g, GGML_TYPE_F32, 2, E, T, "x");
+    struct ggml_tensor * n = norm(g, w, x);
+    struct ggml_tensor * up = ggml_mul_mat(g->ctx, W(w, "ax1o_up"), n);
+    struct ggml_tensor * gate = ggml_mul_mat(g->ctx, W(w, "ax1o_q8"), n);
+    struct ggml_tensor * h = ggml_mul(g->ctx, ggml_silu(g->ctx, gate), up);
+    output(g, ggml_scale(g->ctx, h, 0.5f), "h");
+    struct ggml_tensor * o = ggml_mul_mat(g->ctx, W(w, "ax0o_down"), h);
+    output(g, ggml_add(g->ctx, o, x), "r");
 }
 
 /* Device 1 holds no slice: its nodes lose the compute flag and the
@@ -996,6 +1021,19 @@ static void run_impl(const impl_t * im, const char * combo, FILE * f) {
     ggml_gallocr_free(galloc_c);
     for (int i = 0; i < 4; i++) ggml_free(gc[i].ctx);
     ggml_backend_free(backend_c);
+
+    /* Single-device weights, on a fresh backend of their own. */
+    {
+        ggml_backend_t backend_d = ggml_backend_dev_init(dev, NULL);
+        ggml_gallocr_t galloc_d = ggml_gallocr_new(buft);
+        graph_t gn;
+        graph_none(&gn, &w);
+        run_graph("none", &gn, backend_d, dev, galloc_d, 1);
+        run_async(&gn, backend_d);
+        ggml_gallocr_free(galloc_d);
+        ggml_free(gn.ctx);
+        ggml_backend_free(backend_d);
+    }
 
     ggml_backend_buffer_clear(w.buf, 0);
     for (int i = 0; i < w.n; i++) {

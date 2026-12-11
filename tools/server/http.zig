@@ -6,7 +6,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-http.cpp` and
-//! `llama.cpp/tools/server/server-http.h` (v1.1.0, `171527522`), with
+//! `llama.cpp/tools/server/server-http.h` (v1.1.1, `1579b0254`), with
 //! `common_http_format_host` from `llama.cpp/common/http.h`,
 //! `string_strip` from `llama.cpp/common/common.cpp`,
 //! `SERVER_ENV_ROUTER_PORT` from `llama.cpp/tools/server/server-common.h`,
@@ -115,7 +115,7 @@ pub fn what(err: anyerror) ?[]const u8 {
 // -----------------------------------------------------------------------------
 // server-common.cpp
 
-/// `error_type` (server-common.h:61 @171527522).
+/// `error_type` (server-common.h:61 @1579b0254).
 pub const ErrorType = enum {
     invalid_request,
     authentication,
@@ -127,7 +127,7 @@ pub const ErrorType = enum {
     exceed_context_size,
 };
 
-/// Ports `format_error_response` (server-common.cpp:99 @171527522):
+/// Ports `format_error_response` (server-common.cpp:99 @1579b0254):
 /// `{"code", "message", "type"}`.
 ///
 /// Return: the object, owned by the caller.
@@ -150,7 +150,7 @@ pub fn formatErrorResponse(a: std.mem.Allocator, msg: []const u8, ty: ErrorType)
     return v;
 }
 
-/// Ports `safe_json_to_str` (server-common.cpp:1871 @171527522): compact,
+/// Ports `safe_json_to_str` (server-common.cpp:1882 @1579b0254): compact,
 /// bad UTF-8 replaced.
 ///
 /// Return: allocated by `a`.
@@ -175,7 +175,7 @@ fn errorBody(a: std.mem.Allocator, msg: []const u8, type_str: []const u8, code: 
 // -----------------------------------------------------------------------------
 // common/http.h
 
-/// Ports `common_http_format_host` (http.h:27 @171527522): an IPv6 literal
+/// Ports `common_http_format_host` (http.h:27 @1579b0254): an IPv6 literal
 /// bracketed.
 ///
 /// Return: allocated by `a`.
@@ -187,11 +187,11 @@ pub fn commonHttpFormatHost(a: std.mem.Allocator, host: []const u8) error{OutOfM
 // -----------------------------------------------------------------------------
 // CORS and DNS rebinding guards
 
-/// Ports `SERVER_ENV_ROUTER_PORT` (server-common.h:799 @171527522): its
+/// Ports `SERVER_ENV_ROUTER_PORT` (server-common.h:800 @1579b0254): its
 /// presence makes the process a router's child.
 const server_env_router_port = "LLAMA_SERVER_ROUTER_PORT";
 
-/// Ports `ascii_lower` (server-http.cpp:77 @171527522): `std::tolower` in
+/// Ports `ascii_lower` (server-http.cpp:77 @1579b0254): `std::tolower` in
 /// the "C" locale, byte by byte.
 ///
 /// Return: allocated by `a`.
@@ -233,7 +233,7 @@ fn scanfU(s_in: []const u8) ?struct { value: u32, len: usize } {
     return .{ .value = @truncate(v), .len = i };
 }
 
-/// Ports `ipv4_is_loopback` (server-http.cpp:83 @171527522): true if the
+/// Ports `ipv4_is_loopback` (server-http.cpp:83 @1579b0254): true if the
 /// text is a dotted IPv4 address in 127.0.0.0/8, as
 /// `sscanf("%u.%u.%u.%u%c") == 4` reads one -- so leading white space and
 /// a sign before each number are accepted, and a number wraps modulo 2^32.
@@ -254,7 +254,7 @@ fn ipv4IsLoopback(s_in: []const u8) bool {
     return parts[0] == 127 and parts[1] < 256 and parts[2] < 256 and parts[3] < 256;
 }
 
-/// Ports `addr_is_loopback` (server-http.cpp:90 @171527522): 127.0.0.0/8,
+/// Ports `addr_is_loopback` (server-http.cpp:90 @1579b0254): 127.0.0.0/8,
 /// `::1`, or an IPv4-mapped 127.0.0.0/8.
 fn addrIsLoopback(addr: []const u8) bool {
     const mapped = "::ffff:";
@@ -262,7 +262,7 @@ fn addrIsLoopback(addr: []const u8) bool {
     return std.mem.eql(u8, addr, "::1") or ipv4IsLoopback(addr);
 }
 
-/// Ports `host_name` (server-http.cpp:99 @171527522): the name of a `Host`
+/// Ports `host_name` (server-http.cpp:99 @1579b0254): the name of a `Host`
 /// header value, lowercase, without the port and the IPv6 brackets.
 ///
 /// Return: allocated by `a`.
@@ -274,7 +274,7 @@ fn hostName(a: std.mem.Allocator, host: []const u8) error{OutOfMemory}![]u8 {
     return asciiLower(a, host[0 .. std.mem.findScalar(u8, host, ':') orelse host.len]);
 }
 
-/// Ports `request_host_is_allowed` (server-http.cpp:109 @171527522), the
+/// Ports `request_host_is_allowed` (server-http.cpp:109 @1579b0254), the
 /// DNS rebinding guard: a page whose own name resolves to 127.0.0.1 reaches
 /// a loopback connection with that name in `Host`, so on a loopback
 /// connection `Host` must name loopback or the host of an allowed origin.
@@ -298,7 +298,7 @@ fn requestHostIsAllowed(a: std.mem.Allocator, cors_origins: []const u8, req: *co
     return false;
 }
 
-/// Ports `request_origin_is_allowed` (server-http.cpp:134 @171527522), the
+/// Ports `request_origin_is_allowed` (server-http.cpp:134 @1579b0254), the
 /// CSRF guard when CORS is not "*": no ACAO header only hides the response,
 /// browsers still send simple requests (text/plain POST, no-cors GET), so
 /// they are rejected here.
@@ -404,7 +404,7 @@ pub fn SortedMap(comptime V: type) type {
 /// `std::map<std::string, std::string>`.
 pub const StringMap = SortedMap([]const u8);
 
-/// Ports `uploaded_file` (server-http.h:43 @171527522).
+/// Ports `uploaded_file` (server-http.h:43 @1579b0254).
 pub const UploadedFile = struct {
     data: []const u8,
     filename: []const u8,
@@ -416,10 +416,10 @@ pub const UploadedFile = struct {
 pub const ShouldStop = struct {
     req: ?*const httplib.Request,
     /// `[]() { return false; }`: what router mode's `proxy_request` passes
-    /// when `detached` (server-models.cpp:1744 @171527522) is set.
+    /// when `detached` (server-models.cpp:1744 @1579b0254) is set.
     never: bool = false,
-    /// The `should_stop` lambda of a websocket route (server-http.cpp:901
-    /// @171527522): `!sock.is_open()`.
+    /// The `should_stop` lambda of a websocket route (server-http.cpp:912
+    /// @1579b0254): `!sock.is_open()`.
     ws: ?*const httplib.ws.WebSocket = null,
 
     pub fn call(self: ShouldStop) bool {
@@ -430,7 +430,7 @@ pub const ShouldStop = struct {
     }
 };
 
-/// Ports `server_http_req` (server-http.h:49 @171527522): what a handler is
+/// Ports `server_http_req` (server-http.h:49 @1579b0254): what a handler is
 /// given. Every string is borrowed for the request's lifetime.
 pub const Req = struct {
     /// path_params + query_params
@@ -445,7 +445,7 @@ pub const Req = struct {
     files: SortedMap(UploadedFile) = .{},
     should_stop: ShouldStop = .{ .req = null },
 
-    /// Ports `get_param` (server-http.h:58 @171527522), a member of
+    /// Ports `get_param` (server-http.h:58 @1579b0254), a member of
     /// `server_http_req`.
     pub fn getParam(self: *const Req, key: []const u8, def: []const u8) []const u8 {
         if (self.params.get(key)) |v| return v.*;
@@ -453,7 +453,7 @@ pub const Req = struct {
     }
 };
 
-/// Ports `server_http_res` (server-http.h:21 @171527522): one of two
+/// Ports `server_http_res` (server-http.h:21 @1579b0254): one of two
 /// modes -- a whole body in `data`, or, with `next` set, a stream each
 /// call to which writes the next chunk (possibly empty) and says whether
 /// more follow. Owns an arena every string in it lives in.
@@ -511,7 +511,7 @@ pub const Res = struct {
         return self.arena.allocator();
     }
 
-    /// Ports `is_stream` (server-http.h:28 @171527522), a member of
+    /// Ports `is_stream` (server-http.h:28 @1579b0254), a member of
     /// `server_http_res`.
     pub fn isStream(self: *const Res) bool {
         return self.next != null;
@@ -538,7 +538,7 @@ pub const Res = struct {
     }
 };
 
-/// `handler_t` (server-http.h:74 @171527522): a route. An error is an
+/// `handler_t` (server-http.h:74 @1579b0254): a route. An error is an
 /// exception it threw; the server wraps every route in `ex_wrapper` so
 /// none escapes.
 pub const Handler = struct {
@@ -550,7 +550,7 @@ pub const Handler = struct {
     }
 };
 
-/// Ports `ws_conn` (server-http.h:78 @171527522): a websocket connection, as
+/// Ports `ws_conn` (server-http.h:78 @1579b0254): a websocket connection, as
 /// a handler sees it. `read` blocks; `send` and `sendBinary` may be called
 /// while another thread is in `read`.
 pub const WsConn = struct {
@@ -592,7 +592,7 @@ pub const WsConn = struct {
     }
 };
 
-/// `ws_handler_t` (server-http.h:89 @171527522): runs on its own HTTP thread
+/// `ws_handler_t` (server-http.h:89 @1579b0254): runs on its own HTTP thread
 /// for the whole lifetime of the connection.
 pub const WsHandler = struct {
     ctx: ?*anyopaque,
@@ -632,7 +632,7 @@ pub const Params = struct {
 // -----------------------------------------------------------------------------
 // GCP
 
-/// Ports `gcp_params` (server-http.cpp:171 @171527522): the Vertex AI
+/// Ports `gcp_params` (server-http.cpp:171 @1579b0254): the Vertex AI
 /// container's `AIP_*` variables.
 const GcpParams = struct {
     enabled: bool,
@@ -640,7 +640,7 @@ const GcpParams = struct {
     path_predict: []const u8,
     port: c_int,
 
-    /// Ports `gcp_params` (server-http.cpp:178 @171527522), the constructor.
+    /// Ports `gcp_params` (server-http.cpp:178 @1579b0254), the constructor.
     /// `std::stoi` on a bad `AIP_HTTP_PORT` throws out of it, uncaught, and
     /// terminates; so does this.
     fn init(a: std.mem.Allocator) error{OutOfMemory}!GcpParams {
@@ -663,7 +663,7 @@ const GcpParams = struct {
         };
     }
 
-    /// Ports `getenv` (server-http.cpp:185 @171527522), a member of
+    /// Ports `getenv` (server-http.cpp:185 @1579b0254), a member of
     /// `gcp_params`.
     fn getenvOr(a: std.mem.Allocator, name: [:0]const u8, default_value: []const u8, ensure_leading_slash: bool) error{OutOfMemory}![]const u8 {
         const val = stdlib.env.get(name) orelse return default_value;
@@ -673,7 +673,7 @@ const GcpParams = struct {
     }
 };
 
-/// Ports `path_to_gcp_format` (server-http.cpp:948 @171527522): a route as
+/// Ports `path_to_gcp_format` (server-http.cpp:959 @1579b0254): a route as
 /// its camelCase `@requestFormat` alias.
 fn pathToGcpFormat(a: std.mem.Allocator, path: []const u8) error{OutOfMemory}![]u8 {
     var s = path;
@@ -697,8 +697,8 @@ fn pathToGcpFormat(a: std.mem.Allocator, path: []const u8) error{OutOfMemory}![]
 // -----------------------------------------------------------------------------
 // The context
 
-/// Ports `server_http_context` (server-http.h:67 @171527522), with its
-/// `Impl` (server-http.cpp:23 @171527522): one cpp-httplib server per
+/// Ports `server_http_context` (server-http.h:67 @1579b0254), with its
+/// `Impl` (server-http.cpp:23 @1579b0254): one cpp-httplib server per
 /// listening address, each on a thread of its own, all handing their
 /// connections to one shared pool.
 pub const Context = struct {
@@ -729,7 +729,7 @@ pub const Context = struct {
 
     const default_params: Params = .{};
 
-    /// Ports `server_http_context` (server-http.cpp:41 @171527522), the
+    /// Ports `server_http_context` (server-http.cpp:41 @1579b0254), the
     /// constructor.
     ///
     /// Parameters:
@@ -747,7 +747,7 @@ pub const Context = struct {
     }
 
     /// Ports the destructor (`~server_http_context`, server-http.cpp:45
-    /// @171527522): stops and joins, in case an exit path forgot to, then
+    /// @1579b0254): stops and joins, in case an exit path forgot to, then
     /// frees the servers.
     pub fn deinit(self: *Context) void {
         self.stop();
@@ -764,7 +764,7 @@ pub const Context = struct {
         return self.arena.allocator();
     }
 
-    /// Ports `init` (server-http.cpp:198 @171527522), a member of
+    /// Ports `init` (server-http.cpp:198 @1579b0254), a member of
     /// `server_http_context`: a listener per host (`init_listener`), each
     /// IPv6-only when several TCP addresses are given, and the size of the
     /// pool they share.
@@ -815,7 +815,7 @@ pub const Context = struct {
         return true;
     }
 
-    /// Ports `init_listener` (server-http.cpp:245 @171527522), a member of
+    /// Ports `init_listener` (server-http.cpp:245 @1579b0254), a member of
     /// `server_http_context`: builds one listener -- default headers, the
     /// exception and error handlers, timeouts, socket options, the
     /// middleware, the task queue over the shared pool, the UI routes, the
@@ -883,7 +883,7 @@ pub const Context = struct {
         return true;
     }
 
-    /// `sw_remove_js` (server-http.cpp:599 @171527522): a service worker
+    /// `sw_remove_js` (server-http.cpp:610 @1579b0254): a service worker
     /// that unregisters itself, empties its caches and reloads its windows.
     const sw_remove_js =
         \\
@@ -898,7 +898,7 @@ pub const Context = struct {
 
     /// The `/sw.js` and `/service-worker.js` route `init_listener` registers
     /// when the built-in UI is not served: the `serve_sw_remove` lambda
-    /// (server-http.cpp:598 @171527522).
+    /// (server-http.cpp:609 @1579b0254).
     fn serveSwRemove(_: ?*anyopaque, _: *const httplib.Request, res: *httplib.Response) anyerror!void {
         try res.setHeader("Cache-Control", "no-cache");
         try res.setContent(sw_remove_js, "application/javascript");
@@ -917,12 +917,12 @@ pub const Context = struct {
     /// `index.html`: its name is stable while its contents change on every build.
     const cache_revalidate = "no-cache";
 
-    /// `no_cache_names` (server-http.cpp:572 @171527522): the PWA
+    /// `no_cache_names` (server-http.cpp:583 @1579b0254): the PWA
     /// revalidation files.
     const no_cache_names = [_][]const u8{ "service-worker.js", "sw.js", "manifest.webmanifest", "_app/version.json", "build.json" };
 
     /// The `LLAMA_UI_HAS_ASSETS` arm of the UI setup in `init_listener`
-    /// (server-http.cpp:245 @171527522), the block at its line 503: a route
+    /// (server-http.cpp:245 @1579b0254), the block at its line 512: a route
     /// per embedded asset, the index at `/` and `/index.html`.
     fn registerUiRoutes(self: *Context, srv: *httplib.Server, params: *const Params) !void {
         const a = self.arenaAlloc();
@@ -952,7 +952,7 @@ pub const Context = struct {
         }
     }
 
-    /// The `handle_gzip_header` lambda (server-http.cpp:504 @171527522): a
+    /// The `handle_gzip_header` lambda (server-http.cpp:513 @1579b0254): a
     /// gzip build needs a client that accepts gzip.
     ///
     /// Return: false, with a 415 and its message set, when it does not.
@@ -970,8 +970,8 @@ pub const Context = struct {
         return true;
     }
 
-    /// The handlers `serve_asset_cached` (server-http.cpp:526 @171527522)
-    /// and `serve_asset_nocache` (server-http.cpp:549 @171527522) return: the
+    /// The handlers `serve_asset_cached` (server-http.cpp:535 @1579b0254)
+    /// and `serve_asset_nocache` (server-http.cpp:560 @1579b0254) return: the
     /// asset with its caching policy, and for a cached one its ETag and a 304
     /// when `If-None-Match` names it, plain or weak.
     fn serveAsset(ctx: ?*anyopaque, req: *const httplib.Request, res: *httplib.Response) anyerror!void {
@@ -995,7 +995,9 @@ pub const Context = struct {
             return;
         }
         if (cached.isolation) {
-            try res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+            // credentialless, not require-corp: remote images such as MCP server icons
+            // load straight from their host, without credentials
+            try res.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
             try res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
         }
         try res.setHeader("Cache-Control", cached.cache_control);
@@ -1003,7 +1005,7 @@ pub const Context = struct {
     }
 
     /// The `new_task_queue` lambda: a `server_http_task_queue`
-    /// (server-http.cpp:32 @171527522) over the pool `start` made, whose
+    /// (server-http.cpp:32 @1579b0254) over the pool `start` made, whose
     /// `shutdown` and delete leave the pool alone -- `join` drains it.
     fn newTaskQueue(ctx: ?*anyopaque, _: std.mem.Allocator) anyerror!httplib.TaskQueue {
         const self: *Context = @ptrCast(@alignCast(ctx.?));
@@ -1045,7 +1047,7 @@ pub const Context = struct {
         }
     }
 
-    /// `frontend_paths` (server-http.cpp:329 @171527522): "/", and "/"
+    /// `frontend_paths` (server-http.cpp:329 @1579b0254): "/", and "/"
     /// plus every embedded asset's name.
     fn isFrontendPath(path: []const u8) bool {
         if (std.mem.eql(u8, path, "/")) return true;
@@ -1102,13 +1104,23 @@ pub const Context = struct {
             try res.setContent(try errorBody(res.a, "Browser requests must go through the router", "permission_error", 403), "application/json; charset=utf-8");
             return .handled;
         }
-        if (params.cors_credentials and std.mem.eql(u8, params.cors_origins, "*")) {
-            // special case: echo back the Origin header to allow any origin to access the server with credentials
-            try res.setHeader("Access-Control-Allow-Origin", req.getHeaderValue("Origin"));
+        if (std.mem.eql(u8, params.cors_origins, "*")) {
+            // any origin: with credentials the header can't be "*", so the request's own origin is echoed back
+            try res.setHeader("Access-Control-Allow-Origin", if (params.cors_credentials) req.getHeaderValue("Origin") else "*");
         } else if (std.mem.eql(u8, params.cors_origins, "localhost")) {
             // special case: same-origin only, no CORS header needed
         } else {
-            try res.setHeader("Access-Control-Allow-Origin", params.cors_origins);
+            // a list of origins: the header takes one origin, never the list, so the request's
+            // own origin is echoed back when it is one of them, and left out otherwise
+            const origin = req.getHeaderValue("Origin");
+            var it = std.mem.splitScalar(u8, params.cors_origins, ',');
+            while (it.next()) |allowed| {
+                if (origin.len != 0 and std.mem.eql(u8, stdlib.strings.strip(allowed), origin)) {
+                    try res.setHeader("Access-Control-Allow-Origin", origin);
+                    try res.setHeader("Vary", "Origin");
+                    break;
+                }
+            }
         }
         // If this is OPTIONS request, skip validation because browsers don't include Authorization header
         if (std.mem.eql(u8, req.method, "OPTIONS")) {
@@ -1130,7 +1142,7 @@ pub const Context = struct {
         return .unhandled;
     }
 
-    /// Ports `start` (server-http.cpp:616 @171527522), a member of
+    /// Ports `start` (server-http.cpp:627 @1579b0254), a member of
     /// `server_http_context`: binds each listener -- a Unix socket for a
     /// host ending in `.sock`, any free port for port 0 -- then makes the
     /// shared pool and runs each accept loop on a thread of its own.
@@ -1194,13 +1206,13 @@ pub const Context = struct {
         }
     }
 
-    /// Ports `stop` (server-http.cpp:671 @171527522), a member of
+    /// Ports `stop` (server-http.cpp:682 @1579b0254), a member of
     /// `server_http_context`: every listener.
     pub fn stop(self: *const Context) void {
         for (self.servers.items) |s| s.stop();
     }
 
-    /// Ports `join` (server-http.cpp:679 @171527522), a member of
+    /// Ports `join` (server-http.cpp:690 @1579b0254), a member of
     /// `server_http_context`: waits for every accept loop, then drains and
     /// frees the shared pool -- queued requests still refer to their servers
     /// until the workers finish.
@@ -1235,13 +1247,13 @@ pub const Context = struct {
         };
     }
 
-    /// Ports `get` (server-http.cpp:798 @171527522), a member of
+    /// Ports `get` (server-http.cpp:809 @1579b0254), a member of
     /// `server_http_context`.
     pub fn get(self: *Context, path: []const u8, handler: Handler) !void {
         try self.registerRoute(path, handler, .get);
     }
 
-    /// Ports `post` (server-http.cpp:819 @171527522), a member of
+    /// Ports `post` (server-http.cpp:830 @1579b0254), a member of
     /// `server_http_context`: a `multipart/form-data` body becomes a JSON
     /// object of its text fields -- a repeated name an array -- and its
     /// files.
@@ -1249,13 +1261,13 @@ pub const Context = struct {
         try self.registerRoute(path, handler, .post);
     }
 
-    /// Ports `del` (server-http.cpp:920 @171527522), a member of
+    /// Ports `del` (server-http.cpp:931 @1579b0254), a member of
     /// `server_http_context`.
     pub fn del(self: *Context, path: []const u8, handler: Handler) !void {
         try self.registerRoute(path, handler, .del);
     }
 
-    /// Ports `ws` (server-http.cpp:870 @171527522), a member of
+    /// Ports `ws` (server-http.cpp:881 @1579b0254), a member of
     /// `server_http_context`: a route on every listener, with the prefix.
     /// Unlike `get`, it is not kept in `handlers`.
     pub fn ws(self: *Context, path: []const u8, handler: WsHandler) !void {
@@ -1308,8 +1320,8 @@ pub const Context = struct {
             const vtable: WsConn.VTable = .{ .read = read, .send = send, .send_binary = sendBinary, .is_open = isOpen, .close = close };
         };
 
-        /// The lambda passed to `WebSocket` (server-http.cpp:873
-        /// @171527522): the request translated, the handler run to the end
+        /// The lambda passed to `WebSocket` (server-http.cpp:884
+        /// @1579b0254): the request translated, the handler run to the end
         /// of the connection. Out of memory here drops the connection, as an
         /// exception out of the C's handler ends its thread's work.
         fn callback(ctx: ?*anyopaque, req: *const httplib.Request, sock: *httplib.ws.WebSocket) void {
@@ -1374,7 +1386,7 @@ pub const Context = struct {
         try processHandlerResponse(request, response, res);
     }
 
-    /// Ports `register_gcp_compat` (server-http.cpp:987 @171527522), a
+    /// Ports `register_gcp_compat` (server-http.cpp:998 @1579b0254), a
     /// member of `server_http_context`: with `AIP_MODE=PREDICTION`, the
     /// health route's alias and a predict route that runs each instance's
     /// `@requestFormat` route on a thread of its own. Call it after every
@@ -1400,14 +1412,14 @@ pub const Context = struct {
 
         if (gcp.path_health.len != 0) {
             const health_handler = self.handlers.get("/health") orelse
-                @import("llama").impl.abort("server-http.cpp", 1009, "GGML_ASSERT(health_handler != handlers.end()) failed");
+                @import("llama").impl.abort("server-http.cpp", 1020, "GGML_ASSERT(health_handler != handlers.end()) failed");
             try self.get(gcp.path_health, health_handler.*);
         }
         try self.post(gcp.path_predict, .{ .ctx = predict, .func = Predict.handle });
     }
 };
 
-/// Ports `get_params` (server-http.cpp:725 @171527522): the query
+/// Ports `get_params` (server-http.cpp:736 @1579b0254): the query
 /// parameters, the last of a repeated name winning, then the path
 /// parameters, decoded, over them.
 fn getParams(a: std.mem.Allocator, req: *const httplib.Request) error{OutOfMemory}!StringMap {
@@ -1417,7 +1429,7 @@ fn getParams(a: std.mem.Allocator, req: *const httplib.Request) error{OutOfMemor
     return params;
 }
 
-/// Ports `get_headers` (server-http.cpp:736 @171527522): the last of a
+/// Ports `get_headers` (server-http.cpp:747 @1579b0254): the last of a
 /// repeated name winning, names compared exactly.
 fn getHeaders(a: std.mem.Allocator, req: *const httplib.Request) error{OutOfMemory}!StringMap {
     var headers: StringMap = .{};
@@ -1425,7 +1437,7 @@ fn getHeaders(a: std.mem.Allocator, req: *const httplib.Request) error{OutOfMemo
     return headers;
 }
 
-/// Ports `build_query_string` (server-http.cpp:744 @171527522): the query
+/// Ports `build_query_string` (server-http.cpp:755 @1579b0254): the query
 /// parameters, re-encoded, in the order sent.
 fn buildQueryString(a: std.mem.Allocator, req: *const httplib.Request) error{OutOfMemory}![]u8 {
     var qs: std.ArrayList(u8) = .empty;
@@ -1438,7 +1450,7 @@ fn buildQueryString(a: std.mem.Allocator, req: *const httplib.Request) error{Out
     return qs.toOwnedSlice(a);
 }
 
-/// Ports `decode_path_component` (server-http.cpp:701 @171527522): `%XX`
+/// Ports `decode_path_component` (server-http.cpp:712 @1579b0254): `%XX`
 /// only -- path parameters arrive undecoded from cpp-httplib.
 fn decodePathComponent(a: std.mem.Allocator, in: []const u8) error{OutOfMemory}![]u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -1467,7 +1479,7 @@ fn decodePathComponent(a: std.mem.Allocator, in: []const u8) error{OutOfMemory}!
     return out.toOwnedSlice(a);
 }
 
-/// Ports `set_headers` (server-http.cpp:692 @171527522): in the map's order.
+/// Ports `set_headers` (server-http.cpp:703 @1579b0254): in the map's order.
 fn setHeaders(res: *httplib.Response, headers: *const StringMap) error{OutOfMemory}!void {
     for (headers.entries.items) |e| try res.setHeader(e.key, e.value);
 }
@@ -1509,7 +1521,7 @@ const Stream = struct {
     }
 };
 
-/// Ports `process_handler_response` (server-http.cpp:758 @171527522): a
+/// Ports `process_handler_response` (server-http.cpp:769 @1579b0254): a
 /// stream becomes a chunked provider, `X-Accel-Buffering: no` added; a
 /// body is set whole and `on_complete` fired at once.
 fn processHandlerResponse(request: *Req, response: *Res, res: *httplib.Response) !void {
@@ -1562,7 +1574,7 @@ const Predict = struct {
         return outer;
     }
 
-    /// Ports `parse_gcp_predict_response` (server-http.cpp:970 @171527522):
+    /// Ports `parse_gcp_predict_response` (server-http.cpp:981 @1579b0254):
     /// a route's body as JSON, as a string when it is not JSON, null when
     /// empty; a stream is refused.
     fn parseGcpPredictResponse(a: std.mem.Allocator, res: ?*Res) !cli_fit.json.Value {
@@ -1717,7 +1729,7 @@ test "a gcp alias drops the version prefix and camel-cases at separators" {
 
 test "the DNS rebinding guard reads addresses as glibc's sscanf does" {
     // expected values printed by `sscanf("%u.%u.%u.%u%c")` over glibc, as
-    // `ipv4_is_loopback` (server-http.cpp:83 @171527522) calls it
+    // `ipv4_is_loopback` (server-http.cpp:83 @1579b0254) calls it
     const yes = [_][]const u8{ "127.0.0.1", " 127.0.0.1", "+127.0.0.1", "127.-0.0.1", "127.255.255.255", "0127.000.0.01", "4294967423.0.0.1", "-4294967169.0.0.1", "127. 0.0.1", "127.0.0.\t1", "127.0.0.+1", "\x0b127.0.0.1", "127.0.0.4294967296" };
     const no = [_][]const u8{ "127.1", "127.0.0.1x", "127.0.0.1 ", "127.0.0.256", "18446744073709551743.0.0.1", "127.0.0.-", "127.0.0.", "127.0.0.1\n", "128.0.0.1", "", ".127.0.0.1", "127..0.1" };
     for (yes) |c| try std.testing.expect(ipv4IsLoopback(c));

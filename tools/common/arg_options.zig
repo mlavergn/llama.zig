@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `common_params_parser_init` (arg.cpp:1377 @171527522) from
-//! `llama.cpp/common/arg.cpp` (v1.1.0, `171527522`): every option an example
+//! Ports `common_params_parser_init` (arg.cpp:1385 @1579b0254) from
+//! `llama.cpp/common/arg.cpp` (v1.1.1, `1579b0254`): every option an example
 //! this project ports admits -- `common`'s, and `tokenize`'s, `fit_params`',
 //! `export_lora`'s, `bench`'s, `cvector_generator`'s, `imatrix`'s,
 //! `perplexity`'s, `results`', `mtmd`'s, `tts`' and `server`'s own -- in the
@@ -41,7 +41,7 @@ fn ed(b: bool) [*:0]const u8 {
 /// A value hint or a spelling.
 const S = [:0]const u8;
 
-/// Ports `read_file` (arg.cpp:44 @171527522).
+/// Ports `read_file` (arg.cpp:44 @1579b0254).
 pub fn readFile(p: *mod.params.Params, fname: [:0]const u8) ![]const u8 {
     return stdlib.file.readText(stdlib.file.defaultIo(), p.arena, fname) catch |e| switch (e) {
         error.OutOfMemory => e,
@@ -75,9 +75,10 @@ fn jsonSchemaGrammar(q: *mod.params.Params, text: []const u8) !void {
     };
     q.sampling.grammar_type = .output_format;
     q.sampling.grammar = grammar;
+    q.sampling.json_schema = try mod.arg.dupe(q, text);
 }
 
-/// Ports `parse_csv_row` (arg.cpp:1333 @171527522).
+/// Ports `parse_csv_row` (arg.cpp:1341 @1579b0254).
 pub fn parseCsvRow(a: std.mem.Allocator, input: []const u8) !std.ArrayList([:0]const u8) {
     var fields: std.ArrayList([:0]const u8) = .empty;
     var field: std.ArrayList(u8) = .empty;
@@ -121,7 +122,7 @@ pub fn parseCsvRow(a: std.mem.Allocator, input: []const u8) !std.ArrayList([:0]c
     return fields;
 }
 
-/// Ports `parse_cpu_range` (common/common.cpp:333 @171527522).
+/// Ports `parse_cpu_range` (common/common.cpp:333 @1579b0254).
 pub fn parseCpuRange(range: []const u8, boolmask: *[llama.impl.llama_c.GGML_MAX_N_THREADS]bool) !bool {
     const func = "parse_cpu_range";
     const dash_loc = std.mem.indexOfScalar(u8, range, '-') orelse {
@@ -155,7 +156,7 @@ pub fn parseCpuRange(range: []const u8, boolmask: *[llama.impl.llama_c.GGML_MAX_
     return true;
 }
 
-/// Ports `parse_cpu_mask` (common/common.cpp:370 @171527522).
+/// Ports `parse_cpu_mask` (common/common.cpp:370 @1579b0254).
 pub fn parseCpuMask(mask: []const u8, boolmask: *[llama.impl.llama_c.GGML_MAX_N_THREADS]bool) bool {
     // Discard potential 0x prefix
     var start_i: usize = 0;
@@ -782,6 +783,7 @@ fn addPart1(ctx: *mod.arg.Context) !void {
         fn f(q: *mod.params.Params, value: S) !void {
             q.sampling.grammar_type = .user;
             q.sampling.grammar = try mod.arg.dupe(q, value);
+            q.sampling.json_schema = "";
         }
     }.f } }).setSampling());
     // arg.cpp:2286
@@ -789,6 +791,7 @@ fn addPart1(ctx: *mod.arg.Context) !void {
         fn f(q: *mod.params.Params, value: S) !void {
             q.sampling.grammar = try readFile(q, value);
             q.sampling.grammar_type = .user;
+            q.sampling.json_schema = "";
         }
     }.f } }).setSampling());
     // arg.cpp:2293

@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/lfm2.cpp` (llama.cpp v1.1.0,
-//! `171527522`). The parser is built in the order clang evaluates the C++
+//! Ports `llama.cpp/common/parsers/lfm2.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`). The parser is built in the order clang evaluates the C++
 //! expressions, left to right, since a parser's id is its position.
 
 const std = @import("std");
@@ -21,7 +21,7 @@ const think_start = "<think>";
 const think_end = "</think>";
 const gen_prompt = "<|im_start|>assistant\n";
 
-/// Ports `is_lfm2_template` (parsers/lfm2.cpp:5 @171527522): the tool list wrapped
+/// Ports `is_lfm2_template` (parsers/lfm2.cpp:5 @1579b0254): the tool list wrapped
 /// in `<|tool_list_start|>` and `<|tool_list_end|>`.
 pub fn isLfm2Template(src: []const u8) bool {
     return common_chat.util.contains(src, "<|tool_list_start|>") and common_chat.util.contains(src, "<|tool_list_end|>");
@@ -59,7 +59,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_lfm2` (parsers/lfm2.cpp:14 @171527522).
+/// Ports `common_chat_params_init_lfm2` (parsers/lfm2.cpp:14 @1579b0254).
 /// `tool_list_tokens` preserves LFM2's system tool-list markers; LFM2.5
 /// renders without them.
 ///

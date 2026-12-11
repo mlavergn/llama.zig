@@ -23,7 +23,7 @@
 static struct ggml_context * ctx;
 
 /* Declared in ggml-impl.h (#30206), which is not a public
- * header; both libraries export them. Copied from ggml-impl.h:112, 115. */
+ * header; both libraries export them. Copied from ggml-impl.h:138, 141. */
 void ggml_rope_yarn_corr_dims(int n_dims, int n_ctx_orig, float freq_base, float beta_fast, float beta_slow,
                               bool truncate, float dims[2]);
 bool ggml_rope_get_truncate(const struct ggml_tensor * a);
@@ -253,6 +253,119 @@ static void gdn_partial(void)     { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q
 static void gdn_pend_gb_ne2(void) { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1, 4, 5, 2), GDN_NR(), false); }
 static void gdn_n_rep_f32(void)   { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 2), false); }
 static void gdn_n_rep_ne(void)    { ggml_gated_delta_net_ext(ctx, GDN_Q(), GDN_Q(), GDN_Q(), GDN_G(), GDN_G(), GDN_S(), GDN_PK(), GDN_PK(), GDN_PG(), ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 3), false); }
+
+/* v1.1.1's constructors: the scaled matmuls, the FA sink and bias setters,
+ * internal ops. Each GGML_ASSERT (and GGML_ABORT) the port must keep. */
+#define MM_W(t)  ggml_new_tensor_2d(ctx, (t), 64, 16)
+#define MM_X()   ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 64, 5)
+#define MM_S1()  ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1)
+static void mm_f8_plain(void)       { ggml_mul_mat(ctx, MM_W(GGML_TYPE_F8_E4M3), MM_X()); }
+static void mm_nvfp4_plain(void)    { ggml_mul_mat(ctx, MM_W(GGML_TYPE_NVFP4), MM_X()); }
+static void mm_ext_f8_noscale(void) { ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F8_E4M3), MM_X(), NULL, MM_S1()); }
+static void mm_ext_ok(void)         { ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F8_E4M3), MM_X(), MM_S1(), NULL); }
+static void mm_ext_b_f8(void)       { ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F32), ggml_new_tensor_2d(ctx, GGML_TYPE_F8_E4M3, 64, 5), NULL, NULL); }
+static void mm_ext_sa_f16(void)     { ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F32), MM_X(), ggml_new_tensor_1d(ctx, GGML_TYPE_F16, 1), NULL); }
+static void mm_ext_sb_f16(void)     { ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F32), MM_X(), NULL, ggml_new_tensor_1d(ctx, GGML_TYPE_F16, 1)); }
+static void mm_ext_sa_len(void)     { ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F32), MM_X(), ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 15), NULL); }
+static void mm_ext_sa_2d(void)      { ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F32), MM_X(), ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 16, 2), NULL); }
+static void mm_ext_sb_vec(void)     { ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F32), MM_X(), NULL, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 5)); }
+#define MMID_AS(t) ggml_new_tensor_3d(ctx, (t), 64, 16, 4)
+#define MMID_B()   ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 64, 2, 3)
+#define MMID_IDS() ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 2, 3)
+static void mmid_f8_plain(void)     { ggml_mul_mat_id(ctx, MMID_AS(GGML_TYPE_F8_E4M3), MMID_B(), MMID_IDS()); }
+static void mmid_ext_noscale(void)  { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F8_E4M3), MMID_B(), MMID_IDS(), NULL, NULL); }
+static void mmid_ext_ok(void)       { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F8_E4M3), MMID_B(), MMID_IDS(), ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 16, 4), MM_S1()); }
+static void mmid_ext_b_f8(void)     { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F32), ggml_new_tensor_3d(ctx, GGML_TYPE_F8_E4M3, 64, 2, 3), MMID_IDS(), NULL, NULL); }
+static void mmid_ext_sa_i32(void)   { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F32), MMID_B(), MMID_IDS(), ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 1), NULL); }
+static void mmid_ext_sb_f16(void)   { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F32), MMID_B(), MMID_IDS(), NULL, ggml_new_tensor_1d(ctx, GGML_TYPE_F16, 1)); }
+static void mmid_ext_sa_len(void)   { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F32), MMID_B(), MMID_IDS(), ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 3), NULL); }
+static void mmid_ext_sa_ch3(void)   { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F32), MMID_B(), MMID_IDS(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 16, 4, 2), NULL); }
+static void mmid_ext_sa_ch1(void)   { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F32), MMID_B(), MMID_IDS(), ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 15, 4), NULL); }
+static void mmid_ext_sb_ch(void)    { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F32), MMID_B(), MMID_IDS(), NULL, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 16, 4)); }
+static void mmid_ext_sb_len(void)   { ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F32), MMID_B(), MMID_IDS(), NULL, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 5)); }
+
+/* FA: q must have contiguous rows and 16-byte-aligned outer strides. */
+static void fa_q_rows(void) {
+    ggml_flash_attn_ext(ctx, ggml_permute(ctx, ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 4, 64, 8, 1), 1, 0, 2, 3),
+                        FAR_KV(), FAR_KV(), NULL, 0.125f, 0.0f, 0.0f);
+}
+static void fa_q_nb1(void) {
+    ggml_flash_attn_ext(ctx, ggml_view_4d(ctx, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 64*4*8*3), 64, 4, 8, 1, 66*4, 66*4*4, 66*4*4*8, 0),
+                        FAR_KV(), FAR_KV(), NULL, 0.125f, 0.0f, 0.0f);
+}
+static void fa_q_nb2(void) {
+    ggml_flash_attn_ext(ctx, ggml_view_4d(ctx, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 64*4*8*3), 64, 4, 8, 1, 64*4, 64*4*4 + 4, (64*4*4 + 4)*8, 0),
+                        FAR_KV(), FAR_KV(), NULL, 0.125f, 0.0f, 0.0f);
+}
+static void fa_q_nb3(void) {
+    ggml_flash_attn_ext(ctx, ggml_view_4d(ctx, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 64*4*8*3*2), 64, 4, 8, 2, 64*4, 64*4*4, 64*4*4*8 + 4, 0),
+                        ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 40, 2, 2), ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 40, 2, 2), NULL, 0.125f, 0.0f, 0.0f);
+}
+static void fa_sinks_twice(void) {
+    struct ggml_tensor * fa = fab_node();
+    ggml_flash_attn_ext_set_sinks(fa, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8));
+    ggml_flash_attn_ext_set_sinks(fa, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8));
+}
+static void fa_sinks_ne(void)       { ggml_flash_attn_ext_set_sinks(fab_node(), ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4)); }
+static void fa_sinks_f16(void)      { ggml_flash_attn_ext_set_sinks(fab_node(), ggml_new_tensor_1d(ctx, GGML_TYPE_F16, 8)); }
+static void fa_sinks_null_add(void) { ggml_flash_attn_ext_set_sinks(ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8), NULL); }
+static void fa_sinks_not_fa(void)   { ggml_flash_attn_ext_set_sinks(ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8), ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8)); }
+static void fsb_ok(void)            { ggml_flash_attn_ext_set_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8)); }
+static void fsb_clear(void)         { ggml_flash_attn_ext_set_bias(fab_node(), NULL, NULL); }
+static void fsb_dense(void)         { ggml_flash_attn_ext_set_bias(fab_node(), ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 32, 4, 2, 2), NULL); }
+static void fsb_idx_only(void)      { ggml_flash_attn_ext_set_bias(fab_node(), NULL, ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8)); }
+static void fsb_bins0(void)         { ggml_flash_attn_ext_set_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 0, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8)); }
+static void fsb_heads(void)         { ggml_flash_attn_ext_set_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 4, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8)); }
+static void fsb_ne3(void)           { ggml_flash_attn_ext_set_bias(fab_node(), ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 5, 8, 8, 2), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8)); }
+static void fsb_idx_3d(void)        { ggml_flash_attn_ext_set_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_3d(ctx, GGML_TYPE_I32, 32, 4, 2)); }
+static void fsb_idx_ne1(void)       { ggml_flash_attn_ext_set_bias(fab_node(), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 4)); }
+static void fsb_not_fa(void)        { ggml_flash_attn_ext_set_bias(ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8), NULL, NULL); }
+static void fsb_bias_strided(void) {
+    ggml_flash_attn_ext_set_bias(fab_node(), ggml_view_3d(ctx, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 6, 8, 8), 5, 8, 8, 6*4, 6*4*8, 0),
+                                 ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8));
+}
+static void fsb_mask_f32(void) {
+    struct ggml_tensor * fa = fab_node();
+    fa->src[3] = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 32, 4, 1, 2);
+    ggml_flash_attn_ext_set_bias(fa, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8));
+}
+static void fsb_no_v(void) {
+    struct ggml_tensor * fa = fab_node();
+    fa->src[2] = NULL;
+    ggml_flash_attn_ext_set_bias(fa, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8));
+}
+/* With kv_rows the mask (and the indices) run over the rows. */
+static struct ggml_tensor * fsb_rows_node(struct ggml_tensor * rows) {
+    struct ggml_tensor * q    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 64, 4, 8, 2);
+    struct ggml_tensor * kk   = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 40, 2, 1);
+    struct ggml_tensor * vv   = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 64, 40, 2, 1);
+    struct ggml_tensor * mask = ggml_new_tensor_4d(ctx, GGML_TYPE_F16, 24, 4, 1, 2);
+    return ggml_flash_attn_ext_rows(ctx, q, kk, vv, mask, rows, 0.125f, 0.0f, 0.0f);
+}
+static void fsb_rows_ok(void) {
+    ggml_flash_attn_ext_set_bias(fsb_rows_node(ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 24, 2)),
+                                 ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 24, 8));
+}
+static void fsb_rows_idx_kv(void) {
+    ggml_flash_attn_ext_set_bias(fsb_rows_node(ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 24, 2)),
+                                 ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 40, 8));
+}
+static void fsb_rows_mutated(void) {
+    struct ggml_tensor * fa = fsb_rows_node(ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 24, 2));
+    fa->src[5] = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 24, 1);
+    ggml_flash_attn_ext_set_bias(fa, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8), ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 24, 8));
+}
+
+/* Internal ops: a custom op with no function, its id in userdata. */
+static void custom_no_id(void) {
+    struct ggml_tensor * args[1] = { ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8) };
+    ggml_custom_4d(ctx, GGML_TYPE_F32, 8, 1, 1, 1, args, 1, NULL, 1, NULL);
+}
+static void custom_inplace_no_id(void) {
+    struct ggml_tensor * args[1] = { ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8) };
+    ggml_custom_inplace(ctx, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8), args, 1, NULL, 1, NULL);
+}
+static void custom_fn(struct ggml_tensor * dst, int ith, int nth, void * userdata) { (void) dst; (void) ith; (void) nth; (void) userdata; }
 
 /* ggml-backend-impl.h: which ops `get_alloc_size` may size past `ggml_nbytes`. */
 bool ggml_op_alloc_size_may_expand(enum ggml_op op);
@@ -682,7 +795,7 @@ int main(void) {
         struct ggml_tensor * x  = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 32, 5, 2);
         struct ggml_tensor * ix = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 3);
         D(f8);
-        D(ggml_mul_mat(ctx, f8, x));
+        D(ggml_mul_mat_ext(ctx, f8, x, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1), NULL));
         D(ggml_get_rows(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F8_E4M3, 32, 6), ix));
         D(ggml_cpy(ctx, x, ggml_new_tensor_3d(ctx, GGML_TYPE_F8_E4M3, 32, 5, 2)));
         D(ggml_view_2d(ctx, f8, 16, 3, f8->nb[1] * 2, 8));
@@ -777,6 +890,154 @@ int main(void) {
         dies("gdn pend_gb ne2", gdn_pend_gb_ne2);
         dies("gdn n_rep f32", gdn_n_rep_f32);
         dies("gdn n_rep nelements", gdn_n_rep_ne);
+    }
+
+    puts("=== v1.1.1 ops ===");
+    {
+        struct ggml_tensor * w  = MM_W(GGML_TYPE_F8_E4M3);
+        struct ggml_tensor * x  = MM_X();
+        struct ggml_tensor * s1 = MM_S1();
+        struct ggml_tensor * sv = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 16);
+        struct ggml_tensor * sb = MM_S1();
+        D(ggml_mul_mat_ext(ctx, w, x, s1, NULL));
+        D(ggml_mul_mat_ext(ctx, w, x, sv, sb));
+        D(ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_NVFP4), x, sv, NULL));
+        D(ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_Q4_0), x, NULL, sb));
+        D(ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F32), x, NULL, NULL));
+        D(ggml_mul_mat_ext(ctx, MM_W(GGML_TYPE_F32), ggml_new_tensor_4d(ctx, GGML_TYPE_BF16, 64, 5, 2, 3), s1, NULL));
+        {
+            const struct ggml_tensor * c[] = { w, x, sv, sb };
+            wiring("mul_mat_ext", ggml_mul_mat_ext(ctx, w, x, sv, sb), c, 4);
+            wiring("mul_mat_ext b only", ggml_mul_mat_ext(ctx, w, x, sv, NULL), c, 4);
+            wiring("mul_mat_ext f32 sb", ggml_mul_mat_ext(ctx, x, x, NULL, sb), c, 4);
+        }
+        dies("mul_mat f8 plain", mm_f8_plain);
+        dies("mul_mat nvfp4 plain", mm_nvfp4_plain);
+        dies("mul_mat_ext f8 no scale", mm_ext_f8_noscale);
+        dies("mul_mat_ext valid", mm_ext_ok);
+        dies("mul_mat_ext b f8", mm_ext_b_f8);
+        dies("mul_mat_ext scale_a f16", mm_ext_sa_f16);
+        dies("mul_mat_ext scale_b f16", mm_ext_sb_f16);
+        dies("mul_mat_ext scale_a len", mm_ext_sa_len);
+        dies("mul_mat_ext scale_a 2d", mm_ext_sa_2d);
+        dies("mul_mat_ext scale_b vec", mm_ext_sb_vec);
+
+        struct ggml_tensor * as  = MMID_AS(GGML_TYPE_F8_E4M3);
+        struct ggml_tensor * b   = MMID_B();
+        struct ggml_tensor * ids = MMID_IDS();
+        struct ggml_tensor * st  = MM_S1();
+        struct ggml_tensor * se  = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4);
+        struct ggml_tensor * sce = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 16, 4);
+        struct ggml_tensor * sbe = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4);
+        D(ggml_mul_mat_id_ext(ctx, as, b, ids, st, NULL));
+        D(ggml_mul_mat_id_ext(ctx, as, b, ids, se, st));
+        D(ggml_mul_mat_id_ext(ctx, as, b, ids, sce, sbe));
+        D(ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_Q8_0), ggml_new_tensor_3d(ctx, GGML_TYPE_BF16, 64, 2, 3), ids, NULL, sbe));
+        {
+            const struct ggml_tensor * c[] = { as, b, ids, sce, sbe };
+            wiring("mul_mat_id_ext", ggml_mul_mat_id_ext(ctx, as, b, ids, sce, sbe), c, 5);
+            wiring("mul_mat_id_ext as only", ggml_mul_mat_id_ext(ctx, as, b, ids, sce, NULL), c, 5);
+            wiring("mul_mat_id_ext b only", ggml_mul_mat_id_ext(ctx, MMID_AS(GGML_TYPE_F32), b, ids, NULL, sbe), c, 5);
+        }
+        dies("mul_mat_id f8 plain", mmid_f8_plain);
+        dies("mul_mat_id_ext f8 no scale", mmid_ext_noscale);
+        dies("mul_mat_id_ext valid", mmid_ext_ok);
+        dies("mul_mat_id_ext b f8", mmid_ext_b_f8);
+        dies("mul_mat_id_ext scale_as i32", mmid_ext_sa_i32);
+        dies("mul_mat_id_ext scale_b f16", mmid_ext_sb_f16);
+        dies("mul_mat_id_ext scale_as len", mmid_ext_sa_len);
+        dies("mul_mat_id_ext scale_as 3d", mmid_ext_sa_ch3);
+        dies("mul_mat_id_ext scale_as ch", mmid_ext_sa_ch1);
+        dies("mul_mat_id_ext scale_b ch", mmid_ext_sb_ch);
+        dies("mul_mat_id_ext scale_b len", mmid_ext_sb_len);
+
+        for (int t = 0; t < GGML_TYPE_COUNT; t++) {
+            printf("%d", ggml_needs_scale((enum ggml_type) t));
+        }
+        printf(" needs_scale\n");
+
+        dies("fa q rows permuted", fa_q_rows);
+        dies("fa q nb1 % 16", fa_q_nb1);
+        dies("fa q nb2 % 16", fa_q_nb2);
+        dies("fa q nb3 % 16", fa_q_nb3);
+        dies("fa sinks twice", fa_sinks_twice);
+        dies("fa sinks ne", fa_sinks_ne);
+        dies("fa sinks f16", fa_sinks_f16);
+        dies("fa sinks null on non-fa", fa_sinks_null_add);
+        dies("fa sinks on non-fa", fa_sinks_not_fa);
+        {
+            struct ggml_tensor * fa = fab_node();
+            struct ggml_tensor * s0 = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8);
+            struct ggml_tensor * s1b = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 8);
+            ggml_flash_attn_ext_set_sinks(fa, s0);
+            ggml_flash_attn_ext_add_sinks(fa, s1b);
+            struct ggml_tensor * bias = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 5, 8, 8);
+            struct ggml_tensor * bidx = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 32, 8);
+            ggml_flash_attn_ext_set_bias(fa, bias, bidx);
+            D(fa);
+            const struct ggml_tensor * c[] = { fa->src[0], fa->src[1], fa->src[2], fa->src[3], s0, s1b, bias, bidx };
+            wiring("fa sinks and bias", fa, c, 8);
+            printf("is_indexed=%d\n", ggml_flash_attn_ext_has_indexed_bias(fa));
+            ggml_flash_attn_ext_set_bias(fa, NULL, NULL);
+            ggml_flash_attn_ext_set_sinks(fa, NULL);
+            D(fa);
+            printf("is_indexed cleared=%d\n", ggml_flash_attn_ext_has_indexed_bias(fa));
+        }
+        dies("fa set_bias valid", fsb_ok);
+        dies("fa set_bias clear", fsb_clear);
+        dies("fa set_bias dense", fsb_dense);
+        dies("fa set_bias idx only", fsb_idx_only);
+        dies("fa set_bias bins 0", fsb_bins0);
+        dies("fa set_bias heads", fsb_heads);
+        dies("fa set_bias ne3", fsb_ne3);
+        dies("fa set_bias idx 3d", fsb_idx_3d);
+        dies("fa set_bias idx ne1", fsb_idx_ne1);
+        dies("fa set_bias non-fa", fsb_not_fa);
+        dies("fa set_bias strided bias", fsb_bias_strided);
+        dies("fa set_bias mask f32", fsb_mask_f32);
+        dies("fa set_bias no v", fsb_no_v);
+        dies("fa set_bias rows valid", fsb_rows_ok);
+        dies("fa set_bias rows idx kv", fsb_rows_idx_kv);
+        dies("fa set_bias rows mutated", fsb_rows_mutated);
+
+        {
+            /* op_params hold pointers here, so the node is printed by shape and description only. */
+            static const char saxpy_id[] = "ggml_internal_saxpy";
+            struct ggml_tensor * args[2] = { ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 8, 3), ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 8, 3) };
+            struct ggml_tensor * io = ggml_custom_4d(ctx, GGML_TYPE_F32, 8, 3, 1, 1, args, 2, NULL, 1, (void *) saxpy_id);
+            struct ggml_tensor * uo = ggml_custom_4d(ctx, GGML_TYPE_F32, 8, 3, 1, 1, args, 2, custom_fn, 1, NULL);
+            struct ggml_tensor * ii = ggml_custom_inplace(ctx, args[0], &args[1], 1, NULL, 1, (void *) saxpy_id);
+            printf("internal op desc=%s n_tasks=%d op=%s ne=[%lld,%lld] src=%c%c%c\n", ggml_op_desc(io), ((const int32_t *) io->op_params)[2],
+                   ggml_op_name(io->op), (long long) io->ne[0], (long long) io->ne[1], io->src[0] == args[0] ? 'a' : '?', io->src[1] == args[1] ? 'b' : '?', io->src[2] ? '?' : '-');
+            printf("user op desc=%s inplace desc=%s view=%d\n", ggml_op_desc(uo), ggml_op_desc(ii), ii->view_src == args[0]);
+            printf("unary desc=%s glu desc=%s\n", ggml_op_desc(ggml_relu(ctx, a2)), ggml_op_desc(ggml_swiglu(ctx, a2)));
+        }
+        dies("custom_4d no fun no id", custom_no_id);
+        dies("custom_inplace no fun no id", custom_inplace_no_id);
+    }
+
+    puts("=== backward (concat) ===");
+    for (int dim = 0; dim < 4; dim++) {
+        struct ggml_tensor * x = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 4, 3, 2, 2);
+        struct ggml_tensor * y = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, dim == 0 ? 5 : 4, dim == 1 ? 1 : 3, dim == 2 ? 3 : 2, dim == 3 ? 1 : 2);
+        ggml_set_param(x);
+        if (dim != 3) {
+            ggml_set_param(y);
+        }
+        struct ggml_tensor * loss = ggml_sum(ctx, ggml_sqr(ctx, ggml_concat(ctx, x, y, dim)));
+        ggml_set_loss(loss);
+
+        struct ggml_cgraph * gb = ggml_new_graph_custom(ctx, 64, true);
+        ggml_build_forward_expand(gb, loss);
+        ggml_build_backward_expand(ctx, gb, NULL);
+        printf("concat dim %d backward nodes=%d\n", dim, ggml_graph_n_nodes(gb));
+        for (int i = 0; i < ggml_graph_n_nodes(gb); i++) {
+            char label[40];
+            snprintf(label, sizeof label, "concat %d backward node %d", dim, i);
+            struct ggml_tensor * t = ggml_graph_node(gb, i);
+            dump(label, t);
+            printf("  view_offs=%zu\n", t->view_offs);
+        }
     }
 
     puts("=== backward (sigmoid, tanh) ===");

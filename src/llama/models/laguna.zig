@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/laguna.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/laguna.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_laguna`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -15,7 +15,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_laguna`'s `load_arch_hparams` (models/laguna.cpp:9 @171527522).
+/// Ports `llama_model_laguna`'s `load_arch_hparams` (models/laguna.cpp:9 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -74,7 +74,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_laguna`'s `load_arch_tensors` (models/laguna.cpp:65 @171527522).
+/// Ports `llama_model_laguna`'s `load_arch_tensors` (models/laguna.cpp:65 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -159,7 +159,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_laguna`'s `get_rope_params` (models/laguna.cpp:148
-/// @171527522): plain RoPE on the SWA layers.
+/// @1579b0254): plain RoPE on the SWA layers.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -181,7 +181,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_laguna`'s `build_arch_graph` (models/laguna.cpp:163 @171527522).
+/// Ports `llama_model_laguna`'s `build_arch_graph` (models/laguna.cpp:163 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     // XS.2 is hybrid SWA and takes the interleaved-SWA KV input; M.1 is
     // all full attention and takes the plain one. The C++ picks the input,
@@ -191,7 +191,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_laguna`'s `graph`
-/// (models/laguna.cpp:167 @171527522).
+/// (models/laguna.cpp:167 @1579b0254).
 fn buildGraph(comptime has_swa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -234,7 +234,7 @@ fn buildGraph(comptime has_swa: bool, model: *const llama.model.Model, b: *const
             // g_proj on the hidden state before attention, as in the HF
             // reference: the gate reads the same input as Q, K and V, not
             // the attention output.
-            var gate: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, attn_inp, null);
+            var gate: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, attn_inp);
             b.cb(gate, "attn_gate_proj", il);
 
             // The Q and K RMS norms at head_dim (Qwen3 style).
@@ -249,7 +249,7 @@ fn buildGraph(comptime has_swa: bool, model: *const llama.model.Model, b: *const
             b.cb(Kcur, "Kcur_rope", il);
 
             // The output projection waits until after the gate.
-            cur = b.buildAttn(inp_attn, null, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
 
             // The softplus output gate; the unary kernel computes softplus
@@ -274,13 +274,13 @@ fn buildGraph(comptime has_swa: bool, model: *const llama.model.Model, b: *const
             }
             b.cb(cur, "attn_gated", il);
 
-            cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
-            b.cb(cur, "attn_o_proj", il);
-        }
+            if (il == b.n_layer - 1) {
+                cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+                inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            }
 
-        if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = b.buildLoraMm(layer.wo.?, cur);
+            b.cb(cur, "attn_o_proj", il);
         }
 
         const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
@@ -310,7 +310,7 @@ fn buildGraph(comptime has_swa: bool, model: *const llama.model.Model, b: *const
             b.cb(moe_out, "ffn_moe_out", il);
 
             // The always-on shared expert, summed in parallel.
-            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il);
+            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
             b.cb(ffn_shexp, "ffn_shexp", il);
 
             cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -318,7 +318,7 @@ fn buildGraph(comptime has_swa: bool, model: *const llama.model.Model, b: *const
         } else {
             // The dense feed-forward of the leading n_layer_dense_lead
             // layers (XS.2: 1, M.1: 3).
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         }
 
@@ -335,7 +335,7 @@ fn buildGraph(comptime has_swa: bool, model: *const llama.model.Model, b: *const
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, null);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }

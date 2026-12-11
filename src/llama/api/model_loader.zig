@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-model-loader.cpp` (v1.1.0,
-//! `171527522`): `llama_ftype_name`, its one unmangled export. The name
+//! Ported from `llama.cpp/src/llama-model-loader.cpp` (v1.1.1,
+//! `1579b0254`): `llama_ftype_name`, its one unmangled export. The name
 //! table is `loader.zig`'s.
 //!
 //! The function has the C signature and is `pub`, not `export`: the
@@ -13,7 +13,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_ftype_name` (llama-model-loader.cpp:34 @171527522).
+/// Ports `llama_ftype_name` (llama-model-loader.cpp:34 @1579b0254).
 pub fn llama_ftype_name(ftype: llama.impl.llama_c.enum_llama_ftype) callconv(.c) [*c]const u8 {
     return llama.loader.ftypeName(ftype).ptr;
 }

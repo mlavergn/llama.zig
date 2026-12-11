@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/domyn-edge.cpp` at v1.1.0
-//! (`171527522`): `llama_model_domyn_edge`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/domyn-edge.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_domyn_edge`'s `load_arch_hparams`,
 //! `load_arch_tensors`, `get_rope_params` and `build_arch_graph`, and its
 //! `graph`. Also from `llama.cpp/src/models/models.h`: the declaration of
 //! `llama_model_domyn_edge`.
@@ -15,9 +15,9 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-// Mirrors the declaration of `llama_model_domyn_edge` (src/models/models.h:3582 @171527522).
+// Mirrors the declaration of `llama_model_domyn_edge` (src/models/models.h:3641 @1579b0254).
 
-/// Ports `llama_model_domyn_edge`'s `load_arch_hparams` (models/domyn-edge.cpp:3 @171527522).
+/// Ports `llama_model_domyn_edge`'s `load_arch_hparams` (models/domyn-edge.cpp:3 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose hyperparameters are read.
@@ -56,7 +56,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_domyn_edge`'s `load_arch_tensors` (models/domyn-edge.cpp:28 @171527522).
+/// Ports `llama_model_domyn_edge`'s `load_arch_tensors` (models/domyn-edge.cpp:28 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose tensors are created.
@@ -104,7 +104,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_domyn_edge`'s `get_rope_params` (models/domyn-edge.cpp:65 @171527522):
+/// Ports `llama_model_domyn_edge`'s `get_rope_params` (models/domyn-edge.cpp:65 @1579b0254):
 /// the RoPE of a layer, for the graph and the K-shift alike.
 ///
 /// Parameters:
@@ -123,7 +123,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_domyn_edge`'s `build_arch_graph` (models/domyn-edge.cpp:162 @171527522).
+/// Ports `llama_model_domyn_edge`'s `build_arch_graph` (models/domyn-edge.cpp:162 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model, borrowed for the build.
@@ -135,7 +135,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_domyn_edge`'s `graph`
-/// (models/domyn-edge.cpp:75 @171527522).
+/// (models/domyn-edge.cpp:75 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -184,7 +184,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         Kcur = b.buildRope(Kcur, inp_pos, il);
         b.cb(Kcur, "Kcur_rope", il);
 
-        cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+        cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
         b.cb(cur, "attn_out", il);
 
         // The post-attention norm, on the attention output before the
@@ -205,7 +205,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "ffn_norm", il);
 
         // The SwiGLU FFN.
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         // The post-FFN norm, on the FFN output before the residual add.
@@ -221,7 +221,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }

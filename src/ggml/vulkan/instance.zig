@@ -7,8 +7,8 @@
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp`,
 //! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-debug.cpp`, and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
-//! (`171527522`). Each declaration below names the C++ it replaces and the line it
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.1
+//! (`1579b0254`). Each declaration below names the C++ it replaces and the line it
 //! began at.
 //!
 //! # Exceptions
@@ -29,7 +29,7 @@ comptime {
     // `VK_NV_cooperative_matrix_decode_vector`, `VK_KHR_shader_bfloat16`,
     // `VK_VALVE_shader_mixed_float_dot_product`,
     // `VK_EXT_shader_ocp_microscaling_types` and `VK_EXT_shader_float8`
-    // (ggml-vulkan-types.h:28, 112, 129, 144, 159 @171527522). The pinned SDK has
+    // (ggml-vulkan-types.h:28, 112, 129, 144, 159 @1579b0254). The pinned SDK has
     // all of them, so the port needs none.
     for (.{
         "VK_NV_cooperative_matrix_decode_vector",  "VK_KHR_shader_bfloat16",
@@ -56,7 +56,7 @@ pub const glslc = struct {
 // -----------------------------------------------------------------------------
 // Architecture
 
-/// Ports `vk_device_architecture` (ggml-vulkan-types.h:390 @171527522).
+/// Ports `vk_device_architecture` (ggml-vulkan-types.h:397 @1579b0254).
 /// The ordinals are the C's: the cm1 integer-dot matmul passes one to its
 /// shader as the `DEVICE_ARCH` specialization constant.
 pub const Architecture = enum(u32) {
@@ -73,7 +73,7 @@ pub const Architecture = enum(u32) {
     qualcomm_adreno,
 };
 
-/// Ports `get_device_architecture` (ggml-vulkan.cpp:3 @171527522).
+/// Ports `get_device_architecture` (ggml-vulkan.cpp:7 @1579b0254).
 pub fn getDeviceArchitecture(device: ggml.vulkan.common.vulkan_c.VkPhysicalDevice) ggml.vulkan.common.VkError!Architecture {
     const props = ggml.vulkan.common.getProperties(device);
 
@@ -84,15 +84,16 @@ pub fn getDeviceArchitecture(device: ggml.vulkan.common.vulkan_c.VkPhysicalDevic
         const integer_dot_product = ggml.vulkan.common.hasExtension(ext_props, "VK_KHR_shader_integer_dot_product");
         const subgroup_size_control = ggml.vulkan.common.hasExtension(ext_props, "VK_EXT_subgroup_size_control");
         const shader_float8 = ggml.vulkan.common.hasExtension(ext_props, "VK_EXT_shader_float8");
-        if (!amd_shader_core_properties or !integer_dot_product or !subgroup_size_control) return .other;
+        if (!subgroup_size_control) return .amd_gcn;
+        if (!amd_shader_core_properties) return .other;
 
         var props2 = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkPhysicalDeviceProperties2, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
         var shader_core_props_amd = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkPhysicalDeviceShaderCorePropertiesAMD, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CORE_PROPERTIES_AMD);
         var integer_dot_props = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkPhysicalDeviceShaderIntegerDotProductProperties, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_PROPERTIES);
         var subgroup_size_control_props = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkPhysicalDeviceSubgroupSizeControlProperties, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES);
         props2.pNext = &shader_core_props_amd;
-        shader_core_props_amd.pNext = &integer_dot_props;
-        integer_dot_props.pNext = &subgroup_size_control_props;
+        shader_core_props_amd.pNext = &subgroup_size_control_props;
+        if (integer_dot_product) subgroup_size_control_props.pNext = &integer_dot_props;
         ggml.vulkan.common.dispatch.vkGetPhysicalDeviceProperties2.?(device, &props2);
 
         if (subgroup_size_control_props.maxSubgroupSize == 64 and subgroup_size_control_props.minSubgroupSize == 64) return .amd_gcn;
@@ -100,7 +101,7 @@ pub fn getDeviceArchitecture(device: ggml.vulkan.common.vulkan_c.VkPhysicalDevic
             // RDNA
             if (shader_core_props_amd.wavefrontsPerSimd == 20) return .amd_rdna1;
             if (shader_float8) return .amd_rdna4;
-            if (integer_dot_props.integerDotProduct4x8BitPackedMixedSignednessAccelerated != 0) return .amd_rdna3;
+            if (integer_dot_product and integer_dot_props.integerDotProduct4x8BitPackedMixedSignednessAccelerated != 0) return .amd_rdna3;
             return .amd_rdna2;
         }
     } else if (props.vendorID == ggml.vulkan.common.vendor_id.intel) {
@@ -152,32 +153,32 @@ pub fn getDeviceArchitecture(device: ggml.vulkan.common.vulkan_c.VkPhysicalDevic
     return .other;
 }
 
-/// One entry of `GpuPipelineConfig` (ggml-vulkan-types.h:1490 @171527522): a
+/// One entry of `GpuPipelineConfig` (ggml-vulkan-types.h:1532 @1579b0254): a
 /// pipeline name and its subgroup size.
 const PipelineSubgroupSize = struct { []const u8, u32 };
 
-/// Ports `rdna1_pipelines` (ggml-vulkan.cpp:1883 @171527522).
+/// Ports `rdna1_pipelines` (ggml-vulkan.cpp:2007 @1579b0254).
 const rdna1_pipelines = [_]PipelineSubgroupSize{
     .{ "soft_max", 64 },        .{ "im2col", 64 },
     .{ "argmax", 64 },          .{ "mul_mat_vec", 64 },
     .{ "mul_mat_vec_f16", 32 }, .{ "mul_mat_vec_f32_f16", 32 },
 };
 
-/// Ports `rdna2_pipelines` (ggml-vulkan.cpp:1889 @171527522).
+/// Ports `rdna2_pipelines` (ggml-vulkan.cpp:2013 @1579b0254).
 const rdna2_pipelines = [_]PipelineSubgroupSize{
     .{ "soft_max", 64 }, .{ "im2col", 64 },
 };
 
-/// Ports `RDNA_DEFAULT_SUBGROUP_SIZE` (ggml-vulkan-types.h:1504 @171527522).
+/// Ports `RDNA_DEFAULT_SUBGROUP_SIZE` (ggml-vulkan-types.h:1546 @1579b0254).
 const rdna_default_subgroup_size = 32;
 
-/// Ports `gpu_pipeline_configs` (ggml-vulkan.cpp:1893 @171527522).
+/// Ports `gpu_pipeline_configs` (ggml-vulkan.cpp:2017 @1579b0254).
 const gpu_pipeline_configs = [_]struct { arch: Architecture, pipelines: []const PipelineSubgroupSize, default_subgroup_size: u32 }{
     .{ .arch = .amd_rdna1, .pipelines = &rdna1_pipelines, .default_subgroup_size = rdna_default_subgroup_size },
     .{ .arch = .amd_rdna2, .pipelines = &rdna2_pipelines, .default_subgroup_size = rdna_default_subgroup_size },
 };
 
-/// Ports `get_subgroup_size` (ggml-vulkan.cpp:1910 @171527522).
+/// Ports `get_subgroup_size` (ggml-vulkan.cpp:2034 @1579b0254).
 ///
 /// The C++ sorts the map's entries longest first and takes the first one
 /// contained in the name. `std::sort` is not stable, so entries of equal
@@ -201,7 +202,7 @@ pub fn getSubgroupSize(pipeline_name: []const u8, arch: Architecture) u32 {
     return 0; // If no matching configuration is found
 }
 
-/// Ports `ggml_vk_khr_cooperative_matrix_support` (ggml-vulkan.cpp:17661 @171527522).
+/// Ports `ggml_vk_khr_cooperative_matrix_support` (ggml-vulkan.cpp:18598 @1579b0254).
 pub fn khrCooperativeMatrixSupport(props: *const ggml.vulkan.common.vulkan_c.VkPhysicalDeviceProperties, driver_props: *const ggml.vulkan.common.vulkan_c.VkPhysicalDeviceDriverProperties, arch: Architecture) bool {
     switch (props.vendorID) {
         ggml.vulkan.common.vendor_id.intel => {
@@ -227,7 +228,7 @@ pub fn khrCooperativeMatrixSupport(props: *const ggml.vulkan.common.vulkan_c.VkP
 // -----------------------------------------------------------------------------
 // The instance
 
-/// Ports `vk_instance_t` (ggml-vulkan-types.h:1405 @171527522), without
+/// Ports `vk_instance_t` (ggml-vulkan-types.h:1446 @1579b0254), without
 /// `devices[]`, which belongs to the logical-device layer, or
 /// `host_allocations` and its mutex, which belong to the buffer layer
 /// (`buffer.zig`'s `host_allocations`).
@@ -253,17 +254,17 @@ pub const Instance = struct {
     allreduce_disabled: bool = false,
 };
 
-/// Ports `vk_instance_initialized` (ggml-vulkan.cpp:331 @171527522).
+/// Ports `vk_instance_initialized` (ggml-vulkan.cpp:341 @1579b0254).
 pub var initialized = false;
-/// Ports `vk_instance` (ggml-vulkan.cpp:333 @171527522).
+/// Ports `vk_instance` (ggml-vulkan.cpp:343 @1579b0254).
 pub var instance: Instance = .{};
 
 /// The logger switches `ggml_vk_instance_init` reads from the environment.
-/// Ports `vk_memory_logger_enabled` (ggml-vulkan-debug.cpp:3 @171527522),
+/// Ports `vk_memory_logger_enabled` (ggml-vulkan-debug.cpp:3 @1579b0254),
 /// `vk_perf_logger_enabled`, `vk_perf_logger_concurrent`,
-/// `vk_enable_sync_logger` (ggml-vulkan-debug.cpp:5, 7, 9 @171527522),
+/// `vk_enable_sync_logger` (ggml-vulkan-debug.cpp:5, 7, 9 @1579b0254),
 /// `vk_perf_logger_frequency` and `vk_pipeline_stats_filter`
-/// (ggml-vulkan-debug.cpp:11, 13 @171527522).
+/// (ggml-vulkan-debug.cpp:11, 13 @1579b0254).
 pub const loggers = struct {
     pub var memory_logger_enabled = false;
     pub var perf_logger_enabled = false;
@@ -276,7 +277,7 @@ pub const loggers = struct {
 /// What `instanceInit` can fail with, where the C++ throws.
 pub const InitError = ggml.vulkan.common.VkError || error{ VulkanTooOld, InvalidDeviceIndex, InvalidNumber };
 
-/// Ports `ggml_vk_instance_layer_settings_available` (ggml-vulkan.cpp:17598 @171527522).
+/// Ports `ggml_vk_instance_layer_settings_available` (ggml-vulkan.cpp:18535 @1579b0254).
 ///
 /// False: its body is all behind `GGML_VULKAN_VALIDATE`, which the reference
 /// build does not define.
@@ -285,21 +286,21 @@ fn layerSettingsAvailable() bool {
 }
 
 /// Ports `ggml_vk_instance_portability_enumeration_ext_available`
-/// (ggml-vulkan.cpp:17617 @171527522) and the `__APPLE__` arms that call it,
+/// (ggml-vulkan.cpp:18554 @1579b0254) and the `__APPLE__` arms that call it,
 /// which this build -- Linux and Windows -- never compiles.
 fn portabilityEnumerationExtAvailable(instance_extensions: []const ggml.vulkan.common.vulkan_c.VkExtensionProperties) bool {
     _ = instance_extensions;
     return false;
 }
 
-/// Ports `ggml_vk_instance_debug_utils_ext_available` (ggml-vulkan.cpp:17632 @171527522).
+/// Ports `ggml_vk_instance_debug_utils_ext_available` (ggml-vulkan.cpp:18569 @1579b0254).
 fn debugUtilsExtAvailable(instance_extensions: []const ggml.vulkan.common.vulkan_c.VkExtensionProperties) bool {
     if (ggml.vulkan.common.hasExtension(instance_extensions, "VK_EXT_debug_utils")) return true;
     ggml.impl.fprintfStderr("ggml_vulkan: WARNING: Instance extension VK_EXT_debug_utils not found.\n", .{});
     return false;
 }
 
-/// Ports `ggml_vk_device_is_supported` (ggml-vulkan.cpp:17647 @171527522).
+/// Ports `ggml_vk_device_is_supported` (ggml-vulkan.cpp:18584 @1579b0254).
 fn deviceIsSupported(vkdev: ggml.vulkan.common.vulkan_c.VkPhysicalDevice) bool {
     var device_features2 = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkPhysicalDeviceFeatures2, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
     var vk11_features = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkPhysicalDeviceVulkan11Features, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES);
@@ -393,7 +394,7 @@ const DeviceIdentity = struct {
     }
 };
 
-/// Ports `ggml_vk_instance_init` (ggml-vulkan.cpp:5899 @171527522).
+/// Ports `ggml_vk_instance_init` (ggml-vulkan.cpp:6210 @1579b0254).
 ///
 /// Return: nothing; an error where the C++ throws. As in the C++, the
 /// instance counts as initialised from the moment it is created, so a
@@ -615,7 +616,7 @@ pub fn instanceInitOrAbort() void {
     instanceInit() catch ggml.impl.abort("ggml_vulkan: instance initialisation failed");
 }
 
-/// Ports `ggml_vk_print_gpu_info` (ggml-vulkan.cpp:5626 @171527522).
+/// Ports `ggml_vk_print_gpu_info` (ggml-vulkan.cpp:5937 @1579b0254).
 fn printGpuInfo(idx: usize) InitError!void {
     ggml.impl.assert(idx < instance.device_indices.items.len, "idx < vk_instance.device_indices.size()");
     const dev_num = instance.device_indices.items[idx];
@@ -787,7 +788,7 @@ fn chain(last: **ggml.vulkan.common.vulkan_c.VkBaseOutStructure, next: anytype) 
 // -----------------------------------------------------------------------------
 // Per-device queries
 
-/// Ports `ggml_vk_get_device_count` (ggml-vulkan.cpp:14158 @171527522).
+/// Ports `ggml_vk_get_device_count` (ggml-vulkan.cpp:15023 @1579b0254).
 pub fn getDeviceCount() c_int {
     instanceInitOrAbort();
     return @intCast(instance.device_indices.items.len);
@@ -802,7 +803,7 @@ fn copyTruncated(description: [*]u8, description_size: usize, text: []const u8) 
     description[n] = 0;
 }
 
-/// Ports `ggml_vk_get_device_description` (ggml-vulkan.cpp:14164 @171527522).
+/// Ports `ggml_vk_get_device_description` (ggml-vulkan.cpp:15029 @1579b0254).
 ///
 /// `device` indexes the *physical* devices, not the backend's.
 pub fn getPhysicalDeviceDescription(device: usize, description: [*]u8, description_size: usize) void {
@@ -821,7 +822,7 @@ pub fn physicalDevice(device: usize) ggml.vulkan.common.vulkan_c.VkPhysicalDevic
     return devices[instance.device_indices.items[device]];
 }
 
-/// Ports `ggml_backend_vk_get_device_memory` (ggml-vulkan.cpp:16547 @171527522).
+/// Ports `ggml_backend_vk_get_device_memory` (ggml-vulkan.cpp:17444 @1579b0254).
 pub fn getDeviceMemory(device: c_int, free: *usize, total: *usize) void {
     ggml.impl.assert(device < @as(c_int, @intCast(instance.device_indices.items.len)), "device < (int) vk_instance.device_indices.size()");
     ggml.impl.assert(device < @as(c_int, @intCast(instance.device_supports_membudget.items.len)), "device < (int) vk_instance.device_supports_membudget.size()");
@@ -854,7 +855,7 @@ pub fn getDeviceMemory(device: c_int, free: *usize, total: *usize) void {
     }
 }
 
-/// Ports `ggml_backend_vk_get_device_type` (ggml-vulkan.cpp:16583 @171527522).
+/// Ports `ggml_backend_vk_get_device_type` (ggml-vulkan.cpp:17480 @1579b0254).
 pub fn getDeviceType(device_idx: usize) ggml.vulkan.common.vulkan_c.VkPhysicalDeviceType {
     ggml.impl.assert(device_idx < instance.device_indices.items.len, "device_idx >= 0 && device_idx < (int) vk_instance.device_indices.size()");
     const device = physicalDevice(device_idx);
@@ -863,7 +864,7 @@ pub fn getDeviceType(device_idx: usize) ggml.vulkan.common.vulkan_c.VkPhysicalDe
     return props.properties.deviceType;
 }
 
-/// Ports `ggml_backend_vk_get_device_pci_id` (ggml-vulkan.cpp:16594 @171527522).
+/// Ports `ggml_backend_vk_get_device_pci_id` (ggml-vulkan.cpp:17491 @1579b0254).
 ///
 /// Return: the bus id, `dddd:bb:dd.f`, or an empty string when the device
 /// lacks `VK_EXT_pci_bus_info`.

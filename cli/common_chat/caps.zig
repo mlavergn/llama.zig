@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/jinja/caps.h` and `llama.cpp/common/jinja/caps.cpp`
-//! (llama.cpp v1.1.0, `171527522`): `jinja`'s `caps`, `caps_get` and its
+//! (llama.cpp v1.1.1, `1579b0254`): `jinja`'s `caps`, `caps_get` and its
 //! `caps_try_execute`. `caps_apply_preserve_reasoning` and
 //! `caps_apply_reasoning_effort` live in `template.zig`, beside the
 //! rendering they set up. Each declaration names what it ports and the line
@@ -24,11 +24,11 @@ const mod = @import("module.zig");
 const json = @import("json");
 const jinja = @import("zigjinja");
 
-/// `g_jinja_debug` (runtime.h:15 @171527522): the engine's debug switch,
+/// `g_jinja_debug` (runtime.h:15 @1579b0254): the engine's debug switch,
 /// off unless a debugger sets it.
 pub var jinja_debug: bool = false;
 
-/// Ports `jinja`'s `caps` (caps.h:11 @171527522).
+/// Ports `jinja`'s `caps` (caps.h:11 @1579b0254).
 pub const Caps = struct {
     supports_tools: bool = true,
     supports_tool_calls: bool = true,
@@ -50,7 +50,7 @@ pub const Caps = struct {
     /// One entry of `to_map`.
     pub const Entry = struct { name: []const u8, value: bool };
 
-    /// Ports `to_map` (caps.cpp:108 @171527522), in the `std`'s `map`'s order:
+    /// Ports `to_map` (caps.cpp:108 @1579b0254), in the `std`'s `map`'s order:
     /// sorted by name.
     pub fn toMap(self: Caps) [9]Entry {
         return .{
@@ -66,7 +66,7 @@ pub const Caps = struct {
         };
     }
 
-    /// Ports `to_string` (caps.cpp:122 @171527522).
+    /// Ports `to_string` (caps.cpp:122 @1579b0254).
     ///
     /// Return: owned by `a`.
     pub fn toString(self: Caps, a: std.mem.Allocator) mod.exception.Error![]u8 {
@@ -114,7 +114,7 @@ const CtxFn = union(enum) {
     reasoning_effort: []const u8,
 };
 
-/// Ports `caps_try_execute` (caps.cpp:37 @171527522): `messages` and
+/// Ports `caps_try_execute` (caps.cpp:37 @1579b0254): `messages` and
 /// `tools` bound with empty BOS and EOS and a generation prompt, the
 /// context adjusted, the template run with statistics on. A render that
 /// fails leaves an empty result, as upstream catches and ignores it -- but
@@ -176,7 +176,7 @@ fn tryExecute(p: *Probe, gpa: std.mem.Allocator, tmpl: *const mod.template.Templ
     }
 }
 
-/// The retry's edit inside `caps_try_execute` (caps.cpp:37 @171527522):
+/// The retry's edit inside `caps_try_execute` (caps.cpp:37 @1579b0254):
 /// `reasoning_content: ""` on every assistant message that has none.
 /// With `a` null it only reports whether there is one to add.
 ///
@@ -225,7 +225,7 @@ fn toolCallMessages(comptime args: []const u8, comptime second_call: bool) []con
         "{\"role\":\"user\",\"content\":\"User message\"}]";
 }
 
-/// `render` in `caps_get` (caps.cpp:132 @171527522): a single user turn with
+/// `render` in `caps_get` (caps.cpp:132 @1579b0254): a single user turn with
 /// the given effort, nothing when the template raises.
 ///
 /// Return: the text, owned by `gpa`, or null.
@@ -236,7 +236,7 @@ fn renderEffort(gpa: std.mem.Allocator, tmpl: *const mod.template.Template, effo
     return if (p.success) try gpa.dupe(u8, p.result) else null;
 }
 
-/// The reasoning effort levels of `caps_get` (caps.cpp:132 @171527522): an
+/// The reasoning effort levels of `caps_get` (caps.cpp:132 @1579b0254): an
 /// unknown level shows the render of the template fallback, a level that
 /// renders the same is not honored; levels sharing a render are aliases and
 /// the highest one is kept. A level the template raises on is rejected --
@@ -287,7 +287,7 @@ fn reasoningEffortLevels(gpa: std.mem.Allocator, tmpl: *const mod.template.Templ
     return .{ try levels.toOwnedSlice(gpa), out_rejected };
 }
 
-/// Ports `caps_get` (caps.cpp:132 @171527522): the template rendered over
+/// Ports `caps_get` (caps.cpp:132 @1579b0254): the template rendered over
 /// the probes, each capability read off what the render touched.
 pub fn capsGet(tmpl: *const mod.template.Template) mod.exception.Error!Caps {
     const gpa = tmpl.gpa;
@@ -410,7 +410,7 @@ pub fn capsGet(tmpl: *const mod.template.Template) mod.exception.Error!Caps {
         result.reasoning_effort_rejected = levels[1];
     }
 
-    // `JJ_DEBUG` (runtime.h:13 @171527522): printed only under the engine's own debug switch
+    // `JJ_DEBUG` (runtime.h:13 @1579b0254): printed only under the engine's own debug switch
     // (`g_jinja_debug`), which nothing sets -- never through `common_log`
     if (jinja_debug) {
         var arena_state = std.heap.ArenaAllocator.init(gpa);

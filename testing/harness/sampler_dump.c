@@ -547,6 +547,9 @@ static const struct grammar_case grammars[] = {
     // Exactly at MAX_REPETITION_THRESHOLD: accepted, as the
     // check is `>`.
     { "edge2000", "root ::= \"a\"{2000}", "root" },
+    // A minimum above the maximum: `parse_sequence` refuses it before
+    // `handle_repetitions`, whose own check for it no GBNF text reaches.
+    { "minmax",  "root ::= \"a\"{3,1}", "root" },
     // Ranges just above the 2- and 3-byte UTF-8 floors, which a token ending
     // in a bare 0xE0 or 0xF0 lead byte is checked against as a partial
     // sequence.

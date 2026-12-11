@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/zonos3.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/zonos3.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_zonos3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` with `attn_res_push`,
 //! `attn_res_route`, `build_layer_attn`, `build_layer_gdn` and
@@ -19,9 +19,9 @@ const stdlib = @import("stdlib");
 
 const src = "models/zonos3.cpp";
 
-// Mirrors the declaration of `llama_model_zonos3` (src/models/models.h:852 @171527522).
+// Mirrors the declaration of `llama_model_zonos3` (src/models/models.h:854 @1579b0254).
 
-/// Ports `llama_model_zonos3`'s `load_arch_hparams` (models/zonos3.cpp:6 @171527522).
+/// Ports `llama_model_zonos3`'s `load_arch_hparams` (models/zonos3.cpp:6 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose hyperparameters are read.
@@ -66,7 +66,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_zonos3`'s `load_arch_tensors` (models/zonos3.cpp:40 @171527522).
+/// Ports `llama_model_zonos3`'s `load_arch_tensors` (models/zonos3.cpp:40 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose tensors are created.
@@ -138,7 +138,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_zonos3`'s `graph_nodes_per_tensor` (src/models/models.h:856 @171527522).
+/// Ports `llama_model_zonos3`'s `graph_nodes_per_tensor` (src/models/models.h:858 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model (unused).
@@ -148,7 +148,7 @@ pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
     return 32;
 }
 
-/// Ports `llama_model_zonos3`'s `build_arch_graph` (models/zonos3.cpp:100 @171527522).
+/// Ports `llama_model_zonos3`'s `build_arch_graph` (models/zonos3.cpp:100 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model, borrowed for the build.
@@ -168,7 +168,7 @@ const Graph = struct {
     /// far, `[n_embd, n_src, n_tokens]`.
     bank: ?*llama.impl.llama_c.ggml_tensor = null,
 
-    /// Ports the constructor of `llama_model_zonos3`'s `graph` (models/zonos3.cpp:104 @171527522).
+    /// Ports the constructor of `llama_model_zonos3`'s `graph` (models/zonos3.cpp:104 @1579b0254).
     fn build(self: *Graph) void {
         const model = self.model;
         const b = self.b;
@@ -223,13 +223,13 @@ const Graph = struct {
         b.cb(cur, "result_norm", -1);
         b.res.t_embd = cur;
 
-        cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+        cur = b.buildLoraMm(model.output.?, cur);
         b.cb(cur, "result_output", -1);
         b.res.t_logits = cur;
     }
 
     /// Ports `llama_model_zonos3::graph`'s `attn_res_push`
-    /// (models/zonos3.cpp:161 @171527522): appends a source to the bank.
+    /// (models/zonos3.cpp:161 @1579b0254): appends a source to the bank.
     fn attnResPush(self: *Graph, cur: *llama.impl.llama_c.ggml_tensor) void {
         const b = self.b;
         const s: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(b.ctx0, cur, b.n_embd, 1, b.n_tokens);
@@ -237,7 +237,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_zonos3::graph`'s `attn_res_route`
-    /// (models/zonos3.cpp:167 @171527522): a softmax over the bank's
+    /// (models/zonos3.cpp:167 @1579b0254): a softmax over the bank's
     /// sources, scored by `query . rms_norm(source)`; the sum uses the raw
     /// sources.
     fn attnResRoute(self: *Graph, query: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -258,7 +258,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_zonos3::graph`'s `build_layer_attn`
-    /// (models/zonos3.cpp:181 @171527522): attention with a weightless QK
+    /// (models/zonos3.cpp:181 @1579b0254): attention with a weightless QK
     /// norm, a per-head Q scale and a per-head sigmoid output gate.
     fn buildLayerAttn(self: *Graph, inp: *llama.graph.InpAttnKv, cur_: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -279,7 +279,7 @@ const Graph = struct {
         var Kcur = qkv.k;
         const Vcur = qkv.v;
 
-        var gate: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, cur_, null);
+        var gate: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, cur_);
         gate = llama.impl.llama_c.ggml_sigmoid(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, gate, 1, n_head, n_tokens));
         b.cb(gate, "attn_gate", il);
 
@@ -295,7 +295,7 @@ const Graph = struct {
         b.cb(Kcur, "Kcur", il);
         b.cb(Vcur, "Vcur", il);
 
-        var cur = b.buildAttn(inp, null, null, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+        var cur = b.buildAttn(inp, null, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         b.cb(cur, "attn_pregate", il);
 
         cur = llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd_head, n_head, n_tokens);
@@ -303,11 +303,11 @@ const Graph = struct {
         cur = llama.impl.llama_c.ggml_reshape_2d(ctx, cur, n_embd_head * n_head, n_tokens);
         b.cb(cur, "attn_gated", il);
 
-        return b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+        return b.buildLoraMm(layer.wo.?, cur);
     }
 
     /// Ports `llama_model_zonos3::graph`'s `build_layer_gdn`
-    /// (models/zonos3.cpp:226 @171527522): Qwen3.5's `build_layer_attn_linear`
+    /// (models/zonos3.cpp:226 @1579b0254): Qwen3.5's `build_layer_attn_linear`
     /// with the reference L2 norm eps.
     fn buildLayerGdn(self: *Graph, inp: *llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -329,19 +329,19 @@ const Graph = struct {
         llama.impl.assert(b.ubatch.n_tokens == n_seq_tokens * n_seqs, src, 243, "ubatch.n_tokens == n_seq_tokens * n_seqs");
         llama.impl.assert(num_k_heads == num_v_heads, src, 244, "num_k_heads == num_v_heads");
 
-        var qkv_mixed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv.?, cur_, layer.wqkv_s);
+        var qkv_mixed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv.?, cur_);
         qkv_mixed = llama.impl.llama_c.ggml_reshape_3d(ctx, qkv_mixed, qkv_mixed.ne[0], n_seq_tokens, n_seqs);
         b.cb(qkv_mixed, "linear_attn_qkv_mixed", il);
 
-        const z: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, cur_, layer.wqkv_gate_s);
+        const z: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, cur_);
         b.cb(z, "z", il);
 
-        var beta: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.ssm_beta.?, cur_, layer.ssm_beta_s);
+        var beta: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.ssm_beta.?, cur_);
         beta = llama.impl.llama_c.ggml_reshape_4d(ctx, beta, 1, num_v_heads, n_seq_tokens, n_seqs);
         beta = llama.impl.llama_c.ggml_sigmoid(ctx, beta);
         b.cb(beta, "beta_sigmoid", il);
 
-        var alpha: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.ssm_alpha.?, cur_, layer.ssm_alpha_s);
+        var alpha: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.ssm_alpha.?, cur_);
         alpha = llama.impl.llama_c.ggml_reshape_3d(ctx, alpha, num_v_heads, n_seq_tokens, n_seqs);
 
         const alpha_softplus: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_softplus(ctx, llama.impl.llama_c.ggml_add(ctx, alpha, layer.ssm_dt));
@@ -390,11 +390,11 @@ const Graph = struct {
         output = llama.impl.llama_c.ggml_reshape_2d(ctx, output, head_v_dim * num_v_heads, n_seq_tokens * n_seqs);
         b.cb(output, "linear_attn_gated", il);
 
-        return b.buildLoraMm(layer.ssm_out.?, output, layer.ssm_out_s);
+        return b.buildLoraMm(layer.ssm_out.?, output);
     }
 
     /// Ports `llama_model_zonos3::graph`'s `build_layer_ffn`
-    /// (models/zonos3.cpp:313 @171527522): the dense FFN, or the latent
+    /// (models/zonos3.cpp:313 @1579b0254): the dense FFN, or the latent
     /// mixture of experts whose router reads the full-width input.
     fn buildLayerFfn(self: *Graph, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
@@ -404,16 +404,16 @@ const Graph = struct {
         var cur = cur_;
 
         if (layer.ffn_gate_inp == null) {
-            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
             return cur;
         }
 
         // The router reads the full-width input, the experts the latent one.
-        const logits = b.buildLoraMm(layer.ffn_gate_inp.?, llama.impl.llama_c.ggml_rms_norm(ctx, cur, hp.f_norm_rms_eps), null);
+        const logits = b.buildLoraMm(layer.ffn_gate_inp.?, llama.impl.llama_c.ggml_rms_norm(ctx, cur, hp.f_norm_rms_eps));
         b.cb(logits, "ffn_moe_logits", il);
 
-        const latent = b.buildLoraMm(layer.ffn_latent_down.?, cur, null);
+        const latent = b.buildLoraMm(layer.ffn_latent_down.?, cur);
         b.cb(latent, "ffn_latent_in", il);
 
         cur = b.buildMoeFfn(latent, .{
@@ -432,7 +432,7 @@ const Graph = struct {
         }, il);
         b.cb(cur, "ffn_moe_out", il);
 
-        cur = b.buildLoraMm(layer.ffn_latent_up.?, cur, null);
+        cur = b.buildLoraMm(layer.ffn_latent_up.?, cur);
         b.cb(cur, "ffn_out", il);
         return cur;
     }

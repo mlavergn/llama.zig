@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/tiny-voca.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/tiny-voca.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_tiny_voca`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph`, and `llm_graph_input_tiny_voca_conv`.
 
@@ -21,9 +21,9 @@ fn oom() noreturn {
     llama.impl.abort(src, 0, "out of memory");
 }
 
-// Mirrors the declaration of `llama_model_tiny_voca` (src/models/models.h:840 @171527522).
+// Mirrors the declaration of `llama_model_tiny_voca` (src/models/models.h:842 @1579b0254).
 
-/// Ports `llama_model_tiny_voca`'s `load_arch_hparams` (src/models/tiny-voca.cpp:10 @171527522).
+/// Ports `llama_model_tiny_voca`'s `load_arch_hparams` (src/models/tiny-voca.cpp:10 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -37,7 +37,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_tiny_voca`'s `load_arch_tensors` (src/models/tiny-voca.cpp:16 @171527522).
+/// Ports `llama_model_tiny_voca`'s `load_arch_tensors` (src/models/tiny-voca.cpp:16 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -83,7 +83,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llm_graph_input_tiny_voca_conv` (src/models/tiny-voca.cpp:55
-/// @171527522): the row of each tap of the depthwise conv -- for token t and
+/// @1579b0254): the row of each tap of the depthwise conv -- for token t and
 /// tap k, the token of the same sequence at `pos(t) + k - pad`, or the zero
 /// row `n_tokens` past the edges, so sequences that share a ubatch do not
 /// mix.
@@ -95,7 +95,7 @@ pub const InpConv = struct {
     /// A token's sequence and position, the key of `row_of`.
     const SeqPos = struct { seq: llama.impl.llama_c.llama_seq_id, pos: llama.impl.llama_c.llama_pos };
 
-    /// Ports `llm_graph_input_tiny_voca_conv`'s `set_input` (src/models/tiny-voca.cpp:60 @171527522).
+    /// Ports `llm_graph_input_tiny_voca_conv`'s `set_input` (src/models/tiny-voca.cpp:60 @1579b0254).
     ///
     /// Parameters:
     /// - `self`: the input.
@@ -135,8 +135,8 @@ pub const InpConv = struct {
     }
 };
 
-/// Ports `llama_model_tiny_voca`'s `build_arch_graph` (src/models/tiny-voca.cpp:82 @171527522)
-/// and the constructor of its `graph` (src/models/tiny-voca.cpp:86 @171527522).
+/// Ports `llama_model_tiny_voca`'s `build_arch_graph` (src/models/tiny-voca.cpp:82 @1579b0254)
+/// and the constructor of its `graph` (src/models/tiny-voca.cpp:86 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -188,7 +188,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
             b.cb(cur, "kqv_out", il);
         }
 
@@ -211,7 +211,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             b.cb(cur, "dwconv", il);
         }
 
-        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, null, null, layer.ffn_down, layer.ffn_down_b, null, null, .gelu_erf, .seq, il);
+        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, layer.ffn_down, layer.ffn_down_b, null, .gelu_erf, .seq, il);
         b.cb(cur, "ffn_out", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
@@ -226,7 +226,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     b.cb(cur, "result_embd", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, null);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

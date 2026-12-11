@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! `solve_tri` sits between `gla` and `gated_delta_net` in the C; it belongs to
@@ -59,7 +59,7 @@ fn headRange(params: *const ggml.cpu.defs.ComputeParams, heads: i64) struct { i6
     return .{ h_start, h_end };
 }
 
-/// Ports `ggml_compute_forward_rwkv_wkv6_f32` (ops.cpp:10788 @171527522), the
+/// Ports `ggml_compute_forward_rwkv_wkv6_f32` (ops.cpp:10812 @1579b0254), the
 /// `__ARM_NEON && __aarch64__` arm (`WKV_VECTOR_SIZE` 4).
 ///
 /// Per element, with `kv = v * k` rounded on its own (`vmulq_f32`):
@@ -147,7 +147,7 @@ fn rwkvWkv6F32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
     }
 }
 
-/// Ports `ggml_compute_forward_rwkv_wkv6` (ops.cpp:10980 @171527522).
+/// Ports `ggml_compute_forward_rwkv_wkv6` (ops.cpp:11004 @1579b0254).
 pub fn ggml_compute_forward_rwkv_wkv6(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -157,7 +157,7 @@ pub fn ggml_compute_forward_rwkv_wkv6(params: *const ggml.cpu.defs.ComputeParams
     }
 }
 
-/// Ports `ggml_compute_forward_gla_f32` (ops.cpp:11000 @171527522), the
+/// Ports `ggml_compute_forward_gla_f32` (ops.cpp:11024 @1579b0254), the
 /// `__ARM_NEON && __aarch64__` arm (`GLA_VECTOR_SIZE` 4).
 ///
 /// Per element: `kv = v * k` on its own, `temp = kv + prev_state * g` fused,
@@ -237,7 +237,7 @@ fn glaF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggm
     }
 }
 
-/// Ports `ggml_compute_forward_gla` (ops.cpp:11181 @171527522).
+/// Ports `ggml_compute_forward_gla` (ops.cpp:11205 @1579b0254).
 pub fn ggml_compute_forward_gla(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -248,7 +248,7 @@ pub fn ggml_compute_forward_gla(params: *const ggml.cpu.defs.ComputeParams, dst:
 }
 
 /// Ports `ggml_compute_forward_gated_delta_net_one_chunk`
-/// (ops.cpp:11270 @171527522).
+/// (ops.cpp:11294 @1579b0254).
 ///
 /// With replay (`src[6..9]`, from `ggml_gated_delta_net_ext`) each row first
 /// runs its `n_rep` pending tokens, which write no attention output; with
@@ -472,7 +472,7 @@ fn gatedDeltaNetOneChunk(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.
     }
 }
 
-/// Ports `ggml_compute_forward_gated_delta_net_f32` (ops.cpp:11474 @171527522).
+/// Ports `ggml_compute_forward_gated_delta_net_f32` (ops.cpp:11498 @1579b0254).
 ///
 /// Chunked work-stealing over the (head, sequence) rows, four chunks per
 /// thread, through the threadpool's shared chunk counter — the same scheme
@@ -517,7 +517,7 @@ fn gatedDeltaNetF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.
     }
 }
 
-/// Ports `ggml_compute_forward_gated_delta_net` (ops.cpp:11515 @171527522).
+/// Ports `ggml_compute_forward_gated_delta_net` (ops.cpp:11539 @1579b0254).
 pub fn ggml_compute_forward_gated_delta_net(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -531,7 +531,7 @@ pub fn ggml_compute_forward_gated_delta_net(params: *const ggml.cpu.defs.Compute
 /// `constexpr int64_t hc = 4`.
 const hc_width: usize = 4;
 
-/// Ports `ggml_dsv4_hc_comb_norm_cols` (ops.cpp:11535 @171527522).
+/// Ports `ggml_dsv4_hc_comb_norm_cols` (ops.cpp:11559 @1579b0254).
 fn dsv4HcCombNormCols(comb: *[hc_width * hc_width]f32, eps: f32) void {
     const hc = hc_width;
 
@@ -544,7 +544,7 @@ fn dsv4HcCombNormCols(comb: *[hc_width * hc_width]f32, eps: f32) void {
     }
 }
 
-/// Ports `ggml_dsv4_hc_comb_norm_rows` (ops.cpp:11551 @171527522).
+/// Ports `ggml_dsv4_hc_comb_norm_rows` (ops.cpp:11575 @1579b0254).
 fn dsv4HcCombNormRows(comb: *[hc_width * hc_width]f32, eps: f32) void {
     const hc = hc_width;
 
@@ -557,7 +557,7 @@ fn dsv4HcCombNormRows(comb: *[hc_width * hc_width]f32, eps: f32) void {
     }
 }
 
-/// Ports `ggml_compute_forward_dsv4_hc_comb_f32` (ops.cpp:11567 @171527522).
+/// Ports `ggml_compute_forward_dsv4_hc_comb_f32` (ops.cpp:11591 @1579b0254).
 ///
 /// Two fusions: `xv * scale_comb + bv` and `comb * inv_sum + eps`, each one
 /// expression in the C.
@@ -656,7 +656,7 @@ fn dsv4HcCombF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggm
     }
 }
 
-/// Ports `ggml_compute_forward_dsv4_hc_comb` (ops.cpp:11654 @171527522).
+/// Ports `ggml_compute_forward_dsv4_hc_comb` (ops.cpp:11678 @1579b0254).
 pub fn ggml_compute_forward_dsv4_hc_comb(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -666,7 +666,7 @@ pub fn ggml_compute_forward_dsv4_hc_comb(params: *const ggml.cpu.defs.ComputePar
     }
 }
 
-/// Ports `ggml_compute_forward_dsv4_hc_pre_f32` (ops.cpp:11673 @171527522).
+/// Ports `ggml_compute_forward_dsv4_hc_pre_f32` (ops.cpp:11697 @1579b0254).
 ///
 /// `sum += xv * wv` is fused, one rounding per step. In the gated form the
 /// weight is `1.0f / (1.0f + libm.expf(-gv))`, rounded on its own before the
@@ -735,7 +735,7 @@ fn dsv4HcPreF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
     }
 }
 
-/// Ports `ggml_compute_forward_dsv4_hc_pre` (ops.cpp:11734 @171527522).
+/// Ports `ggml_compute_forward_dsv4_hc_pre` (ops.cpp:11758 @1579b0254).
 pub fn ggml_compute_forward_dsv4_hc_pre(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -745,7 +745,7 @@ pub fn ggml_compute_forward_dsv4_hc_pre(params: *const ggml.cpu.defs.ComputePara
     }
 }
 
-/// Ports `ggml_compute_forward_dsv4_hc_post_f32` (ops.cpp:11753 @171527522).
+/// Ports `ggml_compute_forward_dsv4_hc_post_f32` (ops.cpp:11777 @1579b0254).
 ///
 /// `sum = xv * pv` rounds on its own; each `sum += rv * cv` is fused. A null
 /// `comb` (`src[3]`) is identity mixing: each stream adds its own residual,
@@ -832,7 +832,7 @@ fn dsv4HcPostF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggm
     }
 }
 
-/// Ports `ggml_compute_forward_dsv4_hc_post` (ops.cpp:11828 @171527522).
+/// Ports `ggml_compute_forward_dsv4_hc_post` (ops.cpp:11852 @1579b0254).
 pub fn ggml_compute_forward_dsv4_hc_post(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -842,7 +842,7 @@ pub fn ggml_compute_forward_dsv4_hc_post(params: *const ggml.cpu.defs.ComputePar
     }
 }
 
-/// Ports `ggml_compute_forward_rwkv_wkv7_f32` (ops.cpp:11933 @171527522), the
+/// Ports `ggml_compute_forward_rwkv_wkv7_f32` (ops.cpp:11957 @1579b0254), the
 /// `GGML_SIMD` arm without SVE or RVV.
 ///
 /// Two reductions over `j` per `(t, h, ii)`: `sa = a · state_prev[ii]` and
@@ -976,7 +976,7 @@ fn rwkvWkv7F32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
     }
 }
 
-/// Ports `ggml_compute_forward_rwkv_wkv7` (ops.cpp:12130 @171527522).
+/// Ports `ggml_compute_forward_rwkv_wkv7` (ops.cpp:12154 @1579b0254).
 pub fn ggml_compute_forward_rwkv_wkv7(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

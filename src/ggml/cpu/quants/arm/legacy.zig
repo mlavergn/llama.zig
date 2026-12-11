@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.1.0,
-//! `171527522`), the `__ARM_NEON` arms of the dot products at lines 140, 222,
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/quants.c` (v1.1.1,
+//! `1579b0254`), the `__ARM_NEON` arms of the dot products at lines 140, 222,
 //! 297, 590, 749, 810, 920, 1032, 1150 and 4196. Each function names the C it
 //! replaces and the line it began at.
 //!
@@ -53,7 +53,7 @@ inline fn dot2(a0: ggml.cpu.quants.arch.neon.i8x16, b0: ggml.cpu.quants.arch.neo
 // -----------------------------------------------------------------------------
 // q1_0
 
-/// Ports `table_b2b_0` (arch/arm/quants.c:37 @171527522): a byte's eight bits expanded to
+/// Ports `table_b2b_0` (arch/arm/quants.c:37 @1579b0254): a byte's eight bits expanded to
 /// eight bytes, each `0x10` where the bit is set.
 ///
 /// The C builds this with an eight-deep macro (`B8`), which expands to 256
@@ -71,7 +71,7 @@ const table_b2b_0 = blk: {
     break :blk t;
 };
 
-/// Ports `table_b2b_1` (arch/arm/quants.c:39 @171527522): the complement of
+/// Ports `table_b2b_1` (arch/arm/quants.c:39 @1579b0254): the complement of
 /// `table_b2b_0`, `0x10` where the bit is **clear**.
 ///
 /// `q5_0` uses it to fold the fifth bit and the bias of 16 into one subtract.
@@ -109,7 +109,7 @@ inline fn expandQh(comptime table: *const [256]u64, qh: u32) [2]ggml.cpu.quants.
     };
 }
 
-/// Ports `ggml_vec_dot_q1_0_q8_0` (arch/arm/quants.c:142 @171527522).
+/// Ports `ggml_vec_dot_q1_0_q8_0` (arch/arm/quants.c:142 @1579b0254).
 ///
 /// One-bit weights: each bit selects `+y` or `-y`. The sign vector is built by
 /// expanding four bytes of bits through `table_b2b_0`, shifting the `0x10`
@@ -174,7 +174,7 @@ pub fn ggml_vec_dot_q1_0_q8_0(
 // -----------------------------------------------------------------------------
 // q2_0
 
-/// Ports `tbl_idx_lo`, `tbl_idx_hi` and `shift_vals` (arch/arm/quants.c:245 @171527522).
+/// Ports `tbl_idx_lo`, `tbl_idx_hi` and `shift_vals` (arch/arm/quants.c:245 @1579b0254).
 ///
 /// Each byte of the packed row holds four 2-bit weights. Replicating the byte
 /// four times and shifting by `{0,-2,-4,-6}` puts a different field in the low
@@ -183,7 +183,7 @@ const tbl_idx_lo: ggml.cpu.quants.arch.neon.u8x16 = .{ 0, 0, 0, 0, 1, 1, 1, 1, 2
 const tbl_idx_hi: ggml.cpu.quants.arch.neon.u8x16 = .{ 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7 };
 const shift_vals: ggml.cpu.quants.arch.neon.i8x16 = .{ 0, -2, -4, -6, 0, -2, -4, -6, 0, -2, -4, -6, 0, -2, -4, -6 };
 
-/// Ports `ggml_vec_dot_q2_0_q8_0` (arch/arm/quants.c:224 @171527522).
+/// Ports `ggml_vec_dot_q2_0_q8_0` (arch/arm/quants.c:224 @1579b0254).
 pub fn ggml_vec_dot_q2_0_q8_0(
     n: c_int,
     s: [*c]f32,
@@ -247,7 +247,7 @@ pub fn ggml_vec_dot_q2_0_q8_0(
 // -----------------------------------------------------------------------------
 // q4_0 and q4_1
 
-/// Ports `ggml_vec_dot_q4_0_q8_0` (arch/arm/quants.c:302 @171527522), the `__ARM_NEON`
+/// Ports `ggml_vec_dot_q4_0_q8_0` (arch/arm/quants.c:302 @1579b0254), the `__ARM_NEON`
 /// arm at line 527.
 pub fn ggml_vec_dot_q4_0_q8_0(
     n: c_int,
@@ -331,7 +331,7 @@ pub fn ggml_vec_dot_q4_0_q8_0(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_q4_1_q8_1` (arch/arm/quants.c:595 @171527522).
+/// Ports `ggml_vec_dot_q4_1_q8_1` (arch/arm/quants.c:595 @1579b0254).
 ///
 /// Like `q4_0` without the bias of eight, plus the per-block minimum times the
 /// right operand's sum. `summs` accumulates as a scalar across the whole
@@ -415,7 +415,7 @@ pub fn ggml_vec_dot_q4_1_q8_1(
 // -----------------------------------------------------------------------------
 // mxfp4 and nvfp4
 
-/// Ports `ggml_vec_dot_mxfp4_q8_0` (arch/arm/quants.c:754 @171527522).
+/// Ports `ggml_vec_dot_mxfp4_q8_0` (arch/arm/quants.c:754 @1579b0254).
 ///
 /// Four-bit indices into `kvalues_mxfp4`, looked up with a table permute
 /// rather than arithmetic. Note the scale: the C reaches for
@@ -488,7 +488,7 @@ pub fn ggml_vec_dot_mxfp4_q8_0(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_nvfp4_q8_0` (arch/arm/quants.c:815 @171527522).
+/// Ports `ggml_vec_dot_nvfp4_q8_0` (arch/arm/quants.c:815 @1579b0254).
 ///
 /// A 64-element super-block of four 16-element sub-blocks over two q8_0
 /// blocks. `vpaddq_s32` folds the two halves' four-lane sums into one vector
@@ -570,7 +570,7 @@ pub fn ggml_vec_dot_nvfp4_q8_0(
     s[0] = ggml.cpu.quants.arch.neon.addvq_f32(acc);
 }
 
-/// Ports `GGML_CPU_UE4M3_TO_FP32` (simd-mappings.h:143 @171527522), the NEON arm.
+/// Ports `GGML_CPU_UE4M3_TO_FP32` (simd-mappings.h:143 @1579b0254), the NEON arm.
 ///
 /// A lookup, not the arithmetic `ggml_ue4m3_to_fp32` the generic kernel uses.
 /// The values agree -- `ggml_cpu_init` fills the table from that same function
@@ -583,7 +583,7 @@ inline fn cpuUe4m3ToFp32(x: u8) f32 {
 // -----------------------------------------------------------------------------
 // q5_0, q5_1 and q8_0
 
-/// Ports `ggml_vec_dot_q5_0_q8_0` (arch/arm/quants.c:946 @171527522), the
+/// Ports `ggml_vec_dot_q5_0_q8_0` (arch/arm/quants.c:946 @1579b0254), the
 /// `__ARM_NEON` arm (no target here has SVE).
 ///
 /// The fifth bit and the bias of 16 are folded into one subtract through
@@ -681,7 +681,7 @@ pub fn ggml_vec_dot_q5_0_q8_0(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_q5_1_q8_1` (arch/arm/quants.c:1157 @171527522), the
+/// Ports `ggml_vec_dot_q5_1_q8_1` (arch/arm/quants.c:1157 @1579b0254), the
 /// `__ARM_NEON` arm (no target here has SVE).
 ///
 /// Unlike `q4_1`, the two blocks' minimum terms go into **separate**
@@ -783,7 +783,7 @@ pub fn ggml_vec_dot_q5_1_q8_1(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_q8_0_q8_0` (arch/arm/quants.c:1383 @171527522).
+/// Ports `ggml_vec_dot_q8_0_q8_0` (arch/arm/quants.c:1383 @1579b0254).
 pub fn ggml_vec_dot_q8_0_q8_0(
     n: c_int,
     s: [*c]f32,
@@ -855,7 +855,7 @@ pub fn ggml_vec_dot_q8_0_q8_0(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_iq4_nl_q8_0` (arch/arm/quants.c:4429 @171527522).
+/// Ports `ggml_vec_dot_iq4_nl_q8_0` (arch/arm/quants.c:4429 @1579b0254).
 ///
 /// The same shape as `mxfp4`, over `kvalues_iq4nl` and with an fp16 delta in
 /// place of the e8m0 exponent.

@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/hunyuan-dense.cpp` at v1.1.0
-//! (`171527522`): `llama_model_hunyuan_dense`'s `get_rope_params` and
+//! Ported from `llama.cpp/src/models/hunyuan-dense.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_hunyuan_dense`'s `get_rope_params` and
 //! `build_arch_graph`. The
 //! class derives from `llama_model_hunyuan_vl` and reuses its
 //! `load_arch_hparams`, `load_arch_tensors` and `graph`, which
@@ -13,7 +13,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_hunyuan_dense`'s `get_rope_params` (models/hunyuan-dense.cpp:3 @171527522):
+/// Ports `llama_model_hunyuan_dense`'s `get_rope_params` (models/hunyuan-dense.cpp:3 @1579b0254):
 /// the RoPE of a layer, for the graph and the K-shift alike.
 ///
 /// Parameters:
@@ -32,7 +32,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
 }
 
 /// Ports `llama_model_hunyuan_dense`'s `build_arch_graph`
-/// (models/hunyuan-dense.cpp:11 @171527522): Hunyuan-VL's graph.
+/// (models/hunyuan-dense.cpp:11 @1579b0254): Hunyuan-VL's graph.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     llama.models.hunyuan_vl.buildGraph(model, b);
 }

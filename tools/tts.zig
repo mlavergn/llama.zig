@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/tools/tts/tts.cpp` at v1.1.0 (`171527522`). Each
+//! Ported from `llama.cpp/tools/tts/tts.cpp` at v1.1.1 (`1579b0254`). Each
 //! declaration names the C++ it replaces and the line it began at.
 //!
 //! The C++ holds the mtmd context, the speaker bitmap and the generation
@@ -17,7 +17,7 @@ const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
 const common_chat = @import("common_chat");
 
-/// Ports `tts_timings` (tts.cpp:20 @171527522): a progress line every two
+/// Ports `tts_timings` (tts.cpp:20 @1579b0254): a progress line every two
 /// seconds.
 const Timings = struct {
     t_start_us: i64,
@@ -28,7 +28,7 @@ const Timings = struct {
         return .{ .t_start_us = t, .t_last_us = t };
     }
 
-    /// `report` (tts.cpp:24 @171527522), a member of `tts_timings`.
+    /// `report` (tts.cpp:24 @1579b0254), a member of `tts_timings`.
     fn report(self: *Timings, n_frames: c_int) void {
         const t_now_us = llama.impl.llama_c.ggml_time_us();
         if (t_now_us - self.t_last_us < 2000000) return;
@@ -39,7 +39,7 @@ const Timings = struct {
     }
 };
 
-/// Ports `print_usage` (tts.cpp:36 @171527522).
+/// Ports `print_usage` (tts.cpp:36 @1579b0254).
 fn printUsage(argv: []const [:0]const u8) void {
     tools_common.log.out("\nexample usage:\n", .{});
     tools_common.log.out("\n    %s -m backbone.gguf -mm mmproj.gguf -p \"text to speak\" -o output.wav", .{argv[0].ptr});
@@ -284,7 +284,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     return 0;
 }
 
-/// Ports `main` (tts.cpp:46 @171527522).
+/// Ports `main` (tts.cpp:46 @1579b0254).
 pub fn main(init: std.process.Init) !u8 {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

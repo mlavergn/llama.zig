@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/bitnet.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/bitnet.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_bitnet`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_bitnet`'s `load_arch_hparams` (models/bitnet.cpp:3 @171527522).
+/// Ports `llama_model_bitnet`'s `load_arch_hparams` (models/bitnet.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -25,10 +25,9 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_bitnet`'s `load_arch_tensors` (models/bitnet.cpp:12 @171527522).
+/// Ports `llama_model_bitnet`'s `load_arch_tensors` (models/bitnet.cpp:12 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
-    const nr = llama.loader.tensor_not_required;
 
     self.tok_embd = try self.createTensor(.{ .tensor = .token_embd, .suffix = "weight" }, &.{ l.n_embd, l.n_vocab }, 0, exc);
 
@@ -43,39 +42,32 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
         layer.attn_sub_norm = try self.createTensor(.{ .tensor = .attn_sub_norm, .suffix = "weight", .bid = i }, &.{l.n_embd}, 0, exc);
 
         layer.wq = try self.createTensor(.{ .tensor = .attn_q, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_embd }, 0, exc);
-        layer.wq_s = try self.createTensor(.{ .tensor = .attn_q, .suffix = "scale", .bid = i }, &.{1}, nr, exc);
         layer.wk = try self.createTensor(.{ .tensor = .attn_k, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_embd_gqa }, 0, exc);
-        layer.wk_s = try self.createTensor(.{ .tensor = .attn_k, .suffix = "scale", .bid = i }, &.{1}, nr, exc);
         layer.wv = try self.createTensor(.{ .tensor = .attn_v, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_embd_gqa }, 0, exc);
-        layer.wv_s = try self.createTensor(.{ .tensor = .attn_v, .suffix = "scale", .bid = i }, &.{1}, nr, exc);
         layer.wo = try self.createTensor(.{ .tensor = .attn_out, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_embd }, 0, exc);
-        layer.wo_s = try self.createTensor(.{ .tensor = .attn_out, .suffix = "scale", .bid = i }, &.{1}, nr, exc);
 
         layer.ffn_norm = try self.createTensor(.{ .tensor = .ffn_norm, .suffix = "weight", .bid = i }, &.{l.n_embd}, 0, exc);
         layer.ffn_sub_norm = try self.createTensor(.{ .tensor = .ffn_sub_norm, .suffix = "weight", .bid = i }, &.{l.n_ff}, 0, exc);
 
         layer.ffn_gate = try self.createTensor(.{ .tensor = .ffn_gate, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_ff }, 0, exc);
-        layer.ffn_gate_s = try self.createTensor(.{ .tensor = .ffn_gate, .suffix = "scale", .bid = i }, &.{1}, nr, exc);
         layer.ffn_down = try self.createTensor(.{ .tensor = .ffn_down, .suffix = "weight", .bid = i }, &.{ l.n_ff, l.n_embd }, 0, exc);
-        layer.ffn_down_s = try self.createTensor(.{ .tensor = .ffn_down, .suffix = "scale", .bid = i }, &.{1}, nr, exc);
         layer.ffn_up = try self.createTensor(.{ .tensor = .ffn_up, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_ff }, 0, exc);
-        layer.ffn_up_s = try self.createTensor(.{ .tensor = .ffn_up, .suffix = "scale", .bid = i }, &.{1}, nr, exc);
     }
 }
 
-/// Ports `llama_model_bitnet`'s `build_arch_graph` (models/bitnet.cpp:47 @171527522).
+/// Ports `llama_model_bitnet`'s `build_arch_graph` (models/bitnet.cpp:40 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_bitnet`'s `graph`
-/// (models/bitnet.cpp:51 @171527522).
+/// (models/bitnet.cpp:44 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/bitnet.cpp", 54, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/bitnet.cpp", 47, "n_embd_head == hparams.n_embd_head_k()");
 
     var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
 
@@ -108,12 +100,12 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, null, null, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, null, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
 
             cur = b.buildNorm(cur, layer.attn_sub_norm, null, .rms, il);
             b.cb(cur, "attn_sub_norm", il);
 
-            cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+            cur = b.buildLoraMm(layer.wo.?, cur);
             if (layer.wo_b) |wo_b| {
                 cur = llama.impl.llama_c.ggml_add(ctx, cur, wo_b);
             }
@@ -132,13 +124,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, null, null, null, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, null, null, null, .silu, .par, il);
         b.cb(cur, "ffn_sub_out", il);
 
         cur = b.buildNorm(cur, layer.ffn_sub_norm, null, .rms, il);
         b.cb(cur, "ffn_sub_norm", il);
 
-        cur = b.buildLoraMm(layer.ffn_down.?, cur, layer.ffn_down_s);
+        cur = b.buildLoraMm(layer.ffn_down.?, cur);
         b.cb(cur, "ffn_down", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
@@ -160,7 +152,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     // The LM head.
     // FIXME: do not use model.tok_embd directly, duplicate as model.output
-    cur = b.buildLoraMm(model.tok_embd.?, cur, null);
+    cur = b.buildLoraMm(model.tok_embd.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

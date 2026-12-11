@@ -8,7 +8,7 @@
 //! - `llama.cpp/ggml/src/ggml-cpu/common.h` — `type_conversion_table` and
 //!   `get_thread_range`
 //!
-//! at v1.1.0 (`171527522`).
+//! at v1.1.1 (`1579b0254`).
 //!
 //! `cpu/binary_ops.zig` and `cpu/unary_ops.zig` each carry their own copy of
 //! these two, because each states its own provenance and the C has them in a
@@ -61,8 +61,8 @@ pub inline fn barrier(params: *const ggml.cpu.defs.ComputeParams) void {
 }
 
 /// Ports the `to_f32` half of `type_conversion_table`
-/// (ggml-cpu/common.h:56 @171527522), with `f8_e4m3_to_f32`
-/// (ggml-cpu/common.h:46 @171527522) for `ggml_fp8_e4m3_t`.
+/// (ggml-cpu/common.h:56 @1579b0254), with `f8_e4m3_to_f32`
+/// (ggml-cpu/common.h:46 @1579b0254) for `ggml_fp8_e4m3_t`.
 ///
 /// Parameters:
 /// - `T`: the element type, one of `f32`, `ggml_fp16_t`, `ggml_bf16_t`,
@@ -82,8 +82,8 @@ pub inline fn toF32(comptime T: type, v: T) f32 {
 }
 
 /// Ports the `from_f32` half of `type_conversion_table`
-/// (ggml-cpu/common.h:56 @171527522), with `f32_to_f8_e4m3`
-/// (ggml-cpu/common.h:50 @171527522) for `ggml_fp8_e4m3_t`.
+/// (ggml-cpu/common.h:56 @1579b0254), with `f32_to_f8_e4m3`
+/// (ggml-cpu/common.h:50 @1579b0254) for `ggml_fp8_e4m3_t`.
 ///
 /// Parameters:
 /// - `T`: the element type to produce.
@@ -104,7 +104,7 @@ pub inline fn fromF32(comptime T: type, v: f32) T {
     };
 }
 
-/// Ports `get_thread_range` (ggml-cpu/common.h:88 @171527522).
+/// Ports `get_thread_range` (ggml-cpu/common.h:88 @1579b0254).
 ///
 /// Parameters:
 /// - `params`: the thread index and count.
@@ -120,7 +120,7 @@ pub fn getThreadRange(params: *const ggml.cpu.defs.ComputeParams, src0: *const g
     return .{ ir0, @min(ir0 + dr, nr) };
 }
 
-/// `CACHE_LINE_SIZE_F32` (ggml-cpu/ops.h:20 @171527522), the stride between
+/// `CACHE_LINE_SIZE_F32` (ggml-cpu/ops.h:20 @1579b0254), the stride between
 /// per-thread scratch slots in `params.wdata`.
 ///
 /// `CACHE_LINE_SIZE` is 64 on this target -- the `#else` arm of ops.h:12-18,

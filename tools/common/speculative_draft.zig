@@ -7,7 +7,7 @@
 //! `common_speculative_impl_draft_eagle3`,
 //! `common_speculative_impl_draft_dflash` and
 //! `common_speculative_impl_draft_mtp` from
-//! `llama.cpp/common/speculative.cpp` (v1.1.0, `171527522`), with
+//! `llama.cpp/common/speculative.cpp` (v1.1.1, `1579b0254`), with
 //! `spec_retune`. Each declaration names what it ports and the line it
 //! began at; the rest of the file is `speculative.zig`.
 //!
@@ -124,7 +124,7 @@ fn freeSamplers(smpls: []*mod.sampling.Sampler) void {
 /// keeps a whole `common_params_sampling` and reads these two.
 pub const SmplCfg = struct { temp: f32, seed: u32 };
 
-/// Ports `spec_retune` (speculative.cpp:35 @171527522): rebuilds
+/// Ports `spec_retune` (speculative.cpp:35 @1579b0254): rebuilds
 /// `seq_id`'s draft sampler at the target's temperature, since rejection
 /// weighs q against p and both have to sample alike. Only temp and seed
 /// carry over; the draft keeps its own top_k.
@@ -181,7 +181,7 @@ fn embdView(data: [*]const f32, n_rows: usize, n_embd: usize) llama.impl.llama_c
 // draft-simple
 
 /// Ports `common_speculative_impl_draft_simple` (speculative.cpp:220
-/// @171527522): a standalone draft model, decoding its own guesses.
+/// @1579b0254): a standalone draft model, decoding its own guesses.
 pub const DraftSimple = struct {
     params: mod.params.SpeculativeDraft,
     batch: mod.common.Batch,
@@ -195,7 +195,7 @@ pub const DraftSimple = struct {
     smpls_cfg: std.ArrayList(SmplCfg) = .empty,
 
     /// Ports `common_speculative_impl_draft_simple` (speculative.cpp:233
-    /// @171527522), the constructor.
+    /// @1579b0254), the constructor.
     pub fn init(base: *mod.speculative.Base, params: *const mod.params.Speculative) mod.speculative.InitError!DraftSimple {
         const func = "common_speculative_impl_draft_simple";
         const p = params.draft;
@@ -252,14 +252,14 @@ pub const DraftSimple = struct {
         self.smpls_cfg.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `begin` (speculative.cpp:301 @171527522): the sequence's
+    /// Ports `begin` (speculative.cpp:301 @1579b0254): the sequence's
     /// sampler is reset here rather than per round, or two identical
     /// requests differ.
     pub fn begin(self: *DraftSimple, _: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, _: []const llama.impl.llama_c.llama_token) void {
         self.smpls[@intCast(seq_id)].reset();
     }
 
-    /// Ports `process` (speculative.cpp:306 @171527522): the target's batch
+    /// Ports `process` (speculative.cpp:306 @1579b0254): the target's batch
     /// copied to one the draft context owns, only the last entry an output;
     /// an embedding entry the draft cannot read becomes a zero row.
     pub fn process(self: *DraftSimple, _: *mod.speculative.Base, batch_in: *const mod.common.Batch) bool {
@@ -305,7 +305,7 @@ pub const DraftSimple = struct {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:352 @171527522): every drafting
+    /// Ports `draft` (speculative.cpp:352 @1579b0254): every drafting
     /// sequence decodes `id_last`, then its own guess -- the best one, or a
     /// sample with its candidates kept when the caller verifies by
     /// rejection -- until it runs out of confidence or room.
@@ -422,7 +422,7 @@ pub const DraftSimple = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:476 @171527522): nothing to do.
+    /// Ports `accept` (speculative.cpp:476 @1579b0254): nothing to do.
     pub fn accept(_: *DraftSimple, _: *mod.speculative.Base, _: llama.impl.llama_c.llama_seq_id, _: u16, _: bool) void {
         // noop
     }
@@ -432,7 +432,7 @@ pub const DraftSimple = struct {
 // draft-eagle3
 
 /// Ports `common_speculative_impl_draft_eagle3` (speculative.cpp:516
-/// @171527522). See the C++'s comment for the input convention and the
+/// @1579b0254). See the C++'s comment for the input convention and the
 /// deferred boundary: at memory position P the decoder reads the pair
 /// (token[P+1], g[P]), so the last position of every `process` waits for the
 /// next call -- or `draft`'s seed step -- to bring its token.
@@ -468,7 +468,7 @@ pub const Eagle3 = struct {
     g_embd_buf: std.ArrayList(f32) = .empty,
 
     /// Ports `common_speculative_impl_draft_eagle3` (speculative.cpp:547
-    /// @171527522), the constructor.
+    /// @1579b0254), the constructor.
     pub fn init(base: *mod.speculative.Base, params: *const mod.params.Speculative) mod.speculative.InitError!Eagle3 {
         const func = "common_speculative_impl_draft_eagle3";
         const n_seq = base.n_seq;
@@ -553,7 +553,7 @@ pub const Eagle3 = struct {
         };
     }
 
-    /// Ports the destructor of `common_speculative_impl_draft_eagle3` (speculative.cpp:624 @171527522).
+    /// Ports the destructor of `common_speculative_impl_draft_eagle3` (speculative.cpp:624 @1579b0254).
     pub fn deinit(self: *Eagle3) void {
         freeBackendChains(self.params.ctx_dft, self.backend_chains);
         self.batch.deinit();
@@ -570,7 +570,7 @@ pub const Eagle3 = struct {
         self.g_embd_buf.deinit(std.heap.c_allocator);
     }
 
-    /// Ports `begin` (speculative.cpp:638 @171527522): warns when the
+    /// Ports `begin` (speculative.cpp:638 @1579b0254): warns when the
     /// draft context is missing more than the one deferred position.
     pub fn begin(self: *Eagle3, _: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
         const n: i32 = @intCast(prompt.len);
@@ -584,7 +584,7 @@ pub const Eagle3 = struct {
         }
     }
 
-    /// Ports `process` (speculative.cpp:654 @171527522): the target's
+    /// Ports `process` (speculative.cpp:654 @1579b0254): the target's
     /// features through the encoder, then the decoder over this batch's
     /// pairs, the last position deferred.
     pub fn process(self: *Eagle3, base: *mod.speculative.Base, batch_in: *const mod.common.Batch) bool {
@@ -728,7 +728,7 @@ pub const Eagle3 = struct {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:799 @171527522): the seed step
+    /// Ports `draft` (speculative.cpp:799 @1579b0254): the seed step
     /// completes the deferred pair with `id_last`, then each step feeds back
     /// its own pre-norm state.
     pub fn draft(self: *Eagle3, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
@@ -837,7 +837,7 @@ pub const Eagle3 = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:922 @171527522): the deferred
+    /// Ports `accept` (speculative.cpp:922 @1579b0254): the deferred
     /// boundary moves to the first position the target did not accept.
     pub fn accept(self: *Eagle3, base: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16, _: bool) void {
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return;
@@ -852,14 +852,14 @@ pub const Eagle3 = struct {
         rowCopy(self.pending_g_last[s].ptr, self.verify_g[s].items.ptr + @as(usize, @intCast(i_g)) * n_embd_dec, n_embd_dec);
     }
 
-    /// Ports `need_boundary_stash` (speculative.cpp:941 @171527522): only a
+    /// Ports `need_boundary_stash` (speculative.cpp:941 @1579b0254): only a
     /// recurrent or hybrid target drops the deferred row on restore.
     fn needBoundaryStash(self: *const Eagle3) bool {
         const model_tgt = llama.api.context.llama_get_model(self.params.ctx_tgt);
         return llama.api.model.llama_model_is_recurrent(model_tgt) or llama.api.model.llama_model_is_hybrid(model_tgt);
     }
 
-    /// Ports `get_state` (speculative.cpp:946 @171527522): the deferred
+    /// Ports `get_state` (speculative.cpp:946 @1579b0254): the deferred
     /// position and its row, as bytes.
     pub fn getState(self: *const Eagle3, base: *const mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, data: *std.ArrayList(u8)) bool {
         if (!self.needBoundaryStash()) return false;
@@ -875,7 +875,7 @@ pub const Eagle3 = struct {
         return true;
     }
 
-    /// Ports `set_state` (speculative.cpp:963 @171527522).
+    /// Ports `set_state` (speculative.cpp:963 @1579b0254).
     pub fn setState(self: *Eagle3, base: *const mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, data: []const u8) void {
         if (!self.needBoundaryStash()) return;
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return;
@@ -898,7 +898,7 @@ pub const Eagle3 = struct {
 // draft-dflash, draft-dspark, draft-dflash2, draft-lilicorr
 
 /// Ports `common_speculative_impl_draft_dflash` (speculative.cpp:984
-/// @171527522): block-diffusion drafting with the target's features
+/// @1579b0254): block-diffusion drafting with the target's features
 /// injected into the draft's KV cache. Its three subclasses -- DSpark
 /// (`common_speculative_impl_draft_dspark`), DFlash2
 /// (`common_speculative_impl_draft_dflash2`) and LiliCorr
@@ -944,7 +944,7 @@ pub const DFlash = struct {
         lilicorr: LiliCorr,
     };
 
-    /// Ports `dflash_options` (speculative.cpp:1027 @171527522): what
+    /// Ports `dflash_options` (speculative.cpp:1027 @1579b0254): what
     /// `init` sets up, per draft type.
     const Options = struct {
         n_draft_max: i32, // longest draft a block yields, n_max and n_min are clamped to it
@@ -954,11 +954,11 @@ pub const DFlash = struct {
     };
 
     /// Ports the constructors of `common_speculative_impl_draft_dflash`
-    /// (speculative.cpp:1013 @171527522), `common_speculative_impl_draft_dspark`
-    /// (speculative.cpp:1391 @171527522), `common_speculative_impl_draft_dflash2`
-    /// (speculative.cpp:1638 @171527522) and
+    /// (speculative.cpp:1013 @1579b0254), `common_speculative_impl_draft_dspark`
+    /// (speculative.cpp:1391 @1579b0254), `common_speculative_impl_draft_dflash2`
+    /// (speculative.cpp:1638 @1579b0254) and
     /// `common_speculative_impl_draft_lilicorr` (speculative.cpp:1802
-    /// @171527522): the shared constructor, then the subclass's own members,
+    /// @1579b0254): the shared constructor, then the subclass's own members,
     /// then `init` with its options.
     ///
     /// Parameters:
@@ -1082,7 +1082,7 @@ pub const DFlash = struct {
 
     /// Ports the protected constructor of
     /// `common_speculative_impl_draft_dflash` (speculative.cpp:1034
-    /// @171527522): the draft's geometry and metadata; nothing allocated.
+    /// @1579b0254): the draft's geometry and metadata; nothing allocated.
     fn initBase(base: *mod.speculative.Base, params: *const mod.params.Speculative, kind: mod.params.SpeculativeType) DFlash {
         const func = "common_speculative_impl_draft_dflash";
         _ = base;
@@ -1140,7 +1140,7 @@ pub const DFlash = struct {
         };
     }
 
-    /// Ports `init` (speculative.cpp:1074 @171527522): clamps the draft size
+    /// Ports `init` (speculative.cpp:1074 @1579b0254): clamps the draft size
     /// to what a block yields, then the batches, samplers, backend chains,
     /// feature extraction and the draft's attention.
     fn initOptions(self: *DFlash, base: *mod.speculative.Base, opt: Options) void {
@@ -1194,7 +1194,7 @@ pub const DFlash = struct {
     }
 
     /// Ports the destructor of `common_speculative_impl_draft_dflash`
-    /// (speculative.cpp:1148 @171527522), and the subclasses' members.
+    /// (speculative.cpp:1148 @1579b0254), and the subclasses' members.
     pub fn deinit(self: *DFlash) void {
         freeBackendChains(self.params.ctx_dft, self.backend_chains);
         self.batch.deinit();
@@ -1226,9 +1226,9 @@ pub const DFlash = struct {
         }
     }
 
-    /// Ports `begin` (speculative.cpp:1162 @171527522), and the overrides of
-    /// DSpark (speculative.cpp:1469 @171527522) and DFlash2
-    /// (speculative.cpp:1654 @171527522), which reseed their generators
+    /// Ports `begin` (speculative.cpp:1162 @1579b0254), and the overrides of
+    /// DSpark (speculative.cpp:1469 @1579b0254) and DFlash2
+    /// (speculative.cpp:1654 @1579b0254), which reseed their generators
     /// first.
     pub fn begin(self: *DFlash, base: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
         const in_range = seq_id >= 0 and seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq));
@@ -1256,9 +1256,9 @@ pub const DFlash = struct {
         }
     }
 
-    /// Ports `store_context_features` (speculative.cpp:1145 @171527522) and
-    /// its overrides in DSpark (speculative.cpp:1439 @171527522) and
-    /// LiliCorr (speculative.cpp:1823 @171527522): after the injection of a
+    /// Ports `store_context_features` (speculative.cpp:1145 @1579b0254) and
+    /// its overrides in DSpark (speculative.cpp:1439 @1579b0254) and
+    /// LiliCorr (speculative.cpp:1823 @1579b0254): after the injection of a
     /// chunk, while h_nextn still holds the context features of
     /// `batch_inject`, those of the last `block_size + 1` positions are kept.
     fn storeContextFeatures(self: *DFlash, seq_id: llama.impl.llama_c.llama_seq_id, n_chunk: i32) void {
@@ -1287,7 +1287,7 @@ pub const DFlash = struct {
         }
     }
 
-    /// Ports `process` (speculative.cpp:1180 @171527522): each sequence's
+    /// Ports `process` (speculative.cpp:1180 @1579b0254): each sequence's
     /// target features, chunked by the draft's micro-batch, injected into
     /// the draft's KV cache at the target positions, each chunk's context
     /// features then kept by `storeContextFeatures`.
@@ -1407,7 +1407,7 @@ pub const DFlash = struct {
         }
     }
 
-    /// Ports `draft` (speculative.cpp:1286 @171527522): one noise block per
+    /// Ports `draft` (speculative.cpp:1286 @1579b0254): one noise block per
     /// drafting sequence, all decoded at once, each block then read out
     /// greedily through the samplers.
     fn draftDflash(self: *DFlash, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
@@ -1487,7 +1487,7 @@ pub const DFlash = struct {
         }
     }
 
-    /// Ports DSpark's `draft` (speculative.cpp:1478 @171527522): an
+    /// Ports DSpark's `draft` (speculative.cpp:1478 @1579b0254): an
     /// anchor-first block per drafting sequence, its Markov head reading the
     /// context state of the token before the block; with probabilistic
     /// drafting the graph draws each block token and returns its
@@ -1641,7 +1641,7 @@ pub const DFlash = struct {
         }
     }
 
-    /// Ports DFlash2's `draft` (speculative.cpp:1663 @171527522): walks the
+    /// Ports DFlash2's `draft` (speculative.cpp:1663 @1579b0254): walks the
     /// selector's lattice over the block's top-k candidates, greedily or,
     /// with probabilistic drafting, by sampling each step and handing q to
     /// the verifier.
@@ -1776,7 +1776,7 @@ pub const DFlash = struct {
         }
     }
 
-    /// Ports LiliCorr's `draft` (speculative.cpp:1843 @171527522): a full
+    /// Ports LiliCorr's `draft` (speculative.cpp:1843 @1579b0254): a full
     /// block per drafting sequence carrying the anchor's context features
     /// as its state, then a greedy walk of the scorer's lattice over the
     /// block's top-k candidates.
@@ -1859,7 +1859,7 @@ pub const DFlash = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:1368 @171527522): nothing to do.
+    /// Ports `accept` (speculative.cpp:1368 @1579b0254): nothing to do.
     pub fn accept(_: *DFlash, _: *mod.speculative.Base, _: llama.impl.llama_c.llama_seq_id, _: u16, _: bool) void {
         // noop
     }
@@ -1876,7 +1876,7 @@ fn maxElement(scores: [*]const f32, n: usize) usize {
 }
 
 /// Ports the members `common_speculative_impl_draft_dspark`
-/// (speculative.cpp:1374 @171527522) adds: a semi-autoregressive Markov
+/// (speculative.cpp:1374 @1579b0254) adds: a semi-autoregressive Markov
 /// head (+ Confidence head) on the block, anchor-first block layout.
 pub const DSpark = struct {
     // bonus anchor (SpecForge exports) when false: slot 0 is a bonus token, not a prediction slot
@@ -1895,7 +1895,7 @@ pub const DSpark = struct {
     draw_rng: []stdlib.libcxx.Mt19937 = &.{},
     draw_seed: []i64 = &.{}, // the seed each generator was last seeded with (-1: reseed)
 
-    /// Ports `get_context_state` (speculative.cpp:1460 @171527522): the
+    /// Ports `get_context_state` (speculative.cpp:1460 @1579b0254): the
     /// context state of the token before the block.
     ///
     /// Return: borrowed from `ctx_embd`; null if it was not injected.
@@ -1907,7 +1907,7 @@ pub const DSpark = struct {
 };
 
 /// Ports the members `common_speculative_impl_draft_dflash2`
-/// (speculative.cpp:1631 @171527522) adds: the selector's lattice width
+/// (speculative.cpp:1631 @1579b0254) adds: the selector's lattice width
 /// and the probabilistic drafting's generators.
 pub const DFlash2 = struct {
     selector_top_k: i32 = 0,
@@ -1918,7 +1918,7 @@ pub const DFlash2 = struct {
 };
 
 /// Ports the members `common_speculative_impl_draft_lilicorr`
-/// (speculative.cpp:1794 @171527522) adds: the scorer's lattice width and
+/// (speculative.cpp:1794 @1579b0254) adds: the scorer's lattice width and
 /// the context features of the anchor, kept per sequence.
 pub const LiliCorr = struct {
     lilicorr_top_k: i32 = 0,
@@ -1933,7 +1933,7 @@ pub const LiliCorr = struct {
 // draft-mtp
 
 /// Ports `common_speculative_impl_draft_mtp` (speculative.cpp:1925
-/// @171527522): multi-token prediction heads, in one of three modes -- a
+/// @1579b0254): multi-token prediction heads, in one of three modes -- a
 /// shared KV cache with every head in one graph (Gemma 4), chained heads
 /// one per draft step (Step 3.5), or a single head (Qwen 3.5).
 pub const Mtp = struct {
@@ -1976,7 +1976,7 @@ pub const Mtp = struct {
     verify_row0: []i32, // [n_seq] device row of the first verify row, see verify_h_rows
 
     /// Ports `common_speculative_impl_draft_mtp` (speculative.cpp:1970
-    /// @171527522), the constructor.
+    /// @1579b0254), the constructor.
     pub fn init(base: *mod.speculative.Base, params: *const mod.params.Speculative) mod.speculative.InitError!Mtp {
         const func = "common_speculative_impl_draft_mtp";
         var p = params.draft;
@@ -2082,7 +2082,7 @@ pub const Mtp = struct {
         };
     }
 
-    /// Ports the destructor of `common_speculative_impl_draft_mtp` (speculative.cpp:2059 @171527522).
+    /// Ports the destructor of `common_speculative_impl_draft_mtp` (speculative.cpp:2059 @1579b0254).
     pub fn deinit(self: *Mtp) void {
         if (self.dev_rows) {
             _ = llama.api.context.llama_set_ctx_state_src(self.params.ctx_dft, null);
@@ -2105,7 +2105,7 @@ pub const Mtp = struct {
         std.heap.c_allocator.free(self.chain_h);
     }
 
-    /// Ports `begin` (speculative.cpp:2077 @171527522): the sequence's
+    /// Ports `begin` (speculative.cpp:2077 @1579b0254): the sequence's
     /// sampler is reset here rather than per round, or two identical
     /// requests differ.
     pub fn begin(self: *Mtp, _: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
@@ -2124,7 +2124,7 @@ pub const Mtp = struct {
         }
     }
 
-    /// Ports `process` (speculative.cpp:2098 @171527522): the catch-up
+    /// Ports `process` (speculative.cpp:2098 @1579b0254): the catch-up
     /// decode of the target's batch under every head, the hidden states
     /// shifted one position right as each entry's state input, and the rows
     /// the next `accept` chooses from. Vision tokens, which carry an
@@ -2263,7 +2263,7 @@ pub const Mtp = struct {
         return true;
     }
 
-    /// Ports `draft` (speculative.cpp:2245 @171527522): the best guess of
+    /// Ports `draft` (speculative.cpp:2245 @1579b0254): the best guess of
     /// each head, or a sample with its candidates kept when the caller
     /// verifies by rejection.
     pub fn draft(self: *Mtp, base: *mod.speculative.Base, dparams: []mod.speculative.DraftParams) void {
@@ -2414,7 +2414,7 @@ pub const Mtp = struct {
         }
     }
 
-    /// Ports `accept` (speculative.cpp:2411 @171527522): the hidden row of
+    /// Ports `accept` (speculative.cpp:2411 @1579b0254): the hidden row of
     /// the first position the target did not accept becomes pending.
     pub fn accept(self: *Mtp, base: *mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16, _: bool) void {
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return;
@@ -2435,7 +2435,7 @@ pub const Mtp = struct {
         rowCopy(self.pending_h[s].ptr, self.verify_h[s].items.ptr + @as(usize, @intCast(i_h)) * n_embd, n_embd);
     }
 
-    /// Ports `get_state` (speculative.cpp:2433 @171527522): the pending
+    /// Ports `get_state` (speculative.cpp:2433 @1579b0254): the pending
     /// hidden row, as bytes.
     pub fn getState(self: *const Mtp, base: *const mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, data: *std.ArrayList(u8)) bool {
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return false;
@@ -2446,7 +2446,7 @@ pub const Mtp = struct {
         return true;
     }
 
-    /// Ports `set_state` (speculative.cpp:2444 @171527522).
+    /// Ports `set_state` (speculative.cpp:2444 @1579b0254).
     pub fn setState(self: *Mtp, base: *const mod.speculative.Base, seq_id: llama.impl.llama_c.llama_seq_id, data: []const u8) void {
         if (seq_id < 0 or seq_id >= @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq))) return;
 

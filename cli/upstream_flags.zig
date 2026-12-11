@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! **Not a port.** Extracted from `llama.cpp/common/arg.cpp` (v1.1.0,
-//! `171527522`) by listing every string in every `common_arg` constructor:
+//! **Not a port.** Extracted from `llama.cpp/common/arg.cpp` (v1.1.1,
+//! `1579b0254`) by listing every string in every `common_arg` constructor:
 //!
 //! ```sh
 //! grep -oE '\{ *"[-a-zA-Z0-9_]+"( *, *"[^"]+")* *\}' llama.cpp/common/arg.cpp \

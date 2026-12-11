@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/apertus.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/apertus.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_apertus`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_apertus`'s `load_arch_hparams` (models/apertus.cpp:3 @171527522).
+/// Ports `llama_model_apertus`'s `load_arch_hparams` (models/apertus.cpp:4 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -26,21 +26,27 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 
     self.type = switch (hp.nLayer()) {
         32 => .@"8b",
+        80 => .@"70b",
         else => .unknown,
     };
 }
 
-/// Ports `llama_model_apertus`'s `load_arch_tensors` (models/apertus.cpp:17 @171527522).
+/// Ports `llama_model_apertus`'s `load_arch_tensors` (models/apertus.cpp:19 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
     const nr = llama.loader.tensor_not_required;
 
+    const n_vocab_out: i64 = if (hp.n_vocab_out_impl > 0) hp.n_vocab_out_impl else l.n_vocab;
+    if (n_vocab_out > l.n_vocab) {
+        return exc.throw(.runtime_error, "output vocabulary size exceeds tokenizer vocabulary size", .{});
+    }
+
     self.tok_embd = try self.createTensor(.{ .tensor = .token_embd, .suffix = "weight" }, &.{ l.n_embd, l.n_vocab }, 0, exc);
 
     // Output.
     self.output_norm = try self.createTensor(.{ .tensor = .output_norm, .suffix = "weight" }, &.{l.n_embd}, 0, exc);
-    self.output = try self.createTensor(.{ .tensor = .output, .suffix = "weight" }, &.{ l.n_embd, l.n_vocab }, 0, exc);
+    self.output = try self.createTensor(.{ .tensor = .output, .suffix = "weight" }, &.{ l.n_embd, n_vocab_out }, 0, exc);
 
     var i: i32 = 0;
     while (i < l.n_layer) : (i += 1) {
@@ -75,20 +81,20 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_apertus`'s `build_arch_graph` (models/apertus.cpp:56 @171527522).
+/// Ports `llama_model_apertus`'s `build_arch_graph` (models/apertus.cpp:63 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_apertus`'s `graph`
-/// (models/apertus.cpp:60 @171527522).
+/// (models/apertus.cpp:67 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/apertus.cpp", 63, "n_embd_head == hparams.n_embd_head_k()");
-    llama.impl.assert(n_embd_head == b.n_rot, "models/apertus.cpp", 64, "n_embd_head == n_rot");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/apertus.cpp", 70, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == b.n_rot, "models/apertus.cpp", 71, "n_embd_head == n_rot");
 
     var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
 
@@ -128,7 +134,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(Kcur, "Kcur_pos", il);
             b.cb(Vcur, "Vcur_pos", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
         }
 
@@ -146,7 +152,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(cur, "ffn_norm", il);
 
             // The up projection.
-            const up = b.buildLoraMm(layer.ffn_up.?, cur, null);
+            const up = b.buildLoraMm(layer.ffn_up.?, cur);
             b.cb(up, "ffn_up", il);
 
             const alpha_n_val = hp.xielu_alpha_n[@intCast(il)];
@@ -159,7 +165,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(activated, "ffn_xielu", il);
 
             // The down projection.
-            cur = b.buildLoraMm(layer.ffn_down.?, activated, null);
+            cur = b.buildLoraMm(layer.ffn_down.?, activated);
             b.cb(cur, "ffn_down", il);
         }
 
@@ -181,7 +187,17 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
+
+    // An output vocabulary smaller than the tokenizer's: the missing logits
+    // are padded with -FLT_MAX.
+    if (hp.n_vocab_out_impl > 0 and hp.n_vocab_out_impl < model.vocab.nTokens()) {
+        const n_vocab: i64 = model.vocab.nTokens();
+        const n_vocab_out: i64 = hp.n_vocab_out_impl;
+
+        const output_padding = llama.impl.llama_c.ggml_fill(ctx, llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_vocab - n_vocab_out, cur.ne[1]), -std.math.floatMax(f32));
+        cur = llama.impl.llama_c.ggml_concat(ctx, cur, output_padding, 0);
+    }
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

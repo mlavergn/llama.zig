@@ -8,8 +8,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/hrm-text.cpp` at v1.1.0
-//! (`171527522`): `llama_model_hrm_text`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/hrm-text.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_hrm_text`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` with
 //! `build_stack`.
 
@@ -19,7 +19,7 @@ const stdlib = @import("stdlib");
 
 const src = "models/hrm-text.cpp";
 
-/// Ports `llama_model_hrm_text`'s `load_arch_hparams` (models/hrm-text.cpp:8 @171527522).
+/// Ports `llama_model_hrm_text`'s `load_arch_hparams` (models/hrm-text.cpp:8 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -53,7 +53,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_hrm_text`'s `load_arch_tensors` (models/hrm-text.cpp:43 @171527522).
+/// Ports `llama_model_hrm_text`'s `load_arch_tensors` (models/hrm-text.cpp:43 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -116,13 +116,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_hrm_text`'s `build_arch_graph` (models/hrm-text.cpp:97 @171527522).
+/// Ports `llama_model_hrm_text`'s `build_arch_graph` (models/hrm-text.cpp:97 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports `llama_model_hrm_text::graph`'s `build_stack` (models/hrm-text.cpp:102
-/// @171527522): one stack invocation, `lps` pre-norm decoder layers in the
+/// @1579b0254): one stack invocation, `lps` pre-norm decoder layers in the
 /// cache slots from `slot_base`, then the parameterless final norm.
 fn buildStack(model: *const llama.model.Model, b: *const llama.graph.Builder, inp_attn: *llama.graph.InpAttnKv, inp_pos: *llama.impl.llama_c.ggml_tensor, cur_: *llama.impl.llama_c.ggml_tensor, slot_base: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -144,7 +144,7 @@ fn buildStack(model: *const llama.model.Model, b: *const llama.graph.Builder, in
         // Sigmoid-gated self-attention, shaped as Qwen3-Next's attention
         // layers.
         {
-            var gate = b.buildLoraMm(layer.wqkv_gate.?, cur, null);
+            var gate = b.buildLoraMm(layer.wqkv_gate.?, cur);
             b.cb(gate, "attn_gate_proj", s);
 
             const qkv = b.buildQkv(layer, cur, b.n_embd_head_k, b.n_head, b.n_head_kv, s);
@@ -157,7 +157,7 @@ fn buildStack(model: *const llama.model.Model, b: *const llama.graph.Builder, in
             Kcur = b.buildRope(Kcur, inp_pos, il);
             b.cb(Kcur, "Kcur", s);
 
-            cur = b.buildAttn(inp_attn, null, null, null, Qcur, Kcur, qkv.v, null, null, null, kq_scale, s);
+            cur = b.buildAttn(inp_attn, null, null, Qcur, Kcur, qkv.v, null, null, null, kq_scale, s);
             b.cb(cur, "attn_pregate", s);
 
             gate = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
@@ -166,7 +166,7 @@ fn buildStack(model: *const llama.model.Model, b: *const llama.graph.Builder, in
             cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
             b.cb(cur, "attn_gated", s);
 
-            cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+            cur = b.buildLoraMm(layer.wo.?, cur);
             b.cb(cur, "attn_out", s);
         }
 
@@ -177,7 +177,7 @@ fn buildStack(model: *const llama.model.Model, b: *const llama.graph.Builder, in
         cur = b.buildNorm(cur, null, null, .rms, s);
         b.cb(cur, "ffn_norm", s);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, s);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, s);
         b.cb(cur, "ffn_out", s);
 
         cur = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
@@ -194,7 +194,7 @@ fn buildStack(model: *const llama.model.Model, b: *const llama.graph.Builder, in
 }
 
 /// Ports the constructor of `llama_model_hrm_text`'s `graph`
-/// (models/hrm-text.cpp:175 @171527522).
+/// (models/hrm-text.cpp:175 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = &model.hparams;
@@ -236,14 +236,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
-/// Ports `llama_model_hrm_text`'s `graph_nodes_per_tensor` (src/models/models.h:2205
-/// @171527522): the graph size budget, in nodes per model tensor.
+/// Ports `llama_model_hrm_text`'s `graph_nodes_per_tensor` (src/models/models.h:2209
+/// @1579b0254): the graph size budget, in nodes per model tensor.
 ///
 /// Return: 64.
 pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {

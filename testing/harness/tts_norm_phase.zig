@@ -7,9 +7,10 @@
 //! - `common_tts_norm_scan` over one to three random patterns -- every
 //!   segment's rule, byte offsets and groups, or the error text;
 //! - task templates rendered as `common_chat_template_render` renders one,
-//!   with the two builtins: upstream's own `test-jinja.cpp` cases, and random
-//!   rule tables as a string, a dict or a list, with arguments of the wrong
-//!   count and type -- the text and each byte's input mark, with the variables
+//!   with the two builtins: upstream's own `test-jinja.cpp` cases, a few on
+//!   how marks travel through them, and random rule tables as a string, a
+//!   dict or a list, with arguments of the wrong count and type -- the text,
+//!   each byte's input mark and the parts, an empty one included, with the variables
 //!   bound unmarked (the task-template path) and marked; a render that raises
 //!   must raise on both sides, the engine's message being its own.
 //!
@@ -223,8 +224,9 @@ fn checkScan(res: *Result, text: []const u8, pats: []const []const u8) !void {
 // task templates
 
 const RenderOutcome = union(enum) {
-    /// `mask`: per byte, 1 where it is input
-    ok: struct { text: []const u8, mask: []const u8 },
+    /// `mask`: per byte, 1 where it is input; `parts`: every part as
+    /// gathered, an empty one included -- "I<len>," or "T<len>,"
+    ok: struct { text: []const u8, mask: []const u8, parts: []const u8 },
     failed: []const u8,
 };
 
@@ -239,7 +241,7 @@ fn refRender(a: std.mem.Allocator, source: []const u8, vars: []const u8, mark: b
     var mask: std.ArrayList(u8) = .empty;
     var it = std.mem.tokenizeScalar(u8, std.mem.span(@as([*:0]u8, @ptrCast(parts.?))), ',');
     while (it.next()) |p| try mask.appendNTimes(a, @intFromBool(p[0] == 'I'), try std.fmt.parseInt(usize, p[1..], 10));
-    return .{ .ok = .{ .text = try a.dupe(u8, out.?[0..out_len]), .mask = mask.items } };
+    return .{ .ok = .{ .text = try a.dupe(u8, out.?[0..out_len]), .mask = mask.items, .parts = try a.dupe(u8, std.mem.span(@as([*:0]u8, @ptrCast(parts.?)))) } };
 }
 
 fn portRender(a: std.mem.Allocator, source: []const u8, vars: []const u8, mark: bool) !RenderOutcome {
@@ -260,11 +262,13 @@ fn portRender(a: std.mem.Allocator, source: []const u8, vars: []const u8, mark: 
     };
     var text: std.ArrayList(u8) = .empty;
     var mask: std.ArrayList(u8) = .empty;
+    var parts: std.ArrayList(u8) = .empty;
     for (prompt.parts.items) |p| {
         try text.appendSlice(a, p.text);
         try mask.appendNTimes(a, @intFromBool(p.is_input), p.text.len);
+        try parts.print(a, "{s}{d},", .{ if (p.is_input) "I" else "T", p.text.len });
     }
-    return .{ .ok = .{ .text = text.items, .mask = mask.items } };
+    return .{ .ok = .{ .text = text.items, .mask = mask.items, .parts = parts.items } };
 }
 
 fn checkRender(res: *Result, source: []const u8, vars: []const u8) !void {
@@ -280,7 +284,7 @@ fn checkRender(res: *Result, source: []const u8, vars: []const u8) !void {
                 res.ref_errors += 1;
                 break :blk port == .failed;
             },
-            .ok => |rr| port == .ok and std.mem.eql(u8, rr.text, port.ok.text) and std.mem.eql(u8, rr.mask, port.ok.mask),
+            .ok => |rr| port == .ok and std.mem.eql(u8, rr.text, port.ok.text) and std.mem.eql(u8, rr.mask, port.ok.mask) and std.mem.eql(u8, rr.parts, port.ok.parts),
         };
         if (!same) {
             res.differ += 1;
@@ -289,7 +293,7 @@ fn checkRender(res: *Result, source: []const u8, vars: []const u8) !void {
                 fn f(al: std.mem.Allocator, o: RenderOutcome) ![]const u8 {
                     return switch (o) {
                         .failed => |m| std.fmt.allocPrint(al, "raises: {s}", .{m}),
-                        .ok => |x| std.fmt.allocPrint(al, "{f} mask {any}", .{ std.zig.fmtString(x.text), x.mask }),
+                        .ok => |x| std.fmt.allocPrint(al, "{f} mask {any} parts {s}", .{ std.zig.fmtString(x.text), x.mask, x.parts }),
                     };
                 }
             }.f;
@@ -318,6 +322,14 @@ const upstream_cases = [_][2][]const u8{
     .{ "{{ tts_norm_scan('x', 'a)') }}", "{}" },
     .{ "{{ tts_norm_scan('x', 1) }}", "{}" },
     .{ "{{ tts_norm_sub('x', '(a)', '%2') }}", "{}" },
+};
+
+/// Marks through the builtins (v1.1.1's `common_mark`): text stripped to no
+/// parts has no mark, so what the builtins build from it is template text,
+/// where all-input text keeps its mark.
+const mark_cases = [_][2][]const u8{
+    .{ "a{{ tts_norm_sub(text|trim, '%s*', 'X') }}b{{ tts_norm_sub(text, '%s+', '_') }}c", "{\"text\":\"   \"}" },
+    .{ "{%- for s in tts_norm_scan(text|trim, '%d*') -%}[{{ s.text }}X]{%- endfor -%}|{%- for s in tts_norm_scan(word, '%d+') -%}[{{ s.text }}]{%- endfor -%}", "{\"text\":\" \",\"word\":\"ab12\"}" },
 };
 
 /// Rule tables and calls the random templates draw from: valid and broken.
@@ -383,6 +395,7 @@ pub fn run(seed: u64, n_random: usize) !Result {
     }
 
     for (upstream_cases) |cs| try checkRender(&res, cs[0], cs[1]);
+    for (mark_cases) |cs| try checkRender(&res, cs[0], cs[1]);
     var arena_state = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena_state.deinit();
     const a = arena_state.allocator();

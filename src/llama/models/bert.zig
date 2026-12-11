@@ -8,7 +8,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/bert.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/bert.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_bert`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -16,7 +16,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_bert`'s `load_arch_hparams` (models/bert.cpp:3 @171527522).
+/// Ports `llama_model_bert`'s `load_arch_hparams` (models/bert.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     hp.f_norm_eps = (try ml.meta.getKey(f32, .attention_layernorm_eps, true, exc)).?;
@@ -34,7 +34,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_bert`'s `load_arch_tensors` (models/bert.cpp:23 @171527522).
+/// Ports `llama_model_bert`'s `load_arch_tensors` (models/bert.cpp:23 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     return loadBertTensors(self, .{ .pos_cls = true, .moe = false, .gate = false }, exc);
 }
@@ -66,6 +66,11 @@ pub fn loadBertTensors(self: *llama.model.Model, comptime v: BertTensors, exc: *
 
         self.cls_out = try self.createTensor(.{ .tensor = .cls_out, .suffix = "weight" }, &.{ l.n_embd, hp.n_cls_out }, nr, exc);
         self.cls_out_b = try self.createTensor(.{ .tensor = .cls_out, .suffix = "bias" }, &.{hp.n_cls_out}, nr, exc);
+
+        // A Sentence Transformers dense output projection, required when it
+        // changes the output width.
+        const dense_2_flags: u32 = if (hp.nEmbdOut() == l.n_embd) nr else 0;
+        self.dense_2_out_layers = try self.createTensor(.{ .tensor = .dense_2_out, .suffix = "weight" }, &.{ l.n_embd, hp.nEmbdOut() }, dense_2_flags, exc);
     }
 
     self.tok_norm = try self.createTensor(.{ .tensor = .token_embd_norm, .suffix = "weight", .bid = 0 }, &.{l.n_embd}, 0, exc);
@@ -103,13 +108,13 @@ pub fn loadBertTensors(self: *llama.model.Model, comptime v: BertTensors, exc: *
     }
 }
 
-/// Ports `llama_model_bert`'s `build_arch_graph` (models/bert.cpp:64 @171527522).
+/// Ports `llama_model_bert`'s `build_arch_graph` (models/bert.cpp:67 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_bert`'s `graph`
-/// (models/bert.cpp:68 @171527522), which Jina-BERT v2 and v3 and
+/// (models/bert.cpp:71 @1579b0254), which Jina-BERT v2 and v3 and
 /// Nomic-BERT build with too.
 ///
 /// Parameters:
@@ -120,7 +125,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
     const hp = b.hparams;
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
-    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/bert.cpp", 71, "n_embd_head == hparams.n_embd_head_k()");
+    llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/bert.cpp", 74, "n_embd_head == hparams.n_embd_head_k()");
 
     var inp_pos: ?*llama.impl.llama_c.ggml_tensor = null;
     var embd_pos: ?*llama.impl.llama_c.ggml_tensor = null;
@@ -195,7 +200,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
             b.cb(cur, "kqv_out", il);
         }
 
@@ -235,15 +240,15 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
             }, il);
             b.cb(cur, "ffn_moe_out", il);
         } else if (model.arch == .bert or model.arch == .nomic_bert_moe or model.arch == .jina_bert_v3) {
-            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, null, null, layer.ffn_down, layer.ffn_down_b, null, null, .gelu, .seq, il);
+            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, layer.ffn_down, layer.ffn_down_b, null, .gelu, .seq, il);
             b.cb(cur, "ffn_out", il);
         } else if (model.arch == .jina_bert_v2) {
             const up_contains_gate = layer.ffn_gate == null and layer.ffn_up.?.ne[1] != hp.nFf(0);
             const type_op: llama.graph.FfnOp = if (up_contains_gate) .geglu else .gelu;
-            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, layer.ffn_gate, null, null, layer.ffn_down, layer.ffn_down_b, null, null, type_op, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_gate, null, layer.ffn_down, layer.ffn_down_b, null, type_op, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         }
 

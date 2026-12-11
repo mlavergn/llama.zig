@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.0
-//! (`171527522`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # Four functions, two bodies
@@ -29,7 +29,7 @@ const QK_K = 256;
 
 /// Ports `ggml_quantize_mat_q8_0_4x4_generic` and
 /// `ggml_quantize_mat_q8_0_4x8_generic`
-/// (ggml-cpu/repack.cpp:135, 173 @171527522).
+/// (ggml-cpu/repack.cpp:135, 173 @1579b0254).
 fn quantizeMatQ80(comptime blck_size_interleave: i32, x: [*]const f32, vy: *anyopaque, k: i64) void {
     ggml.impl.assert(QK8_0 == 32, "QK8_0 == 32");
     ggml.impl.assert(@rem(k, QK8_0) == 0, "k % QK8_0 == 0");
@@ -71,7 +71,7 @@ fn quantizeMatQ80(comptime blck_size_interleave: i32, x: [*]const f32, vy: *anyo
 
 /// Ports `ggml_quantize_mat_q8_K_4x4_generic` and
 /// `ggml_quantize_mat_q8_K_4x8_generic`
-/// (ggml-cpu/repack.cpp:211, 262 @171527522).
+/// (ggml-cpu/repack.cpp:211, 262 @1579b0254).
 ///
 /// Note the max search keeps the **signed** value at the greatest magnitude,
 /// not the magnitude, and the scale is `-127/max`. A sign slip there flips

@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/inkling2.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/inkling2.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_inkling2`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph` with the helpers it declares. Also
 //! from `llama.cpp/src/models/models.h`: `graph_nodes_per_tensor`,
@@ -24,16 +24,16 @@ fn oom() noreturn {
 }
 
 // Mirrors the message controllers of the q, k, v and ffn inputs of a looped
-// layer, `LOOP_CTRL_Q` to `LOOP_CTRL_COUNT` (src/models/models.h:2649
-// @171527522).
+// layer, `LOOP_CTRL_Q` to `LOOP_CTRL_COUNT` (src/models/models.h:2677
+// @1579b0254).
 pub const loop_ctrl_q: usize = 0;
 pub const loop_ctrl_k: usize = 1;
 pub const loop_ctrl_v: usize = 2;
 pub const loop_ctrl_ffn: usize = 3;
 pub const loop_ctrl_count: usize = 4;
 
-/// Mirrors `llama_model_inkling2`'s `loop_layer` (src/models/models.h:2651
-/// @171527522): the message query and the controllers of one looped layer
+/// Mirrors `llama_model_inkling2`'s `loop_layer` (src/models/models.h:2679
+/// @1579b0254): the message query and the controllers of one looped layer
 /// (inkling2_loop), whose tensors the model owns.
 pub const LoopLayer = struct {
     msg_query: ?*llama.impl.llama_c.ggml_tensor = null,
@@ -43,7 +43,7 @@ pub const LoopLayer = struct {
 };
 
 /// Ports `llama_model_inkling2`'s `graph_nodes_per_tensor`
-/// (src/models/models.h:2643 @171527522).
+/// (src/models/models.h:2671 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model; unread.
@@ -55,14 +55,14 @@ pub fn graphNodesPerTensor(model: *const llama.model.Model) u32 {
 }
 
 /// Ports `llama_model_inkling2`'s virtual `n_layer_phys`
-/// (src/models/models.h:2646 @171527522) and inkling2_loop's override
-/// (src/models/models.h:2707 @171527522): the layers stored in the file.
+/// (src/models/models.h:2674 @1579b0254) and inkling2_loop's override
+/// (src/models/models.h:2735 @1579b0254): the layers stored in the file.
 fn nLayerPhys(model: *const llama.model.Model) u32 {
     if (model.arch == .inkling2_loop) return @intCast(llama.models.inkling2_loop.state(model).n_phys);
     return model.hparams.nLayer();
 }
 
-/// Ports `llama_model_inkling2`'s `load_arch_hparams` (models/inkling2.cpp:4 @171527522).
+/// Ports `llama_model_inkling2`'s `load_arch_hparams` (models/inkling2.cpp:4 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose hyperparameters are read.
@@ -158,7 +158,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_inkling2`'s `load_arch_tensors` (models/inkling2.cpp:84 @171527522).
+/// Ports `llama_model_inkling2`'s `load_arch_tensors` (models/inkling2.cpp:84 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model whose tensors are created.
@@ -188,7 +188,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
     self.output = try self.createTensor(.{ .tensor = .output, .suffix = "weight" }, &.{ n_embd, n_vocab_padded }, 0, exc);
     self.prec_policy.setAcc(self.output, llama.impl.llama_c.GGML_PREC_F32);
     self.output_norm = try self.createTensor(.{ .tensor = .output_norm, .suffix = "weight" }, &.{n_embd}, 0, exc);
-    self.output_res_query = try self.createTensor(.{ .tensor = .output_res_query, .suffix = "weight" }, &.{n_embd}, 0, exc);
+    self.output_res_query = try self.createTensor(.{ .tensor = .output_res_query, .suffix = "weight" }, &.{n_embd}, llama.loader.tensor_no_scale, exc);
 
     const n_phys = nLayerPhys(self);
     var iu: u32 = 0;
@@ -214,7 +214,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 
         // The relative-position bias.
         layer.attn_rel = try self.createTensor(.{ .tensor = .attn_rel, .suffix = "weight", .bid = i }, &.{ n_embd, n_rel * n_head }, 0, exc);
-        layer.attn_rel_bias = try self.createTensor(.{ .tensor = .attn_rel_bias, .suffix = "weight", .bid = i }, &.{ n_rel, n_extent }, 0, exc);
+        layer.attn_rel_bias = try self.createTensor(.{ .tensor = .attn_rel_bias, .suffix = "weight", .bid = i }, &.{ n_rel, n_extent }, llama.loader.tensor_no_scale, exc);
         layer.attn_rel_clip = try self.createTensor(.{ .tensor = .attn_rel_clip, .suffix = "weight", .bid = i }, &.{ n_rel, n_head }, 0, exc);
 
         // The short convolutions.
@@ -237,9 +237,9 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 
         // The block attention residuals.
         if (i > 0) {
-            layer.attn_res_query = try self.createTensor(.{ .tensor = .attn_res_query, .suffix = "weight", .bid = i }, &.{ n_embd, if (hp.isSwa(iu)) 1 else 3 }, 0, exc);
+            layer.attn_res_query = try self.createTensor(.{ .tensor = .attn_res_query, .suffix = "weight", .bid = i }, &.{ n_embd, if (hp.isSwa(iu)) 1 else 3 }, llama.loader.tensor_no_scale, exc);
         }
-        layer.ffn_res_query = try self.createTensor(.{ .tensor = .ffn_res_query, .suffix = "weight", .bid = i }, &.{n_embd}, 0, exc);
+        layer.ffn_res_query = try self.createTensor(.{ .tensor = .ffn_res_query, .suffix = "weight", .bid = i }, &.{n_embd}, llama.loader.tensor_no_scale, exc);
 
         // MoE.
         layer.ffn_norm = try self.createTensor(.{ .tensor = .ffn_norm, .suffix = "weight", .bid = i }, &.{n_embd}, 0, exc);
@@ -251,8 +251,8 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_inkling2`'s `build_arch_graph` (models/inkling2.cpp:160
-/// @171527522) and the constructor of its `graph` (models/inkling2.cpp:459
-/// @171527522).
+/// @1579b0254) and the constructor of its `graph` (models/inkling2.cpp:470
+/// @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model, borrowed.
@@ -279,8 +279,8 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     g.buildOutput(cur, blocks.items);
 }
 
-/// Mirrors `llama_model_inkling2`'s `graph` (src/models/models.h:2658
-/// @171527522): the builder with the helpers the plain and the looped graph
+/// Mirrors `llama_model_inkling2`'s `graph` (src/models/models.h:2686
+/// @1579b0254): the builder with the helpers the plain and the looped graph
 /// share, the hybrid input, the log-scaled positions, and the per-graph
 /// caches of `mix_stack` and the zero sinks. Its constructor without a body
 /// (`no_build`) is a `Graph` whose caller builds its own.
@@ -313,7 +313,7 @@ pub const Graph = struct {
     }
 
     /// Ports `llama_model_inkling2::graph`'s `clip` (models/inkling2.cpp:165
-    /// @171527522): each row scaled down to an L2 norm of at most
+    /// @1579b0254): each row scaled down to an L2 norm of at most
     /// `threshold`, after the optional per-channel scale.
     ///
     /// Return: the clipped tensor, a graph node.
@@ -329,7 +329,7 @@ pub const Graph = struct {
     }
 
     /// Ports `llama_model_inkling2::graph`'s `mix_stack`
-    /// (models/inkling2.cpp:176 @171527522): the normalized states of
+    /// (models/inkling2.cpp:176 @1579b0254): the normalized states of
     /// `list`, last first: `[norm(l_n-1), ..., norm(l_0)]`. The stacks are
     /// kept per graph, so each block is normalized and copied once.
     fn mixStack(self: *Graph, list: []const *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
@@ -349,7 +349,7 @@ pub const Graph = struct {
     }
 
     /// Ports `llama_model_inkling2::graph`'s `mix` (models/inkling2.cpp:191
-    /// @171527522): attention over the depth, mixing the earlier block
+    /// @1579b0254): attention over the depth, mixing the earlier block
     /// outputs and `cur` with learned queries.
     ///
     /// Parameters:
@@ -379,7 +379,7 @@ pub const Graph = struct {
     }
 
     /// Ports `llama_model_inkling2::graph`'s `convolve`
-    /// (models/inkling2.cpp:210 @171527522): a causal short convolution with
+    /// (models/inkling2.cpp:210 @1579b0254): a causal short convolution with
     /// a residual; `dynamic` adds input-dependent taps per head. The last
     /// `n_conv - 1` inputs of each sequence live in the recurrent state at
     /// channel offset `offset`.
@@ -394,6 +394,12 @@ pub const Graph = struct {
         const n_seqs: i64 = b.ubatch.n_seqs;
         const n_tokens = b.n_tokens;
         const offset_u: usize = @intCast(offset);
+
+        // The taps input first and the result right after the state store,
+        // so the conv ops are consecutive and backends can fuse them.
+        if (dynamic_) |dyn| {
+            llama.impl.llama_c.ggml_build_forward_expand(b.gf, dyn);
+        }
 
         const past = llama.impl.llama_c.ggml_view_3d(ctx, history, n_conv - 1, n_channels, n_seqs, history.nb[1], history.nb[2], offset_u * history.nb[1]);
 
@@ -425,11 +431,14 @@ pub const Graph = struct {
         }
 
         const k: i64 = if (dynamic_ != null) 2 else 1;
-        return llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_add(ctx, cur, out), 1.0 / stdlib.libm.sqrtfInt(k * n_conv + 1));
+        out = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_add(ctx, cur, out), 1.0 / stdlib.libm.sqrtfInt(k * n_conv + 1));
+        llama.impl.llama_c.ggml_build_forward_expand(b.gf, out);
+
+        return out;
     }
 
     /// Ports `llama_model_inkling2::graph`'s `control`
-    /// (models/inkling2.cpp:255 @171527522): a cross-pass message mixed into
+    /// (models/inkling2.cpp:263 @1579b0254): a cross-pass message mixed into
     /// a looped layer input, `(1 - forget)*cur + gain*message`, both gated
     /// on `cur` and `message`.
     ///
@@ -444,16 +453,16 @@ pub const Graph = struct {
         // [norm(cur); norm(message)].
         var gate: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd, 1, n_tokens), llama.impl.llama_c.ggml_reshape_3d(ctx, message, n_embd, 1, n_tokens), 1);
         gate = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, gate, 1e-6), 2 * n_embd, n_tokens);
-        gate = b.buildLoraMm(loop.ctrl_down[ctrl].?, gate, null);
+        gate = b.buildLoraMm(loop.ctrl_down[ctrl].?, gate);
 
-        const gain = llama.impl.llama_c.ggml_tanh(ctx, b.buildLoraMm(loop.ctrl_gain[ctrl].?, gate, null));
-        const forget = llama.impl.llama_c.ggml_tanh(ctx, b.buildLoraMm(loop.ctrl_forget[ctrl].?, gate, null));
+        const gain = llama.impl.llama_c.ggml_tanh(ctx, b.buildLoraMm(loop.ctrl_gain[ctrl].?, gate));
+        const forget = llama.impl.llama_c.ggml_tanh(ctx, b.buildLoraMm(loop.ctrl_forget[ctrl].?, gate));
 
         return llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_sub(ctx, cur, llama.impl.llama_c.ggml_mul(ctx, forget, cur)), llama.impl.llama_c.ggml_mul(ctx, gain, message));
     }
 
     /// Ports `llama_model_inkling2::graph`'s `build_inputs`
-    /// (models/inkling2.cpp:267 @171527522): the inputs and the token
+    /// (models/inkling2.cpp:275 @1579b0254): the inputs and the token
     /// embeddings.
     ///
     /// Return: the embeddings, `[n_embd, n_tokens]`.
@@ -469,13 +478,6 @@ pub const Graph = struct {
         const inp_pos = b.buildInpPos();
         self.inp_out_ids = b.buildInpOutIds();
 
-        // The log-scaled positions: 1 + alpha*log(max(1, (pos + 1)/floor)),
-        // which multiply q and r of the full-attention layers.
-        var tau: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale_bias(ctx, llama.impl.llama_c.ggml_cast(ctx, inp_pos, llama.impl.llama_c.GGML_TYPE_F32), 1.0, 1.0);
-        tau = llama.impl.llama_c.ggml_log(ctx, llama.impl.llama_c.ggml_clamp(ctx, llama.impl.llama_c.ggml_scale(ctx, tau, 1.0 / @as(f32, @floatFromInt(hp.n_log_scale_floor))), 1.0, std.math.inf(f32)));
-        tau = llama.impl.llama_c.ggml_reshape_3d(ctx, llama.impl.llama_c.ggml_scale_bias(ctx, tau, hp.f_log_scale_alpha, 1.0), 1, 1, b.n_tokens);
-        self.tau = tau;
-
         var cur = b.buildInpEmbd(self.model.tok_embd.?);
 
         // Raw embeddings input (encoded image embeddings) is not normalized.
@@ -483,11 +485,19 @@ pub const Graph = struct {
             cur = b.buildNorm(cur, self.model.tok_norm, null, .rms, -1);
         }
 
+        // The log-scaled positions: 1 + alpha*log(max(1, (pos + 1)/floor)),
+        // which multiply q and r of the full-attention layers.
+        var tau: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale_bias(ctx, llama.impl.llama_c.ggml_cast(ctx, inp_pos, llama.impl.llama_c.GGML_TYPE_F32), 1.0, 1.0);
+        tau = llama.impl.llama_c.ggml_log(ctx, llama.impl.llama_c.ggml_clamp(ctx, llama.impl.llama_c.ggml_scale(ctx, tau, 1.0 / @as(f32, @floatFromInt(hp.n_log_scale_floor))), 1.0, std.math.inf(f32)));
+        tau = llama.impl.llama_c.ggml_reshape_3d(ctx, llama.impl.llama_c.ggml_scale_bias(ctx, tau, hp.f_log_scale_alpha, 1.0), 1, 1, b.n_tokens);
+        llama.impl.llama_c.ggml_build_forward_expand(b.gf, tau);
+        self.tau = tau;
+
         return cur;
     }
 
     /// Ports `llama_model_inkling2::graph`'s `build_layer`
-    /// (models/inkling2.cpp:289 @171527522): cache slot `il` of physical
+    /// (models/inkling2.cpp:298 @1579b0254): cache slot `il` of physical
     /// layer `ip`.
     ///
     /// Parameters:
@@ -501,7 +511,7 @@ pub const Graph = struct {
     ///
     /// Return: the layer output, `[n_embd, n_tokens]`.
     pub fn buildLayer(self: *Graph, il: c_int, ip: c_int, cur_: *llama.impl.llama_c.ggml_tensor, blocks: *std.ArrayList(*llama.impl.llama_c.ggml_tensor), messages: ?*llama.impl.llama_c.ggml_tensor, loop: ?*const LoopLayer) *llama.impl.llama_c.ggml_tensor {
-        llama.impl.assert((messages == null) == (loop == null), src, 291, "!messages == !loop");
+        llama.impl.assert((messages == null) == (loop == null), src, 300, "!messages == !loop");
 
         const b = self.b;
         const ctx = b.ctx0;
@@ -559,14 +569,14 @@ pub const Graph = struct {
 
         // Self-attention.
         {
-            var Qcur = b.buildLoraMm(layer.wq.?, inputs[0], null);
-            const k_in = b.buildLoraMm(layer.wk.?, inputs[1], null);
-            const k_dyn: ?*llama.impl.llama_c.ggml_tensor = if (is_swa) null else b.buildLoraMm(layer.attn_k_conv_proj.?, inputs[1], null);
+            var Qcur = b.buildLoraMm(layer.wq.?, inputs[0]);
+            const k_in = b.buildLoraMm(layer.wk.?, inputs[1]);
+            const k_dyn: ?*llama.impl.llama_c.ggml_tensor = if (is_swa) null else b.buildLoraMm(layer.attn_k_conv_proj.?, inputs[1]);
             var Kcur = self.convolve(k_in, layer.attn_k_conv, k_dyn, state, history, recr, 0);
-            const v_in = b.buildLoraMm(layer.wv.?, inputs[2], null);
-            const v_dyn: ?*llama.impl.llama_c.ggml_tensor = if (is_swa) null else b.buildLoraMm(layer.attn_v_conv_proj.?, inputs[2], null);
+            const v_in = b.buildLoraMm(layer.wv.?, inputs[2]);
+            const v_dyn: ?*llama.impl.llama_c.ggml_tensor = if (is_swa) null else b.buildLoraMm(layer.attn_v_conv_proj.?, inputs[2]);
             var Vcur = self.convolve(v_in, layer.attn_v_conv, v_dyn, state, history, recr, n_embd_k_gqa);
-            var Rcur = b.buildLoraMm(layer.attn_rel.?, inputs[0], null);
+            var Rcur = b.buildLoraMm(layer.attn_rel.?, inputs[0]);
 
             Qcur = self.clip(llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, n_head, n_tokens), layer.attn_q_clip, hp.f_qk_clip);
             Kcur = self.clip(llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, n_head_kv, n_tokens), null, hp.f_qk_clip);
@@ -583,21 +593,21 @@ pub const Graph = struct {
             b.cb(Vcur, "Vcur", il);
             b.cb(Rcur, "Rcur", il);
 
-            const sink_logits = b.buildLoraMm(layer.attn_sink_proj.?, inputs[0], null);
+            const sink_logits = b.buildLoraMm(layer.attn_sink_proj.?, inputs[0]);
 
-            var table: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, llama.impl.llama_c.ggml_pad(ctx, layer.attn_rel_bias, 0, 1, 0, 0), Rcur);
+            var bias: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, llama.impl.llama_c.ggml_pad(ctx, layer.attn_rel_bias, 0, 1, 0, 0), Rcur);
 
             // The sink logit t is per query: exp(s - t)/(1 + sum(exp(s - t)))
             // = exp(s)/(exp(t) + sum(exp(s))), with a zero sink.
-            table = llama.impl.llama_c.ggml_sub(ctx, table, llama.impl.llama_c.ggml_reshape_3d(ctx, sink_logits, 1, n_head, n_tokens));
+            bias = llama.impl.llama_c.ggml_sub(ctx, bias, llama.impl.llama_c.ggml_reshape_3d(ctx, sink_logits, 1, n_head, n_tokens));
 
             // One zero tensor per head count for the whole graph.
             const sinks = self.zeroSinks(n_head);
 
-            cur = b.buildAttnIswaRel(self.inp.?, null, null, null, Qcur, Kcur, Vcur, table, sinks, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttnIswaRel(self.inp.?, null, null, Qcur, Kcur, Vcur, bias, sinks, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
 
-            cur = llama.impl.llama_c.ggml_mul(ctx, cur, llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(layer.wqkv_gate.?, inputs[0], null)));
-            cur = self.convolve(b.buildLoraMm(layer.wo.?, cur, null), layer.attn_post_conv, null, state, history, recr, 2 * n_embd_k_gqa);
+            cur = llama.impl.llama_c.ggml_mul(ctx, cur, llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(layer.wqkv_gate.?, inputs[0])));
+            cur = self.convolve(b.buildLoraMm(layer.wo.?, cur), layer.attn_post_conv, null, state, history, recr, 2 * n_embd_k_gqa);
             b.cb(cur, "attn_out", il);
         }
 
@@ -607,6 +617,8 @@ pub const Graph = struct {
             blocks.append(std.heap.c_allocator, inpSA) catch oom();
         } else {
             cur = llama.impl.llama_c.ggml_add(ctx, inpSA, cur);
+            // right after the conv, so backends can fuse the add into it
+            llama.impl.llama_c.ggml_build_forward_expand(b.gf, cur);
         }
 
         const ffn_inp = cur;
@@ -638,6 +650,7 @@ pub const Graph = struct {
         b.cb(cur, "ffn_out", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, ffn_inp, cur);
+        llama.impl.llama_c.ggml_build_forward_expand(b.gf, cur);
         b.cb(cur, "l_out", il);
 
         return cur;
@@ -663,7 +676,7 @@ pub const Graph = struct {
     }
 
     /// Ports `llama_model_inkling2::graph`'s `build_output`
-    /// (models/inkling2.cpp:429 @171527522): the final depth mix, the norm,
+    /// (models/inkling2.cpp:440 @1579b0254): the final depth mix, the norm,
     /// the head and the unpadded logits.
     ///
     /// Return: nothing; the outputs are in the builder's result.
@@ -688,7 +701,7 @@ pub const Graph = struct {
         b.res.t_embd = cur;
 
         // lm_head
-        cur = b.buildLoraMm(model.output.?, cur, null);
+        cur = b.buildLoraMm(model.output.?, cur);
 
         if (hp.f_final_logit_softcapping != 0.0) {
             const cap = hp.f_final_logit_softcapping;

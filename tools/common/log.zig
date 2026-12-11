@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/log.cpp` and the macros of `common/log.h` (v1.1.0,
-//! `171527522`), and `tty_can_use_colors`, `tty_enable_ansi` and
+//! Ports `llama.cpp/common/log.cpp` and the macros of `common/log.h` (v1.1.1,
+//! `1579b0254`), and `tty_can_use_colors`, `tty_enable_ansi` and
 //! `common_is_tty` from `common/common.cpp`. Each declaration names what it
 //! ports and the line it began at.
 //!
@@ -27,7 +27,7 @@ const stdlib = @import("stdlib");
 pub const Level = enum(c_int) { none = 0, debug = 1, info = 2, warn = 3, err = 4, cont = 5 };
 
 /// `LOG_LEVEL_DEBUG`, `LOG_LEVEL_TRACE`, `LOG_LEVEL_INFO`, `LOG_LEVEL_WARN`,
-/// `LOG_LEVEL_ERROR`, `LOG_LEVEL_OUTPUT` (common/log.h:24, 25, 26, 27, 28, 29 @171527522).
+/// `LOG_LEVEL_ERROR`, `LOG_LEVEL_OUTPUT` (common/log.h:24, 25, 26, 27, 28, 29 @1579b0254).
 pub const level_debug: c_int = 5;
 pub const level_trace: c_int = 4;
 pub const level_info: c_int = 3;
@@ -35,19 +35,19 @@ pub const level_warn: c_int = 2;
 pub const level_error: c_int = 1;
 pub const level_output: c_int = 0;
 
-/// Ports `common_log_verbosity_thold` (common/log.cpp:17 @171527522):
+/// Ports `common_log_verbosity_thold` (common/log.cpp:17 @1579b0254):
 /// `LOG_DEFAULT_LLAMA`.
 pub var verbosity_thold: c_int = level_info;
 
-/// Ports `common_log_jsonl` (common/log.cpp:27 @171527522): `--log-jsonl`.
+/// Ports `common_log_jsonl` (common/log.cpp:27 @1579b0254): `--log-jsonl`.
 var jsonl: bool = false;
 
-/// Ports `common_log_get_jsonl` (common/log.cpp:29 @171527522).
+/// Ports `common_log_get_jsonl` (common/log.cpp:29 @1579b0254).
 pub fn getJsonl() bool {
     return jsonl;
 }
 
-/// Ports `common_log_set_jsonl` (common/log.cpp:33 @171527522): every message is
+/// Ports `common_log_set_jsonl` (common/log.cpp:33 @1579b0254): every message is
 /// then one JSON object on stdout.
 pub fn setJsonl(on: bool) void {
     jsonl = on;
@@ -60,15 +60,15 @@ var paused: bool = false;
 /// Windows. Written through `file_stream`.
 var file: ?std.Io.File = null;
 var file_stream: stdlib.stdio.Stream = .{ .target = .out };
-/// Ports `stdo` (common/log.cpp:194 @171527522), a member of `common_log`:
+/// Ports `stdo` (common/log.cpp:194 @1579b0254), a member of `common_log`:
 /// whether messages go to stdout and stderr; set to true by its constructor
-/// (common/log.cpp:163 @171527522).
+/// (common/log.cpp:163 @1579b0254).
 var stdo: bool = true;
 var prefix: bool = false;
 var timestamps: bool = false;
 var t_start: i64 = 0;
 
-/// Ports `g_col` (common/log.cpp:55 @171527522): default, bold, red, green,
+/// Ports `g_col` (common/log.cpp:55 @1579b0254): default, bold, red, green,
 /// yellow, blue, magenta, cyan, white, when colours are on.
 const col_on = [_][*:0]const u8{ "\x1b[0m", "\x1b[1m", "\x1b[31m", "\x1b[32m", "\x1b[33m", "\x1b[34m", "\x1b[35m", "\x1b[36m", "\x1b[37m" };
 const col_default = 0;
@@ -83,47 +83,47 @@ fn col(i: usize) [*:0]const u8 {
 }
 
 /// `common_log_main`'s first call sets the colours from the terminal
-/// (common/log.cpp:464 @171527522).
+/// (common/log.cpp:464 @1579b0254).
 fn useColors() bool {
     if (colors == null) setColorsImpl(stdlib.tty.canUseColors());
     return colors.?;
 }
 
-/// Ports `set_colors` (common/log.cpp:419 @171527522), a member of `common_log`:
+/// Ports `set_colors` (common/log.cpp:419 @1579b0254), a member of `common_log`:
 /// colours only where the console renders them.
 fn setColorsImpl(on: bool) void {
     colors = on and stdlib.tty.enableAnsi();
 }
 
-/// Ports `get_colors` (common/log.cpp:415 @171527522), a member of `common_log`,
-/// through `common_log_get_colors` (common/log.cpp:531 @171527522).
+/// Ports `get_colors` (common/log.cpp:415 @1579b0254), a member of `common_log`,
+/// through `common_log_get_colors` (common/log.cpp:531 @1579b0254).
 pub fn getColors() bool {
     main();
     return useColors();
 }
 
-/// Ports `common_log_set_colors` (common/log.cpp:516 @171527522) for an explicit
+/// Ports `common_log_set_colors` (common/log.cpp:516 @1579b0254) for an explicit
 /// choice; `null` is `LOG_COLORS_AUTO`.
 pub fn setColors(on: ?bool) void {
     main();
     setColorsImpl(on orelse stdlib.tty.canUseColors());
 }
 
-/// Ports `common_log_pause` (common/log.cpp:481 @171527522): messages logged while
+/// Ports `common_log_pause` (common/log.cpp:481 @1579b0254): messages logged while
 /// paused are discarded.
 pub fn pause() void {
     main();
     paused = true;
 }
 
-/// Ports `common_log_resume` (common/log.cpp:485 @171527522): messages are written
+/// Ports `common_log_resume` (common/log.cpp:485 @1579b0254): messages are written
 /// again. (`resume` is a Zig keyword.)
 pub fn unpause() void {
     main();
     paused = false;
 }
 
-/// Ports `common_log_set_file` (common/log.cpp:508 @171527522): every message is
+/// Ports `common_log_set_file` (common/log.cpp:508 @1579b0254): every message is
 /// also written to `path`.
 pub fn setFile(path: ?[*:0]const u8) void {
     main();
@@ -134,7 +134,7 @@ pub fn setFile(path: ?[*:0]const u8) void {
 }
 
 /// Ports `common_log_set_stdo` and `set_stdo` (common/log.cpp:512, 407
-/// @171527522), a member of `common_log`: whether messages go to stdout
+/// @1579b0254), a member of `common_log`: whether messages go to stdout
 /// and stderr. The C++ pauses and resumes the worker around the change, so
 /// the logger runs afterwards.
 pub fn setStdo(enabled: bool) void {
@@ -143,30 +143,30 @@ pub fn setStdo(enabled: bool) void {
     paused = false; // `resume()`
 }
 
-/// Ports `common_log_set_prefix` (common/log.cpp:535 @171527522).
+/// Ports `common_log_set_prefix` (common/log.cpp:535 @1579b0254).
 pub fn setPrefix(on: bool) void {
     main();
     prefix = on;
 }
 
-/// Ports `common_log_set_timestamps` (common/log.cpp:539 @171527522).
+/// Ports `common_log_set_timestamps` (common/log.cpp:539 @1579b0254).
 pub fn setTimestamps(on: bool) void {
     main();
     timestamps = on;
 }
 
-/// `t_us`, the system clock in microseconds (common/log.cpp:37 @171527522).
+/// `t_us`, the system clock in microseconds (common/log.cpp:37 @1579b0254).
 fn tUs() i64 {
     return @import("stdlib").clock.realtimeUs();
 }
 
 /// `common_log_main`'s first call constructs the logger, which starts its
-/// clock (common/log.cpp:464 @171527522); every entry point here is such a call.
+/// clock (common/log.cpp:464 @1579b0254); every entry point here is such a call.
 fn main() void {
     if (t_start == 0) t_start = tUs();
 }
 
-/// Ports `common_log_add` and `add` (common/log.cpp:493, 239 @171527522), a member
+/// Ports `common_log_add` and `add` (common/log.cpp:493, 239 @1579b0254), a member
 /// of `common_log`, one message, written at once. Whether it is written as
 /// JSON is decided here, when it is logged, as the C records it in the
 /// entry.
@@ -191,7 +191,7 @@ pub fn add(level: Level, comptime fmt: [*:0]const u8, args: anytype) void {
 }
 
 /// Ports `common_log_add_json` and `add_json` (common/log.cpp:500, 299
-/// @171527522), a member of `common_log`: one `LOG_JSON` record, already
+/// @1579b0254), a member of `common_log`: one `LOG_JSON` record, already
 /// serialized, wrapped as `{"type":...,"data":...}`, on stdout.
 ///
 /// Parameters:
@@ -217,7 +217,7 @@ pub fn addJson(kind: [*:0]const u8, data: []const u8) void {
     printEntry(entry);
 }
 
-/// Ports `print_entry` (common/log.cpp:207 @171527522), a member of `common_log`.
+/// Ports `print_entry` (common/log.cpp:207 @1579b0254), a member of `common_log`.
 fn printEntry(entry: Entry) void {
     if (stdo) {
         print(entry, null);
@@ -225,7 +225,7 @@ fn printEntry(entry: Entry) void {
     if (file != null) print(entry, &file_stream);
 }
 
-/// Ports `level_str` (common/log.cpp:67 @171527522).
+/// Ports `level_str` (common/log.cpp:67 @1579b0254).
 fn levelStr(level: Level) []const u8 {
     return switch (level) {
         .debug => "debug",
@@ -237,7 +237,7 @@ fn levelStr(level: Level) []const u8 {
     };
 }
 
-/// Ports `common_log_entry` (common/log.cpp:78 @171527522), the members `print`
+/// Ports `common_log_entry` (common/log.cpp:78 @1579b0254), the members `print`
 /// reads.
 const Entry = struct {
     level: Level,
@@ -248,7 +248,7 @@ const Entry = struct {
     is_json: bool = false,
 };
 
-/// Ports `print` (common/log.cpp:91 @171527522), a member of `common_log_entry`: to `to`, or to
+/// Ports `print` (common/log.cpp:91 @1579b0254), a member of `common_log_entry`: to `to`, or to
 /// `stdout` or `stderr` by level -- or, as JSONL, to `stdout` whatever the
 /// level. A warning's, error's or debug message's colour reset goes before
 /// its trailing newlines, so that every line carries its own colours.
@@ -336,48 +336,48 @@ fn print(entry: Entry, to: ?*stdlib.stdio.Stream) void {
     fcur.flush();
 }
 
-/// Ports `LOG_TMPL` (common/log.h:112 @171527522): `LOGV`, `LOG_DBGV` and the other
+/// Ports `LOG_TMPL` (common/log.h:112 @1579b0254): `LOGV`, `LOG_DBGV` and the other
 /// `*V` macros are this with an explicit verbosity.
 pub fn tmpl(level: Level, verbosity: c_int, comptime fmt: [*:0]const u8, args: anytype) void {
     if (verbosity <= verbosity_thold) add(level, fmt, args);
 }
 
-/// Ports `LOG` (common/log.h:119 @171527522): output, on stdout.
+/// Ports `LOG` (common/log.h:119 @1579b0254): output, on stdout.
 pub fn out(comptime fmt: [*:0]const u8, args: anytype) void {
     tmpl(.none, level_output, fmt, args);
 }
 
-/// Ports `LOG_DBG` (common/log.h:122 @171527522).
+/// Ports `LOG_DBG` (common/log.h:122 @1579b0254).
 pub fn dbg(comptime fmt: [*:0]const u8, args: anytype) void {
     tmpl(.debug, level_debug, fmt, args);
 }
 
-/// Ports `LOG_TRC` (common/log.h:123 @171527522).
+/// Ports `LOG_TRC` (common/log.h:123 @1579b0254).
 pub fn trc(comptime fmt: [*:0]const u8, args: anytype) void {
     tmpl(.info, level_trace, fmt, args);
 }
 
-/// Ports `LOG_INF` (common/log.h:124 @171527522).
+/// Ports `LOG_INF` (common/log.h:124 @1579b0254).
 pub fn inf(comptime fmt: [*:0]const u8, args: anytype) void {
     tmpl(.info, level_info, fmt, args);
 }
 
-/// Ports `LOG_WRN` (common/log.h:125 @171527522).
+/// Ports `LOG_WRN` (common/log.h:125 @1579b0254).
 pub fn wrn(comptime fmt: [*:0]const u8, args: anytype) void {
     tmpl(.warn, level_warn, fmt, args);
 }
 
-/// Ports `LOG_ERR` (common/log.h:126 @171527522).
+/// Ports `LOG_ERR` (common/log.h:126 @1579b0254).
 pub fn err(comptime fmt: [*:0]const u8, args: anytype) void {
     tmpl(.err, level_error, fmt, args);
 }
 
-/// Ports `LOG_CNT` (common/log.h:127 @171527522).
+/// Ports `LOG_CNT` (common/log.h:127 @1579b0254).
 pub fn cnt(comptime fmt: [*:0]const u8, args: anytype) void {
     tmpl(.cont, level_info, fmt, args);
 }
 
-/// Ports `COM_ERR` (common/common.h:40 @171527522): `LOG_ERR` with the calling
+/// Ports `COM_ERR` (common/common.h:40 @1579b0254): `LOG_ERR` with the calling
 /// function's name, as `cmn  %12.*s: `.
 pub fn comErr(comptime func: [*:0]const u8, comptime fmt: []const u8, args: anytype) void {
     err("cmn  %12.*s: " ++ fmt, .{ @as(c_int, 12), func } ++ args);

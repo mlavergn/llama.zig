@@ -83,7 +83,9 @@ struct ref_ubatch {
     int32_t      *  seq_idx;
     int8_t       *  output;
     int8_t       *  type;
-    int32_t      *  decision_order;
+    int32_t      *  span;
+    int32_t      *  span_type;
+    int32_t      *  attn_scope;
 
     void * holder; // llama_ubatch *, for ref_ubatch_free
 };
@@ -98,7 +100,8 @@ struct ref_ext_token {
     int32_t      embd_row;
     int32_t      state_row;
     int32_t      output;
-    int32_t      decision_order;
+    int32_t      span;
+    int32_t      attn_scope;
     llama_pos    pos[4];
     int32_t      n_seq;
     llama_seq_id seq[LLAMA_MAX_SEQ + 8];
@@ -123,7 +126,9 @@ static void export_ubatch(const llama_ubatch & u, ref_ubatch * out) {
     out->seq_idx      = h->seq_idx;
     out->output       = h->output;
     out->type         = h->type;
-    out->decision_order = h->decision_order;
+    out->span         = h->span;
+    out->span_type    = h->span_type;
+    out->attn_scope   = h->attn_scope;
     out->holder       = h;
 }
 
@@ -151,8 +156,17 @@ void ref_compat_init(llama_batch_ext * b, const llama_batch * batch, size_t n_em
     llama_batch_compat::init(*b, *batch, n_embd_row);
 }
 
-int ref_ext_set_decision_order(llama_batch_ext * b, int32_t idx, int32_t order) {
-    return llama_batch_ext_set_decision_order(b, idx, (llama_decision_order) order) ? 1 : 0;
+// llama-ext.h declares these with C++ linkage.
+int ref_ext_set_pool_span(llama_batch_ext * b, int32_t idx, int32_t span) {
+    return llama_batch_ext_set_pool_span(b, idx, span) ? 1 : 0;
+}
+
+int ref_ext_set_pool_span_type(llama_batch_ext * b, int32_t span, int32_t type) {
+    return llama_batch_ext_set_pool_span_type(b, span, (llama_pool_span_type) type) ? 1 : 0;
+}
+
+int ref_ext_set_attn_scope(llama_batch_ext * b, int32_t idx, int32_t scope) {
+    return llama_batch_ext_set_attn_scope(b, idx, scope) ? 1 : 0;
 }
 
 // llama-ext.h declares it with C++ linkage.
@@ -189,7 +203,8 @@ void ref_ext_token(const llama_batch_ext * b, size_t i, ref_ext_token * out) {
     out->embd_row = t.embd_row;
     out->state_row = t.state_row;
     out->output = t.output;
-    out->decision_order = t.decision_order;
+    out->span = t.span;
+    out->attn_scope = t.attn_scope;
     for (int j = 0; j < 4; ++j) out->pos[j] = t.pos[j];
     out->n_seq = 0;
     for (auto s : t.seq_ids) {
@@ -214,6 +229,21 @@ void ref_get_batch(void * a, llama_batch * out) {
 uint32_t ref_n_tokens (void * a) { return ((llama_batch_allocr *) a)->get_n_tokens(); }
 uint32_t ref_n_outputs(void * a) { return ((llama_batch_allocr *) a)->get_n_outputs(); }
 uint32_t ref_n_used   (void * a) { return ((llama_batch_allocr *) a)->get_n_used(); }
+int      ref_has_spans(void * a) { return ((llama_batch_allocr *) a)->has_spans() ? 1 : 0; }
+uint32_t ref_n_spans  (void * a) { return ((llama_batch_allocr *) a)->get_n_spans(); }
+
+// `llama_ubatch_get_spans`, flattened to {id, type, start, end} per span;
+// returns the number of spans, writing at most `cap`.
+size_t ref_ubatch_spans(const ref_ubatch * u, int32_t * out, size_t cap) {
+    const auto spans = llama_ubatch_get_spans(*(const llama_ubatch *) u->holder);
+    for (size_t i = 0; i < spans.size() && i < cap; ++i) {
+        out[4*i + 0] = spans[i].id;
+        out[4*i + 1] = spans[i].type;
+        out[4*i + 2] = spans[i].start;
+        out[4*i + 3] = spans[i].end;
+    }
+    return spans.size();
+}
 
 size_t ref_out_ids(void * a, const int32_t ** ids) {
     auto & v = ((llama_batch_allocr *) a)->get_out_ids();

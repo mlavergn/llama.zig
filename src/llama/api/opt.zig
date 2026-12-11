@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-context.cpp` (v1.1.0, `171527522`): the
+//! Ported from `llama.cpp/src/llama-context.cpp` (v1.1.1, `1579b0254`): the
 //! three functions under its `// training` banner in the C API. The work is
 //! `context_opt.zig`'s.
 //!
@@ -13,7 +13,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_opt_param_filter_all` (llama-context.cpp:5133 @171527522).
+/// Ports `llama_opt_param_filter_all` (llama-context.cpp:5179 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: unused.
@@ -26,7 +26,7 @@ pub fn llama_opt_param_filter_all(tensor: [*c]const llama.impl.llama_c.struct_gg
     return true;
 }
 
-/// Ports `llama_opt_init` (llama-context.cpp:5139 @171527522).
+/// Ports `llama_opt_init` (llama-context.cpp:5185 @1579b0254).
 ///
 /// Parameters:
 /// - `ctx`: the context; it must not have been initialised for training.
@@ -38,7 +38,7 @@ pub fn llama_opt_init(ctx: ?*llama.impl.llama_c.struct_llama_context, model: ?*l
     llama.context_opt.optInit(llama.api.context.ctxOf(ctx), llama.api.context.modelOf(model), lopt_params);
 }
 
-/// Ports `llama_opt_epoch` (llama-context.cpp:5143 @171527522).
+/// Ports `llama_opt_epoch` (llama-context.cpp:5189 @1579b0254).
 ///
 /// Parameters:
 /// - `ctx`: the context, after `llama_opt_init`.

@@ -6,7 +6,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/moshi.cpp` at v1.1.0 (`171527522`),
+//! Ports `llama.cpp/tools/mtmd/models/moshi.cpp` at v1.1.1 (`1579b0254`),
 //! the `mtmd_graph_moshi` and `mtmd_graph_moshi_gen` declarations in
 //! `llama.cpp/tools/mtmd/models/models.h`, and the `PROJECTOR_TYPE_MOSHI_GEN`
 //! arm of `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`).
@@ -16,24 +16,24 @@ const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// `n_samples_per_frame` (mtmd/models/models.h:629 @171527522), a member of
+/// `n_samples_per_frame` (mtmd/models/models.h:629 @1579b0254), a member of
 /// `mtmd_graph_moshi`: 80 ms at 24 kHz.
 pub const n_samples_per_frame = 1920;
 
-/// `mimi_n_layer` (mtmd/models/models.h:643 @171527522), a member of `mtmd_graph_moshi_gen`.
+/// `mimi_n_layer` (mtmd/models/models.h:643 @1579b0254), a member of `mtmd_graph_moshi_gen`.
 pub const mimi_n_layer = 8;
-/// `mimi_n_head` (mtmd/models/models.h:644 @171527522), a member of `mtmd_graph_moshi_gen`.
+/// `mimi_n_head` (mtmd/models/models.h:644 @1579b0254), a member of `mtmd_graph_moshi_gen`.
 pub const mimi_n_head = 8;
-/// `mimi_eps` (mtmd/models/models.h:645 @171527522), a member of `mtmd_graph_moshi_gen`.
+/// `mimi_eps` (mtmd/models/models.h:645 @1579b0254), a member of `mtmd_graph_moshi_gen`.
 pub const mimi_eps: f32 = 1e-5;
-/// `n_q_max` (mtmd/models/models.h:646 @171527522), a member of `mtmd_graph_moshi_gen`.
+/// `n_q_max` (mtmd/models/models.h:646 @1579b0254), a member of `mtmd_graph_moshi_gen`.
 pub const n_q_max = 32;
 
 fn oom() noreturn {
     mtmd.impl.abort("moshi.cpp", 0, "out of memory");
 }
 
-/// Ports `moshi_slice` (mtmd/models/moshi.cpp:10 @171527522): 2D slice `i` of a tensor
+/// Ports `moshi_slice` (mtmd/models/moshi.cpp:10 @1579b0254): 2D slice `i` of a tensor
 /// stacked on dim 2.
 fn moshiSlice(ctx0: ?*llama.impl.llama_c.ggml_context, w: mtmd.graph.T, i: i64) mtmd.graph.T {
     return llama.impl.llama_c.ggml_view_2d(ctx0, w, mtmd.graph.ne(w, 0), mtmd.graph.ne(w, 1), mtmd.graph.nb(w, 1), @as(usize, @intCast(i)) * mtmd.graph.nb(w, 2));
@@ -43,7 +43,7 @@ fn slot(name: []const u8, ne0: i64, ne1: i64) mtmd.clip.Error!mtmd.models.dispat
     return .{ .name = try std.heap.c_allocator.dupeSentinel(u8, name, 0), .ne0 = ne0, .ne1 = ne1 };
 }
 
-/// Ports `list_moshi_state_slots` (mtmd/models/moshi.cpp:14 @171527522): the streaming
+/// Ports `list_moshi_state_slots` (mtmd/models/moshi.cpp:14 @1579b0254): the streaming
 /// mimi encoder's state, "pos" leads. The caller frees the slice with
 /// `dispatch.freeSlots`.
 ///
@@ -81,7 +81,7 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
     return slots.toOwnedSlice(std.heap.c_allocator);
 }
 
-/// Ports `build` (mtmd/models/moshi.cpp:41 @171527522), a member of `mtmd_graph_moshi`:
+/// Ports `build` (mtmd/models/moshi.cpp:41 @1579b0254), a member of `mtmd_graph_moshi`:
 /// waveform of whole frames to `[n_embd, n_q, n_frames + 1]`, the embedding
 /// of each input code, then of the initial codes.
 ///
@@ -169,7 +169,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     return g.gf;
 }
 
-/// Ports `mtmd_graph_moshi_gen` (mtmd/models/models.h:637 @171527522): the
+/// Ports `mtmd_graph_moshi_gen` (mtmd/models/models.h:637 @1579b0254): the
 /// builder's parameters beside the parent graph.
 const Gen = struct {
     g: *mtmd.graph.Graph,
@@ -179,7 +179,7 @@ const Gen = struct {
     top_k: c_int,
     temp: f32,
 
-    /// Ports `dep_step` (mtmd/models/moshi.cpp:111 @171527522), a member of
+    /// Ports `dep_step` (mtmd/models/moshi.cpp:111 @1579b0254), a member of
     /// `mtmd_graph_moshi_gen`: one depformer step, input row x `[n_dep, 1]`;
     /// the K/V of the steps so far grow by one row per layer.
     fn depStep(self: *const Gen, x_in: mtmd.graph.T, iw: i64, k_all: []mtmd.graph.T, v_all: []mtmd.graph.T) mtmd.graph.T {
@@ -223,7 +223,7 @@ const Gen = struct {
         return x;
     }
 
-    /// Ports `feedback` (mtmd/models/moshi.cpp:145 @171527522), a member of
+    /// Ports `feedback` (mtmd/models/moshi.cpp:145 @1579b0254), a member of
     /// `mtmd_graph_moshi_gen`: the backbone input of the next frame, the sum
     /// of the embeddings of the generated codes.
     fn feedback(self: *const Gen, codes: []const mtmd.graph.T) mtmd.graph.T {
@@ -236,7 +236,7 @@ const Gen = struct {
         return fb;
     }
 
-    /// Ports `build` (mtmd/models/moshi.cpp:154 @171527522), a member of `mtmd_graph_moshi_gen`.
+    /// Ports `build` (mtmd/models/moshi.cpp:154 @1579b0254), a member of `mtmd_graph_moshi_gen`.
     fn build(self: *const Gen) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
         const g = self.g;
         const ctx0 = g.ctx0;
@@ -367,7 +367,7 @@ const Gen = struct {
 
 /// Ports `mtmd_graph_moshi_gen`'s `build`, with the builder's parameters
 /// derived as `mtmd_get_graph_builder`'s `PROJECTOR_TYPE_MOSHI_GEN` arm does
-/// (mtmd-graph.cpp:1011 @171527522).
+/// (mtmd-graph.cpp:1011 @1579b0254).
 ///
 /// Parameters: `g` the graph builder; `params` the encode params, null on
 /// the reserve pass.

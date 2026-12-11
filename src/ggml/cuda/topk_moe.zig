@@ -5,19 +5,19 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/topk-moe.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/topk-moe.cuh` at v1.1.0 (`171527522`), the
+//! `llama.cpp/ggml/src/ggml-cuda/topk-moe.cuh` at v1.1.1 (`1579b0254`), the
 //! host half. The kernel, `topk_moe_cuda`, stays CUDA.
 
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `TOPK_MOE_ROWS_PER_BLOCK` (topk-moe.cuh:7 @171527522): rows that one
+/// Ports `TOPK_MOE_ROWS_PER_BLOCK` (topk-moe.cuh:7 @1579b0254): rows that one
 /// CUDA block handles. `fusion.zig`'s memory-range check reads it too: one
 /// block reads all its logits before it writes, so up to this many rows the
 /// logits may alias the outputs.
 pub const rows_per_block = 8;
 
-/// Ports `ggml_cuda_topk_moe_args` (topk-moe.cuh:9 @171527522).
+/// Ports `ggml_cuda_topk_moe_args` (topk-moe.cuh:9 @1579b0254).
 pub const Args = struct {
     sigmoid: bool = false,
     sqrt_softplus: bool = false,
@@ -25,14 +25,16 @@ pub const Args = struct {
     delayed_softmax: bool = false,
     prob_bias: bool = false,
     norm: bool = false,
+    /// The weight sum gets SCALE (sum + bias) instead of CLAMP.
+    norm_bias: bool = false,
     scale: bool = false,
     /// > 0: pick experts only from the top `n_group_used` expert groups.
     n_groups: c_int = 0,
     n_group_used: c_int = 0,
 };
 
-/// Ports `topk_moe_config` (topk-moe.cu:9 @171527522); passed to the kernel
-/// by value: four `bool`s and two `int`s, 12 bytes in all.
+/// Ports `topk_moe_config` (topk-moe.cu:9 @1579b0254); passed to the kernel
+/// by value: four `bool`s, two `int`s and a `float`, 16 bytes in all.
 const Config = extern struct {
     use_sigmoid: bool,
     use_sqrt_softplus: bool,
@@ -40,9 +42,14 @@ const Config = extern struct {
     delayed_softmax: bool,
     n_groups: c_int,
     n_group_used: c_int,
+    norm_bias: f32,
 };
 
-/// Ports `launch_topk_moe_cuda` (topk-moe.cu:359 @171527522). The block is
+comptime {
+    std.debug.assert(@sizeOf(Config) == 16);
+}
+
+/// Ports `launch_topk_moe_cuda` (topk-moe.cu:360 @1579b0254). The block is
 /// one warp of the device's physical width per row.
 fn launchTopkMoe(comptime has_bias: bool, ctx: *ggml.cuda.common.Context, logits: ?*const f32, weights: ?*f32, ids: ?*i32, bias: ?*f32, n_rows: c_int, n_expert: c_int, n_expert_used: c_int, clamp_val: f32, scale_val: f32, config: Config) void {
     ggml.impl.assert(!(config.with_norm and config.delayed_softmax), "!(config.with_norm && config.delayed_softmax) && \"delayed softmax is not supported with weight normalization\"");
@@ -63,8 +70,10 @@ fn launchTopkMoe(comptime has_bias: bool, ctx: *ggml.cuda.common.Context, logits
     }
 }
 
-/// Ports `ggml_cuda_op_topk_moe` (topk-moe.cu:437 @171527522).
-pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c.ggml_tensor, weights: *ggml.impl.ggml_c.ggml_tensor, ids: *ggml.impl.ggml_c.ggml_tensor, clamp: ?*const ggml.impl.ggml_c.ggml_tensor, scale: ?*const ggml.impl.ggml_c.ggml_tensor, bias: ?*const ggml.impl.ggml_c.ggml_tensor, args: *const Args) void {
+/// Ports `ggml_cuda_op_topk_moe` (topk-moe.cu:438 @1579b0254). `denom` is the
+/// CLAMP or, since v1.1.1, the SCALE (scale 1, an additive bias) applied to
+/// the weight sum before the division; null without normalisation.
+pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c.ggml_tensor, weights: *ggml.impl.ggml_c.ggml_tensor, ids: *ggml.impl.ggml_c.ggml_tensor, denom: ?*const ggml.impl.ggml_c.ggml_tensor, scale: ?*const ggml.impl.ggml_c.ggml_tensor, bias: ?*const ggml.impl.ggml_c.ggml_tensor, args: *const Args) void {
     ggml.impl.assert(logits.type == ggml.impl.ggml_c.GGML_TYPE_F32, "logits->type == GGML_TYPE_F32");
     ggml.impl.assert(weights.type == ggml.impl.ggml_c.GGML_TYPE_F32, "weights->type == GGML_TYPE_F32");
     ggml.impl.assert(ids.type == ggml.impl.ggml_c.GGML_TYPE_I32, "ids->type == GGML_TYPE_I32");
@@ -83,10 +92,18 @@ pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c
 
     const n_expert_used: c_int = @truncate(weights.ne[1]);
 
-    const with_norm = clamp != null;
+    const with_norm = denom != null;
 
+    // the sum is clamped from below (CLAMP) or gets an additive bias (SCALE with scale 1)
     var clamp_val: f32 = -std.math.inf(f32);
-    if (clamp) |cl| clamp_val = ggml.impl.getOpParamsF32(cl, 0);
+    var norm_bias: f32 = 0.0;
+    if (denom) |d| {
+        if (d.op == ggml.impl.ggml_c.GGML_OP_SCALE) {
+            norm_bias = ggml.impl.getOpParamsF32(d, 1);
+        } else {
+            clamp_val = ggml.impl.getOpParamsF32(d, 0);
+        }
+    }
 
     const config: Config = .{
         .use_sigmoid = args.sigmoid,
@@ -95,6 +112,7 @@ pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c
         .delayed_softmax = args.delayed_softmax,
         .n_groups = args.n_groups,
         .n_group_used = args.n_group_used,
+        .norm_bias = norm_bias,
     };
 
     if (bias != null) {
@@ -104,7 +122,7 @@ pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_cuda_should_use_topk_moe` (topk-moe.cu:487 @171527522).
+/// Ports `ggml_cuda_should_use_topk_moe` (topk-moe.cu:493 @1579b0254).
 pub fn shouldUseTopkMoe(gating_op: *const ggml.impl.ggml_c.ggml_tensor, weights: *const ggml.impl.ggml_c.ggml_tensor, logits: *const ggml.impl.ggml_c.ggml_tensor, ids: *const ggml.impl.ggml_c.ggml_tensor) bool {
     // must match an instantiation of launch_topk_moe_cuda: a power of 2 up
     // to 512, or one of the non-power-of-2 expert counts of supported models
@@ -112,6 +130,9 @@ pub fn shouldUseTopkMoe(gating_op: *const ggml.impl.ggml_c.ggml_tensor, weights:
     if (((n_expert & (n_expert - 1)) != 0 or n_expert > 512) and n_expert != 288 and n_expert != 384 and n_expert != 576) return false;
 
     if (!ggml.types.ggml_is_contiguous(weights) or !ggml.types.ggml_is_contiguous(logits)) return false;
+
+    // the fused kernel reads and writes F32 only
+    if (weights.type != ggml.impl.ggml_c.GGML_TYPE_F32 or logits.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
 
     if (gating_op.op == ggml.impl.ggml_c.GGML_OP_SOFT_MAX) {
         const softmax = gating_op;

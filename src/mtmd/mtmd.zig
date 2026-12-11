@@ -5,7 +5,7 @@
 //!
 //! Ports `llama.cpp/tools/mtmd/mtmd.cpp`, the C types of
 //! `llama.cpp/tools/mtmd/mtmd.h` and `mtmd_input_part` of
-//! `llama.cpp/tools/mtmd/mtmd-internal.h`, at v1.1.0 (`171527522`). Each
+//! `llama.cpp/tools/mtmd/mtmd-internal.h`, at v1.1.1 (`1579b0254`). Each
 //! declaration names what it ports and the line it began at.
 //!
 //! # The C ABI
@@ -35,21 +35,21 @@ const token_null: llama.impl.llama_c.llama_token = -1; // LLAMA_TOKEN_NULL
 
 // chatterbox's host voice encoder and perceiver (cbx_ref_cond)
 
-/// `MTMD_SERIALIZATION_VERSION` (mtmd.cpp:52 @171527522).
+/// `MTMD_SERIALIZATION_VERSION` (mtmd.cpp:52 @1579b0254).
 const serialization_version: u64 = 5;
 
-/// `MTMD_SERIALIZATION_VERSION_MIN` (mtmd.cpp:55 @171527522): the oldest
+/// `MTMD_SERIALIZATION_VERSION_MIN` (mtmd.cpp:55 @1579b0254): the oldest
 /// compat version that can be loaded.
 const serialization_version_min: u64 = 2;
 
 // -----------------------------------------------------------------------------
 // mtmd.h
 
-/// Ports `mtmd_input_chunk_type` (mtmd.h:54 @171527522).
+/// Ports `mtmd_input_chunk_type` (mtmd.h:54 @1579b0254).
 pub const ChunkType = enum(c_int) { text, image, audio, _ };
 const chunk_type_count: u32 = 3;
 
-/// Ports `mtmd_input_text` (mtmd.h:78 @171527522).
+/// Ports `mtmd_input_text` (mtmd.h:78 @1579b0254).
 pub const InputText = extern struct {
     text: ?[*]const u8,
     text_len: usize,
@@ -57,7 +57,7 @@ pub const InputText = extern struct {
     parse_special: bool,
 };
 
-/// Ports `mtmd_input_part` (mtmd.h:85 @171527522).
+/// Ports `mtmd_input_part` (mtmd.h:85 @1579b0254).
 pub const InputPart = extern struct {
     // only text or bitmap can be set, not both
     text: ?*const InputText,
@@ -66,7 +66,7 @@ pub const InputPart = extern struct {
 
 pub const ProgressCallback = ?*const fn (f32, ?*anyopaque) callconv(.c) bool;
 
-/// Ports `mtmd_context_params` (mtmd.h:108 @171527522).
+/// Ports `mtmd_context_params` (mtmd.h:108 @1579b0254).
 pub const ContextParams = extern struct {
     use_gpu: bool,
     device: llama.impl.llama_c.ggml_backend_dev_t,
@@ -85,19 +85,19 @@ pub const ContextParams = extern struct {
     progress_callback_user_data: ?*anyopaque,
 };
 
-/// Ports `mtmd_bitmap_lazy_callback` (mtmd.h:242 @171527522).
+/// Ports `mtmd_bitmap_lazy_callback` (mtmd.h:242 @1579b0254).
 pub const LazyCallback = ?*const fn (usize, ?*anyopaque, *?*Bitmap, *?[*:0]u8) callconv(.c) c_int;
 
-/// Ports `mtmd_decoder_pos` (mtmd.h:308 @171527522).
+/// Ports `mtmd_decoder_pos` (mtmd.h:308 @1579b0254).
 pub const DecoderPos = extern struct { t: u32, x: u32, y: u32, z: u32 };
 
-/// Ports `mtmd_caps` (mtmd.h:396 @171527522).
+/// Ports `mtmd_caps` (mtmd.h:396 @1579b0254).
 pub const Caps = extern struct { inp_vision: bool, inp_audio: bool, gen_audio: bool };
 
-/// Ports `mtmd_gen_audio_type` (mtmd.h:469 @171527522).
+/// Ports `mtmd_gen_audio_type` (mtmd.h:469 @1579b0254).
 pub const GenAudioType = enum(c_int) { none, qwen3tts, pockettts, soprano, lfm3a, chatterbox, drama3, zonos3, yue2, minimax_music3, fish_s2, moshi, kokoro, tiny_voca, voxcpm2 };
 
-/// Ports `mtmd_gen_audio_info` (mtmd.h:487 @171527522).
+/// Ports `mtmd_gen_audio_info` (mtmd.h:487 @1579b0254).
 pub const GenAudioInfo = extern struct {
     type: GenAudioType,
     sample_rate: i32, // in Hz, for example 24000 for qwen3tts
@@ -106,10 +106,10 @@ pub const GenAudioInfo = extern struct {
     n_voices: i32, // predefined voices, see mtmd_gen_audio_voice_name()
 };
 
-/// Ports `mtmd_gen_process_type` (mtmd.h:513 @171527522).
+/// Ports `mtmd_gen_process_type` (mtmd.h:513 @1579b0254).
 pub const GenProcessType = enum(c_int) { gen_code, gen_wav, _ };
 
-/// Ports `mtmd_gen_inp` (mtmd.h:523 @171527522).
+/// Ports `mtmd_gen_inp` (mtmd.h:523 @1579b0254).
 pub const GenInp = extern struct {
     type: GenProcessType,
     code0: i32,
@@ -142,7 +142,7 @@ pub const GenInp = extern struct {
     cfg_scale: f32,
 };
 
-/// Ports `mtmd_gen_out` (mtmd.h:564 @171527522).
+/// Ports `mtmd_gen_out` (mtmd.h:564 @1579b0254).
 pub const GenOut = extern struct {
     codes: ?[*]const i32,
     n_codes: usize,
@@ -154,7 +154,7 @@ pub const GenOut = extern struct {
     n_samples: usize, // total over all channels
 };
 
-/// Ports `mtmd_gen_state_params` (mtmd.h:581 @171527522).
+/// Ports `mtmd_gen_state_params` (mtmd.h:581 @1579b0254).
 pub const GenStateParams = extern struct { seed: u32 };
 
 // -----------------------------------------------------------------------------
@@ -217,7 +217,7 @@ fn addInt(a: usize, b: c_int) usize {
 // -----------------------------------------------------------------------------
 // serialization
 
-/// Ports `mtmd_serialization` (mtmd.cpp:57 @171527522): a byte buffer
+/// Ports `mtmd_serialization` (mtmd.cpp:57 @1579b0254): a byte buffer
 /// written and read in native byte order.
 const Ser = struct {
     version: u64 = serialization_version,
@@ -277,7 +277,7 @@ const Ser = struct {
     }
 };
 
-/// Ports `serialize` (mtmd.cpp:128 @171527522), a member of `mtmd_image_f32`. `buf` is
+/// Ports `serialize` (mtmd.cpp:128 @1579b0254), a member of `mtmd_image_f32`. `buf` is
 /// intentionally not serialized: a loaded image is always a placeholder.
 fn serializeImage(img: *const mod.impl.ImageF32, ser: *Ser) !void {
     try ser.write(bool, img.add_viewsep);
@@ -293,7 +293,7 @@ fn serializeImage(img: *const mod.impl.ImageF32, ser: *Ser) !void {
     try ser.write(i32, img.audio_n_ctx);
 }
 
-/// Ports `deserialize` (mtmd.cpp:143 @171527522), a member of `mtmd_image_f32`.
+/// Ports `deserialize` (mtmd.cpp:143 @1579b0254), a member of `mtmd_image_f32`.
 fn deserializeImage(img: *mod.impl.ImageF32, ser: *Ser) mod.clip.Error!void {
     img.add_viewsep = try ser.read(bool);
     img.add_newline = try ser.read(bool);
@@ -316,14 +316,14 @@ fn deserializeImage(img: *mod.impl.ImageF32, ser: *Ser) mod.clip.Error!void {
     img.buf.clearRetainingCapacity(); // always a placeholder after loading
 }
 
-/// Ports `serialize` (mtmd.cpp:169 @171527522), a member of `mtmd_image_f32_batch`.
+/// Ports `serialize` (mtmd.cpp:169 @1579b0254), a member of `mtmd_image_f32_batch`.
 fn serializeBatch(b: *const mod.impl.ImageF32Batch, ser: *Ser) !void {
     try ser.write(bool, b.is_audio);
     try ser.write(u64, b.entries.items.len);
     for (b.entries.items) |*e| try serializeImage(e, ser);
 }
 
-/// Ports `deserialize` (mtmd.cpp:177 @171527522), a member of `mtmd_image_f32_batch`.
+/// Ports `deserialize` (mtmd.cpp:177 @1579b0254), a member of `mtmd_image_f32_batch`.
 fn deserializeBatch(b: *mod.impl.ImageF32Batch, ser: *Ser) mod.clip.Error!void {
     b.is_audio = try ser.read(bool);
     const n = try ser.read(u64);
@@ -370,7 +370,7 @@ pub const SharedGenRef = struct {
     }
 };
 
-/// Ports `mtmd_bitmap` (mtmd.cpp:198 @171527522). An image is RGB
+/// Ports `mtmd_bitmap` (mtmd.cpp:198 @1579b0254). An image is RGB
 /// interleaved, `nx * ny * 3` bytes; audio is `nx` F32 samples and `ny = 1`;
 /// a voice is `ny` F32 rows of `nx`. No data marks a placeholder.
 pub const Bitmap = struct {
@@ -390,7 +390,7 @@ pub const Bitmap = struct {
 
     data: std.ArrayList(u8) = .empty,
 
-    /// The image constructor `mtmd_bitmap` (mtmd.cpp:213 @171527522).
+    /// The image constructor `mtmd_bitmap` (mtmd.cpp:213 @1579b0254).
     fn createImage(data: ?[*]const u8, nx: u32, ny: u32) !*Bitmap {
         const self = try std.heap.c_allocator.create(Bitmap);
         self.* = .{ .nx = nx, .ny = ny, .is_audio = false };
@@ -398,7 +398,7 @@ pub const Bitmap = struct {
         return self;
     }
 
-    /// The audio constructor `mtmd_bitmap` (mtmd.cpp:222 @171527522).
+    /// The audio constructor `mtmd_bitmap` (mtmd.cpp:222 @1579b0254).
     fn createAudio(data: ?[*]const u8, n_samples: u32) !*Bitmap {
         const self = try std.heap.c_allocator.create(Bitmap);
         self.* = .{ .nx = n_samples, .ny = 1, .is_audio = true };
@@ -406,7 +406,7 @@ pub const Bitmap = struct {
         return self;
     }
 
-    /// Ports `init_voice` (mtmd.cpp:231 @171527522), a member of `mtmd_bitmap`.
+    /// Ports `init_voice` (mtmd.cpp:231 @1579b0254), a member of `mtmd_bitmap`.
     fn initVoice(name: []const u8, voice: *const mod.impl.GenVoice, n_embd: u32) !*Bitmap {
         const rows = voice.rows.items;
         const n_rows: u32 = @intCast(rows.len / n_embd);
@@ -431,12 +431,12 @@ pub const Bitmap = struct {
         return self.data.items.len == 0;
     }
 
-    /// `is_video_frame` (mtmd.cpp:256 @171527522).
+    /// `is_video_frame` (mtmd.cpp:256 @1579b0254).
     fn isVideoFrame(self: *const Bitmap) bool {
         return self.mergeable and self.is_video;
     }
 
-    /// `can_merge_with` (mtmd.cpp:260 @171527522): [QWEN_VIDEO] can
+    /// `can_merge_with` (mtmd.cpp:260 @1579b0254): [QWEN_VIDEO] can
     /// (temporal) merge if both are images with same size.
     fn canMergeWith(self: *const Bitmap, other: *const Bitmap) bool {
         return self.mergeable and other.mergeable and
@@ -445,7 +445,7 @@ pub const Bitmap = struct {
     }
 };
 
-/// Ports `mtmd_pos_type` (mtmd.cpp:272 @171527522): position indexing for
+/// Ports `mtmd_pos_type` (mtmd.cpp:272 @1579b0254): position indexing for
 /// the decoder model.
 pub const PosType = enum(u32) {
     normal, // number of positions equals to number of tokens
@@ -457,7 +457,7 @@ pub const PosType = enum(u32) {
 };
 const pos_type_count: u32 = 5;
 
-/// Ports `mtmd_image_tokens` (mtmd.cpp:282 @171527522).
+/// Ports `mtmd_image_tokens` (mtmd.cpp:282 @1579b0254).
 pub const ImageTokens = struct {
     nx: u32 = 0, // number of tokens in x direction
     ny: u32 = 0, // number of tokens in y direction
@@ -473,7 +473,7 @@ pub const ImageTokens = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// `n_tokens` (mtmd.cpp:288 @171527522).
+    /// `n_tokens` (mtmd.cpp:288 @1579b0254).
     pub fn nTokens(self: *const ImageTokens) u32 {
         if (self.pos == .hunyuanvl) {
             // [BOI] [row0 tokens + newline] ... [row(ny-1) tokens + newline] [EOI]
@@ -505,7 +505,7 @@ pub const ImageTokens = struct {
         return false;
     }
 
-    /// `canvas_tile_grid` (mtmd.cpp:328 @171527522): for `.canvas`, the
+    /// `canvas_tile_grid` (mtmd.cpp:328 @1579b0254): for `.canvas`, the
     /// entries are [overview, slices row by row] and nx/ny is the token grid
     /// of the last entry; the token grid (w, h) of entry `k`, scaled from its
     /// pixel size.
@@ -519,7 +519,7 @@ pub const ImageTokens = struct {
         };
     }
 
-    /// `can_batch_with` (mtmd.cpp:334 @171527522): a canvas chunk holds a
+    /// `can_batch_with` (mtmd.cpp:334 @1579b0254): a canvas chunk holds a
     /// whole image group, its layout is not given by nx/ny alone.
     fn canBatchWith(self: *const ImageTokens, other: *const ImageTokens) bool {
         return self.nx == other.nx and self.ny == other.ny and self.pos == other.pos and self.pos != .canvas;
@@ -539,7 +539,7 @@ pub const ImageTokens = struct {
         return out;
     }
 
-    /// `serialize` (mtmd.cpp:351 @171527522).
+    /// `serialize` (mtmd.cpp:351 @1579b0254).
     fn serialize(self: *const ImageTokens, ser: *Ser) !void {
         try ser.write(u32, self.nx);
         try ser.write(u32, self.ny);
@@ -550,7 +550,7 @@ pub const ImageTokens = struct {
         try serializeBatch(&self.batch_f32, ser);
     }
 
-    /// `deserialize` (mtmd.cpp:361 @171527522).
+    /// `deserialize` (mtmd.cpp:361 @1579b0254).
     fn deserialize(self: *ImageTokens, ser: *Ser) mod.clip.Error!void {
         self.nx = try ser.read(u32);
         self.ny = try ser.read(u32);
@@ -564,7 +564,7 @@ pub const ImageTokens = struct {
     }
 };
 
-/// Ports `mtmd_audio_source_ptr` (mtmd.cpp:378 @171527522), a
+/// Ports `mtmd_audio_source_ptr` (mtmd.cpp:378 @1579b0254), a
 /// `std::shared_ptr<mtmd_audio_preproc_out>`: the mel of a clip is computed by
 /// its first encode, its chunks share the result. `refs` counts the owners.
 pub const AudioSource = struct {
@@ -589,7 +589,7 @@ pub const AudioSource = struct {
     }
 };
 
-/// Ports `mtmd_audio_track` (mtmd.cpp:382 @171527522): an audio track split
+/// Ports `mtmd_audio_track` (mtmd.cpp:382 @1579b0254): an audio track split
 /// across chunks (e.g. the soundtrack of a video): it is encoded once, as one
 /// clip, and every chunk takes its rows of it. Shared as the C++'s `shared_ptr`
 /// shares it, `refs` counting the owners.
@@ -616,7 +616,7 @@ pub const AudioTrack = struct {
     }
 };
 
-/// Ports `mtmd_audio_tokens` (mtmd.cpp:390 @171527522).
+/// Ports `mtmd_audio_tokens` (mtmd.cpp:390 @1579b0254).
 pub const AudioTokens = struct {
     n_tokens: u32 = 0, // number of tokens
     batch_f32: mod.impl.ImageF32Batch = .{}, // preprocessed image patches
@@ -660,7 +660,7 @@ pub const AudioTokens = struct {
         return out;
     }
 
-    /// `serialize` (mtmd.cpp:430 @171527522).
+    /// `serialize` (mtmd.cpp:430 @1579b0254).
     fn serialize(self: *const AudioTokens, ser: *Ser) !void {
         try ser.write(u32, self.n_tokens);
         try ser.writeString(self.id.slice());
@@ -674,7 +674,7 @@ pub const AudioTokens = struct {
         }
     }
 
-    /// `deserialize` (mtmd.cpp:443 @171527522).
+    /// `deserialize` (mtmd.cpp:443 @1579b0254).
     fn deserialize(self: *AudioTokens, ser: *Ser) mod.clip.Error!void {
         self.n_tokens = try ser.read(u32);
         try ser.readString(&self.id);
@@ -694,7 +694,7 @@ pub const AudioTokens = struct {
     }
 };
 
-/// Ports `mtmd_input_chunk` (mtmd.cpp:459 @171527522).
+/// Ports `mtmd_input_chunk` (mtmd.cpp:459 @1579b0254).
 pub const InputChunk = struct {
     type: ChunkType = .text,
     tokens_text: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
@@ -708,7 +708,7 @@ pub const InputChunk = struct {
         self.* = .{};
     }
 
-    /// `can_batch_with` (mtmd.cpp:465 @171527522).
+    /// `can_batch_with` (mtmd.cpp:465 @1579b0254).
     fn canBatchWith(self: *const InputChunk, other: *const InputChunk) bool {
         if (self.type != other.type) return false;
         if (self.tokens_image != null and other.tokens_image != null) {
@@ -718,7 +718,7 @@ pub const InputChunk = struct {
         return false;
     }
 
-    /// `is_placeholder` (mtmd.cpp:479 @171527522).
+    /// `is_placeholder` (mtmd.cpp:479 @1579b0254).
     fn isPlaceholder(self: *const InputChunk) bool {
         if (self.type == .image) {
             return self.tokens_image != null and self.tokens_image.?.isPlaceholder();
@@ -728,7 +728,7 @@ pub const InputChunk = struct {
         return false;
     }
 
-    /// `serialize` (mtmd.cpp:488 @171527522).
+    /// `serialize` (mtmd.cpp:488 @1579b0254).
     fn serialize(self: *const InputChunk, ser: *Ser) !void {
         try ser.write(u32, @bitCast(@backingInt(self.type)));
 
@@ -742,7 +742,7 @@ pub const InputChunk = struct {
         if (self.tokens_audio) |t| try t.serialize(ser);
     }
 
-    /// `deserialize` (mtmd.cpp:507 @171527522).
+    /// `deserialize` (mtmd.cpp:507 @1579b0254).
     fn deserialize(self: *InputChunk, ser: *Ser) mod.clip.Error!void {
         const type_raw = try ser.read(u32);
         if (type_raw >= chunk_type_count) return mod.clip.throwStr("invalid chunk type");
@@ -783,7 +783,7 @@ pub const InputChunk = struct {
     }
 };
 
-/// Ports `mtmd_input_chunks` (mtmd.cpp:549 @171527522).
+/// Ports `mtmd_input_chunks` (mtmd.cpp:549 @1579b0254).
 pub const InputChunks = struct {
     entries: std.ArrayList(InputChunk) = .empty,
 
@@ -798,7 +798,7 @@ pub const InputChunks = struct {
     }
 };
 
-/// Ports `mtmd_batch` (mtmd.cpp:553 @171527522).
+/// Ports `mtmd_batch` (mtmd.cpp:553 @1579b0254).
 pub const Batch = struct {
     ctx: *Context,
     entries: std.ArrayList(*const InputChunk) = .empty,
@@ -813,16 +813,16 @@ pub const Batch = struct {
     }
 };
 
-/// Ports `mtmd_slice_tmpl` (mtmd.cpp:569 @171527522): where some llava-uhd
+/// Ports `mtmd_slice_tmpl` (mtmd.cpp:569 @1579b0254): where some llava-uhd
 /// models put special tokens around image embeddings.
 const SliceTmpl = enum { none, minicpmv_2_5, minicpmv_2_6, llama4, idefics3, lfm2, step3vl };
 
-/// Ports `mtmd_default_marker` (mtmd.cpp:579 @171527522).
+/// Ports `mtmd_default_marker` (mtmd.cpp:579 @1579b0254).
 pub fn mtmd_default_marker() callconv(.c) [*:0]const u8 {
     return "<__media__>";
 }
 
-/// Ports `mtmd_to_flash_attn_type` (mtmd.cpp:583 @171527522).
+/// Ports `mtmd_to_flash_attn_type` (mtmd.cpp:583 @1579b0254).
 fn toFlashAttnType(t: llama.impl.llama_c.enum_llama_flash_attn_type) mod.impl.FlashAttnType {
     return switch (t) {
         llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO => .auto,
@@ -832,7 +832,7 @@ fn toFlashAttnType(t: llama.impl.llama_c.enum_llama_flash_attn_type) mod.impl.Fl
     };
 }
 
-/// Ports `mtmd_context_params_default` (mtmd.cpp:592 @171527522).
+/// Ports `mtmd_context_params_default` (mtmd.cpp:592 @1579b0254).
 pub fn mtmd_context_params_default() callconv(.c) ContextParams {
     return .{
         .use_gpu = true,
@@ -856,13 +856,13 @@ pub fn mtmd_context_params_default() callconv(.c) ContextParams {
 // -----------------------------------------------------------------------------
 // the context
 
-/// Ports `cbx_is_mtl` (mtmd.cpp:614 @171527522): chatterbox multilingual
+/// Ports `cbx_is_mtl` (mtmd.cpp:614 @1579b0254): chatterbox multilingual
 /// has a perceiver in its conditioning encoder (speaker encoding context).
 fn cbxIsMtl(model: *const mod.model.Model) bool {
     return mod.clip.cbxReadTensor(model, "a.cenc.perceiver.pre_attention_query", null, 0) > 0;
 }
 
-/// Ports `mtmd_owned_llama_source` (mtmd.cpp:620 @171527522): a stage of the
+/// Ports `mtmd_owned_llama_source` (mtmd.cpp:620 @1579b0254): a stage of the
 /// mmproj that is a libllama text model, its layers stored under a prefix
 /// with the libllama names. libllama loads them from a synthetic GGUF that
 /// holds the arch hparams; the tensor data is read from the mmproj file.
@@ -893,7 +893,7 @@ const OwnedLlamaSource = struct {
     }
 };
 
-/// Ports `mtmd_owned_llama_set_tensor_data` (mtmd.cpp:625 @171527522): reads
+/// Ports `mtmd_owned_llama_set_tensor_data` (mtmd.cpp:625 @1579b0254): reads
 /// a tensor of the synthetic model from the mmproj, or gives an optional
 /// tensor libllama creates by itself a neutral value (scale = 1, dense_2 =
 /// identity, others = 0). Any other missing tensor is an error: a weight left
@@ -959,7 +959,7 @@ pub const ArchKey = struct {
     }
 };
 
-/// Ports `mtmd_owned_llama_load` (mtmd.cpp:667 @171527522): the layers of an
+/// Ports `mtmd_owned_llama_load` (mtmd.cpp:667 @1579b0254): the layers of an
 /// owned llama stage, the tensors `<prefix>blk.*` and `<prefix>output_norm.*`
 /// of the mmproj, loaded by libllama with the hparams in `gdst`.
 ///
@@ -1028,7 +1028,7 @@ pub fn ownedLlamaLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_back
     return model orelse mod.clip.throwErr("failed to load the layers under %.*s", .{ @as(c_int, @intCast(prefix.len)), prefix.ptr });
 }
 
-/// Ports `mtmd_yue2_nar_load` (mtmd.cpp:711 @171527522): the yue2 NAR
+/// Ports `mtmd_yue2_nar_load` (mtmd.cpp:711 @1579b0254): the yue2 NAR
 /// layers, a qwen3 text model under `a.gen.nar.`.
 ///
 /// Parameters: `fname` the mmproj path; `device` where the layers go;
@@ -1065,7 +1065,7 @@ fn yue2NarLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backend_dev
     return model;
 }
 
-/// Ports `mtmd_voxcpm2_res_load` (mtmd.cpp:764 @171527522): the voxcpm2
+/// Ports `mtmd_voxcpm2_res_load` (mtmd.cpp:764 @1579b0254): the voxcpm2
 /// residual LM, a granite text model with RoPE off under `a.gen.res.`; its
 /// sizes come from the tensor shapes.
 ///
@@ -1133,7 +1133,7 @@ fn voxcpm2ResLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backend_
     return model;
 }
 
-/// Ports `mtmd_tiny_voca_stack_load` (mtmd.cpp:737 @171527522): a tiny-voca
+/// Ports `mtmd_tiny_voca_stack_load` (mtmd.cpp:737 @1579b0254): a tiny-voca
 /// frame stack (prosody or acoustic), the same arch as the text model, under
 /// `prefix`.
 ///
@@ -1173,7 +1173,7 @@ fn tinyVocaStackLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backe
     return model;
 }
 
-/// Ports `mtmd_context` (mtmd.cpp:819 @171527522).
+/// Ports `mtmd_context` (mtmd.cpp:819 @1579b0254).
 pub const Context = struct {
     // must outlive the subcontexts below
     models: mod.clip.Models = .{},
@@ -1252,7 +1252,7 @@ pub const Context = struct {
     // batching
     batch_max_tokens: i32 = 0,
 
-    /// The constructor `mtmd_context` (mtmd.cpp:897 @171527522). A throw leaks the clip
+    /// The constructor `mtmd_context` (mtmd.cpp:897 @1579b0254). A throw leaks the clip
     /// contexts as the C++'s does -- its destructor never runs for an
     /// object whose constructor threw, and the pointers are raw -- so that
     /// freeing them logs nothing upstream does not.
@@ -1352,16 +1352,20 @@ pub const Context = struct {
         }
 
         // if both vision and audio mmproj are present, we need to validate their n_embd
+        // deepstack vision rows are wider (e.g. Qwen3-Omni); the audio rows are zero-padded to that width
         if (self.ctx_v != null and self.ctx_a != null) {
             const n_embd_v = mod.clip.nMmprojEmbd(self.ctx_v.?.model);
             const n_embd_a = mod.clip.nMmprojEmbd(self.ctx_a.?.model);
-            if (n_embd_v != n_embd_a) {
-                return mod.clip.throwErr("mismatch between vision and audio mmproj (n_embd_v = %d, n_embd_a = %d)\n", .{ n_embd_v, n_embd_a });
+            if (n_embd_a <= 0) {
+                return mod.clip.throwErr("invalid audio mmproj, its width is %d\n", .{n_embd_a});
+            }
+            if (@as(i64, n_embd_v) != @as(i64, n_embd_a) * (1 + @as(i64, self.ctx_v.?.model.n_deepstack_layers))) {
+                return mod.clip.throwErr("mismatch between vision and audio mmproj (n_embd_v = %d, n_embd_a = %d)," ++
+                    " the vision width must be the audio width times (1 + deepstack layers of the vision model)\n", .{ n_embd_v, n_embd_a });
             }
         }
 
-        // since we already validate n_embd of vision and audio mmproj,
-        // we can safely assume that they are the same
+        // the vision width is the row width of the context, the audio rows are padded to it
         // a gen-only mmproj is validated below
         const n_embd_mmproj = if (self.ctx_v != null or self.ctx_a != null) mod.clip.nMmprojEmbd((self.ctx_v orelse self.ctx_a.?).model) else self.n_embd_text;
         if (self.n_embd_text > 0 and self.n_embd_text != n_embd_mmproj) {
@@ -1385,9 +1389,9 @@ pub const Context = struct {
         try list.appendSlice(std.heap.c_allocator, toks);
     }
 
-    /// Ports `init_vision` (mtmd.cpp:1041 @171527522).
+    /// Ports `init_vision` (mtmd.cpp:1046 @1579b0254).
     fn initVision(self: *Context) mod.clip.Error!void {
-        mod.impl.ggmlAssert(self.ctx_v != null, "mtmd.cpp", 1042, "ctx_v != nullptr");
+        mod.impl.ggmlAssert(self.ctx_v != null, "mtmd.cpp", 1047, "ctx_v != nullptr");
         self.image_preproc = null;
 
         const ctx_v = self.ctx_v.?;
@@ -1466,7 +1470,7 @@ pub const Context = struct {
                 self.img_end = "</img>";
                 kind = .dyn_size;
             },
-            // `PROJECTOR_TYPE_INKLING2V` (mtmd.cpp:1146 @171527522)
+            // `PROJECTOR_TYPE_INKLING2V` (mtmd.cpp:1151 @1579b0254)
             .inkling2v => {
                 // the chat template code gives the image its own message block
                 self.img_beg = "<|content_image|>";
@@ -1667,7 +1671,7 @@ pub const Context = struct {
                 self.img_end = "<｜hy_place▁holder▁no▁101｜>";
                 kind = .dyn_size;
             },
-            // `PROJECTOR_TYPE_HY_V4_FLASH` (mtmd.cpp:1395 @171527522)
+            // `PROJECTOR_TYPE_HY_V4_FLASH` (mtmd.cpp:1400 @1579b0254)
             .hy_v4_flash => {
                 if (self.text_model != null and self.pos_type != .mrope) {
                     return mod.clip.throwStr("the hy_v4_flash projector needs a text model with M-RoPE rope sections");
@@ -1693,9 +1697,9 @@ pub const Context = struct {
         self.image_preproc = mod.image.Preprocessor.init(kind, hparams, proj);
     }
 
-    /// Ports `init_audio` (mtmd.cpp:1425 @171527522).
+    /// Ports `init_audio` (mtmd.cpp:1430 @1579b0254).
     fn initAudio(self: *Context) mod.clip.Error!void {
-        mod.impl.ggmlAssert(self.ctx_a != null, "mtmd.cpp", 1426, "ctx_a != nullptr");
+        mod.impl.ggmlAssert(self.ctx_a != null, "mtmd.cpp", 1431, "ctx_a != nullptr");
         if (self.audio_preproc) |*p| p.deinit();
         self.audio_preproc = null;
 
@@ -1712,14 +1716,14 @@ pub const Context = struct {
                 self.aud_end = "<|audio_eos|>";
                 break :blk .whisper;
             },
-            // `PROJECTOR_TYPE_HIGGS_AUDIO` (mtmd.cpp:1444 @171527522)
+            // `PROJECTOR_TYPE_HIGGS_AUDIO` (mtmd.cpp:1449 @1579b0254)
             .higgs_audio => blk: {
                 // the 4s chunks are joined in one <|audio_bos|> ... <|audio_eos|> span
                 self.aud_beg = "<|audio_bos|>";
                 self.aud_end = "<|audio_eos|>";
                 break :blk .higgs_audio;
             },
-            // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd.cpp:1451 @171527522)
+            // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd.cpp:1456 @1579b0254)
             .vibevoice_asr => blk: {
                 self.aud_beg = "<|object_ref_start|>";
                 self.aud_end = "<|object_ref_end|>";
@@ -1807,12 +1811,12 @@ pub const Context = struct {
         }
     }
 
-    /// Ports `get_subctx` (mtmd.cpp:1583 @171527522): the subcontext for a
+    /// Ports `get_subctx` (mtmd.cpp:1588 @1579b0254): the subcontext for a
     /// chunk's type.
     fn getSubctx(self: *const Context, chunk: *const InputChunk) ?*mod.clip.Ctx {
         if (chunk.type == .image) return self.ctx_v;
         if (chunk.type == .audio) return self.ctx_a;
-        mod.impl.abort("mtmd.cpp", 1589, "unknown chunk type");
+        mod.impl.abort("mtmd.cpp", 1594, "unknown chunk type");
     }
 
     fn projTypeV(self: *const Context) mod.names.ProjectorType {
@@ -1823,13 +1827,13 @@ pub const Context = struct {
         return if (self.ctx_a) |a| a.model.proj_type else .unknown;
     }
 
-    /// Ports `video_has_soundtrack` (mtmd.cpp:1601 @171527522): [LFM3_OMNI] the
+    /// Ports `video_has_soundtrack` (mtmd.cpp:1606 @1579b0254): [LFM3_OMNI] the
     /// audio of a video is its soundtrack, see `MTMD_VIDEO_TEMPLATE_LFM3_OMNI`.
     fn videoHasSoundtrack(self: *const Context) bool {
         return self.projTypeV() == .lfm3vl and self.projTypeA() == .lfm3a;
     }
 
-    /// Ports `n_embd_out` (mtmd.cpp:1605 @171527522).
+    /// Ports `n_embd_out` (mtmd.cpp:1610 @1579b0254).
     fn nEmbdOut(self: *const Context) mod.clip.Error!i64 {
         if (self.ctx_v) |v| return mod.clip.nMmprojEmbd(v.model);
         if (self.ctx_a) |a| return mod.clip.nMmprojEmbd(a.model);
@@ -1876,7 +1880,7 @@ pub const Context = struct {
         }
     }
 
-    /// Ports `lookup_token` (mtmd.cpp:1616 @171527522): the first token
+    /// Ports `lookup_token` (mtmd.cpp:1621 @1579b0254): the first token
     /// whose special piece is `token_text`.
     fn lookupToken(self: *const Context, token_text: []const u8) llama.impl.llama_c.llama_token {
         // TODO @ngxson : this case is currently hit by mtmd_get_memory_usage
@@ -1892,7 +1896,7 @@ pub const Context = struct {
         return token_null;
     }
 
-    /// Ports `token_to_piece` (mtmd.cpp:1631 @171527522). The first try
+    /// Ports `token_to_piece` (mtmd.cpp:1636 @1579b0254). The first try
     /// uses libc++'s short-string capacity, 22 bytes.
     fn tokenToPiece(vocab: *const llama.impl.llama_c.struct_llama_vocab, token: llama.impl.llama_c.llama_token, special: bool, piece: *std.ArrayList(u8)) !void {
         try resizeZero(u8, piece, 22); // using string internal cache
@@ -1900,14 +1904,14 @@ pub const Context = struct {
         if (n_chars < 0) {
             try resizeZero(u8, piece, @intCast(-n_chars));
             const check = llama.api.vocab.llama_token_to_piece(vocab, token, piece.items.ptr, @intCast(piece.items.len), 0, special);
-            mod.impl.ggmlAssert(check == -n_chars, "mtmd.cpp", 1641, "check == -n_chars");
+            mod.impl.ggmlAssert(check == -n_chars, "mtmd.cpp", 1646, "check == -n_chars");
         } else {
             piece.shrinkRetainingCapacity(@intCast(n_chars));
         }
     }
 };
 
-/// Ports `mtmd_init_from_file` (mtmd.cpp:1649 @171527522).
+/// Ports `mtmd_init_from_file` (mtmd.cpp:1654 @1579b0254).
 pub fn mtmd_init_from_file(mmproj_fname: [*:0]const u8, text_model: ?*const llama.impl.llama_c.struct_llama_model, ctx_params: ContextParams) callconv(.c) ?*Context {
     return Context.create(mmproj_fname, text_model, &ctx_params, false) catch |e| {
         mod.impl.logErr("%s: error: %s\n", .{ "mtmd_init_from_file", whatOf(e) });
@@ -1915,7 +1919,7 @@ pub fn mtmd_init_from_file(mmproj_fname: [*:0]const u8, text_model: ?*const llam
     };
 }
 
-/// Ports `mtmd_free` (mtmd.cpp:1660 @171527522).
+/// Ports `mtmd_free` (mtmd.cpp:1665 @1579b0254).
 pub fn mtmd_free(ctx: ?*Context) callconv(.c) void {
     if (ctx) |x| x.destroy();
 }
@@ -1923,7 +1927,7 @@ pub fn mtmd_free(ctx: ?*Context) callconv(.c) void {
 // -----------------------------------------------------------------------------
 // tokenizer
 
-/// Ports `mtmd_internal_part` (mtmd-internal.h:13 @171527522): a bitmap, or
+/// Ports `mtmd_internal_part` (mtmd-internal.h:13 @1579b0254): a bitmap, or
 /// text when it is null.
 pub const InternalPart = struct {
     text: []const u8,
@@ -1932,7 +1936,7 @@ pub const InternalPart = struct {
     parse_special: bool = false,
 };
 
-/// Ports `mtmd_group_mergeable_bitmaps` (mtmd.cpp:1664 @171527522):
+/// Ports `mtmd_group_mergeable_bitmaps` (mtmd.cpp:1669 @1579b0254):
 /// [QWEN_VIDEO] merged parts are erased from `parts`, so one group always
 /// maps to one part. The caller owns the groups.
 pub fn groupMergeableBitmaps(parts: *std.ArrayList(InternalPart), n_merge: c_int) !std.ArrayList(std.ArrayList(*const Bitmap)) {
@@ -1963,7 +1967,7 @@ pub fn freeGroups(groups: *std.ArrayList(std.ArrayList(*const Bitmap))) void {
     groups.deinit(std.heap.c_allocator);
 }
 
-/// Ports `soundtrack` (mtmd.cpp:1698 @171527522), a member of `mtmd_tokenizer`:
+/// Ports `soundtrack` (mtmd.cpp:1703 @1579b0254), a member of `mtmd_tokenizer`:
 /// [LFM3_OMNI] the audio pieces of a video are joined back and encoded as one
 /// clip, each piece takes its rows.
 const Soundtrack = struct {
@@ -1978,7 +1982,7 @@ const Soundtrack = struct {
     }
 };
 
-/// Ports `mtmd_tokenizer` (mtmd.cpp:1683 @171527522).
+/// Ports `mtmd_tokenizer` (mtmd.cpp:1688 @1579b0254).
 const Tokenizer = struct {
     ctx: *const Context,
 
@@ -1998,7 +2002,7 @@ const Tokenizer = struct {
     cur: InputChunks = .{},
     n_images_added: u32 = 0, // 0-based index assigned to the next image chunk
 
-    /// The constructor `mtmd_tokenizer` (mtmd.cpp:1717 @171527522) from a
+    /// The constructor `mtmd_tokenizer` (mtmd.cpp:1722 @1579b0254) from a
     /// marked prompt.
     fn init(self: *Tokenizer, ctx: *const Context, text: *const InputText, bmps: []const *const Bitmap) mod.clip.Error!void {
         self.* = .{
@@ -2038,7 +2042,7 @@ const Tokenizer = struct {
         try self.expandLazyBitmaps();
     }
 
-    /// The constructor `mtmd_tokenizer` (mtmd.cpp:1754 @171527522) from a
+    /// The constructor `mtmd_tokenizer` (mtmd.cpp:1759 @1579b0254) from a
     /// list of parts. Each part has exactly one of text and bitmap set,
     /// which `mtmd_tokenize_from_parts` has checked.
     fn initParts(self: *Tokenizer, ctx: *const Context, input_parts: []const *const InputPart, add_special: bool) mod.clip.Error!void {
@@ -2062,7 +2066,7 @@ const Tokenizer = struct {
         try self.expandLazyBitmaps();
     }
 
-    /// The destructor of `mtmd_tokenizer` (mtmd.cpp:1710 @171527522).
+    /// The destructor of `mtmd_tokenizer` (mtmd.cpp:1715 @1579b0254).
     fn deinit(self: *Tokenizer) void {
         for (self.bm_from_lazy.items) |b| b.destroy();
         self.bm_from_lazy.deinit(std.heap.c_allocator);
@@ -2075,7 +2079,7 @@ const Tokenizer = struct {
         self.cur.deinit();
     }
 
-    /// Ports `expand_lazy_bitmaps` (mtmd.cpp:1774 @171527522).
+    /// Ports `expand_lazy_bitmaps` (mtmd.cpp:1779 @1579b0254).
     fn expandLazyBitmaps(self: *Tokenizer) mod.clip.Error!void {
         var expanded: std.ArrayList(InternalPart) = .empty;
         errdefer expanded.deinit(std.heap.c_allocator);
@@ -2137,7 +2141,7 @@ const Tokenizer = struct {
         self.parts = expanded;
     }
 
-    /// Ports `tokenize` (mtmd.cpp:1833 @171527522).
+    /// Ports `tokenize` (mtmd.cpp:1838 @1579b0254).
     fn tokenize(self: *Tokenizer, output: *InputChunks) mod.clip.Error!i32 {
         self.cur.clear();
 
@@ -2145,7 +2149,7 @@ const Tokenizer = struct {
         var n_merge_frames: c_int = 1;
         if (self.ctx.ctx_v) |v| {
             n_merge_frames = mod.clip.nTemporalMerge(v.model);
-            mod.impl.ggmlAssert(n_merge_frames <= 2, "mtmd.cpp", 1840, "n_merge_frames <= 2 && \"we only support merging maximum 2 images for now; open an issue if this model supports merging more\"");
+            mod.impl.ggmlAssert(n_merge_frames <= 2, "mtmd.cpp", 1845, "n_merge_frames <= 2 && \"we only support merging maximum 2 images for now; open an issue if this model supports merging more\"");
         }
 
         var merged_bitmaps = try groupMergeableBitmaps(&self.parts, n_merge_frames);
@@ -2198,7 +2202,7 @@ const Tokenizer = struct {
         return 0;
     }
 
-    /// Ports `add_text` (mtmd.cpp:1899 @171527522), the string overload.
+    /// Ports `add_text` (mtmd.cpp:1904 @1579b0254), the string overload.
     fn addTextStr(self: *Tokenizer, txt: []const u8, parse_special: bool) mod.clip.Error!void {
         const vocab = self.vocab orelse return mod.clip.throwStr("llama_vocab is not provided");
         mod.impl.logDbg("%s: %.*s\n", .{ "add_text", @as(c_int, @intCast(txt.len)), txt.ptr });
@@ -2207,7 +2211,7 @@ const Tokenizer = struct {
         try self.addTextTokens(tokens.items);
     }
 
-    /// Ports `add_text` (mtmd.cpp:1908 @171527522), the tokens overload.
+    /// Ports `add_text` (mtmd.cpp:1913 @1579b0254), the tokens overload.
     fn addTextTokens(self: *Tokenizer, tokens: []const llama.impl.llama_c.llama_token) !void {
         if (tokens.len == 0) return;
         // if last entry is also a text chunk, add tokens to it instead of creating new chunk
@@ -2228,14 +2232,14 @@ const Tokenizer = struct {
         try self.cur.entries.append(std.heap.c_allocator, ch);
     }
 
-    /// Ports `add_media` (mtmd.cpp:1929 @171527522).
+    /// Ports `add_media` (mtmd.cpp:1934 @1579b0254).
     fn addMedia(self: *Tokenizer, bitmaps: []const *const Bitmap) mod.clip.Error!i32 {
-        mod.impl.ggmlAssert(bitmaps.len != 0, "mtmd.cpp", 1930, "!bitmaps.empty()");
+        mod.impl.ggmlAssert(bitmaps.len != 0, "mtmd.cpp", 1935, "!bitmaps.empty()");
         const ctx = self.ctx;
 
         // note: only one type of media is supported per call, caller should enforce this
         if (bitmaps[0].is_voice) {
-            mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 1934, "bitmaps.size() == 1");
+            mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 1939, "bitmaps.size() == 1");
             return self.addVoice(bitmaps[0]);
         }
         const is_vision = !bitmaps[0].is_audio;
@@ -2259,8 +2263,8 @@ const Tokenizer = struct {
 
             for (bitmaps) |bmp| {
                 // sanity check
-                mod.impl.ggmlAssert(!bmp.is_audio, "mtmd.cpp", 1960, "!bmp->is_audio");
-                mod.impl.ggmlAssert(ctx.image_preproc != null, "mtmd.cpp", 1961, "ctx->image_preproc != nullptr");
+                mod.impl.ggmlAssert(!bmp.is_audio, "mtmd.cpp", 1965, "!bmp->is_audio");
+                mod.impl.ggmlAssert(ctx.image_preproc != null, "mtmd.cpp", 1966, "ctx->image_preproc != nullptr");
                 if (bmp.nx <= 0 or bmp.ny <= 0) {
                     mod.impl.logErr("%s: error: invalid bitmap dimensions: nx = %d, ny = %d\n", .{ "add_media", bmp.nx, bmp.ny });
                     return 2;
@@ -2282,7 +2286,7 @@ const Tokenizer = struct {
 
                 // for llava-uhd style, we need to handle grid too
                 if ((tmp_preproc_out.grid_x > 0 and tmp_preproc_out.grid_y > 0) or tmp_preproc_out.hasOverview()) {
-                    mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 1989, "bitmaps.size() == 1");
+                    mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 1994, "bitmaps.size() == 1");
                     preproc_out.grid_x = tmp_preproc_out.grid_x;
                     preproc_out.grid_y = tmp_preproc_out.grid_y;
                     preproc_out.overview.deinit();
@@ -2301,14 +2305,14 @@ const Tokenizer = struct {
             const has_tiling_grid = (preproc_out.grid_x > 0 and preproc_out.grid_y > 0) or preproc_out.hasOverview();
 
             if (has_tiling_grid and ctx.projTypeV() == .minicpmv4_7) {
-                mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 2006, "bitmaps.size() == 1");
+                mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 2011, "bitmaps.size() == 1");
                 if (ctx.has_prompt_img_id) try self.addImageId();
                 try self.addTextTokens(ctx.tok_ov_img_start.items);
                 // the separators after <image> are appended by clip, see add_canvas_chunk()
                 try self.addCanvasChunk(&preproc_out, &bitmaps[0].id);
             } else if (has_tiling_grid) {
                 // [QWEN_VIDEO] we do not support "frame merging" for llama-uhd style, so no batching for now
-                mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 2015, "bitmaps.size() == 1");
+                mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 2020, "bitmaps.size() == 1");
 
                 const n_col = preproc_out.grid_x;
                 const n_row = preproc_out.grid_y;
@@ -2319,7 +2323,7 @@ const Tokenizer = struct {
                     for (chunks.items) |*ch| ch.deinit();
                     chunks.deinit(std.heap.c_allocator);
                 }
-                mod.impl.ggmlAssert(chunks.items.len > 0, "mtmd.cpp", 2022, "chunks.size() > 0");
+                mod.impl.ggmlAssert(chunks.items.len > 0, "mtmd.cpp", 2027, "chunks.size() > 0");
 
                 // split_batch_to_chunk must always put the overview image first
                 var ov_chunk = chunks.orderedRemove(0);
@@ -2337,7 +2341,7 @@ const Tokenizer = struct {
                 // add slices (or tiles)
                 if (chunks.items.len != 0) {
                     mod.impl.logDbg("%s: adding %d slices (%d rows x %d cols)\n", .{ "add_media", @as(c_int, @intCast(chunks.items.len)), n_row, n_col });
-                    mod.impl.ggmlAssert(@as(c_int, @intCast(chunks.items.len)) == n_row * n_col, "mtmd.cpp", 2043, "(int)chunks.size() == n_row * n_col");
+                    mod.impl.ggmlAssert(@as(c_int, @intCast(chunks.items.len)) == n_row * n_col, "mtmd.cpp", 2048, "(int)chunks.size() == n_row * n_col");
                     try self.addTextTokens(ctx.tok_slices_start.items);
                     var y: c_int = 0;
                     while (y < n_row) : (y += 1) {
@@ -2431,7 +2435,7 @@ const Tokenizer = struct {
                 else if (ctx.projTypeV() == .hunyuanvl) {
                     image_tokens.pos = .hunyuanvl;
                     image_tokens.image_idx = self.n_images_added;
-                    mod.impl.ggmlAssert(n_tokens == @as(usize, image_tokens.nTokens()), "mtmd.cpp", 2139, "n_tokens == (size_t)image_tokens->n_tokens()");
+                    mod.impl.ggmlAssert(n_tokens == @as(usize, image_tokens.nTokens()), "mtmd.cpp", 2144, "n_tokens == (size_t)image_tokens->n_tokens()");
                 }
 
                 image_tokens.batch_f32.is_audio = false;
@@ -2456,7 +2460,7 @@ const Tokenizer = struct {
         } else {
             // handle audio
 
-            mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 2174, "bitmaps.size() == 1"); // no batching support for now
+            mod.impl.ggmlAssert(bitmaps.len == 1, "mtmd.cpp", 2179, "bitmaps.size() == 1"); // no batching support for now
             const bitmap = bitmaps[0];
 
             const ctx_a = ctx.ctx_a orelse {
@@ -2476,7 +2480,7 @@ const Tokenizer = struct {
             if (ctx.aud_beg.len != 0) try self.addTextStr(ctx.aud_beg, true); // add audio begin token
 
             // sanity check
-            mod.impl.ggmlAssert(ctx.audio_preproc != null, "mtmd.cpp", 2196, "ctx->audio_preproc != nullptr");
+            mod.impl.ggmlAssert(ctx.audio_preproc != null, "mtmd.cpp", 2201, "ctx->audio_preproc != nullptr");
 
             // qwen3tts: a clip with a transcript also gives the reference codes, see mtmd_qwen3tts_ref_encode()
             var ref_wav: mod.impl.ImageF32 = .{};
@@ -2494,13 +2498,13 @@ const Tokenizer = struct {
                 var samples: []const f32 = &.{};
                 if (bitmap.isPlaceholder()) {
                     // TODO @ngxson : skip underlay processing if bitmap is placeholder
-                    mod.impl.ggmlAssert(bitmap.ny == 1, "mtmd.cpp", 2212, "bitmap->ny == 1");
+                    mod.impl.ggmlAssert(bitmap.ny == 1, "mtmd.cpp", 2217, "bitmap->ny == 1");
                     try resizeZero(f32, &dummy, bitmap.nx);
                     samples = dummy.items;
                 } else {
                     const buf = bitmap.data.items;
-                    mod.impl.ggmlAssert(buf.len > @sizeOf(f32), "mtmd.cpp", 2219, "buf.size() > sizeof(float)");
-                    mod.impl.ggmlAssert(buf.len % @sizeOf(f32) == 0, "mtmd.cpp", 2220, "buf.size() % sizeof(float) == 0");
+                    mod.impl.ggmlAssert(buf.len > @sizeOf(f32), "mtmd.cpp", 2224, "buf.size() > sizeof(float)");
+                    mod.impl.ggmlAssert(buf.len % @sizeOf(f32) == 0, "mtmd.cpp", 2225, "buf.size() % sizeof(float) == 0");
                     samples = @as([*]const f32, @ptrCast(@alignCast(buf.ptr)))[0 .. buf.len / @sizeOf(f32)];
                 }
                 if (ctx.audio_preproc == null) {
@@ -2529,7 +2533,7 @@ const Tokenizer = struct {
 
             // one chunk for the five entries of a chatterbox clip, one token per talker conditioning row
             if (ctx_a.model.proj_type == .chatterbox_spkenc) {
-                mod.impl.ggmlAssert(source.out.entries.items.len == 5, "mtmd.cpp", 2251, "source->entries.size() == 5");
+                mod.impl.ggmlAssert(source.out.entries.items.len == 5, "mtmd.cpp", 2256, "source->entries.size() == 5");
                 // mtl: spkr, perceiver query rows, emotion; turbo: spkr, t3 speech tokens
                 const n_query: usize = mod.clip.cbxReadTensor(ctx_a.model, "a.cenc.perceiver.pre_attention_query", null, 0) / @as(usize, @intCast(try ctx.nEmbdOut()));
                 const n_tokens: usize = if (cbxIsMtl(ctx_a.model)) 2 + n_query else 1 + @as(usize, @intCast(source.out.entries.items[2].nx())) / 4;
@@ -2587,7 +2591,7 @@ const Tokenizer = struct {
         return 0;
     }
 
-    /// Ports `add_voice` (mtmd.cpp:2323 @171527522): a voice is a filled
+    /// Ports `add_voice` (mtmd.cpp:2328 @1579b0254): a voice is a filled
     /// track, its rows are the embeddings.
     fn addVoice(self: *Tokenizer, bitmap: *const Bitmap) mod.clip.Error!i32 {
         if (bitmap.ny == 0) {
@@ -2614,7 +2618,7 @@ const Tokenizer = struct {
         return 0;
     }
 
-    /// Ports `add_soundtrack_piece` (mtmd.cpp:2349 @171527522): a piece of a
+    /// Ports `add_soundtrack_piece` (mtmd.cpp:2354 @1579b0254): a piece of a
     /// soundtrack goes in without the audio markers, it lies inside the span of
     /// its video.
     fn addSoundtrackPiece(self: *Tokenizer, st: *Soundtrack, bitmap: *const Bitmap) mod.clip.Error!i32 {
@@ -2685,7 +2689,7 @@ const Tokenizer = struct {
         try self.addTextStr(buf[0..@intCast(n)], true);
     }
 
-    /// Ports `add_canvas_chunk` (mtmd.cpp:2407 @171527522): MiniCPM-V 4.7
+    /// Ports `add_canvas_chunk` (mtmd.cpp:2412 @1579b0254): MiniCPM-V 4.7
     /// puts the overview and all slices in one chunk, and clip appends the
     /// separators after each tile:
     ///   [ov] </image><slice> [S00] </slice><slice> [S01] </slice>\n<slice> [S10] </slice><slice> [S11] </slice>
@@ -2695,8 +2699,8 @@ const Tokenizer = struct {
         const n_col = preproc_out.grid_x;
         const n_row = preproc_out.grid_y;
         const slices = preproc_out.entries.items;
-        mod.impl.ggmlAssert(preproc_out.hasOverview(), "mtmd.cpp", 2411, "preproc_out.has_overview()");
-        mod.impl.ggmlAssert(@as(c_int, @intCast(slices.len)) == n_col * n_row, "mtmd.cpp", 2412, "(int) slices.size() == n_col * n_row");
+        mod.impl.ggmlAssert(preproc_out.hasOverview(), "mtmd.cpp", 2416, "preproc_out.has_overview()");
+        mod.impl.ggmlAssert(@as(c_int, @intCast(slices.len)) == n_col * n_row, "mtmd.cpp", 2417, "(int) slices.size() == n_col * n_row");
 
         const ov = &preproc_out.overview;
         ov.suffix_type = .minicpmv_ov;
@@ -2738,12 +2742,12 @@ const Tokenizer = struct {
 
         var n_tokens: usize = 0;
         for (entries.items) |*entry| n_tokens = addInt(n_tokens, mod.clip.nOutputTokens(ctx_v.model, entry));
-        mod.impl.ggmlAssert(n_tokens == image_tokens.nTokens(), "mtmd.cpp", 2450, "n_tokens == image_tokens->n_tokens()");
+        mod.impl.ggmlAssert(n_tokens == image_tokens.nTokens(), "mtmd.cpp", 2455, "n_tokens == image_tokens->n_tokens()");
 
         try self.pushChunk(.{ .type = .image, .tokens_image = image_tokens });
     }
 
-    /// Ports `split_batch_to_chunk` (mtmd.cpp:2461 @171527522): the
+    /// Ports `split_batch_to_chunk` (mtmd.cpp:2466 @1579b0254): the
     /// overview, then each slice, as image chunks of one image each.
     /// `preproc_out`'s images are moved out.
     fn splitBatchToChunk(self: *Tokenizer, preproc_out: *mod.image.PreprocOut, id: *const Str) mod.clip.Error!std.ArrayList(InputChunk) {
@@ -2771,8 +2775,8 @@ const Tokenizer = struct {
         return chunks;
     }
 
-    /// `split_batch_to_chunk`'s `process_chunk` lambda (mtmd.cpp:2464
-    /// @171527522). `img` is moved out.
+    /// `split_batch_to_chunk`'s `process_chunk` lambda (mtmd.cpp:2469
+    /// @1579b0254). `img` is moved out.
     fn processChunk(self: *Tokenizer, chunks: *std.ArrayList(InputChunk), img: *mod.impl.ImageF32, id: *const Str) mod.clip.Error!void {
         const image_tokens = try std.heap.c_allocator.create(ImageTokens);
         image_tokens.* = .{};
@@ -2783,12 +2787,12 @@ const Tokenizer = struct {
         img.* = .{};
         try image_tokens.id.set(id.slice());
 
-        mod.impl.ggmlAssert(image_tokens.nx > 0, "mtmd.cpp", 2471, "image_tokens->nx > 0");
+        mod.impl.ggmlAssert(image_tokens.nx > 0, "mtmd.cpp", 2476, "image_tokens->nx > 0");
 
         try chunks.append(std.heap.c_allocator, .{ .type = .image, .tokens_image = image_tokens });
     }
 
-    /// Ports `mtmd_tokenize_text_internal` (mtmd.cpp:2522 @171527522),
+    /// Ports `mtmd_tokenize_text_internal` (mtmd.cpp:2527 @1579b0254),
     /// copied upstream from `common_tokenize`. The caller owns the tokens.
     fn tokenizeTextInternal(vocab: *const llama.impl.llama_c.struct_llama_vocab, text: []const u8, add_special: bool, parse_special: bool) mod.clip.Error!std.ArrayList(llama.impl.llama_c.llama_token) {
         // upper limit for the number of tokens
@@ -2809,7 +2813,7 @@ const Tokenizer = struct {
             try resizeZero(llama.impl.llama_c.llama_token, &result, @intCast(-n_tokens));
             const check = llama.api.vocab.tokenize(vocab, text, result.items, add_special, parse_special, &exc) catch
                 return mod.clip.throwStr(exc.what());
-            mod.impl.ggmlAssert(check == -n_tokens, "mtmd.cpp", 2540, "check == -n_tokens");
+            mod.impl.ggmlAssert(check == -n_tokens, "mtmd.cpp", 2545, "check == -n_tokens");
         } else {
             result.shrinkRetainingCapacity(@intCast(n_tokens));
         }
@@ -2817,7 +2821,7 @@ const Tokenizer = struct {
     }
 };
 
-/// Ports `mtmd_tokenize` (mtmd.cpp:2548 @171527522).
+/// Ports `mtmd_tokenize` (mtmd.cpp:2553 @1579b0254).
 pub fn mtmd_tokenize(ctx: *const Context, output: *InputChunks, text: *const InputText, bitmaps: ?[*]const *const Bitmap, n_bitmaps: usize) callconv(.c) i32 {
     var tokenizer: Tokenizer = undefined;
     const bmps: []const *const Bitmap = if (n_bitmaps == 0) &.{} else bitmaps.?[0..n_bitmaps];
@@ -2833,7 +2837,7 @@ pub fn mtmd_tokenize(ctx: *const Context, output: *InputChunks, text: *const Inp
     };
 }
 
-/// Ports `mtmd_tokenize_from_parts` (mtmd.cpp:2562 @171527522): as
+/// Ports `mtmd_tokenize_from_parts` (mtmd.cpp:2567 @1579b0254): as
 /// `mtmd_tokenize`, from a list of text and media parts in place of a
 /// marked prompt. Returns 1 when a part has both or neither of text and
 /// bitmap set.
@@ -2865,7 +2869,7 @@ pub fn mtmd_tokenize_from_parts(ctx: *const Context, output: *InputChunks, parts
 // -----------------------------------------------------------------------------
 // encoding
 
-/// Ports `mtmd_encode_impl` (mtmd.cpp:2586 @171527522).
+/// Ports `mtmd_encode_impl` (mtmd.cpp:2591 @1579b0254).
 fn encodeImpl(ctx: *Context, image_tokens: *const ImageTokens, out_embd: *std.ArrayList(f32)) mod.clip.Error!i32 {
     const ctx_clip = ctx.ctx_v orelse {
         mod.impl.logErr("%s: this API does not support non-vision input, please use mtmd_encode_chunk instead\n", .{"mtmd_encode_impl"});
@@ -2894,11 +2898,11 @@ fn encodeImpl(ctx: *Context, image_tokens: *const ImageTokens, out_embd: *std.Ar
             if (!try ctx_clip.encodeBatch(ctx.n_threads, &one, &embd)) {
                 return 1;
             }
-            mod.impl.ggmlAssert(offset + embd.items.len <= out_embd.items.len, "mtmd.cpp", 2612, "offset + embd.size() <= out_embd.size()");
+            mod.impl.ggmlAssert(offset + embd.items.len <= out_embd.items.len, "mtmd.cpp", 2617, "offset + embd.size() <= out_embd.size()");
             @memcpy(out_embd.items[offset..][0..embd.items.len], embd.items);
             offset += embd.items.len;
         }
-        mod.impl.ggmlAssert(offset == out_embd.items.len, "mtmd.cpp", 2616, "offset == out_embd.size()");
+        mod.impl.ggmlAssert(offset == out_embd.items.len, "mtmd.cpp", 2621, "offset == out_embd.size()");
         return 0;
     }
 
@@ -2906,7 +2910,7 @@ fn encodeImpl(ctx: *Context, image_tokens: *const ImageTokens, out_embd: *std.Ar
     return if (ok) 0 else 1;
 }
 
-/// Ports `mtmd_audio_batch_prepare` (mtmd.cpp:2631 @171527522): a copy of
+/// Ports `mtmd_audio_batch_prepare` (mtmd.cpp:2636 @1579b0254): a copy of
 /// `batch_f32`, its mel computed from `source` when there is one.
 ///
 /// Parameters: `batch` receives the copy, owned by the caller.
@@ -2919,14 +2923,14 @@ pub fn audioBatchPrepare(ctx: *Context, batch_f32: *const mod.impl.ImageF32Batch
             mod.impl.logErr("%s: unable to compute the mel\n", .{"mtmd_audio_batch_prepare"});
             return false;
         }
-        mod.impl.ggmlAssert(idx < src.out.entries.items.len, "mtmd.cpp", 2638, "idx < source->entries.size()");
+        mod.impl.ggmlAssert(idx < src.out.entries.items.len, "mtmd.cpp", 2643, "idx < source->entries.size()");
         batch.entries.items[0].deinit();
         batch.entries.items[0] = try src.out.entries.items[idx].clone();
     }
     return true;
 }
 
-/// Ports `mtmd_audio_batch_encode` (mtmd.cpp:2644 @171527522): an audio
+/// Ports `mtmd_audio_batch_encode` (mtmd.cpp:2649 @1579b0254): an audio
 /// batch through the audio subcontext, its mel computed first when the chunk
 /// shares a deferred source.
 fn audioBatchEncode(ctx: *Context, batch_f32: *const mod.impl.ImageF32Batch, source: ?*AudioSource, idx: u32, out_embd: *std.ArrayList(f32)) mod.clip.Error!bool {
@@ -2935,7 +2939,7 @@ fn audioBatchEncode(ctx: *Context, batch_f32: *const mod.impl.ImageF32Batch, sou
     return try audioBatchPrepare(ctx, batch_f32, source, idx, &batch) and try ctx.ctx_a.?.encodeBatch(ctx.n_threads, &batch, out_embd);
 }
 
-/// Ports `mtmd_fish_s2_ref_encode` (mtmd.cpp:2650 @171527522): one
+/// Ports `mtmd_fish_s2_ref_encode` (mtmd.cpp:2655 @1579b0254): one
 /// backbone row per reference frame; the codes go to `ctx.gen_ref`, see
 /// `mtmd_gen_state_set_ref`.
 fn fishS2RefEncode(ctx: *Context, audio_tokens: *const AudioTokens, out_embd: *std.ArrayList(f32)) mod.clip.Error!i32 {
@@ -2965,7 +2969,7 @@ fn fishS2RefEncode(ctx: *Context, audio_tokens: *const AudioTokens, out_embd: *s
     return 0;
 }
 
-/// Ports `mtmd_qwen3tts_ref_encode` (mtmd.cpp:2677 @171527522): the speaker
+/// Ports `mtmd_qwen3tts_ref_encode` (mtmd.cpp:2682 @1579b0254): the speaker
 /// row, then one talker input row per reference frame. The reference codes
 /// go to `ctx.gen_ref`, so GEN_WAV continues from them (see
 /// `mtmd_gen_state_set_ref`).
@@ -2973,7 +2977,7 @@ fn qwen3ttsRefEncode(ctx: *Context, audio_tokens: *const AudioTokens, out_embd: 
     const func = "mtmd_qwen3tts_ref_encode";
     const n_embd: usize = @intCast(try ctx.nEmbdOut());
     const entries = audio_tokens.batch_f32.entries.items;
-    mod.impl.ggmlAssert(entries.len == 2, "mtmd.cpp", 2680, "entries.size() == 2");
+    mod.impl.ggmlAssert(entries.len == 2, "mtmd.cpp", 2685, "entries.size() == 2");
 
     var mel: mod.impl.ImageF32Batch = .{ .is_audio = true };
     defer mel.deinit();
@@ -3018,7 +3022,7 @@ fn qwen3ttsRefEncode(ctx: *Context, audio_tokens: *const AudioTokens, out_embd: 
     return 0;
 }
 
-/// Ports `mtmd_encode_chunk_impl` (mtmd.cpp:2720 @171527522).
+/// Ports `mtmd_encode_chunk_impl` (mtmd.cpp:2725 @1579b0254).
 fn encodeChunkImpl(ctx: *Context, chunk: *const InputChunk, out_embd: *std.ArrayList(f32)) mod.clip.Error!i32 {
     ctx.gen_ref.deinit(); // see mtmd_gen_state_set_ref()
     if (chunk.type == .text) {
@@ -3054,6 +3058,8 @@ fn encodeChunkImpl(ctx: *Context, chunk: *const InputChunk, out_embd: *std.Array
         }
         if (t.track) |track| {
             if (track.embd.items.len == 0) {
+                // no padding here: this path requires n_embd_out() to equal the audio width
+                // (soundtrack tracks are LFM3-only today, models without deepstack vision)
                 try resizeZero(f32, &track.embd, @as(usize, track.n_tokens) *% @as(usize, @bitCast(@as(isize, @truncate(try ctx.nEmbdOut())))));
                 if (!try audioBatchEncode(ctx, &track.batch_f32, track.source, 0, &track.embd)) {
                     track.embd.clearRetainingCapacity();
@@ -3079,8 +3085,15 @@ fn encodeChunkImpl(ctx: *Context, chunk: *const InputChunk, out_embd: *std.Array
         if (ctx.ctx_a.?.model.proj_type == .qwen3tts_spkenc and t.batch_f32.entries.items.len == 2) {
             return qwen3ttsRefEncode(ctx, t, out_embd);
         }
-        try resizeZero(f32, out_embd, @as(usize, t.n_tokens) *% @as(usize, @bitCast(@as(isize, @truncate(try ctx.nEmbdOut())))));
+        // the audio graph writes rows of the audio width; pad to the vision width if wider
+        const n_tokens: usize = t.n_tokens;
+        const n_embd_a: usize = @bitCast(@as(isize, mod.clip.nMmprojEmbd(ctx.ctx_a.?.model)));
+        const n_embd_out: usize = @bitCast(@as(isize, @truncate(try ctx.nEmbdOut())));
+        try resizeZero(f32, out_embd, n_tokens *% n_embd_a);
         const ok = try audioBatchEncode(ctx, &t.batch_f32, t.source, t.source_idx, out_embd);
+        if (ok and n_embd_out != n_embd_a) {
+            try mod.audio.embdPadRows(out_embd, n_tokens, n_embd_a, n_embd_out);
+        }
         return if (ok) 0 else 1;
     }
 
@@ -3088,7 +3101,7 @@ fn encodeChunkImpl(ctx: *Context, chunk: *const InputChunk, out_embd: *std.Array
     return 1;
 }
 
-/// Ports `mtmd_encode_chunk` (mtmd.cpp:2792 @171527522): the non-batching
+/// Ports `mtmd_encode_chunk` (mtmd.cpp:2806 @1579b0254): the non-batching
 /// version, under the context's compute lock.
 pub fn mtmd_encode_chunk(ctx: *Context, chunk: *const InputChunk) callconv(.c) i32 {
     ctx.compute_mutex.lock();
@@ -3099,7 +3112,7 @@ pub fn mtmd_encode_chunk(ctx: *Context, chunk: *const InputChunk) callconv(.c) i
     };
 }
 
-/// Ports `mtmd_encode` (mtmd.cpp:2803 @171527522).
+/// Ports `mtmd_encode` (mtmd.cpp:2817 @1579b0254).
 pub fn mtmd_encode(ctx: *Context, image_tokens: *const ImageTokens) callconv(.c) i32 {
     ctx.compute_mutex.lock();
     defer ctx.compute_mutex.unlock();
@@ -3109,7 +3122,7 @@ pub fn mtmd_encode(ctx: *Context, image_tokens: *const ImageTokens) callconv(.c)
     };
 }
 
-/// Ports `mtmd_get_output_embd` (mtmd.cpp:2813 @171527522).
+/// Ports `mtmd_get_output_embd` (mtmd.cpp:2827 @1579b0254).
 pub fn mtmd_get_output_embd(ctx: *Context) callconv(.c) ?[*]f32 {
     return dataPtr(f32, &ctx.out_embd);
 }
@@ -3117,7 +3130,7 @@ pub fn mtmd_get_output_embd(ctx: *Context) callconv(.c) ?[*]f32 {
 // -----------------------------------------------------------------------------
 // audio generation
 
-/// Ports `mtmd_gen_audio_get_info` (mtmd.cpp:2821 @171527522).
+/// Ports `mtmd_gen_audio_get_info` (mtmd.cpp:2835 @1579b0254).
 pub fn mtmd_gen_audio_get_info(ctx: *const Context) callconv(.c) GenAudioInfo {
     var info: GenAudioInfo = .{ .type = .none, .sample_rate = 0, .n_channels = 1, .model_variant = "", .n_voices = 0 };
     const g = ctx.ctx_gen_a orelse {
@@ -3191,7 +3204,7 @@ pub fn mtmd_gen_audio_get_info(ctx: *const Context) callconv(.c) GenAudioInfo {
     return info;
 }
 
-/// Ports `mtmd_gen_audio_read_tensor` (mtmd.cpp:2899 @171527522): a named
+/// Ports `mtmd_gen_audio_read_tensor` (mtmd.cpp:2913 @1579b0254): a named
 /// tensor of the gen audio model as F32, returns the element count (0 if not
 /// found); `out` may be null to query the size.
 pub fn mtmd_gen_audio_read_tensor(ctx: *Context, name: [*:0]const u8, out: ?[*]f32, n_max: usize) callconv(.c) usize {
@@ -3219,7 +3232,7 @@ fn cbxOneEntryBatch(mel: *const mod.impl.ImageF32) mod.clip.Error!mod.impl.Image
     return batch;
 }
 
-/// Ports `cbx_ref_xvec` (mtmd.cpp:2907 @171527522): the raw 192-dim
+/// Ports `cbx_ref_xvec` (mtmd.cpp:2921 @1579b0254): the raw 192-dim
 /// CAMPPlus x-vector of the fbank entry.
 fn cbxRefXvec(ctx: *Context, fbank: *const mod.impl.ImageF32, xvec: *std.ArrayList(f32)) mod.clip.Error!bool {
     var batch = try cbxOneEntryBatch(fbank);
@@ -3232,7 +3245,7 @@ fn cbxRefXvec(ctx: *Context, fbank: *const mod.impl.ImageF32, xvec: *std.ArrayLi
     return true;
 }
 
-/// Ports `cbx_ref_tokenize` (mtmd.cpp:2923 @171527522): the s3 speech
+/// Ports `cbx_ref_tokenize` (mtmd.cpp:2937 @1579b0254): the s3 speech
 /// tokens of a log-mel entry; `rows` optionally receives their speech
 /// embedding rows.
 fn cbxRefTokenize(ctx: *Context, mel: *const mod.impl.ImageF32, codes: *std.ArrayList(i32), rows: ?*std.ArrayList(f32)) mod.clip.Error!i32 {
@@ -3268,7 +3281,7 @@ fn cbxRefTokenize(ctx: *Context, mel: *const mod.impl.ImageF32, codes: *std.Arra
     return 0;
 }
 
-/// A lambda of `cbx_ref_cond`, its `read_t` (mtmd.cpp:2960 @171527522): a
+/// A lambda of `cbx_ref_cond`, its `read_t` (mtmd.cpp:2974 @1579b0254): a
 /// chatterbox host tensor as F32, or null if it is missing or not
 /// `n_expect` long (0 accepts any non-empty size). The slice is allocated
 /// from `a`.
@@ -3303,7 +3316,7 @@ fn cbxStrictSquareSum(row: []const f32, mean: f64) f64 {
 }
 
 /// The perceiver's weights: the locals of `cbx_ref_cond`'s perceiver arm,
-/// which opens on its `query` (mtmd.cpp:3081 @171527522), that its lambdas
+/// which opens on its `query` (mtmd.cpp:3095 @1579b0254), that its lambdas
 /// capture.
 const CbxPerceiver = struct {
     a: std.mem.Allocator,
@@ -3321,7 +3334,7 @@ const CbxPerceiver = struct {
     wo: []const f32,
     bo: []const f32,
 
-    /// The `layer_norm` lambda (mtmd.cpp:3101 @171527522).
+    /// The `layer_norm` lambda (mtmd.cpp:3115 @1579b0254).
     fn layerNorm(self: *const CbxPerceiver, in: []const f32, out: []f32) void {
         const n_e = self.n_e;
         var mean: f64 = 0.0;
@@ -3334,7 +3347,7 @@ const CbxPerceiver = struct {
         }
     }
 
-    /// The `linear` lambda (mtmd.cpp:3115 @171527522). The products of two
+    /// The `linear` lambda (mtmd.cpp:3129 @1579b0254). The products of two
     /// `float`s in `double` are exact, so whether clang fuses the sum
     /// cannot change a bit.
     fn linear(self: *const CbxPerceiver, w: []const f32, b: []const f32, in: []const f32, n_rows: usize) mod.clip.Error![]f32 {
@@ -3352,7 +3365,7 @@ const CbxPerceiver = struct {
         return out;
     }
 
-    /// The `attn_block` lambda (mtmd.cpp:3130 @171527522): a pre-norm
+    /// The `attn_block` lambda (mtmd.cpp:3144 @1579b0254): a pre-norm
     /// multi-head attention of `x1` over `x2`, plus the residual.
     fn attnBlock(self: *const CbxPerceiver, x1: []const f32, n1: usize, x2: []const f32, n2: usize) mod.clip.Error![]f32 {
         const n_e = self.n_e;
@@ -3403,7 +3416,7 @@ const CbxPerceiver = struct {
     }
 };
 
-/// Ports `cbx_ref_cond` (mtmd.cpp:2956 @171527522): the talker
+/// Ports `cbx_ref_cond` (mtmd.cpp:2970 @1579b0254): the talker
 /// conditioning rows -- the speaker row, then on mtl the perceiver block
 /// and the emotion row.
 fn cbxRefCond(ctx: *Context, ve_mel: *const mod.impl.ImageF32, pse: []const f32, out_rows: *std.ArrayList(f32)) mod.clip.Error!i32 {
@@ -3602,7 +3615,7 @@ fn cbxRefCond(ctx: *Context, ve_mel: *const mod.impl.ImageF32, pse: []const f32,
     return 0;
 }
 
-/// Ports `voxcpm2_ref_encode` (mtmd.cpp:3249 @171527522): the AudioVAE
+/// Ports `voxcpm2_ref_encode` (mtmd.cpp:3263 @1579b0254): the AudioVAE
 /// encoder of the audio model gives the latent patches, LocEnc of the gen
 /// model turns them into backbone rows.
 fn voxcpm2RefEncode(ctx: *Context, audio_tokens: *const AudioTokens, out_embd: *std.ArrayList(f32)) mod.clip.Error!i32 {
@@ -3643,7 +3656,7 @@ fn voxcpm2RefEncode(ctx: *Context, audio_tokens: *const AudioTokens, out_embd: *
     return 0;
 }
 
-/// Ports `cbx_ref_encode` (mtmd.cpp:3195 @171527522): the talker
+/// Ports `cbx_ref_encode` (mtmd.cpp:3209 @1579b0254): the talker
 /// conditioning rows go to `out_embd`, the flow decoder reference to
 /// `ctx.gen_ref`.
 fn cbxRefEncode(ctx: *Context, audio_tokens: *const AudioTokens, out_embd: *std.ArrayList(f32)) mod.clip.Error!i32 {
@@ -3653,7 +3666,7 @@ fn cbxRefEncode(ctx: *Context, audio_tokens: *const AudioTokens, out_embd: *std.
         return 1;
     }
     const entries = audio_tokens.batch_f32.entries.items;
-    mod.impl.ggmlAssert(entries.len == 5, "mtmd.cpp", 3201, "entries.size() == 5");
+    mod.impl.ggmlAssert(entries.len == 5, "mtmd.cpp", 3215, "entries.size() == 5");
 
     var xvec: std.ArrayList(f32) = .empty;
     defer xvec.deinit(std.heap.c_allocator);
@@ -3717,7 +3730,7 @@ fn cbxRefEncode(ctx: *Context, audio_tokens: *const AudioTokens, out_embd: *std.
     return 0;
 }
 
-/// Ports `mtmd_gen_audio_g2p` (mtmd.cpp:3281 @171527522): the pronunciation
+/// Ports `mtmd_gen_audio_g2p` (mtmd.cpp:3295 @1579b0254): the pronunciation
 /// of a word by the mmproj's letter-to-sound model (tiny-voca: CMUdict
 /// phonemes separated by spaces), for the "tts" chat template's `tts_g2p()`.
 /// Runs no graph; any thread may call it.
@@ -3741,7 +3754,7 @@ pub fn mtmd_gen_audio_g2p(ctx: ?*const Context, word: ?[*:0]const u8, buf: ?[*]u
     return @intCast(out.len);
 }
 
-/// Ports `mtmd_gen_audio_voice_name` (mtmd.cpp:3296 @171527522): the name of
+/// Ports `mtmd_gen_audio_voice_name` (mtmd.cpp:3310 @1579b0254): the name of
 /// the idx-th predefined voice, null when idx is out of range.
 pub fn mtmd_gen_audio_voice_name(ctx: *const Context, idx: i32) callconv(.c) ?[*:0]const u8 {
     const g = ctx.ctx_gen_a orelse return null;
@@ -3768,7 +3781,7 @@ pub fn mtmd_gen_audio_voice_name(ctx: *const Context, idx: i32) callconv(.c) ?[*
     return null;
 }
 
-/// Ports `mtmd_gen_audio_get_voice` (mtmd.cpp:3319 @171527522): the
+/// Ports `mtmd_gen_audio_get_voice` (mtmd.cpp:3333 @1579b0254): the
 /// predefined voice with this name as a voice bitmap, to pass as speaker
 /// reference; null if there is no such voice, the caller must free it.
 pub fn mtmd_gen_audio_get_voice(ctx: *const Context, name: ?[*:0]const u8) callconv(.c) ?*Bitmap {
@@ -3790,7 +3803,7 @@ pub fn mtmd_gen_audio_get_voice(ctx: *const Context, name: ?[*:0]const u8) callc
     return null;
 }
 
-/// Ports `mtmd_gen_inp_default` (mtmd.cpp:3335 @171527522).
+/// Ports `mtmd_gen_inp_default` (mtmd.cpp:3349 @1579b0254).
 pub fn mtmd_gen_inp_default(ctx: *const Context) callconv(.c) GenInp {
     var inp = std.mem.zeroes(GenInp);
     inp.type = .gen_code;
@@ -3864,7 +3877,7 @@ fn moveList(comptime T: type, dst: *std.ArrayList(T), src: *std.ArrayList(T)) vo
     src.* = .empty;
 }
 
-/// Ports `mtmd_gen_state` (mtmd.cpp:3409 @171527522).
+/// Ports `mtmd_gen_state` (mtmd.cpp:3423 @1579b0254).
 pub const GenState = struct {
     sctx: ?*mod.clip.Ctx = null,
     gen_state: ?*mod.clip.GenState = null,
@@ -3910,7 +3923,7 @@ pub const GenState = struct {
     }
 };
 
-/// Ports `mtmd_gen_state_params_default` (mtmd.cpp:3442 @171527522).
+/// Ports `mtmd_gen_state_params_default` (mtmd.cpp:3456 @1579b0254).
 pub fn mtmd_gen_state_params_default() callconv(.c) GenStateParams {
     return .{ .seed = std.math.maxInt(u32) };
 }
@@ -3958,17 +3971,17 @@ fn genStateInitImpl(ctx: *Context, params: GenStateParams) mod.clip.Error!?*GenS
     return st;
 }
 
-/// Ports `mtmd_gen_state_init` (mtmd.cpp:3448 @171527522).
+/// Ports `mtmd_gen_state_init` (mtmd.cpp:3462 @1579b0254).
 pub fn mtmd_gen_state_init(ctx: *Context, params: GenStateParams) callconv(.c) ?*GenState {
     return genStateInitImpl(ctx, params) catch mod.impl.abortUncaught("std::bad_alloc", "std::bad_alloc");
 }
 
-/// Ports `mtmd_gen_state_free` (mtmd.cpp:3486 @171527522).
+/// Ports `mtmd_gen_state_free` (mtmd.cpp:3500 @1579b0254).
 pub fn mtmd_gen_state_free(state: ?*GenState) callconv(.c) void {
     if (state) |st| st.destroy();
 }
 
-/// Ports `gen_encode_rows` (mtmd.cpp:3623 @171527522): rows of `in` through
+/// Ports `gen_encode_rows` (mtmd.cpp:3637 @1579b0254): rows of `in` through
 /// the gen subcontext's `proc` stage; the batch entry is an unused
 /// placeholder. GEN_WAV writes PCM and updates the state, the other stages
 /// write feature rows.
@@ -3997,7 +4010,7 @@ pub fn genEncodeRows(ctx: *Context, state: *GenState, proc: mod.impl.GenProcessT
     return mod.clip.encode(ctx.ctx_gen_a.?, &params);
 }
 
-/// Ports `mtmd_gen_state_reset` (mtmd.cpp:3490 @171527522): clears the decoder state
+/// Ports `mtmd_gen_state_reset` (mtmd.cpp:3504 @1579b0254): clears the decoder state
 /// (cold start) and keeps the RNG stream.
 pub fn mtmd_gen_state_reset(state: *GenState) callconv(.c) void {
     state.gen_state.?.reset();
@@ -4018,7 +4031,7 @@ pub fn mtmd_gen_state_reset(state: *GenState) callconv(.c) void {
     state.flow_prev_cond.clearRetainingCapacity();
 }
 
-/// Ports `mtmd_gen_state_set_ref` (mtmd.cpp:4258 @171527522): copies the
+/// Ports `mtmd_gen_state_set_ref` (mtmd.cpp:4272 @1579b0254): copies the
 /// gen-side reference data of the last `mtmd_encode_chunk()` call into the
 /// state (speaker clip or predefined voice); non-zero if the last encode
 /// produced no such data.
@@ -4040,7 +4053,7 @@ pub fn mtmd_gen_state_set_ref(ctx: *Context, state: ?*GenState) callconv(.c) i32
     return 0;
 }
 
-/// Ports `mtmd_gen_state_get_ref_codes` (mtmd.cpp:4272 @171527522): the
+/// Ports `mtmd_gen_state_get_ref_codes` (mtmd.cpp:4286 @1579b0254): the
 /// codes of the reference held by the state (frame-major, e.g. drama3: 10
 /// per frame), null if it has none; valid until the next
 /// `mtmd_gen_state_set_ref` / `mtmd_gen_state_free` on this state.
@@ -4050,7 +4063,7 @@ pub fn mtmd_gen_state_get_ref_codes(state: ?*const GenState, n_codes: ?*usize) c
     return if (st.ref.tokens.items.len != 0) st.ref.tokens.items.ptr else null;
 }
 
-/// Ports `mtmd_gen_wav_zonos3` (mtmd.cpp:3508 @171527522): zonos3 GEN_WAV,
+/// Ports `mtmd_gen_wav_zonos3` (mtmd.cpp:3522 @1579b0254): zonos3 GEN_WAV,
 /// the codec spectra through the host iSTFT head; `n_codes == 0` flushes
 /// and resets the state.
 fn genWavZonos3(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOut) mod.clip.Error!i32 {
@@ -4102,7 +4115,7 @@ fn genWavZonos3(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOu
             return 1;
         }
         const n_rows: usize = @intCast((g.n_fft[0] + 2) + (g.n_fft[1] + 2));
-        mod.impl.ggmlAssert(spec.items.len % n_rows == 0, "mtmd.cpp", 3551, "spec.size() % (size_t) n_rows == 0");
+        mod.impl.ggmlAssert(spec.items.len % n_rows == 0, "mtmd.cpp", 3565, "spec.size() % (size_t) n_rows == 0");
         try state.zonos3_synth.?.push(spec.items.ptr, @intCast(spec.items.len / n_rows), audio);
     }
 
@@ -4111,7 +4124,7 @@ fn genWavZonos3(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOu
     return 0;
 }
 
-/// Ports `mtmd_gen_wav_lfm3a` (mtmd.cpp:3561 @171527522): lfm3a GEN_WAV, the ISTFT of the
+/// Ports `mtmd_gen_wav_lfm3a` (mtmd.cpp:3575 @1579b0254): lfm3a GEN_WAV, the ISTFT of the
 /// codec output; `n_codes == 0` flushes and resets the state.
 fn genWavLfm3a(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOut) mod.clip.Error!i32 {
     const ctx_clip = ctx.ctx_gen_a.?;
@@ -4161,7 +4174,7 @@ fn genWavLfm3a(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOut
         }
 
         // [2 * n_bins, n_stft_frames]: log magnitude, then phase
-        mod.impl.ggmlAssert(feats.items.len % (2 * n_bins) == 0, "mtmd.cpp", 3602, "feats.size() % (2 * (size_t) n_bins) == 0");
+        mod.impl.ggmlAssert(feats.items.len % (2 * n_bins) == 0, "mtmd.cpp", 3616, "feats.size() % (2 * (size_t) n_bins) == 0");
         const n_frames = feats.items.len / (2 * n_bins);
         const spec = try std.heap.c_allocator.alloc(f32, 2 * n_bins);
         defer std.heap.c_allocator.free(spec);
@@ -4189,7 +4202,7 @@ fn genWavLfm3a(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOut
 }
 
 /// One `mtmd_image_f32_batch` of `n` hidden rows of `n_text` floats: the
-/// `mtmd_gen_code_voxcpm2`'s `make_batch` lambda (mtmd.cpp:4012 @171527522).
+/// `mtmd_gen_code_voxcpm2`'s `make_batch` lambda (mtmd.cpp:4026 @1579b0254).
 fn voxcpm2MakeBatch(rows: [*]const f32, n_text: usize, n: usize) mod.clip.Error!mod.impl.ImageF32Batch {
     var batch: mod.impl.ImageF32Batch = .{ .is_audio = true };
     errdefer batch.deinit();
@@ -4201,7 +4214,7 @@ fn voxcpm2MakeBatch(rows: [*]const f32, n_text: usize, n: usize) mod.clip.Error!
     return batch;
 }
 
-/// Ports `mtmd_gen_code_voxcpm2` (mtmd.cpp:3991 @171527522): the backbone
+/// Ports `mtmd_gen_code_voxcpm2` (mtmd.cpp:4005 @1579b0254): the backbone
 /// rows go through the residual LM, then `code0 >= 0` makes the next frame;
 /// see VoxCPM2Model._inference(): the prompt rows are read in batches, then
 /// each frame is one call.
@@ -4330,7 +4343,7 @@ fn genCodeVoxcpm2(ctx: *Context, state: *GenState, inp: *const GenInp, out: *Gen
     return 0;
 }
 
-/// Ports `yue2_nar_context` (mtmd.cpp:3647 @171527522): the NAR context,
+/// Ports `yue2_nar_context` (mtmd.cpp:3661 @1579b0254): the NAR context,
 /// the backbone keys/values, then the NAR rows of each pass. The state only
 /// loads into the same KV layout, so both flash attention settings are
 /// tried.
@@ -4400,8 +4413,8 @@ const Yue2Flow = struct {
         self.x_rows.deinit(std.heap.c_allocator);
     }
 
-    /// The `mtmd_gen_flow_yue2`'s `time_embd` lambda (mtmd.cpp:3718
-    /// @171527522): TimestepEmbedder, [cos, sin] of `t * freqs` -> linear ->
+    /// The `mtmd_gen_flow_yue2`'s `time_embd` lambda (mtmd.cpp:3732
+    /// @1579b0254): TimestepEmbedder, [cos, sin] of `t * freqs` -> linear ->
     /// silu -> linear. The second product is the loop vectorizer's strict
     /// in-order reduction (groups of products rounded, the `n % 4` tail
     /// fused) and the first stays scalar and fused (it may alias `h`), as
@@ -4440,8 +4453,8 @@ const Yue2Flow = struct {
         }
     }
 
-    /// The `mtmd_gen_flow_yue2`'s `velocity` lambda (mtmd.cpp:3746
-    /// @171527522): one NAR pass at time `t` over the latents `x`.
+    /// The `mtmd_gen_flow_yue2`'s `velocity` lambda (mtmd.cpp:3760
+    /// @1579b0254): one NAR pass at time `t` over the latents `x`.
     fn velocity(self: *Yue2Flow, x: []const f32, t: f64, v: *std.ArrayList(f32)) mod.clip.Error!bool {
         const func = "operator()";
         const g = mod.models.yue2_gen;
@@ -4485,7 +4498,7 @@ const Yue2Flow = struct {
     }
 };
 
-/// Ports `mtmd_gen_flow_yue2` (mtmd.cpp:3684 @171527522): yue2 GEN_CODE,
+/// Ports `mtmd_gen_flow_yue2` (mtmd.cpp:3698 @1579b0254): yue2 GEN_CODE,
 /// flow matching from noise to the VAE latents of one chunk (synthesize()
 /// in the reference's nar.py), with a midpoint solver.
 fn genFlowYue2(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOut) mod.clip.Error!i32 {
@@ -4584,7 +4597,7 @@ fn genFlowYue2(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOut
     return 0;
 }
 
-/// Ports `mtmd_gen_wav_yue2` (mtmd.cpp:3968 @171527522): yue2 GEN_WAV,
+/// Ports `mtmd_gen_wav_yue2` (mtmd.cpp:3982 @1579b0254): yue2 GEN_WAV,
 /// latents to interleaved stereo PCM in one VAE pass; the caller splits a
 /// long song into tiles.
 fn genWavYue2(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOut) mod.clip.Error!i32 {
@@ -4610,7 +4623,7 @@ fn genWavYue2(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOut)
     return 0;
 }
 
-/// Ports `music3_encode` (mtmd.cpp:4111 @171527522): one pass of a
+/// Ports `music3_encode` (mtmd.cpp:4125 @1579b0254): one pass of a
 /// minimax_music3 mtmd graph on rows of floats.
 fn music3Encode(ctx: *Context, state: *GenState, params: *mod.clip.EncodeParams, in: *const std.ArrayList(f32)) mod.clip.Error!bool {
     var batch: mod.impl.ImageF32Batch = .{ .is_audio = true };
@@ -4630,7 +4643,7 @@ fn music3Encode(ctx: *Context, state: *GenState, params: *mod.clip.EncodeParams,
     return mod.clip.encode(ctx.ctx_gen_a.?, params);
 }
 
-/// Ports `mtmd_gen_code_music3` (mtmd.cpp:4127 @171527522): minimax_music3
+/// Ports `mtmd_gen_code_music3` (mtmd.cpp:4141 @1579b0254): minimax_music3
 /// GEN_CODE, the depth decoder of one frame (_generate_depth_codes() of the
 /// reference's encoders.py).
 fn genCodeMusic3(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOut) mod.clip.Error!i32 {
@@ -4671,7 +4684,7 @@ fn genCodeMusic3(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenO
     return 0;
 }
 
-/// Ports `mtmd_gen_wav_music3` (mtmd.cpp:4161 @171527522): minimax_music3
+/// Ports `mtmd_gen_wav_music3` (mtmd.cpp:4175 @1579b0254): minimax_music3
 /// GEN_WAV, the condition rows of one window -> flow matching -> vocoder
 /// (denoise.py of the reference). A window starts from the tail of the
 /// previous one, kept in the state.
@@ -4776,7 +4789,7 @@ fn genWavMusic3(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOu
     return 0;
 }
 
-/// Ports `tiny_voca_stack` (mtmd.cpp:3814 @171527522): one pass of a
+/// Ports `tiny_voca_stack` (mtmd.cpp:3828 @1579b0254): one pass of a
 /// tiny-voca frame stack, embedding rows in -> hidden rows out, on a
 /// non-causal llama_context of its own.
 fn tinyVocaStack(ctx: *Context, model: ?*llama.impl.llama_c.struct_llama_model, in: []const f32, out: *std.ArrayList(f32)) mod.clip.Error!bool {
@@ -4831,7 +4844,7 @@ inline fn clampF32(v: f32, lo: f32, hi: f32) f32 {
     return if (v < lo) lo else if (hi < v) hi else v;
 }
 
-/// Ports `mtmd_gen_wav_tiny_voca` (mtmd.cpp:3859 @171527522): tiny-voca
+/// Ports `mtmd_gen_wav_tiny_voca` (mtmd.cpp:3873 @1579b0254): tiny-voca
 /// GEN_WAV, phoneme tokens + encoder states -> waveform (TinyVoca.synthesize()
 /// in the reference). `codes` are the tokens; `feats` the voice row (encoder
 /// half, frame half), then the encoder state of each token.
@@ -4957,7 +4970,7 @@ fn genWavTinyVoca(ctx: *Context, state: *GenState, inp: *const GenInp, out: *Gen
 }
 
 /// The prosody head of mtmd_gen_wav_tiny_voca, `acc = b; acc += w[c] * h[c]`
-/// over a row: its `acc` (mtmd.cpp:3934 @171527522), **as the reference
+/// over a row: its `acc` (mtmd.cpp:3948 @1579b0254), **as the reference
 /// compiler emits it**: a strict reduction vectorized in order, the products
 /// of whole groups of four rounded (`fmul.4s`) and added one at a time, the
 /// `n % 4` past the last group scalar and fused (`fmadd`). Read off the
@@ -4970,7 +4983,7 @@ fn tinyVocaDot(w: []const f32, h: []const f32, b: f32) f32 {
     return acc;
 }
 
-/// Ports `mtmd_gen_audio_process_impl` (mtmd.cpp:4279 @171527522).
+/// Ports `mtmd_gen_audio_process_impl` (mtmd.cpp:4293 @1579b0254).
 fn genAudioProcessImpl(ctx: *Context, state: ?*GenState, inp: *const GenInp, out: *GenOut) mod.clip.Error!i32 {
     const ctx_clip = ctx.ctx_gen_a orelse {
         mod.impl.logErr("%s: model does not support audio generation\n", .{"mtmd_gen_audio_process_impl"});
@@ -5251,7 +5264,7 @@ fn genAudioProcessImpl(ctx: *Context, state: ?*GenState, inp: *const GenInp, out
     return 0;
 }
 
-/// Ports `mtmd_gen_audio_process` (mtmd.cpp:4530 @171527522), under the
+/// Ports `mtmd_gen_audio_process` (mtmd.cpp:4544 @1579b0254), under the
 /// context's compute lock.
 pub fn mtmd_gen_audio_process(ctx: *Context, state: ?*GenState, inp: *const GenInp, out: *GenOut) callconv(.c) i32 {
     ctx.compute_mutex.lock();
@@ -5265,14 +5278,14 @@ pub fn mtmd_gen_audio_process(ctx: *Context, state: ?*GenState, inp: *const GenI
 // -----------------------------------------------------------------------------
 // batches
 
-/// Ports `mtmd_batch_init` (mtmd.cpp:4540 @171527522).
+/// Ports `mtmd_batch_init` (mtmd.cpp:4554 @1579b0254).
 pub fn mtmd_batch_init(ctx: *Context) callconv(.c) ?*Batch {
     const b = std.heap.c_allocator.create(Batch) catch mod.impl.abortUncaught("std::bad_alloc", "std::bad_alloc");
     b.* = .{ .ctx = ctx };
     return b;
 }
 
-/// Ports `mtmd_batch_free` (mtmd.cpp:4544 @171527522).
+/// Ports `mtmd_batch_free` (mtmd.cpp:4558 @1579b0254).
 pub fn mtmd_batch_free(batch: ?*Batch) callconv(.c) void {
     if (batch) |b| {
         b.entries.deinit(std.heap.c_allocator);
@@ -5281,7 +5294,7 @@ pub fn mtmd_batch_free(batch: ?*Batch) callconv(.c) void {
     }
 }
 
-/// Ports `mtmd_batch_add_chunk` (mtmd.cpp:4550 @171527522).
+/// Ports `mtmd_batch_add_chunk` (mtmd.cpp:4564 @1579b0254).
 pub fn mtmd_batch_add_chunk(batch: *Batch, chunk: *const InputChunk) callconv(.c) i32 {
     if (chunk.type == .text) {
         mod.impl.logErr("%s: text chunk is not supported in batch\n", .{"mtmd_batch_add_chunk"});
@@ -5318,7 +5331,7 @@ pub fn mtmd_batch_add_chunk(batch: *Batch, chunk: *const InputChunk) callconv(.c
     return 3; // "cannot batch" error code
 }
 
-/// Ports `mtmd_batch_encode_impl` (mtmd.cpp:4587 @171527522).
+/// Ports `mtmd_batch_encode_impl` (mtmd.cpp:4601 @1579b0254).
 fn batchEncodeImpl(batch: *Batch) mod.clip.Error!i32 {
     if (batch.entries.items.len == 0) {
         mod.impl.logErr("%s: batch is empty\n", .{"mtmd_batch_encode_impl"});
@@ -5342,7 +5355,7 @@ fn batchEncodeImpl(batch: *Batch) mod.clip.Error!i32 {
         // copy all entries from other chunks into the first chunk's batch_f32
         // note: skip first entry because it's already in batch_chunk
         for (batch.entries.items[1..]) |chunk| {
-            mod.impl.ggmlAssert(chunk.tokens_image != null, "mtmd.cpp", 4607, "chunk->tokens_image");
+            mod.impl.ggmlAssert(chunk.tokens_image != null, "mtmd.cpp", 4621, "chunk->tokens_image");
             var b1_f32 = try chunk.tokens_image.?.batch_f32.clone();
             defer b1_f32.entries.deinit(std.heap.c_allocator);
             try b0_f32.entries.appendSlice(std.heap.c_allocator, b1_f32.entries.items);
@@ -5350,7 +5363,7 @@ fn batchEncodeImpl(batch: *Batch) mod.clip.Error!i32 {
     } else if (batch_chunk.tokens_audio) |ta| {
         const b0_f32 = &ta.batch_f32;
         for (batch.entries.items[1..]) |chunk| {
-            mod.impl.ggmlAssert(chunk.tokens_audio != null, "mtmd.cpp", 4619, "chunk->tokens_audio");
+            mod.impl.ggmlAssert(chunk.tokens_audio != null, "mtmd.cpp", 4633, "chunk->tokens_audio");
             var b1_f32 = try chunk.tokens_audio.?.batch_f32.clone();
             defer b1_f32.entries.deinit(std.heap.c_allocator);
             try b0_f32.entries.appendSlice(std.heap.c_allocator, b1_f32.entries.items);
@@ -5364,7 +5377,7 @@ fn batchEncodeImpl(batch: *Batch) mod.clip.Error!i32 {
     return encodeChunkImpl(batch.ctx, batch_chunk, &batch.output_embd);
 }
 
-/// Ports `mtmd_batch_encode` (mtmd.cpp:4639 @171527522), under the
+/// Ports `mtmd_batch_encode` (mtmd.cpp:4653 @1579b0254), under the
 /// context's compute lock.
 pub fn mtmd_batch_encode(batch: *Batch) callconv(.c) i32 {
     batch.ctx.compute_mutex.lock();
@@ -5375,7 +5388,7 @@ pub fn mtmd_batch_encode(batch: *Batch) callconv(.c) i32 {
     };
 }
 
-/// Ports `mtmd_batch_get_output_embd` (mtmd.cpp:4649 @171527522).
+/// Ports `mtmd_batch_get_output_embd` (mtmd.cpp:4663 @1579b0254).
 pub fn mtmd_batch_get_output_embd(batch: *Batch, chunk: ?*const InputChunk) callconv(.c) ?[*]f32 {
     if (batch.output_embd.items.len == 0) {
         mod.impl.logErr("%s: batch has not been encoded yet\n", .{"mtmd_batch_get_output_embd"});
@@ -5387,14 +5400,14 @@ pub fn mtmd_batch_get_output_embd(batch: *Batch, chunk: ?*const InputChunk) call
         const offset_prev = offset;
         const n_tokens = mtmd_input_chunk_get_n_tokens(cc);
         offset +%= n_tokens *% n_embd;
-        mod.impl.ggmlAssert(offset_prev < batch.output_embd.items.len, "mtmd.cpp", 4660, "offset_prev <  batch->output_embd.size()");
-        mod.impl.ggmlAssert(offset <= batch.output_embd.items.len, "mtmd.cpp", 4661, "offset      <= batch->output_embd.size()");
+        mod.impl.ggmlAssert(offset_prev < batch.output_embd.items.len, "mtmd.cpp", 4674, "offset_prev <  batch->output_embd.size()");
+        mod.impl.ggmlAssert(offset <= batch.output_embd.items.len, "mtmd.cpp", 4675, "offset      <= batch->output_embd.size()");
         if (cc == chunk) return batch.output_embd.items.ptr + offset_prev;
     }
     return null; // not found
 }
 
-/// Ports `mtmd_decode_use_non_causal` (mtmd.cpp:4669 @171527522).
+/// Ports `mtmd_decode_use_non_causal` (mtmd.cpp:4683 @1579b0254).
 pub fn mtmd_decode_use_non_causal(ctx: *const Context, chunk: ?*const InputChunk) callconv(.c) bool {
     var proj_type = ctx.projTypeV();
     if (chunk != null and chunk.?.type == .audio) proj_type = ctx.projTypeA();
@@ -5410,28 +5423,28 @@ pub fn mtmd_decode_use_non_causal(ctx: *const Context, chunk: ?*const InputChunk
     };
 }
 
-/// Ports `mtmd_decode_use_mrope` (mtmd.cpp:4692 @171527522).
+/// Ports `mtmd_decode_use_mrope` (mtmd.cpp:4706 @1579b0254).
 pub fn mtmd_decode_use_mrope(ctx: *const Context) callconv(.c) bool {
     return ctx.pos_type == .mrope;
 }
 
-/// Ports `mtmd_support_vision` (mtmd.cpp:4696 @171527522).
+/// Ports `mtmd_support_vision` (mtmd.cpp:4710 @1579b0254).
 pub fn mtmd_support_vision(ctx: *const Context) callconv(.c) bool {
     return ctx.ctx_v != null;
 }
 
-/// Ports `mtmd_support_audio` (mtmd.cpp:4700 @171527522).
+/// Ports `mtmd_support_audio` (mtmd.cpp:4714 @1579b0254).
 pub fn mtmd_support_audio(ctx: *const Context) callconv(.c) bool {
     return ctx.ctx_a != null;
 }
 
-/// Ports `mtmd_get_audio_sample_rate` (mtmd.cpp:4704 @171527522).
+/// Ports `mtmd_get_audio_sample_rate` (mtmd.cpp:4718 @1579b0254).
 pub fn mtmd_get_audio_sample_rate(ctx: *const Context) callconv(.c) c_int {
     const a = ctx.ctx_a orelse return -1;
     return a.model.hparams.audio_sample_rate;
 }
 
-/// Ports `mtmd_video_template` (mtmd.h:62 @171527522): how the frames and timestamps of a
+/// Ports `mtmd_video_template` (mtmd.h:62 @1579b0254): how the frames and timestamps of a
 /// video are laid out in the prompt.
 pub const VideoTemplate = enum(c_int) {
     default, // "Video:" prefix, then a "[XmY.YYs]" timestamp every N ms
@@ -5441,7 +5454,7 @@ pub const VideoTemplate = enum(c_int) {
     _,
 };
 
-/// Ports `mtmd_video_config` (mtmd.h:169 @171527522): the recommended video input for
+/// Ports `mtmd_video_config` (mtmd.h:169 @1579b0254): the recommended video input for
 /// the current model, given the source video. Fields set to 0 mean "no
 /// preference, use the caller's default".
 pub const VideoConfig = extern struct {
@@ -5452,7 +5465,7 @@ pub const VideoConfig = extern struct {
     frame_height: i32,
 };
 
-/// Ports `mtmd_video_config_init` (mtmd.cpp:4711 @171527522), declared in
+/// Ports `mtmd_video_config_init` (mtmd.cpp:4725 @1579b0254), declared in
 /// `mtmd-internal.h`: `mtmd_get_video_config()` for a given template, without
 /// a context.
 pub fn videoConfigInit(tmpl: VideoTemplate, preproc: ?*const mod.image.Preprocessor, src_width: i32, src_height: i32, src_n_frames: i32, src_fps: f32) VideoConfig {
@@ -5478,7 +5491,7 @@ pub fn videoConfigInit(tmpl: VideoTemplate, preproc: ?*const mod.image.Preproces
     return cfg;
 }
 
-/// Ports `mtmd_get_video_config` (mtmd.cpp:4739 @171527522): `src_n_frames` and
+/// Ports `mtmd_get_video_config` (mtmd.cpp:4753 @1579b0254): `src_n_frames` and
 /// `src_fps` can be <= 0 if unknown.
 pub fn mtmd_get_video_config(ctx: *const Context, src_width: i32, src_height: i32, src_n_frames: i32, src_fps: f32) callconv(.c) VideoConfig {
     var tmpl: VideoTemplate = .default;
@@ -5490,7 +5503,7 @@ pub fn mtmd_get_video_config(ctx: *const Context, src_width: i32, src_height: i3
     return videoConfigInit(tmpl, if (ctx.image_preproc) |*p| p else null, src_width, src_height, src_n_frames, src_fps);
 }
 
-/// Ports `mtmd_get_marker` (mtmd.cpp:4756 @171527522).
+/// Ports `mtmd_get_marker` (mtmd.cpp:4770 @1579b0254).
 pub fn mtmd_get_marker(ctx: *const Context) callconv(.c) [*:0]const u8 {
     return ctx.media_marker.cStr();
 }
@@ -5502,78 +5515,78 @@ fn oom() noreturn {
     mod.impl.abortUncaught("std::bad_alloc", "std::bad_alloc");
 }
 
-/// Ports `mtmd_bitmap_init` (mtmd.cpp:4766 @171527522).
+/// Ports `mtmd_bitmap_init` (mtmd.cpp:4780 @1579b0254).
 pub fn mtmd_bitmap_init(nx: u32, ny: u32, data: ?[*]const u8) callconv(.c) *Bitmap {
     return Bitmap.createImage(data, nx, ny) catch oom();
 }
 
-/// Ports `mtmd_bitmap_init_from_audio` (mtmd.cpp:4773 @171527522). The
+/// Ports `mtmd_bitmap_init_from_audio` (mtmd.cpp:4787 @1579b0254). The
 /// count is truncated to the bitmap's `uint32_t` as the C++'s constructor
 /// truncates it.
 pub fn mtmd_bitmap_init_from_audio(n_samples: usize, data: ?[*]const f32) callconv(.c) *Bitmap {
     const bitmap = Bitmap.createAudio(@ptrCast(data), @truncate(n_samples)) catch oom();
-    mod.impl.ggmlAssert(bitmap.is_audio, "mtmd.cpp", 4776, "bitmap->is_audio");
+    mod.impl.ggmlAssert(bitmap.is_audio, "mtmd.cpp", 4790, "bitmap->is_audio");
     if (!bitmap.isPlaceholder()) {
-        mod.impl.ggmlAssert(bitmap.data.items.len == n_samples *% @sizeOf(f32), "mtmd.cpp", 4778, "bitmap->get_ro_buf().size() == n_samples * sizeof(float)");
+        mod.impl.ggmlAssert(bitmap.data.items.len == n_samples *% @sizeOf(f32), "mtmd.cpp", 4792, "bitmap->get_ro_buf().size() == n_samples * sizeof(float)");
     }
     return bitmap;
 }
 
-/// Ports `mtmd_bitmap_get_nx` (mtmd.cpp:4783 @171527522).
+/// Ports `mtmd_bitmap_get_nx` (mtmd.cpp:4797 @1579b0254).
 pub fn mtmd_bitmap_get_nx(bitmap: *const Bitmap) callconv(.c) u32 {
     return bitmap.nx;
 }
 
-/// Ports `mtmd_bitmap_get_ny` (mtmd.cpp:4787 @171527522).
+/// Ports `mtmd_bitmap_get_ny` (mtmd.cpp:4801 @1579b0254).
 pub fn mtmd_bitmap_get_ny(bitmap: *const Bitmap) callconv(.c) u32 {
     return bitmap.ny;
 }
 
-/// Ports `mtmd_bitmap_get_data` (mtmd.cpp:4791 @171527522).
+/// Ports `mtmd_bitmap_get_data` (mtmd.cpp:4805 @1579b0254).
 pub fn mtmd_bitmap_get_data(bitmap: *const Bitmap) callconv(.c) ?[*]const u8 {
     if (bitmap.isPlaceholder()) return null;
     return bitmap.data.items.ptr;
 }
 
-/// Ports `mtmd_bitmap_get_n_bytes` (mtmd.cpp:4798 @171527522).
+/// Ports `mtmd_bitmap_get_n_bytes` (mtmd.cpp:4812 @1579b0254).
 pub fn mtmd_bitmap_get_n_bytes(bitmap: *const Bitmap) callconv(.c) usize {
     if (bitmap.isPlaceholder()) return 0;
     return bitmap.data.items.len;
 }
 
-/// Ports `mtmd_bitmap_is_audio` (mtmd.cpp:4805 @171527522).
+/// Ports `mtmd_bitmap_is_audio` (mtmd.cpp:4819 @1579b0254).
 pub fn mtmd_bitmap_is_audio(bitmap: *const Bitmap) callconv(.c) bool {
     return bitmap.is_audio;
 }
 
-/// Ports `mtmd_bitmap_is_voice` (mtmd.cpp:4809 @171527522).
+/// Ports `mtmd_bitmap_is_voice` (mtmd.cpp:4823 @1579b0254).
 pub fn mtmd_bitmap_is_voice(bitmap: *const Bitmap) callconv(.c) bool {
     return bitmap.is_voice;
 }
 
-/// Ports `mtmd_bitmap_get_id` (mtmd.cpp:4813 @171527522).
+/// Ports `mtmd_bitmap_get_id` (mtmd.cpp:4827 @1579b0254).
 pub fn mtmd_bitmap_get_id(bitmap: *const Bitmap) callconv(.c) [*:0]const u8 {
     return bitmap.id.cStr();
 }
 
-/// Ports `mtmd_bitmap_set_id` (mtmd.cpp:4817 @171527522).
+/// Ports `mtmd_bitmap_set_id` (mtmd.cpp:4831 @1579b0254).
 pub fn mtmd_bitmap_set_id(bitmap: *Bitmap, id: ?[*:0]const u8) callconv(.c) void {
     bitmap.id.set(if (id) |s| std.mem.span(s) else "") catch oom();
 }
 
-/// Ports `mtmd_bitmap_set_mergeable` (mtmd.cpp:4825 @171527522).
+/// Ports `mtmd_bitmap_set_mergeable` (mtmd.cpp:4839 @1579b0254).
 pub fn mtmd_bitmap_set_mergeable(bitmap: *Bitmap, mergeable: bool) callconv(.c) void {
     bitmap.mergeable = mergeable;
 }
 
-/// Ports `mtmd_bitmap_set_is_video` (mtmd.cpp:4829 @171527522). On a frame: video frames
+/// Ports `mtmd_bitmap_set_is_video` (mtmd.cpp:4843 @1579b0254). On a frame: video frames
 /// must be both mergeable and is_video. On a lazy bitmap: the expanded chunks
 /// are one video, wrapped by the model's video begin/end tokens.
 pub fn mtmd_bitmap_set_is_video(bitmap: *Bitmap, is_video: bool) callconv(.c) void {
     bitmap.is_video = is_video;
 }
 
-/// Ports `mtmd_bitmap_set_transcript` (mtmd.cpp:4833 @171527522): the
+/// Ports `mtmd_bitmap_set_transcript` (mtmd.cpp:4847 @1579b0254): the
 /// transcript of an audio bitmap, which some TTS models use to clone the
 /// speaker voice more closely (`--tts-speaker-text`); null clears it.
 pub fn mtmd_bitmap_set_transcript(bitmap: *Bitmap, transcript: ?[*:0]const u8) callconv(.c) void {
@@ -5584,7 +5597,7 @@ pub fn mtmd_bitmap_set_transcript(bitmap: *Bitmap, transcript: ?[*:0]const u8) c
     }
 }
 
-/// Ports `mtmd_bitmap_init_lazy` (mtmd.cpp:4841 @171527522).
+/// Ports `mtmd_bitmap_init_lazy` (mtmd.cpp:4855 @1579b0254).
 pub fn mtmd_bitmap_init_lazy(ctx: ?*const Context, id: ?[*:0]const u8, user_data: ?*anyopaque, callback: LazyCallback) callconv(.c) *Bitmap {
     _ = ctx; // reserved for future use
     const bitmap = Bitmap.createImage(null, 0, 0) catch oom();
@@ -5594,7 +5607,7 @@ pub fn mtmd_bitmap_init_lazy(ctx: ?*const Context, id: ?[*:0]const u8, user_data
     return bitmap;
 }
 
-/// Ports `mtmd_bitmap_free` (mtmd.cpp:4853 @171527522).
+/// Ports `mtmd_bitmap_free` (mtmd.cpp:4867 @1579b0254).
 pub fn mtmd_bitmap_free(bitmap: ?*Bitmap) callconv(.c) void {
     if (bitmap) |b| b.destroy();
 }
@@ -5602,25 +5615,25 @@ pub fn mtmd_bitmap_free(bitmap: ?*Bitmap) callconv(.c) void {
 // -----------------------------------------------------------------------------
 // mtmd_input_chunks
 
-/// Ports `mtmd_input_chunks_init` (mtmd.cpp:4861 @171527522).
+/// Ports `mtmd_input_chunks_init` (mtmd.cpp:4875 @1579b0254).
 pub fn mtmd_input_chunks_init() callconv(.c) *InputChunks {
     const chunks = std.heap.c_allocator.create(InputChunks) catch oom();
     chunks.* = .{};
     return chunks;
 }
 
-/// Ports `mtmd_input_chunks_size` (mtmd.cpp:4865 @171527522).
+/// Ports `mtmd_input_chunks_size` (mtmd.cpp:4879 @1579b0254).
 pub fn mtmd_input_chunks_size(chunks: *const InputChunks) callconv(.c) usize {
     return chunks.entries.items.len;
 }
 
-/// Ports `mtmd_input_chunks_get` (mtmd.cpp:4869 @171527522).
+/// Ports `mtmd_input_chunks_get` (mtmd.cpp:4883 @1579b0254).
 pub fn mtmd_input_chunks_get(chunks: *const InputChunks, idx: usize) callconv(.c) ?*const InputChunk {
     if (idx >= chunks.entries.items.len) return null;
     return &chunks.entries.items[idx];
 }
 
-/// Ports `mtmd_input_chunks_free` (mtmd.cpp:4876 @171527522).
+/// Ports `mtmd_input_chunks_free` (mtmd.cpp:4890 @1579b0254).
 pub fn mtmd_input_chunks_free(chunks: ?*InputChunks) callconv(.c) void {
     if (chunks) |ch| {
         ch.deinit();
@@ -5631,12 +5644,12 @@ pub fn mtmd_input_chunks_free(chunks: ?*InputChunks) callconv(.c) void {
 // -----------------------------------------------------------------------------
 // mtmd_input_chunk
 
-/// Ports `mtmd_input_chunk_get_type` (mtmd.cpp:4884 @171527522).
+/// Ports `mtmd_input_chunk_get_type` (mtmd.cpp:4898 @1579b0254).
 pub fn mtmd_input_chunk_get_type(chunk: *const InputChunk) callconv(.c) ChunkType {
     return chunk.type;
 }
 
-/// Ports `mtmd_input_chunk_get_tokens_text` (mtmd.cpp:4888 @171527522).
+/// Ports `mtmd_input_chunk_get_tokens_text` (mtmd.cpp:4902 @1579b0254).
 pub fn mtmd_input_chunk_get_tokens_text(chunk: *const InputChunk, n_tokens_output: *usize) callconv(.c) ?[*]const llama.impl.llama_c.llama_token {
     if (chunk.type == .text) {
         n_tokens_output.* = chunk.tokens_text.items.len;
@@ -5646,33 +5659,33 @@ pub fn mtmd_input_chunk_get_tokens_text(chunk: *const InputChunk, n_tokens_outpu
     return null;
 }
 
-/// Ports `mtmd_input_chunk_get_tokens_image` (mtmd.cpp:4897 @171527522).
+/// Ports `mtmd_input_chunk_get_tokens_image` (mtmd.cpp:4911 @1579b0254).
 pub fn mtmd_input_chunk_get_tokens_image(chunk: *const InputChunk) callconv(.c) ?*const ImageTokens {
     if (chunk.type == .image) return chunk.tokens_image;
     return null;
 }
 
-/// Ports `mtmd_input_chunk_get_n_tokens` (mtmd.cpp:4904 @171527522).
+/// Ports `mtmd_input_chunk_get_n_tokens` (mtmd.cpp:4918 @1579b0254).
 pub fn mtmd_input_chunk_get_n_tokens(chunk: *const InputChunk) callconv(.c) usize {
     return switch (chunk.type) {
         .text => chunk.tokens_text.items.len,
         .image => mtmd_image_tokens_get_n_tokens(chunk.tokens_image.?),
         .audio => chunk.tokens_audio.?.n_tokens,
-        _ => mod.impl.abort("mtmd.cpp", 4912, "invalid chunk type"),
+        _ => mod.impl.abort("mtmd.cpp", 4926, "invalid chunk type"),
     };
 }
 
-/// Ports `mtmd_input_chunk_get_n_pos` (mtmd.cpp:4916 @171527522).
+/// Ports `mtmd_input_chunk_get_n_pos` (mtmd.cpp:4930 @1579b0254).
 pub fn mtmd_input_chunk_get_n_pos(chunk: *const InputChunk) callconv(.c) llama.impl.llama_c.llama_pos {
     return switch (chunk.type) {
         .text => @truncate(@as(isize, @intCast(chunk.tokens_text.items.len))),
         .image => mtmd_image_tokens_get_n_pos(chunk.tokens_image.?),
         .audio => @bitCast(chunk.tokens_audio.?.n_tokens),
-        _ => mod.impl.abort("mtmd.cpp", 4924, "invalid chunk type"),
+        _ => mod.impl.abort("mtmd.cpp", 4938, "invalid chunk type"),
     };
 }
 
-/// Ports `mtmd_input_chunk_get_id` (mtmd.cpp:4928 @171527522).
+/// Ports `mtmd_input_chunk_get_id` (mtmd.cpp:4942 @1579b0254).
 pub fn mtmd_input_chunk_get_id(chunk: *const InputChunk) callconv(.c) ?[*:0]const u8 {
     if (chunk.type == .image) return chunk.tokens_image.?.id.cStr();
     if (chunk.type == .audio) return chunk.tokens_audio.?.id.cStr();
@@ -5694,12 +5707,12 @@ fn copyChunk(chunk: *const InputChunk) !*InputChunk {
     return copy;
 }
 
-/// Ports `mtmd_input_chunk_copy` (mtmd.cpp:4937 @171527522).
+/// Ports `mtmd_input_chunk_copy` (mtmd.cpp:4951 @1579b0254).
 pub fn mtmd_input_chunk_copy(chunk: *const InputChunk) callconv(.c) *InputChunk {
     return copyChunk(chunk) catch oom();
 }
 
-/// Ports `mtmd_input_chunk_free` (mtmd.cpp:4957 @171527522).
+/// Ports `mtmd_input_chunk_free` (mtmd.cpp:4971 @1579b0254).
 pub fn mtmd_input_chunk_free(chunk: ?*InputChunk) callconv(.c) void {
     if (chunk) |ch| {
         ch.deinit();
@@ -5707,7 +5720,7 @@ pub fn mtmd_input_chunk_free(chunk: ?*InputChunk) callconv(.c) void {
     }
 }
 
-/// Ports `mtmd_input_chunk_save_impl` (mtmd.cpp:4964 @171527522): 0 on
+/// Ports `mtmd_input_chunk_save_impl` (mtmd.cpp:4978 @1579b0254): 0 on
 /// success. The caller owns `out_buf`.
 fn chunkSaveImpl(chunk: *const InputChunk, out_buf: *std.ArrayList(u8)) i32 {
     var ser = Ser.initWrite(serialization_version) catch |e| {
@@ -5723,7 +5736,7 @@ fn chunkSaveImpl(chunk: *const InputChunk, out_buf: *std.ArrayList(u8)) i32 {
     return 0;
 }
 
-/// Ports `mtmd_input_chunk_get_placeholder` (mtmd.cpp:4976 @171527522):
+/// Ports `mtmd_input_chunk_get_placeholder` (mtmd.cpp:4990 @1579b0254):
 /// the chunk without its image or audio data.
 pub fn mtmd_input_chunk_get_placeholder(chunk: *const InputChunk) callconv(.c) ?*InputChunk {
     // this is hacky, but still faster than copy the whole batch data
@@ -5733,7 +5746,7 @@ pub fn mtmd_input_chunk_get_placeholder(chunk: *const InputChunk) callconv(.c) ?
     return mtmd_input_chunk_load(buf.items.ptr, buf.items.len);
 }
 
-/// Ports `mtmd_input_chunk_save` (mtmd.cpp:4985 @171527522).
+/// Ports `mtmd_input_chunk_save` (mtmd.cpp:4999 @1579b0254).
 pub fn mtmd_input_chunk_save(chunk: *const InputChunk, out_buf: ?[*]u8, out_len: usize, expected_out_len: ?*usize) callconv(.c) i32 {
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(std.heap.c_allocator);
@@ -5749,7 +5762,7 @@ pub fn mtmd_input_chunk_save(chunk: *const InputChunk, out_buf: ?[*]u8, out_len:
     return 0;
 }
 
-/// Ports `mtmd_input_chunk_load` (mtmd.cpp:5005 @171527522).
+/// Ports `mtmd_input_chunk_load` (mtmd.cpp:5019 @1579b0254).
 pub fn mtmd_input_chunk_load(buf: ?[*]const u8, len: usize) callconv(.c) ?*InputChunk {
     return chunkLoad(if (len == 0) &.{} else buf.?[0..len]) catch |e| {
         mod.impl.logErr("%s: %s\n", .{ "mtmd_input_chunk_load", whatOf(e) });
@@ -5773,22 +5786,22 @@ fn chunkLoad(buf: []const u8) mod.clip.Error!*InputChunk {
 // -----------------------------------------------------------------------------
 // mtmd_image_tokens
 
-/// Ports `mtmd_image_tokens_get_n_tokens` (mtmd.cpp:5019 @171527522).
+/// Ports `mtmd_image_tokens_get_n_tokens` (mtmd.cpp:5033 @1579b0254).
 pub fn mtmd_image_tokens_get_n_tokens(image_tokens: *const ImageTokens) callconv(.c) usize {
     return image_tokens.nTokens();
 }
 
-/// Ports `mtmd_image_tokens_get_nx` (mtmd.cpp:5023 @171527522).
+/// Ports `mtmd_image_tokens_get_nx` (mtmd.cpp:5037 @1579b0254).
 pub fn mtmd_image_tokens_get_nx(image_tokens: *const ImageTokens) callconv(.c) usize {
     return image_tokens.nx;
 }
 
-/// Ports `mtmd_image_tokens_get_ny` (mtmd.cpp:5027 @171527522).
+/// Ports `mtmd_image_tokens_get_ny` (mtmd.cpp:5041 @1579b0254).
 pub fn mtmd_image_tokens_get_ny(image_tokens: *const ImageTokens) callconv(.c) usize {
     return image_tokens.ny;
 }
 
-/// Ports `mtmd_canvas_scale` (mtmd.cpp:5032 @171527522): a tile coordinate
+/// Ports `mtmd_canvas_scale` (mtmd.cpp:5046 @1579b0254): a tile coordinate
 /// mapped onto the canvas as the reference maps it,
 /// `round(linspace(0, canvas - 1, grid))`, with `round()` breaking ties to
 /// even.
@@ -5799,7 +5812,7 @@ fn canvasScale(coord: u32, grid: u32, canvas: u32) u32 {
     return @min(r, canvas - 1);
 }
 
-/// Ports `mtmd_canvas_decoder_pos` (mtmd.cpp:5043 @171527522): for
+/// Ports `mtmd_canvas_decoder_pos` (mtmd.cpp:5057 @1579b0254): for
 /// `.canvas`, every tile shares the `<image>` token before the chunk as
 /// origin; the overview is stretched over the whole canvas, each slice
 /// fills its own cell, and the time component is the origin, in slot z. A
@@ -5853,10 +5866,10 @@ fn canvasDecoderPos(image_tokens: *const ImageTokens, pos_0: llama.impl.llama_c.
         i -= n_sep;
         t = @truncate(@as(usize, t) +% 1 +% n_sep);
     }
-    mod.impl.abort("mtmd.cpp", 5089, "token index out of range");
+    mod.impl.abort("mtmd.cpp", 5103, "token index out of range");
 }
 
-/// Ports `mtmd_image_tokens_get_decoder_pos` (mtmd.cpp:5092 @171527522).
+/// Ports `mtmd_image_tokens_get_decoder_pos` (mtmd.cpp:5106 @1579b0254).
 /// The arithmetic is the C++'s: `llama_pos + size_t` in `size_t`,
 /// truncated into each `uint32_t`.
 pub fn mtmd_image_tokens_get_decoder_pos(image_tokens: *const ImageTokens, pos_0: llama.impl.llama_c.llama_pos, i: usize) callconv(.c) DecoderPos {
@@ -5907,17 +5920,17 @@ pub fn mtmd_image_tokens_get_decoder_pos(image_tokens: *const ImageTokens, pos_0
             }
         },
         .canvas => pos = canvasDecoderPos(image_tokens, pos_0, i),
-        _ => mod.impl.abort("mtmd.cpp", 5153, "invalid position type"),
+        _ => mod.impl.abort("mtmd.cpp", 5167, "invalid position type"),
     }
     return pos;
 }
 
-/// Ports `mtmd_image_tokens_get_id` (mtmd.cpp:5158 @171527522).
+/// Ports `mtmd_image_tokens_get_id` (mtmd.cpp:5172 @1579b0254).
 pub fn mtmd_image_tokens_get_id(image_tokens: *const ImageTokens) callconv(.c) [*:0]const u8 {
     return image_tokens.id.cStr();
 }
 
-/// Ports `mtmd_image_tokens_get_n_pos` (mtmd.cpp:5162 @171527522).
+/// Ports `mtmd_image_tokens_get_n_pos` (mtmd.cpp:5176 @1579b0254).
 pub fn mtmd_image_tokens_get_n_pos(image_tokens: *const ImageTokens) callconv(.c) llama.impl.llama_c.llama_pos {
     return switch (image_tokens.pos) {
         .mrope => @bitCast(@max(image_tokens.nx, image_tokens.ny)),
@@ -5934,14 +5947,14 @@ pub fn mtmd_image_tokens_get_n_pos(image_tokens: *const ImageTokens) callconv(.c
             }
             break :blk n_pos;
         },
-        _ => mod.impl.abort("mtmd.cpp", 5184, "invalid position type"),
+        _ => mod.impl.abort("mtmd.cpp", 5198, "invalid position type"),
     };
 }
 
 // -----------------------------------------------------------------------------
 // test function
 
-/// Ports `mtmd_test_create_input_chunks` (mtmd.cpp:5190 @171527522).
+/// Ports `mtmd_test_create_input_chunks` (mtmd.cpp:5204 @1579b0254).
 pub fn mtmd_test_create_input_chunks() callconv(.c) ?*InputChunks {
     const chunks = mtmd_input_chunks_init();
 
@@ -5960,13 +5973,13 @@ pub fn mtmd_test_create_input_chunks() callconv(.c) ?*InputChunks {
     return chunks;
 }
 
-/// Ports `mtmd_log_set` (mtmd.cpp:5225 @171527522).
+/// Ports `mtmd_log_set` (mtmd.cpp:5239 @1579b0254).
 pub fn mtmd_log_set(log_callback: llama.impl.llama_c.ggml_log_callback, user_data: ?*anyopaque) callconv(.c) void {
     mod.impl.g_logger_state.log_callback = log_callback orelse mod.impl.logCallbackDefault;
     mod.impl.g_logger_state.log_callback_user_data = user_data;
 }
 
-/// Ports `mtmd_get_cap_from_file` (mtmd.cpp:5230 @171527522).
+/// Ports `mtmd_get_cap_from_file` (mtmd.cpp:5244 @1579b0254).
 pub fn mtmd_get_cap_from_file(fname: [*:0]const u8) callconv(.c) Caps {
     const tmp = mod.clip.modelGetCaps(std.mem.span(fname)) catch |e| {
         mod.impl.logErr("%s: failed to get capabilities from file '%s': %s\n", .{ "mtmd_get_cap_from_file", fname, whatOf(e) });
@@ -5982,7 +5995,7 @@ fn stubLogCallback(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]cons
     // do nothing
 }
 
-/// Ports `mtmd_memory_usage` (mtmd.h:625 @171527522): what
+/// Ports `mtmd_memory_usage` (mtmd.h:625 @1579b0254): what
 /// `mtmd_get_memory_usage` measured. The caller owns it and calls `deinit`.
 pub const MemoryUsage = struct {
     backend_mem_usage: mod.model.DevSizeMap = .{},
@@ -5995,7 +6008,7 @@ pub const MemoryUsage = struct {
     }
 };
 
-/// Ports `mtmd_get_memory_usage` (mtmd.cpp:5355 @171527522): weights and
+/// Ports `mtmd_get_memory_usage` (mtmd.cpp:5369 @1579b0254): weights and
 /// compute per device, measured without allocating, and the
 /// image token budget and whether the model decodes images non-causally.
 /// The C++ returns a struct holding a `std::map` and has C++ linkage, so
@@ -6040,7 +6053,7 @@ fn eraseFront(list: *std.ArrayList(f32), n: usize) void {
     list.shrinkRetainingCapacity(rest);
 }
 
-/// Ports `mtmd_audio_stream_params` (mtmd.h:417 @171527522).
+/// Ports `mtmd_audio_stream_params` (mtmd.h:417 @1579b0254).
 pub const AudioStreamParams = extern struct {
     step_ms: i32, // audio encoded per encoder call, rounded up to the model step (default: 320)
 
@@ -6050,7 +6063,7 @@ pub const AudioStreamParams = extern struct {
     n_prompt: usize,
 };
 
-/// Ports `mtmd_audio_stream_voxtral_rt` (mtmd.cpp:5438 @171527522): Voxtral
+/// Ports `mtmd_audio_stream_voxtral_rt` (mtmd.cpp:5452 @1579b0254): Voxtral
 /// Realtime, a row is an audio embedding plus the embedding of the previous
 /// token.
 const StreamVoxtralRt = struct {
@@ -6077,7 +6090,7 @@ const StreamVoxtralRt = struct {
     }
 };
 
-/// Ports `mtmd_audio_stream_lfm3a` (mtmd.cpp:5465 @171527522): LFM3-Audio, the rows
+/// Ports `mtmd_audio_stream_lfm3a` (mtmd.cpp:5479 @1579b0254): LFM3-Audio, the rows
 /// are plain audio embeddings of a chat turn, the model answers after the
 /// audio. Live ASR (with a prompt), trained layout:
 /// `<prompt> [A x 12] text<|text_end|> ... [A x r] <|mixed_end|> text<|text_end|>`.
@@ -6124,16 +6137,16 @@ const StreamLfm3a = struct {
     }
 };
 
-/// Ports `mtmd_audio_stream_moshi` (mtmd.cpp:5511 @171527522): the Moshi
+/// Ports `mtmd_audio_stream_moshi` (mtmd.cpp:5525 @1579b0254): the Moshi
 /// family (e.g. Hibiki), full duplex, one row per 80 ms frame of input
 /// audio. A row is the embeddings of the input codes (the acoustic ones lag
 /// by `acoustic_delay` frames) plus the text token sampled from the previous
 /// row; the codes the model generates are added by the caller, see the moshi
 /// pipeline of `helper_gen.zig`.
 const StreamMoshi = struct {
-    /// `acoustic_delay` (mtmd.cpp:5512 @171527522).
+    /// `acoustic_delay` (mtmd.cpp:5526 @1579b0254).
     const acoustic_delay = 2;
-    /// `n_frames_max` (mtmd.cpp:5513 @171527522): frames per encoder call.
+    /// `n_frames_max` (mtmd.cpp:5527 @1579b0254): frames per encoder call.
     const n_frames_max = 4;
 
     enc_state: ?*mod.clip.EncState = null,
@@ -6155,7 +6168,7 @@ const StreamMoshi = struct {
     }
 };
 
-/// Ports `mtmd_audio_stream_gemma4a` (mtmd.cpp:5539 @171527522): Gemma 4,
+/// Ports `mtmd_audio_stream_gemma4a` (mtmd.cpp:5553 @1579b0254): Gemma 4,
 /// whose audio encoder is causal; the rows are plain audio embeddings of a
 /// chat turn, segment by 30 s segment, each from a zero encoder state.
 const StreamGemma4a = struct {
@@ -6179,7 +6192,7 @@ const StreamGemma4a = struct {
     }
 };
 
-/// Ports `mtmd_audio_stream_higgs_audio` (mtmd.cpp:5568 @171527522): Higgs
+/// Ports `mtmd_audio_stream_higgs_audio` (mtmd.cpp:5582 @1579b0254): Higgs
 /// Audio, each 4 s chunk is encoded on its own, so a chunk goes out once it
 /// is complete; a flush encodes the partial chunk as a chunk of its own (the
 /// reference also cuts chunks at VAD boundaries).
@@ -6197,7 +6210,7 @@ const StreamHiggsAudio = struct {
     }
 };
 
-/// Ports `mtmd_audio_stream_vibevoice_asr` (mtmd.cpp:5586 @171527522):
+/// Ports `mtmd_audio_stream_vibevoice_asr` (mtmd.cpp:5600 @1579b0254):
 /// VibeVoice-ASR, whose encoder is causal: its convs keep their left context
 /// in the state. The reference scales the whole clip to -25 dBFS; here the
 /// gain comes from the audio pushed so far (see `audio.vibevoiceGain`).
@@ -6222,7 +6235,7 @@ const StreamVibevoiceAsr = struct {
     }
 };
 
-/// Ports `mtmd_audio_stream` (mtmd.cpp:5393 @171527522): the model-independent
+/// Ports `mtmd_audio_stream` (mtmd.cpp:5407 @1579b0254): the model-independent
 /// part of a stream; the C++'s three subclasses are the arms of `model`.
 pub const AudioStream = struct {
     ctx: *Context,
@@ -6274,7 +6287,7 @@ pub const AudioStream = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `add_silence` (mtmd.cpp:5431 @171527522).
+    /// Ports `add_silence` (mtmd.cpp:5445 @1579b0254).
     fn addSilence(self: *AudioStream, n: i64) mod.clip.Error!void {
         try self.buf.appendNTimes(std.heap.c_allocator, 0.0, @intCast(n));
         self.n_samples += n;
@@ -6323,7 +6336,7 @@ pub const AudioStream = struct {
 
     // ---- Moshi ----
 
-    /// Ports `init` (mtmd.cpp:6597 @171527522), a member of `mtmd_audio_stream_moshi`.
+    /// Ports `init` (mtmd.cpp:6611 @1579b0254), a member of `mtmd_audio_stream_moshi`.
     fn moshiInit(self: *AudioStream, params: *const AudioStreamParams) mod.clip.Error!bool {
         const m = &self.model.moshi;
         const func = "init";
@@ -6346,7 +6359,7 @@ pub const AudioStream = struct {
         return m.enc_state != null;
     }
 
-    /// Ports `flush` (mtmd.cpp:6617 @171527522), a member of `mtmd_audio_stream_moshi`.
+    /// Ports `flush` (mtmd.cpp:6631 @1579b0254), a member of `mtmd_audio_stream_moshi`.
     fn moshiFlush(self: *AudioStream, end: bool) mod.clip.Error!i32 {
         // pad to a whole frame
         const n_align = @rem(self.samples_per_tok - @rem(self.n_samples, self.samples_per_tok), self.samples_per_tok);
@@ -6356,7 +6369,7 @@ pub const AudioStream = struct {
         return 0;
     }
 
-    /// Ports `encode` (mtmd.cpp:6627 @171527522), a member of
+    /// Ports `encode` (mtmd.cpp:6641 @1579b0254), a member of
     /// `mtmd_audio_stream_moshi`: the whole frames of buf, `n_frames_max`
     /// per call.
     fn moshiEncode(self: *AudioStream) mod.clip.Error!bool {
@@ -6400,7 +6413,7 @@ pub const AudioStream = struct {
         }
     }
 
-    /// Ports `code_row` (mtmd.cpp:6662 @171527522), a member of `mtmd_audio_stream_moshi`.
+    /// Ports `code_row` (mtmd.cpp:6676 @1579b0254), a member of `mtmd_audio_stream_moshi`.
     fn moshiCodeRow(self: *const AudioStream, frame: i64, k: c_int) []const f32 {
         const m = &self.model.moshi;
         const n_embd: usize = @intCast(self.n_embd);
@@ -6408,7 +6421,7 @@ pub const AudioStream = struct {
         return m.codes_embd.items[off..][0..n_embd];
     }
 
-    /// Ports `step` (mtmd.cpp:6666 @171527522), a member of `mtmd_audio_stream_moshi`.
+    /// Ports `step` (mtmd.cpp:6680 @1579b0254), a member of `mtmd_audio_stream_moshi`.
     fn moshiStep(self: *AudioStream, last_token: llama.impl.llama_c.llama_token) mod.clip.Error!i32 {
         const m = &self.model.moshi;
         const n_embd: usize = @intCast(self.n_embd);
@@ -6452,7 +6465,7 @@ pub const AudioStream = struct {
 
     // ---- Voxtral Realtime ----
 
-    /// Ports `init` (mtmd.cpp:5716 @171527522), a member of `mtmd_audio_stream_voxtral_rt`.
+    /// Ports `init` (mtmd.cpp:5730 @1579b0254), a member of `mtmd_audio_stream_voxtral_rt`.
     fn voxtralInit(self: *AudioStream, params: *const AudioStreamParams) mod.clip.Error!bool {
         const m = &self.model.voxtral_rt;
         const hparams = &self.ctx_clip.model.hparams;
@@ -6514,7 +6527,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `flush` (mtmd.cpp:5776 @171527522), a member of `mtmd_audio_stream_voxtral_rt`.
+    /// Ports `flush` (mtmd.cpp:5790 @1579b0254), a member of `mtmd_audio_stream_voxtral_rt`.
     fn voxtralFlush(self: *AudioStream, end: bool) mod.clip.Error!i32 {
         const m = &self.model.voxtral_rt;
         // align to a whole row, then add the silence the model expects after the audio
@@ -6528,7 +6541,7 @@ pub const AudioStream = struct {
         return 0;
     }
 
-    /// Ports `mtmd_audio_stream_compute_mel` (mtmd.cpp:5788 @171527522), its
+    /// Ports `mtmd_audio_stream_compute_mel` (mtmd.cpp:5802 @1579b0254), its
     /// Voxtral overload: mel frame k is centered on sample k * hop, with `force`
     /// the samples past the end are taken as silence.
     fn voxtralComputeMel(self: *AudioStream, force: bool) mod.clip.Error!void {
@@ -6564,7 +6577,7 @@ pub const AudioStream = struct {
         }
     }
 
-    /// Ports `mtmd_audio_stream_encode` (mtmd.cpp:5818 @171527522), its Voxtral
+    /// Ports `mtmd_audio_stream_encode` (mtmd.cpp:5832 @1579b0254), its Voxtral
     /// overload.
     fn voxtralEncode(self: *AudioStream, force: bool) mod.clip.Error!bool {
         const m = &self.model.voxtral_rt;
@@ -6599,7 +6612,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `mtmd_audio_stream_add_rows` (mtmd.cpp:5870 @171527522): out rows =
+    /// Ports `mtmd_audio_stream_add_rows` (mtmd.cpp:5884 @1579b0254): out rows =
     /// audio embeddings + token embeddings.
     fn voxtralAddRows(self: *AudioStream, tokens: [*]const llama.impl.llama_c.llama_token, n: usize) mod.clip.Error!bool {
         const m = &self.model.voxtral_rt;
@@ -6616,7 +6629,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `step` (mtmd.cpp:5885 @171527522), a member of `mtmd_audio_stream_voxtral_rt`.
+    /// Ports `step` (mtmd.cpp:5899 @1579b0254), a member of `mtmd_audio_stream_voxtral_rt`.
     fn voxtralStep(self: *AudioStream, last_token_in: llama.impl.llama_c.llama_token) mod.clip.Error!i32 {
         const m = &self.model.voxtral_rt;
         var last_token = last_token_in;
@@ -6661,7 +6674,7 @@ pub const AudioStream = struct {
         return if (n == 1) tok[0] else token_null;
     }
 
-    /// Ports `mtmd_audio_stream_marker_rows` (mtmd.cpp:5696 @171527522): the
+    /// Ports `mtmd_audio_stream_marker_rows` (mtmd.cpp:5710 @1579b0254): the
     /// token embeddings of `aud_beg` / `aud_end`, the markers the tokenizer
     /// puts around an audio clip, which go around the stream as well.
     fn markerRows(self: *AudioStream, text: []const u8, rows: *std.ArrayList(f32)) mod.clip.Error!bool {
@@ -6683,7 +6696,7 @@ pub const AudioStream = struct {
         return llama.api.model.llama_model_get_tok_embd_rows(ctx.text_model, tokens.ptr, @bitCast(n), rows.items.ptr) != 0;
     }
 
-    /// Ports `init` (mtmd.cpp:5935 @171527522), a member of `mtmd_audio_stream_lfm3a`.
+    /// Ports `init` (mtmd.cpp:5949 @1579b0254), a member of `mtmd_audio_stream_lfm3a`.
     fn lfm3aInit(self: *AudioStream, params: *const AudioStreamParams) mod.clip.Error!bool {
         const m = &self.model.lfm3a;
         const hparams = &self.ctx_clip.model.hparams;
@@ -6721,7 +6734,7 @@ pub const AudioStream = struct {
         return (try self.markerRows(self.ctx.aud_beg, &m.beg_rows)) and (try self.markerRows(self.ctx.aud_end, &m.end_rows));
     }
 
-    /// Ports `flush` (mtmd.cpp:5979 @171527522), a member of `mtmd_audio_stream_lfm3a`. `end`: pad
+    /// Ports `flush` (mtmd.cpp:5993 @1579b0254), a member of `mtmd_audio_stream_lfm3a`. `end`: pad
     /// the tail like `mtmd_audio_preprocessor_lfm3a`, so the rows match encoding
     /// the clip at once; otherwise only whole rows are encoded, a padded partial
     /// row would change the encoder state. Live ASR: pad the last chunk with
@@ -6745,7 +6758,7 @@ pub const AudioStream = struct {
         return 0;
     }
 
-    /// Ports `mtmd_audio_stream_compute_mel` (mtmd.cpp:5996 @171527522), its LFM3
+    /// Ports `mtmd_audio_stream_compute_mel` (mtmd.cpp:6010 @1579b0254), its LFM3
     /// overload: mel frame k covers samples [k * hop, k * hop + win), computed
     /// with the offline preprocessor.
     fn lfm3aComputeMel(self: *AudioStream) mod.clip.Error!bool {
@@ -6765,7 +6778,7 @@ pub const AudioStream = struct {
         }
         const mel = &out.entries.items[0];
         const data = mel.roBuf();
-        mod.impl.ggmlAssert(mel.nx() == n_new and mel.ny() == self.n_mel, "mtmd.cpp", 6011, "mel.nx() == n_new && mel.ny() == s->n_mel");
+        mod.impl.ggmlAssert(mel.nx() == n_new and mel.ny() == self.n_mel, "mtmd.cpp", 6025, "mel.nx() == n_new && mel.ny() == s->n_mel");
         const nl: usize = @intCast(mel.nx());
         for (0..nl) |t| {
             for (0..@as(usize, @intCast(self.n_mel))) |mi| try self.mel.append(std.heap.c_allocator, data[mi * nl + t]);
@@ -6780,7 +6793,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `mtmd_audio_stream_encode` (mtmd.cpp:6028 @171527522), its LFM3 overload:
+    /// Ports `mtmd_audio_stream_encode` (mtmd.cpp:6042 @1579b0254), its LFM3 overload:
     /// whole rows only, except for the last call of an ended stream; the encoder
     /// state carries the rest.
     fn lfm3aEncode(self: *AudioStream, flush: bool) mod.clip.Error!bool {
@@ -6812,7 +6825,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `step` (mtmd.cpp:6070 @171527522), a member of `mtmd_audio_stream_lfm3a`.
+    /// Ports `step` (mtmd.cpp:6084 @1579b0254), a member of `mtmd_audio_stream_lfm3a`.
     fn lfm3aStep(self: *AudioStream, last_token: llama.impl.llama_c.llama_token) mod.clip.Error!i32 {
         const m = &self.model.lfm3a;
         const flush = self.pending_flush;
@@ -6845,7 +6858,7 @@ pub const AudioStream = struct {
         return @intCast(n_out);
     }
 
-    /// Ports `add_tokens` (mtmd.cpp:6106 @171527522), a member of `mtmd_audio_stream_lfm3a`.
+    /// Ports `add_tokens` (mtmd.cpp:6120 @1579b0254), a member of `mtmd_audio_stream_lfm3a`.
     fn lfm3aAddTokens(self: *AudioStream, tokens: [*]const llama.impl.llama_c.llama_token, n: usize) mod.clip.Error!bool {
         if (n == 0) return true;
         const m = &self.model.lfm3a;
@@ -6858,7 +6871,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `step_live` (mtmd.cpp:6120 @171527522), a member of `mtmd_audio_stream_lfm3a`:
+    /// Ports `step_live` (mtmd.cpp:6134 @1579b0254), a member of `mtmd_audio_stream_lfm3a`:
     /// `last_token` continues the text of the chunk, or <|text_end|> closes it
     /// and the next 12 rows go out (the rest at the end).
     fn lfm3aStepLive(self: *AudioStream, last_token_in: llama.impl.llama_c.llama_token) mod.clip.Error!i32 {
@@ -6930,7 +6943,7 @@ pub const AudioStream = struct {
 
     // ---- Gemma 4 ----
 
-    /// Ports `init` (mtmd.cpp:6199 @171527522), a member of `mtmd_audio_stream_gemma4a`.
+    /// Ports `init` (mtmd.cpp:6213 @1579b0254), a member of `mtmd_audio_stream_gemma4a`.
     fn gemma4aInit(self: *AudioStream, params: *const AudioStreamParams) mod.clip.Error!bool {
         const m = &self.model.gemma4a;
         const hparams = &self.ctx_clip.model.hparams;
@@ -6963,7 +6976,7 @@ pub const AudioStream = struct {
         return (try self.markerRows(self.ctx.aud_beg, &m.beg_rows)) and (try self.markerRows(self.ctx.aud_end, &m.end_rows));
     }
 
-    /// Ports `n_seg_frames` (mtmd.cpp:6233 @171527522), a member of
+    /// Ports `n_seg_frames` (mtmd.cpp:6247 @1579b0254), a member of
     /// `mtmd_audio_stream_gemma4a`: the mel frames of a segment of `n`
     /// samples; `complete`: as many as `mtmd_audio_preprocessor_gemma4a`
     /// gives, otherwise only the frames with a full window.
@@ -6978,7 +6991,7 @@ pub const AudioStream = struct {
         return if (n + pad_left >= win + 1) @divTrunc(n + pad_left - (win + 1), hop) + 1 else 0;
     }
 
-    /// Ports `compute_mel` (mtmd.cpp:6242 @171527522), a member of
+    /// Ports `compute_mel` (mtmd.cpp:6256 @1579b0254), a member of
     /// `mtmd_audio_stream_gemma4a`: frame k reads samples
     /// [k * hop - pad_left, k * hop - pad_left + n_fft) of the segment, zero
     /// outside of it; the window is zero past win, so the samples after the
@@ -6997,7 +7010,7 @@ pub const AudioStream = struct {
         for (samples, 0..) |*v, j| {
             const idx = first + @as(i64, @intCast(j));
             if (idx >= m.seg_start and idx < m.seg_start + n_seg) {
-                mod.impl.ggmlAssert(idx >= self.buf_pos and idx - self.buf_pos < @as(i64, @intCast(self.buf.items.len)), "mtmd.cpp", 6254, "idx >= buf_pos && idx - buf_pos < (int64_t) buf.size()");
+                mod.impl.ggmlAssert(idx >= self.buf_pos and idx - self.buf_pos < @as(i64, @intCast(self.buf.items.len)), "mtmd.cpp", 6268, "idx >= buf_pos && idx - buf_pos < (int64_t) buf.size()");
                 v.* = self.buf.items[@intCast(idx - self.buf_pos)];
             }
         }
@@ -7025,7 +7038,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `encode` (mtmd.cpp:6281 @171527522), a member of `mtmd_audio_stream_gemma4a`.
+    /// Ports `encode` (mtmd.cpp:6295 @1579b0254), a member of `mtmd_audio_stream_gemma4a`.
     fn gemma4aEncode(self: *AudioStream, n: c_int) mod.clip.Error!bool {
         const m = &self.model.gemma4a;
         const nm: usize = @intCast(self.n_mel);
@@ -7045,7 +7058,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `flush` (mtmd.cpp:6313 @171527522), a member of
+    /// Ports `flush` (mtmd.cpp:6327 @1579b0254), a member of
     /// `mtmd_audio_stream_gemma4a`: no padding here, `step` pads a segment
     /// once it is complete.
     fn gemma4aFlush(self: *AudioStream, end: bool) mod.clip.Error!i32 {
@@ -7061,7 +7074,7 @@ pub const AudioStream = struct {
         return 0;
     }
 
-    /// Ports `step` (mtmd.cpp:6325 @171527522), a member of `mtmd_audio_stream_gemma4a`.
+    /// Ports `step` (mtmd.cpp:6339 @1579b0254), a member of `mtmd_audio_stream_gemma4a`.
     fn gemma4aStep(self: *AudioStream) mod.clip.Error!i32 {
         const m = &self.model.gemma4a;
         const flush = self.pending_flush;
@@ -7112,7 +7125,7 @@ pub const AudioStream = struct {
 
     // ---- shared by the streams whose rows carry no text ----
 
-    /// Ports `mtmd_audio_stream_encode` (mtmd.cpp:6382 @171527522), its
+    /// Ports `mtmd_audio_stream_encode` (mtmd.cpp:6396 @1579b0254), its
     /// overload over one audio entry: `img` is moved in (left empty), the
     /// rows are appended to `embd`.
     fn encodeEntry(self: *AudioStream, img: *mod.impl.ImageF32, enc_state: ?*mod.clip.EncState) mod.clip.Error!bool {
@@ -7140,7 +7153,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `mtmd_audio_stream_emit_rows` (mtmd.cpp:6404 @171527522): the
+    /// Ports `mtmd_audio_stream_emit_rows` (mtmd.cpp:6418 @1579b0254): the
     /// rows carry no text, all of them go out at once between the audio
     /// markers; `last_token` is not used.
     fn emitRows(self: *AudioStream, beg_rows: []const f32, end_rows: []const f32, beg_done: *bool, end_done: *bool) mod.clip.Error!i32 {
@@ -7168,7 +7181,7 @@ pub const AudioStream = struct {
 
     // ---- Higgs Audio ----
 
-    /// Ports `init` (mtmd.cpp:6433 @171527522), a member of `mtmd_audio_stream_higgs_audio`.
+    /// Ports `init` (mtmd.cpp:6447 @1579b0254), a member of `mtmd_audio_stream_higgs_audio`.
     fn higgsInit(self: *AudioStream, params: *const AudioStreamParams) mod.clip.Error!bool {
         const m = &self.model.higgs_audio;
         const hparams = &self.ctx_clip.model.hparams;
@@ -7186,7 +7199,7 @@ pub const AudioStream = struct {
         return (try self.markerRows(self.ctx.aud_beg, &m.beg_rows)) and (try self.markerRows(self.ctx.aud_end, &m.end_rows));
     }
 
-    /// Ports `n_chunk_rows` (mtmd.cpp:6450 @171527522), a member of
+    /// Ports `n_chunk_rows` (mtmd.cpp:6464 @1579b0254), a member of
     /// `mtmd_audio_stream_higgs_audio`: the rows of a chunk of `n` samples,
     /// see `mtmd_audio_preprocessor_higgs_audio`.
     fn higgsNChunkRows(self: *const AudioStream, n: i64) i64 {
@@ -7195,7 +7208,7 @@ pub const AudioStream = struct {
         return @divTrunc(@divTrunc(@divTrunc(n_frames + 1, 2), 2) + 1, 2);
     }
 
-    /// Ports `encode` (mtmd.cpp:6458 @171527522), a member of `mtmd_audio_stream_higgs_audio`.
+    /// Ports `encode` (mtmd.cpp:6472 @1579b0254), a member of `mtmd_audio_stream_higgs_audio`.
     fn higgsEncode(self: *AudioStream, n: i64) mod.clip.Error!bool {
         const pp = &self.ctx.audio_preproc.?;
         var pre = try pp.preprocess(self.buf.items[0..@intCast(n)]);
@@ -7212,7 +7225,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `flush` (mtmd.cpp:6474 @171527522), a member of `mtmd_audio_stream_higgs_audio`.
+    /// Ports `flush` (mtmd.cpp:6488 @1579b0254), a member of `mtmd_audio_stream_higgs_audio`.
     fn higgsFlush(self: *AudioStream, end: bool) mod.clip.Error!i32 {
         const m = &self.model.higgs_audio;
         const n_pending = self.n_samples - self.buf_pos;
@@ -7223,7 +7236,7 @@ pub const AudioStream = struct {
         return 0;
     }
 
-    /// Ports `step` (mtmd.cpp:6482 @171527522), a member of `mtmd_audio_stream_higgs_audio`.
+    /// Ports `step` (mtmd.cpp:6496 @1579b0254), a member of `mtmd_audio_stream_higgs_audio`.
     fn higgsStep(self: *AudioStream) mod.clip.Error!i32 {
         const m = &self.model.higgs_audio;
         const flush = self.pending_flush;
@@ -7247,7 +7260,7 @@ pub const AudioStream = struct {
 
     // ---- VibeVoice-ASR ----
 
-    /// Ports `init` (mtmd.cpp:6509 @171527522), a member of `mtmd_audio_stream_vibevoice_asr`.
+    /// Ports `init` (mtmd.cpp:6523 @1579b0254), a member of `mtmd_audio_stream_vibevoice_asr`.
     fn vibevoiceInit(self: *AudioStream, params: *const AudioStreamParams) mod.clip.Error!bool {
         const m = &self.model.vibevoice_asr;
         const hparams = &self.ctx_clip.model.hparams;
@@ -7267,7 +7280,7 @@ pub const AudioStream = struct {
         return (try self.markerRows(self.ctx.aud_beg, &m.beg_rows)) and (try self.markerRows(self.ctx.aud_end, &m.end_rows));
     }
 
-    /// Ports `encode` (mtmd.cpp:6529 @171527522), a member of
+    /// Ports `encode` (mtmd.cpp:6543 @1579b0254), a member of
     /// `mtmd_audio_stream_vibevoice_asr`: `n` is a multiple of `hop`; see
     /// `mtmd_audio_preprocessor_vibevoice_asr` for the gain.
     fn vibevoiceEncode(self: *AudioStream, n: i64) mod.clip.Error!bool {
@@ -7288,7 +7301,7 @@ pub const AudioStream = struct {
         return true;
     }
 
-    /// Ports `flush` (mtmd.cpp:6547 @171527522), a member of `mtmd_audio_stream_vibevoice_asr`.
+    /// Ports `flush` (mtmd.cpp:6561 @1579b0254), a member of `mtmd_audio_stream_vibevoice_asr`.
     fn vibevoiceFlush(self: *AudioStream, end: bool) mod.clip.Error!i32 {
         const hop: i64 = self.hop;
         self.n_rows_flushed = if (end) @divTrunc(self.n_samples + hop - 1, hop) else @divTrunc(self.n_samples, hop);
@@ -7297,7 +7310,7 @@ pub const AudioStream = struct {
         return 0;
     }
 
-    /// Ports `step` (mtmd.cpp:6554 @171527522), a member of `mtmd_audio_stream_vibevoice_asr`.
+    /// Ports `step` (mtmd.cpp:6568 @1579b0254), a member of `mtmd_audio_stream_vibevoice_asr`.
     fn vibevoiceStep(self: *AudioStream) mod.clip.Error!i32 {
         const m = &self.model.vibevoice_asr;
         const flush = self.pending_flush;
@@ -7332,7 +7345,7 @@ pub const AudioStream = struct {
     }
 };
 
-/// Ports `mtmd_support_audio_stream` (mtmd.cpp:5611 @171527522).
+/// Ports `mtmd_support_audio_stream` (mtmd.cpp:5625 @1579b0254).
 pub fn mtmd_support_audio_stream(ctx: *const Context) callconv(.c) bool {
     const a = ctx.ctx_a orelse return false;
     if (ctx.text_model == null) return false;
@@ -7341,7 +7354,7 @@ pub fn mtmd_support_audio_stream(ctx: *const Context) callconv(.c) bool {
         proj == .higgs_audio or proj == .vibevoice_asr or proj == .moshi;
 }
 
-/// Ports `mtmd_audio_stream_params_default` (mtmd.cpp:5620 @171527522).
+/// Ports `mtmd_audio_stream_params_default` (mtmd.cpp:5634 @1579b0254).
 pub fn mtmd_audio_stream_params_default() callconv(.c) AudioStreamParams {
     return .{ .step_ms = 320, .prompt = null, .n_prompt = 0 };
 }
@@ -7366,7 +7379,7 @@ fn audioStreamInitImpl(ctx: *Context, params: *const AudioStreamParams) mod.clip
             .moshi => .{ .moshi = .{} },
             .higgs_audio => .{ .higgs_audio = .{} },
             .vibevoice_asr => .{ .vibevoice_asr = .{} },
-            else => mod.impl.abort("mtmd.cpp", 5643, "unsupported projector"),
+            else => mod.impl.abort("mtmd.cpp", 5657, "unsupported projector"),
         },
     };
     errdefer s.destroy();
@@ -7393,17 +7406,17 @@ fn audioStreamInitImpl(ctx: *Context, params: *const AudioStreamParams) mod.clip
     return s;
 }
 
-/// Ports `mtmd_audio_stream_init` (mtmd.cpp:5628 @171527522): null on failure.
+/// Ports `mtmd_audio_stream_init` (mtmd.cpp:5642 @1579b0254): null on failure.
 pub fn mtmd_audio_stream_init(ctx: *Context, params: AudioStreamParams) callconv(.c) ?*AudioStream {
     return audioStreamInitImpl(ctx, &params) catch |e| mod.impl.abortUncaught("std::runtime_error", whatOf(e));
 }
 
-/// Ports `mtmd_audio_stream_free` (mtmd.cpp:5660 @171527522).
+/// Ports `mtmd_audio_stream_free` (mtmd.cpp:5674 @1579b0254).
 pub fn mtmd_audio_stream_free(stream: ?*AudioStream) callconv(.c) void {
     if (stream) |s| s.destroy();
 }
 
-/// Ports `mtmd_audio_stream_push` (mtmd.cpp:5664 @171527522): `samples` are PCM F32
+/// Ports `mtmd_audio_stream_push` (mtmd.cpp:5678 @1579b0254): `samples` are PCM F32
 /// at `mtmd_get_audio_sample_rate()`. Returns 0 on success, 1 if the stream has
 /// ended.
 pub fn mtmd_audio_stream_push(s: *AudioStream, samples: ?[*]const f32, n_samples: usize) callconv(.c) i32 {
@@ -7413,7 +7426,7 @@ pub fn mtmd_audio_stream_push(s: *AudioStream, samples: ?[*]const f32, n_samples
     return 0;
 }
 
-/// Ports `mtmd_audio_stream_flush` (mtmd.cpp:5673 @171527522): pads the stream so
+/// Ports `mtmd_audio_stream_flush` (mtmd.cpp:5687 @1579b0254): pads the stream so
 /// that all pending rows can be produced. Returns 0 on success, 1 if the stream
 /// has ended.
 pub fn mtmd_audio_stream_flush(s: *AudioStream, end: bool) callconv(.c) i32 {
@@ -7430,7 +7443,7 @@ pub fn mtmd_audio_stream_flush(s: *AudioStream, end: bool) callconv(.c) i32 {
     }) catch |e| mod.impl.abortUncaught("std::runtime_error", whatOf(e));
 }
 
-/// Ports `mtmd_audio_stream_step` (mtmd.cpp:5681 @171527522): the next decoder rows.
+/// Ports `mtmd_audio_stream_step` (mtmd.cpp:5695 @1579b0254): the next decoder rows.
 /// `last_token` is the token sampled from the previous row, `LLAMA_TOKEN_NULL`
 /// before the first sample. `> 0` rows ready, 0 more audio is needed, -1 end of
 /// stream, -2 error.
@@ -7447,23 +7460,23 @@ pub fn mtmd_audio_stream_step(s: *AudioStream, last_token: llama.impl.llama_c.ll
     }) catch |e| mod.impl.abortUncaught("std::runtime_error", whatOf(e));
 }
 
-/// Ports `mtmd_audio_stream_get_output_embd` (mtmd.cpp:5686 @171527522).
+/// Ports `mtmd_audio_stream_get_output_embd` (mtmd.cpp:5700 @1579b0254).
 pub fn mtmd_audio_stream_get_output_embd(s: *const AudioStream) callconv(.c) ?[*]const f32 {
     return dataPtr(f32, &s.out);
 }
 
-/// Ports `mtmd_audio_stream_is_seq_start` (mtmd.cpp:5690 @171527522).
+/// Ports `mtmd_audio_stream_is_seq_start` (mtmd.cpp:5704 @1579b0254).
 pub fn mtmd_audio_stream_is_seq_start(s: *const AudioStream) callconv(.c) bool {
     return s.seq_start;
 }
 
-/// Ports `mtmd_audio_stream_get_n_rows` (mtmd.cpp:6585 @171527522): audio rows whose
+/// Ports `mtmd_audio_stream_get_n_rows` (mtmd.cpp:6599 @1579b0254): audio rows whose
 /// text has been sampled, prefix rows included.
 pub fn mtmd_audio_stream_get_n_rows(s: *const AudioStream) callconv(.c) i64 {
     return s.n_rows_done;
 }
 
-/// Ports `mtmd_audio_stream_get_n_rows_flushed` (mtmd.cpp:6589 @171527522).
+/// Ports `mtmd_audio_stream_get_n_rows_flushed` (mtmd.cpp:6603 @1579b0254).
 pub fn mtmd_audio_stream_get_n_rows_flushed(s: *const AudioStream) callconv(.c) i64 {
     return s.n_rows_flushed;
 }

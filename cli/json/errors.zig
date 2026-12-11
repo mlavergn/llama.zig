@@ -6,7 +6,7 @@
 //! Ports `nlohmann::detail::exception::name`, `parse_error::create` and its
 //! `position_string` from `llama.cpp/vendor/nlohmann/json.hpp`, and the
 //! wrapping of `common_json`'s `guard` from `llama.cpp/common/json.cpp`
-//! (llama.cpp v1.1.0, `171527522`). Each declaration names what it ports
+//! (llama.cpp v1.1.1, `1579b0254`). Each declaration names what it ports
 //! and the line it began at.
 //!
 //! # Why the message lives beside the error
@@ -48,7 +48,7 @@ pub fn what() []const u8 {
     return what_buf.items;
 }
 
-/// Ports `exception`'s `name` (json.hpp:4535 @171527522) and the
+/// Ports `exception`'s `name` (json.hpp:4535 @1579b0254) and the
 /// `type_error::create` family: sets `what()` to
 /// `[json.exception.<kind>.<id>] <message>`, cut at its first NUL byte as
 /// `std::runtime_error(const char *)` cuts it.
@@ -87,8 +87,8 @@ pub const Position = struct {
     lines_read: usize = 0,
 };
 
-/// Ports `parse_error`'s `create` (json.hpp:4648 @171527522) and
-/// `position_string` (json.hpp:4679 @171527522): a `parse_error` with its
+/// Ports `parse_error`'s `create` (json.hpp:4648 @1579b0254) and
+/// `position_string` (json.hpp:4679 @1579b0254): a `parse_error` with its
 /// line and column.
 ///
 /// Parameters:

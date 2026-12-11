@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), lines
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.1, `1579b0254`), lines
 //! 3270-3678. Each function names the C function it replaces and the line it
 //! began at.
 //!
@@ -21,7 +21,7 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `iq2_find_best_neighbour` (ggml-quants.c:3286 @171527522).
+/// Ports `iq2_find_best_neighbour` (ggml-quants.c:3286 @1579b0254).
 ///
 /// `iq3.zig`'s twin, over 8-element entries.
 fn findBestNeighbour(
@@ -57,10 +57,10 @@ fn findBestNeighbour(
     return grid_index;
 }
 
-/// Ports `IQ2_NEIGHBOUR_CACHE_MAX` (ggml-quants.c:3312 @171527522).
+/// Ports `IQ2_NEIGHBOUR_CACHE_MAX` (ggml-quants.c:3312 @1579b0254).
 const neighbour_cache_max = 512;
 
-/// Ports `iq2_neighbour_cache` (ggml-quants.c:3314 @171527522).
+/// Ports `iq2_neighbour_cache` (ggml-quants.c:3314 @1579b0254).
 ///
 /// `iq2_find_best_neighbour`'s score is `s*(s*quad_coef - lin_coef) +
 /// const`, and the coefficients do not depend on the scale `s`, so they are
@@ -83,7 +83,7 @@ const NeighbourCache = struct {
     quad_coef: [neighbour_cache_max]f64,
 };
 
-/// Ports `iq2_neighbour_cache_init` (ggml-quants.c:3324 @171527522).
+/// Ports `iq2_neighbour_cache_init` (ggml-quants.c:3324 @1579b0254).
 fn neighbourCacheInit(cache: *NeighbourCache, xval: [*]const f32, weight: [*]const f32) void {
     cache.pattern = -1;
     cache.sum_w = 0;
@@ -111,14 +111,14 @@ fn neighbourCacheInit(cache: *NeighbourCache, xval: [*]const f32, weight: [*]con
     }
 }
 
-/// Ports `iq2_count_at_most` (ggml-quants.c:3338 @171527522).
+/// Ports `iq2_count_at_most` (ggml-quants.c:3338 @1579b0254).
 fn countAtMost(values: []const f64, limit: f64) i32 {
     var count: i32 = 0;
     for (values) |v| count += @intFromBool(v <= limit);
     return count;
 }
 
-/// Ports `iq2_find_best_neighbour_cached` (ggml-quants.c:3344 @171527522).
+/// Ports `iq2_find_best_neighbour_cached` (ggml-quants.c:3344 @1579b0254).
 ///
 /// Same result as `findBestNeighbour`; see `NeighbourCache`. Arithmetic is
 /// unfused, as everywhere in the quantizers.
@@ -213,7 +213,7 @@ fn splitSigns(xb: [*]const f32, weight: *const [32]f32, xval: *[32]f32, block_si
     }
 }
 
-/// Ports `quantize_row_iq2_xxs_impl` (ggml-quants.c:3389 @171527522).
+/// Ports `quantize_row_iq2_xxs_impl` (ggml-quants.c:3389 @1579b0254).
 fn iq2XxsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const f32) void {
     const t = ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS;
     const kgrid = ggml.quants.codebook.iq2Grid(t);
@@ -373,7 +373,7 @@ fn iq2XxsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const 
     }
 }
 
-/// Ports `quantize_iq2_xxs` (ggml-quants.c:3765 @171527522).
+/// Ports `quantize_iq2_xxs` (ggml-quants.c:3765 @1579b0254).
 pub fn quantize_iq2_xxs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     ggml.impl.assert(@rem(n_per_row, ggml.impl.ggml_c.QK_K) == 0, "n_per_row%QK_K == 0");
     ggml.impl.assert(quant_weights != null, "missing quantization weights");
@@ -388,7 +388,7 @@ pub fn quantize_iq2_xxs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_r
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ2_XXS);
 }
 
-/// Ports `quantize_row_iq2_xs_impl` (ggml-quants.c:3575 @171527522).
+/// Ports `quantize_row_iq2_xs_impl` (ggml-quants.c:3575 @1579b0254).
 ///
 /// Half the group size of `iq2_xxs` -- 16 weights per scale rather than 32 --
 /// so the scales are finer and stored in their own array rather than packed
@@ -592,7 +592,7 @@ fn iq2XsImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: [*]const f
     }
 }
 
-/// Ports `quantize_iq2_xs` (ggml-quants.c:3777 @171527522).
+/// Ports `quantize_iq2_xs` (ggml-quants.c:3777 @1579b0254).
 pub fn quantize_iq2_xs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     ggml.impl.assert(@rem(n_per_row, ggml.impl.ggml_c.QK_K) == 0, "n_per_row%QK_K == 0");
     ggml.impl.assert(quant_weights != null, "missing quantization weights");
@@ -607,7 +607,7 @@ pub fn quantize_iq2_xs(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_ro
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ2_XS);
 }
 
-/// Ports `quantize_row_iq2_s_impl` (ggml-quants.c:5227 @171527522).
+/// Ports `quantize_row_iq2_s_impl` (ggml-quants.c:5227 @1579b0254).
 ///
 /// The 1024-entry codebook, so ten bits of index: eight in `qs` and two in
 /// `qh`. Signs get a whole byte each, stored in the tail of `qs`, so the
@@ -797,7 +797,7 @@ fn iq2SImpl(x: [*]const f32, vy: ?*anyopaque, n: i64, quant_weights: ?[*]const f
     }
 }
 
-/// Ports `quantize_iq2_s` (ggml-quants.c:5406 @171527522).
+/// Ports `quantize_iq2_s` (ggml-quants.c:5406 @1579b0254).
 pub fn quantize_iq2_s(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     ggml.impl.assert(@rem(n_per_row, ggml.impl.ggml_c.QK_K) == 0, "n_per_row%QK_K == 0");
     const nblock: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
@@ -811,7 +811,7 @@ pub fn quantize_iq2_s(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ2_S);
 }
 
-/// Ports `quantize_row_iq2_s_ref` (ggml-quants.c:5418 @171527522).
+/// Ports `quantize_row_iq2_s_ref` (ggml-quants.c:5418 @1579b0254).
 pub fn quantize_row_iq2_s_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.IQ2_S, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     _ = quantize_iq2_s(x, @ptrCast(y), 1, k, null);

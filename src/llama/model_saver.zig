@@ -11,7 +11,7 @@
 //!   nests, for the order `add_tensors_from_model` walks them in
 //! - `llama.cpp/src/llama-vocab.cpp` -- `llama_vocab::get_bpe_merges`
 //!
-//! All at v1.1.0 (`171527522`). `llama_model_save_to_file`, which lives in
+//! All at v1.1.1 (`1579b0254`). `llama_model_save_to_file`, which lives in
 //! `llama.cpp/src/llama.cpp`, is `api/quant.zig`'s.
 //!
 //! # Scope
@@ -57,162 +57,151 @@ fn oom() noreturn {
 }
 
 /// `add_tensors_from_model`'s model-level tensors, in its order
-/// (llama-model-saver.cpp:517 @171527522), after `tok_embd`.
+/// (llama-model-saver.cpp:524 @1579b0254), after `tok_embd`.
 const model_fields = [_][]const u8{
-    "type_embd",            "pos_embd",              "tok_norm",              "tok_norm_b",
-    "output_norm",          "output_norm_b",         "output",                "output_b",
-    "output_norm_enc",      "output_s",              "output_in_s",           "output_res_score",
-    "output_res_query",     "nextn_proj_pre",        "nextn_proj_post",       "cls",
-    "cls_b",                "cls_out",               "cls_out_b",             "cls_norm",
-    "hrm_z_l_init",         "stream_embd",           "depth_mem_state_write", "depth_mem_meta_write",
-    "depth_mem_entry_bias", "depth_mem_query",       "depth_mem_query_b",     "depth_mem_key",
-    "depth_mem_key_b",      "depth_mem_value",       "depth_mem_value_b",     "depth_mem_out",
-    "depth_mem_out_b",      "depth_mem_route_state", "depth_mem_route_retr",  "depth_mem_route_diff",
-    "depth_mem_route_hist", "depth_mem_route_b",     "depth_mem_stream_gate", "depth_mem_stream_gate_b",
-    "cont_hidden_state",    "cont_hidden_retr",      "cont_hidden_diff",      "cont_hidden_route",
-    "cont_hidden_b",        "cont_output",           "cont_output_b",         "hc_head_fn",
-    "hc_head_base",         "hc_head_scale",         "per_layer_tok_embd",    "per_layer_tok_embd_s",
-    "per_layer_model_proj", "per_layer_proj_norm",   "value_embd",            "hc_head_norm",
-    "hc_head_down",         "hc_head_up",            "res_scale_in",          "res_scale_in_b",
+    "type_embd",             "pos_embd",                "tok_norm",             "tok_norm_b",
+    "output_norm",           "output_norm_b",           "output",               "output_b",
+    "output_norm_enc",       "output_res_score",        "output_res_query",     "nextn_proj_pre",
+    "nextn_proj_post",       "cls",                     "cls_b",                "cls_out",
+    "cls_out_b",             "cls_norm",                "hrm_z_l_init",         "stream_embd",
+    "depth_mem_state_write", "depth_mem_meta_write",    "depth_mem_entry_bias", "depth_mem_query",
+    "depth_mem_query_b",     "depth_mem_key",           "depth_mem_key_b",      "depth_mem_value",
+    "depth_mem_value_b",     "depth_mem_out",           "depth_mem_out_b",      "depth_mem_route_state",
+    "depth_mem_route_retr",  "depth_mem_route_diff",    "depth_mem_route_hist", "depth_mem_route_b",
+    "depth_mem_stream_gate", "depth_mem_stream_gate_b", "cont_hidden_state",    "cont_hidden_retr",
+    "cont_hidden_diff",      "cont_hidden_route",       "cont_hidden_b",        "cont_output",
+    "cont_output_b",         "hc_head_fn",              "hc_head_base",         "hc_head_scale",
+    "per_layer_tok_embd",    "per_layer_tok_embd_s",    "per_layer_model_proj", "per_layer_proj_norm",
+    "value_embd",            "hc_head_norm",            "hc_head_down",         "hc_head_up",
+    "res_scale_in",          "res_scale_in_b",
 };
 
-/// `llama_model`'s tensors (llama-model.h:839 @171527522) that
+/// `llama_model`'s tensors (llama-model.h:817 @1579b0254) that
 /// `add_tensors_from_model` does not write.
 const model_unsaved = [_][]const u8{
-    "conv1d",                      "conv1d_b",                     "altup_proj",               "altup_unembd_proj",
-    "fc",                          "fc_s",                         "fc_in_s",                  "d2t",
-    "dspark_markov_w1",            "dspark_markov_w2",             "dspark_markov_w2_s",       "dspark_conf_proj",
-    "dspark_conf_proj_b",          "dflash_selector_prev",         "dflash_selector_next",     "dflash_selector_hidden",
-    "dense_2_out_layers",          "dense_2_out_layers_b",         "dense_3_out_layers",       "cls_norm_b",
+    "conv1d",                      "conv1d_b",                   "altup_proj",                 "altup_unembd_proj",
+    "fc",                          "d2t",                        "dspark_markov_w1",           "dspark_markov_w2",
+    "dspark_conf_proj",            "dspark_conf_proj_b",         "dflash_selector_prev",       "dflash_selector_next",
+    "dflash_selector_hidden",      "dense_2_out_layers",         "dense_2_out_layers_b",       "dense_3_out_layers",
+    "cls_norm_b",
     // DFlash's LiliCorr heads (models/dflash.cpp), not written either.
-    "lilicorr_token_proj",         "lilicorr_token_proj_b",        "lilicorr_token_proj_s",    "lilicorr_pass_hidden_proj",
-    "lilicorr_pass_hidden_proj_b", "lilicorr_pass_hidden_proj_s",  "lilicorr_feature_norm",    "lilicorr_feature_norm_b",
-    "lilicorr_feature_mlp_1",      "lilicorr_feature_mlp_1_b",     "lilicorr_feature_mlp_3",   "lilicorr_feature_mlp_3_b",
-    "lilicorr_slot_embedding",     "lilicorr_rank_embedding",      "lilicorr_attention_bias",  "lilicorr_context_proj",
-    "lilicorr_context_proj_b",     "lilicorr_context_proj_s",      "lilicorr_output_norm",     "lilicorr_anchor_norm",
-    "lilicorr_factor_input_proj",  "lilicorr_factor_input_proj_b", "lilicorr_out_head",        "lilicorr_out_head_b",
-    "lilicorr_in_head",            "lilicorr_in_head_b",           "lilicorr_anchor_out_head", "lilicorr_anchor_out_head_b",
+                     "lilicorr_token_proj",        "lilicorr_token_proj_b",      "lilicorr_pass_hidden_proj",
+    "lilicorr_pass_hidden_proj_b", "lilicorr_feature_norm",      "lilicorr_feature_norm_b",    "lilicorr_feature_mlp_1",
+    "lilicorr_feature_mlp_1_b",    "lilicorr_feature_mlp_3",     "lilicorr_feature_mlp_3_b",   "lilicorr_slot_embedding",
+    "lilicorr_rank_embedding",     "lilicorr_attention_bias",    "lilicorr_context_proj",      "lilicorr_context_proj_b",
+    "lilicorr_output_norm",        "lilicorr_anchor_norm",       "lilicorr_factor_input_proj", "lilicorr_factor_input_proj_b",
+    "lilicorr_out_head",           "lilicorr_out_head_b",        "lilicorr_in_head",           "lilicorr_in_head_b",
+    "lilicorr_anchor_out_head",    "lilicorr_anchor_out_head_b",
     // DSpark's joint projection, slot masks and rnn markov head context
     // (models/dflash.cpp), not written either.
-    "dspark_joint_proj",           "dspark_joint_proj_b",          "dspark_mask_embd",         "dspark_markov_w2_b",
-    "dspark_markov_ctx_mix",       "dspark_markov_ctx_norm",
+    "dspark_joint_proj",          "dspark_joint_proj_b",
+    "dspark_mask_embd",            "dspark_markov_w2_b",         "dspark_markov_ctx_mix",      "dspark_markov_ctx_norm",
 };
 
-/// Mirrors `llama_layer` (llama-model.h:283 @171527522) read as an array of
+/// Mirrors `llama_layer` (llama-model.h:279 @1579b0254) read as an array of
 /// tensor pointers, with its nested `llama_layer_posnet` (llama-model.h:173
-/// @171527522), `llama_layer_convnext` (llama-model.h:208 @171527522),
-/// `llama_layer_shortconv` (llama-model.h:224 @171527522),
-/// `llama_layer_zaya1` (llama-model.h:230 @171527522),
-/// `llama_layer_nextn` (llama-model.h:247 @171527522) and
-/// `llama_layer_switch_lora` (llama-model.h:265 @171527522) in place.
+/// @1579b0254), `llama_layer_convnext` (llama-model.h:208 @1579b0254),
+/// `llama_layer_shortconv` (llama-model.h:224 @1579b0254),
+/// `llama_layer_zaya1` (llama-model.h:230 @1579b0254),
+/// `llama_layer_nextn` (llama-model.h:247 @1579b0254) and
+/// `llama_layer_switch_lora` (llama-model.h:261 @1579b0254) in place.
 pub const layer_fields = [_][]const u8{
     // BEGIN layer_fields
-    "attn_norm",                "attn_norm_b",              "attn_norm_2",              "attn_norm_2_b",
-    "attn_q_norm",              "attn_q_norm_b",            "attn_k_norm",              "attn_k_norm_b",
-    "attn_out_norm",            "attn_out_norm_b",          "attn_q_a_norm",            "attn_kv_a_norm",
-    "attn_sub_norm",            "attn_post_norm",           "ffn_sub_norm",             "attn_norm_cross",
-    "attn_norm_enc",            "ssm_norm",                 "ssm_dt_norm",              "ssm_b_norm",
-    "ssm_c_norm",               "wq",                       "wk",                       "wv",
-    "k_cache_s",                "v_cache_s",                "wo",                       "wqkv",
-    "wg",                       "wq_a",                     "wq_b",                     "wkv_a_mqa",
-    "wkv_b",                    "wkv",                      "wk_b",                     "wv_b",
-    "wqkv_b",                   "wo_a",                     "wo_b",                     "wq_cross",
-    "wk_cross",                 "wv_cross",                 "wo_cross",                 "wq_enc",
-    "wk_enc",                   "wv_enc",                   "wo_enc",                   "wqkv_gate",
-    "wqkv_gate_b",              "attn_v_gate",              "attn_v_gate_b",            "attn_v_exps",
-    "attn_rel_b",               "attn_rel_b_enc",           "attn_rel_b_cross",         "ffn_norm",
-    "ffn_norm_b",               "ffn_post_norm",            "ffn_post_norm_1",          "ffn_post_norm_2",
-    "ffn_pre_norm_2",           "ffn_norm_ada_down",        "ffn_norm_ada_up",          "layer_out_norm",
-    "layer_out_norm_b",         "ffn_norm_exps",            "ffn_norm_enc",             "ffn_gate",
-    "ffn_down",                 "ffn_up",                   "ffn_gate_enc",             "ffn_down_enc",
-    "ffn_up_enc",               "ffn_gate_inp",             "ffn_gate_inp_s",           "ffn_gate_exps",
-    "ffn_down_exps",            "ffn_up_exps",              "ffn_gate_up_exps",         "ffn_gate_inp_b",
-    "ffn_gate_exps_b",          "ffn_down_exps_b",          "ffn_up_exps_b",            "ffn_gate_up_exps_b",
-    "ffn_gate_exps_s",          "ffn_down_exps_s",          "ffn_up_exps_s",            "ffn_latent_down",
-    "ffn_latent_up",            "ffn_pre_exp_norm",         "ffn_post_exp_norm",        "attn_resid_alpha",
-    "attn_resid_beta",          "ffn_resid_alpha",          "ffn_resid_beta",           "attn_vres_lambda",
-    "ffn_gate_inp_shexp",       "ffn_gate_shexp",           "ffn_down_shexp",           "ffn_up_shexp",
-    "ffn_gate_chexps",          "ffn_down_chexps",          "ffn_up_chexps",            "ffn_gate_b",
-    "ffn_down_b",               "ffn_up_b",                 "ffn_act",                  "ffn_exp_probs_b",
-    "ffn_exp_probs_b_vl",       "ffn_gate_tid2eid",         "dflash_attn_conv_base",    "dflash_attn_conv_proj",
-    "dflash_ffn_conv_base",     "dflash_ffn_conv_proj",     "dflash_ctx_mix",           "dflash_ctx_norm",
-    "dflash_wk_ctx",            "dflash_wv_ctx",            "dflash_attn_k_ctx_norm",   "lilicorr_attn_norm",
-    "lilicorr_mlp_norm",        "lilicorr_attn_in_proj",    "lilicorr_attn_in_proj_b",  "lilicorr_attn_out_proj",
-    "lilicorr_attn_out_proj_b", "lilicorr_attn_out_proj_s", "lilicorr_mlp_0",           "lilicorr_mlp_0_b",
-    "lilicorr_mlp_0_s",         "lilicorr_mlp_2",           "lilicorr_mlp_2_b",         "lilicorr_mlp_2_s",
-    "ssm_in",                   "ssm_x",                    "ssm_dt",                   "ssm_out",
-    "ssm_conv1d",               "ssm_a",                    "ssm_d",                    "ssm_conv1d_b",
-    "ssm_dt_b",                 "ssm_beta_alpha",           "ssm_alpha",                "time_mix_w1",
-    "time_mix_w2",              "time_mix_lerp_x",          "time_mix_lerp_w",          "time_mix_lerp_k",
-    "time_mix_lerp_v",          "time_mix_lerp_r",          "time_mix_lerp_g",          "time_mix_lerp_fused",
-    "time_mix_first",           "time_mix_decay",           "time_mix_decay_w1",        "time_mix_decay_w2",
-    "time_mix_key",             "time_mix_key_b",           "time_mix_value",           "time_mix_value_b",
-    "time_mix_receptance",      "time_mix_receptance_b",    "time_mix_gate",            "time_mix_w0",
-    "time_mix_a0",              "time_mix_a1",              "time_mix_a2",              "time_mix_v0",
-    "time_mix_v1",              "time_mix_v2",              "time_mix_g1",              "time_mix_g2",
-    "time_mix_k_k",             "time_mix_k_a",             "time_mix_r_k",             "time_mix_ln",
-    "time_mix_ln_b",            "time_mix_output",          "channel_mix_lerp_k",       "channel_mix_lerp_r",
-    "channel_mix_key",          "channel_mix_receptance",   "channel_mix_value",        "rope_long",
-    "rope_short",               "rope_freqs",               "wq_s",                     "wk_s",
-    "wv_s",                     "wo_s",                     "wqkv_s",                   "wqkv_gate_s",
-    "ffn_gate_s",               "ffn_up_s",                 "ffn_down_s",               "ffn_gate_shexp_s",
-    "ffn_up_shexp_s",           "ffn_down_shexp_s",         "ssm_in_s",                 "ssm_out_s",
-    "ssm_alpha_s",              "ssm_beta_s",               "wq_in_s",                  "wk_in_s",
-    "wv_in_s",                  "wo_in_s",                  "wqkv_in_s",                "wqkv_gate_in_s",
-    "ffn_gate_in_s",            "ffn_up_in_s",              "ffn_down_in_s",            "ffn_gate_exps_in_s",
-    "ffn_down_exps_in_s",       "ffn_up_exps_in_s",         "ffn_gate_shexp_in_s",      "ffn_up_shexp_in_s",
-    "ffn_down_shexp_in_s",      "ssm_in_in_s",              "ssm_out_in_s",             "ssm_alpha_in_s",
-    "ssm_beta_in_s",            "per_layer_inp_gate",       "per_layer_proj",           "per_layer_post_norm",
-    "altup_correct_coef",       "altup_correct_scale",      "altup_predict_coef",       "altup_router",
-    "altup_router_norm",        "laurel_l",                 "laurel_r",                 "laurel_post_norm",
-    "attn_sinks",               "attn_kv_norm",             "hc_attn_fn",               "hc_attn_base",
-    "hc_attn_scale",            "hc_ffn_fn",                "hc_ffn_base",              "hc_ffn_scale",
-    "attn_comp_wkv",            "attn_comp_wgate",          "attn_comp_ape",            "attn_comp_norm",
-    "indexer_comp_wkv",         "indexer_comp_wgate",       "indexer_comp_ape",         "indexer_comp_norm",
-    "visexp_attn_wqkv",         "visexp_attn_wo",           "visexp_ffn_gate",          "visexp_ffn_down",
-    "visexp_ffn_up",            "ffn_act_alpha_n",          "ffn_act_alpha_p",          "ffn_act_beta",
-    "ffn_act_eps",              "ssm_q_conv",               "ssm_k_conv",               "ssm_v_conv",
-    "ssm_f_a",                  "ssm_f_b",                  "ssm_beta",                 "ssm_rda",
-    "ssm_g_a",                  "ssm_g_b",                  "ssm_o_norm",               "ssm_g",
-    "attn_res_score",           "ffn_res_score",            "ffn_routed_down",          "ffn_routed_up",
-    "ffn_routed_norm",          "indexer_k_norm",           "indexer_k_norm_b",         "indexer_proj",
-    "indexer_attn_k",           "indexer_attn_q_b",         "indexer_q_norm",           "indexer_q_norm_b",
-    "attn_ssmax_s",             "attn_ssmax_b",             "indexer_ssmax_s",          "indexer_ssmax_b",
-    "indexer_kpool_gate",       "indexer_kpool_ape",        "indexer_kpool_value",      "engram_kv",
-    "engram_gate",              "engram_kv_b",              "engram_lookup_norm",       "engram_pre_gamma",
-    "engram_hc_scale",          "index_q_proj",             "index_k_proj",             "index_q_norm",
-    "index_k_norm",             "hc_attn_norm",             "hc_attn_down",             "hc_attn_up",
-    "hc_attn_inject",           "hc_ffn_norm",              "hc_ffn_down",              "hc_ffn_up",
-    "hc_ffn_inject",            "hc_attn_down_inject",      "hc_ffn_down_inject",       "wqkv_z",
-    "ssm_beta_alpha_cat",       "ple_key",                  "ple_value",                "ple_norm_key",
-    "ple_norm_query",           "ple_norm_conv",            "ple_conv1d",               "out_scale",
-    "hc_attn_mix",              "hc_attn_read",             "hc_attn_write",            "hc_ffn_mix",
-    "hc_ffn_read",              "hc_ffn_write",             "attn_pass_lora_down",      "attn_pass_lora_up",
-    "attn_pass_gate",           "ffn_exp_embd",             "attn_ve_gate",             "attn_xsa_alpha",
-    "attn_resid_scale",         "attn_resid_scale_b",       "ffn_resid_scale",          "ffn_resid_scale_b",
-    "mudd_down",                "mudd_up",                  "mudd_up_b",                "attn_rel",
-    "attn_rel_bias",            "attn_q_clip",              "attn_rel_clip",            "attn_sink_proj",
-    "attn_q_inp_norm",          "attn_k_inp_norm",          "attn_v_inp_norm",          "attn_k_conv",
-    "attn_v_conv",              "attn_k_conv_proj",         "attn_v_conv_proj",         "attn_post_conv",
-    "attn_res_query",           "ffn_post_conv",            "ffn_res_query",            "posnet.norm1",
-    "posnet.norm1_b",           "posnet.conv1",             "posnet.conv1_b",           "posnet.norm2",
-    "posnet.norm2_b",           "posnet.conv2",             "posnet.conv2_b",           "posnet.attn_norm",
-    "posnet.attn_norm_b",       "posnet.attn_q",            "posnet.attn_q_b",          "posnet.attn_k",
-    "posnet.attn_k_b",          "posnet.attn_v",            "posnet.attn_v_b",          "posnet.attn_o",
-    "posnet.attn_o_b",          "posnet.norm",              "posnet.norm_b",            "convnext.dw",
-    "convnext.dw_b",            "convnext.norm",            "convnext.norm_b",          "convnext.pw1",
-    "convnext.pw1_b",           "convnext.pw2",             "convnext.pw2_b",           "convnext.gamma",
-    "shortconv.in_proj",        "shortconv.conv",           "shortconv.out_proj",       "zaya1.cca_conv_grp",
-    "zaya1.cca_conv_grp_b",     "zaya1.cca_temp",           "zaya1.attn_res_hs",        "zaya1.ffn_res_hs",
-    "zaya1.router_eda",         "zaya1.router_norm",        "zaya1.router_fc1",         "zaya1.router_fc1_b",
-    "zaya1.router_fc2",         "zaya1.router_fc2_b",       "zaya1.router_out",         "nextn.eh_proj",
-    "nextn.eh_proj_s",          "nextn.eh_proj_in_s",       "nextn.embed_tokens",       "nextn.enorm",
-    "nextn.hnorm",              "nextn.shared_head_head",   "nextn.shared_head_head_s", "nextn.shared_head_head_in_s",
-    "nextn.shared_head_norm",   "nextn.hc_head_norm",       "nextn.hc_head_down",       "nextn.hc_head_up",
-    "switch_lora.a_q",          "switch_lora.b_q",          "switch_lora.a_k",          "switch_lora.b_k",
-    "switch_lora.a_v",          "switch_lora.b_v",          "switch_lora.a_o",          "switch_lora.b_o",
-    "switch_lora.a_gate",       "switch_lora.b_gate",       "switch_lora.a_up",         "switch_lora.b_up",
-    "switch_lora.a_down",       "switch_lora.b_down",
+    "attn_norm",               "attn_norm_b",            "attn_norm_2",              "attn_norm_2_b",
+    "attn_q_norm",             "attn_q_norm_b",          "attn_k_norm",              "attn_k_norm_b",
+    "attn_out_norm",           "attn_out_norm_b",        "attn_q_a_norm",            "attn_kv_a_norm",
+    "attn_sub_norm",           "attn_post_norm",         "ffn_sub_norm",             "attn_norm_cross",
+    "attn_norm_enc",           "ssm_norm",               "ssm_dt_norm",              "ssm_b_norm",
+    "ssm_c_norm",              "wq",                     "wk",                       "wv",
+    "k_cache_s",               "v_cache_s",              "wo",                       "wqkv",
+    "wg",                      "wq_a",                   "wq_b",                     "wkv_a_mqa",
+    "wkv_b",                   "wkv",                    "wk_b",                     "wv_b",
+    "wqkv_b",                  "wo_a",                   "wo_b",                     "wq_cross",
+    "wk_cross",                "wv_cross",               "wo_cross",                 "wq_enc",
+    "wk_enc",                  "wv_enc",                 "wo_enc",                   "wqkv_gate",
+    "wqkv_gate_b",             "attn_v_gate",            "attn_v_gate_b",            "attn_v_exps",
+    "attn_rel_b",              "attn_rel_b_enc",         "attn_rel_b_cross",         "ffn_norm",
+    "ffn_norm_b",              "ffn_post_norm",          "ffn_post_norm_1",          "ffn_post_norm_2",
+    "ffn_pre_norm_2",          "ffn_norm_ada_down",      "ffn_norm_ada_up",          "layer_out_norm",
+    "layer_out_norm_b",        "ffn_norm_exps",          "ffn_norm_enc",             "ffn_gate",
+    "ffn_down",                "ffn_up",                 "ffn_gate_enc",             "ffn_down_enc",
+    "ffn_up_enc",              "ffn_gate_inp",           "ffn_gate_inp_s",           "ffn_gate_exps",
+    "ffn_down_exps",           "ffn_up_exps",            "ffn_gate_up_exps",         "ffn_gate_inp_b",
+    "ffn_gate_exps_b",         "ffn_down_exps_b",        "ffn_up_exps_b",            "ffn_gate_up_exps_b",
+    "ffn_latent_down",         "ffn_latent_up",          "ffn_pre_exp_norm",         "ffn_post_exp_norm",
+    "ffn_post_shexp_norm",     "attn_resid_alpha",       "attn_resid_beta",          "ffn_resid_alpha",
+    "ffn_resid_beta",          "attn_vres_lambda",       "ffn_gate_inp_shexp",       "ffn_gate_shexp",
+    "ffn_down_shexp",          "ffn_up_shexp",           "ffn_gate_chexps",          "ffn_down_chexps",
+    "ffn_up_chexps",           "ffn_gate_b",             "ffn_down_b",               "ffn_up_b",
+    "ffn_act",                 "ffn_exp_probs_b",        "ffn_exp_probs_b_vl",       "ffn_gate_tid2eid",
+    "dflash_attn_conv_base",   "dflash_attn_conv_proj",  "dflash_ffn_conv_base",     "dflash_ffn_conv_proj",
+    "dflash_ctx_mix",          "dflash_ctx_norm",        "dflash_wk_ctx",            "dflash_wv_ctx",
+    "dflash_attn_k_ctx_norm",  "lilicorr_attn_norm",     "lilicorr_mlp_norm",        "lilicorr_attn_in_proj",
+    "lilicorr_attn_in_proj_b", "lilicorr_attn_out_proj", "lilicorr_attn_out_proj_b", "lilicorr_mlp_0",
+    "lilicorr_mlp_0_b",        "lilicorr_mlp_2",         "lilicorr_mlp_2_b",         "ssm_in",
+    "ssm_x",                   "ssm_dt",                 "ssm_out",                  "ssm_conv1d",
+    "ssm_a",                   "ssm_d",                  "ssm_conv1d_b",             "ssm_dt_b",
+    "ssm_beta_alpha",          "ssm_alpha",              "time_mix_w1",              "time_mix_w2",
+    "time_mix_lerp_x",         "time_mix_lerp_w",        "time_mix_lerp_k",          "time_mix_lerp_v",
+    "time_mix_lerp_r",         "time_mix_lerp_g",        "time_mix_lerp_fused",      "time_mix_first",
+    "time_mix_decay",          "time_mix_decay_w1",      "time_mix_decay_w2",        "time_mix_key",
+    "time_mix_key_b",          "time_mix_value",         "time_mix_value_b",         "time_mix_receptance",
+    "time_mix_receptance_b",   "time_mix_gate",          "time_mix_w0",              "time_mix_a0",
+    "time_mix_a1",             "time_mix_a2",            "time_mix_v0",              "time_mix_v1",
+    "time_mix_v2",             "time_mix_g1",            "time_mix_g2",              "time_mix_k_k",
+    "time_mix_k_a",            "time_mix_r_k",           "time_mix_ln",              "time_mix_ln_b",
+    "time_mix_output",         "channel_mix_lerp_k",     "channel_mix_lerp_r",       "channel_mix_key",
+    "channel_mix_receptance",  "channel_mix_value",      "rope_long",                "rope_short",
+    "rope_freqs",              "per_layer_inp_gate",     "per_layer_proj",           "per_layer_post_norm",
+    "altup_correct_coef",      "altup_correct_scale",    "altup_predict_coef",       "altup_router",
+    "altup_router_norm",       "laurel_l",               "laurel_r",                 "laurel_post_norm",
+    "attn_sinks",              "attn_kv_norm",           "hc_attn_fn",               "hc_attn_base",
+    "hc_attn_scale",           "hc_ffn_fn",              "hc_ffn_base",              "hc_ffn_scale",
+    "attn_comp_wkv",           "attn_comp_wgate",        "attn_comp_ape",            "attn_comp_norm",
+    "indexer_comp_wkv",        "indexer_comp_wgate",     "indexer_comp_ape",         "indexer_comp_norm",
+    "visexp_attn_wqkv",        "visexp_attn_wo",         "visexp_ffn_gate",          "visexp_ffn_down",
+    "visexp_ffn_up",           "ffn_act_alpha_n",        "ffn_act_alpha_p",          "ffn_act_beta",
+    "ffn_act_eps",             "ssm_q_conv",             "ssm_k_conv",               "ssm_v_conv",
+    "ssm_f_a",                 "ssm_f_b",                "ssm_beta",                 "ssm_rda",
+    "ssm_g_a",                 "ssm_g_b",                "ssm_o_norm",               "ssm_g",
+    "attn_res_score",          "ffn_res_score",          "ffn_routed_down",          "ffn_routed_up",
+    "ffn_routed_norm",         "indexer_k_norm",         "indexer_k_norm_b",         "indexer_proj",
+    "indexer_attn_k",          "indexer_attn_q_b",       "indexer_q_norm",           "indexer_q_norm_b",
+    "attn_ssmax_s",            "attn_ssmax_b",           "indexer_ssmax_s",          "indexer_ssmax_b",
+    "indexer_kpool_gate",      "indexer_kpool_ape",      "indexer_kpool_value",      "engram_kv",
+    "engram_gate",             "engram_kv_b",            "engram_lookup_norm",       "engram_pre_gamma",
+    "engram_hc_scale",         "index_q_proj",           "index_k_proj",             "index_q_norm",
+    "index_k_norm",            "hc_attn_norm",           "hc_attn_down",             "hc_attn_up",
+    "hc_attn_inject",          "hc_ffn_norm",            "hc_ffn_down",              "hc_ffn_up",
+    "hc_ffn_inject",           "hc_attn_down_inject",    "hc_ffn_down_inject",       "wqkv_z",
+    "ssm_beta_alpha_cat",      "ple_key",                "ple_value",                "ple_norm_key",
+    "ple_norm_query",          "ple_norm_conv",          "ple_conv1d",               "out_scale",
+    "hc_attn_mix",             "hc_attn_read",           "hc_attn_write",            "hc_ffn_mix",
+    "hc_ffn_read",             "hc_ffn_write",           "attn_pass_lora_down",      "attn_pass_lora_up",
+    "attn_pass_gate",          "ffn_exp_embd",           "attn_ve_gate",             "attn_xsa_alpha",
+    "attn_resid_scale",        "attn_resid_scale_b",     "ffn_resid_scale",          "ffn_resid_scale_b",
+    "mudd_down",               "mudd_up",                "mudd_up_b",                "attn_rel",
+    "attn_rel_bias",           "attn_q_clip",            "attn_rel_clip",            "attn_sink_proj",
+    "attn_q_inp_norm",         "attn_k_inp_norm",        "attn_v_inp_norm",          "attn_k_conv",
+    "attn_v_conv",             "attn_k_conv_proj",       "attn_v_conv_proj",         "attn_post_conv",
+    "attn_res_query",          "ffn_post_conv",          "ffn_res_query",            "posnet.norm1",
+    "posnet.norm1_b",          "posnet.conv1",           "posnet.conv1_b",           "posnet.norm2",
+    "posnet.norm2_b",          "posnet.conv2",           "posnet.conv2_b",           "posnet.attn_norm",
+    "posnet.attn_norm_b",      "posnet.attn_q",          "posnet.attn_q_b",          "posnet.attn_k",
+    "posnet.attn_k_b",         "posnet.attn_v",          "posnet.attn_v_b",          "posnet.attn_o",
+    "posnet.attn_o_b",         "posnet.norm",            "posnet.norm_b",            "convnext.dw",
+    "convnext.dw_b",           "convnext.norm",          "convnext.norm_b",          "convnext.pw1",
+    "convnext.pw1_b",          "convnext.pw2",           "convnext.pw2_b",           "convnext.gamma",
+    "shortconv.in_proj",       "shortconv.conv",         "shortconv.out_proj",       "zaya1.cca_conv_grp",
+    "zaya1.cca_conv_grp_b",    "zaya1.cca_temp",         "zaya1.attn_res_hs",        "zaya1.ffn_res_hs",
+    "zaya1.router_eda",        "zaya1.router_norm",      "zaya1.router_fc1",         "zaya1.router_fc1_b",
+    "zaya1.router_fc2",        "zaya1.router_fc2_b",     "zaya1.router_out",         "nextn.eh_proj",
+    "nextn.embed_tokens",      "nextn.enorm",            "nextn.hnorm",              "nextn.shared_head_head",
+    "nextn.shared_head_norm",  "nextn.hc_head_norm",     "nextn.hc_head_down",       "nextn.hc_head_up",
+    "switch_lora.a_q",         "switch_lora.b_q",        "switch_lora.a_k",          "switch_lora.b_k",
+    "switch_lora.a_v",         "switch_lora.b_v",        "switch_lora.a_o",          "switch_lora.b_o",
+    "switch_lora.a_gate",      "switch_lora.b_gate",     "switch_lora.a_up",         "switch_lora.b_up",
+    "switch_lora.a_down",      "switch_lora.b_down",
     // END layer_fields
 };
 
@@ -271,7 +260,7 @@ const KeyZ = struct {
     }
 };
 
-/// Ports `llama_model_saver` (llama-model-saver.h:9 @171527522), built from
+/// Ports `llama_model_saver` (llama-model-saver.h:9 @1579b0254), built from
 /// a model.
 pub const Saver = struct {
     gguf_ctx: *mod.impl.llama_c.gguf_context,
@@ -280,7 +269,7 @@ pub const Saver = struct {
     arch: mod.arch_table.Arch,
 
     /// Ports the constructor of `llama_model_saver` from a model
-    /// (llama-model-saver.cpp:17 @171527522).
+    /// (llama-model-saver.cpp:20 @1579b0254).
     ///
     /// Parameters:
     /// - `model`: the model; borrowed for the saver's life.
@@ -288,12 +277,12 @@ pub const Saver = struct {
     /// Return: the saver; free it with `deinit`.
     pub fn init(model: *const mod.model.Model) Saver {
         const ctx = mod.impl.llama_c.gguf_init_empty().?;
-        mod.impl.assert(mod.arch.supportsSave(model.arch), "llama-model-saver.cpp", 19, "llama_arch_supports_save(model->arch)");
+        mod.impl.assert(mod.arch.supportsSave(model.arch), "llama-model-saver.cpp", 22, "llama_arch_supports_save(model->arch)");
         return .{ .gguf_ctx = ctx, .model = model, .arch = model.arch };
     }
 
-    /// Ports the destructor of `llama_model_saver` (llama-model-saver.cpp:22
-    /// @171527522).
+    /// Ports the destructor of `llama_model_saver` (llama-model-saver.cpp:25
+    /// @1579b0254).
     ///
     /// Return: nothing.
     pub fn deinit(self: *Saver) void {
@@ -309,7 +298,7 @@ pub const Saver = struct {
     }
 
     /// Ports the scalar overloads `add_kv`, `add_kv`, `add_kv`, `add_kv` and
-    /// `add_kv` (llama-model-saver.cpp:26, 30, 34, 38, 42 @171527522) -- for
+    /// `add_kv` (llama-model-saver.cpp:29, 33, 37, 41, 45 @1579b0254) -- for
     /// uint32_t, int32_t, uint64_t, float and bool -- chosen by the value's
     /// type.
     fn addScalar(self: *Saver, kv: mod.arch_table.Kv, value: anytype) void {
@@ -324,14 +313,14 @@ pub const Saver = struct {
         }
     }
 
-    /// Ports the `const char *` overload of `add_kv` (llama-model-saver.cpp:46
-    /// @171527522).
+    /// Ports the `const char *` overload of `add_kv` (llama-model-saver.cpp:49
+    /// @1579b0254).
     fn addCStr(self: *Saver, kv: mod.arch_table.Kv, value: [*:0]const u8) void {
         const k = self.key(kv);
         mod.impl.llama_c.gguf_set_val_str(self.gguf_ctx, k.ptr(), value);
     }
 
-    /// Ports the container `add_kv` (llama-model-saver.cpp:58 @171527522) for
+    /// Ports the container `add_kv` (llama-model-saver.cpp:61 @1579b0254) for
     /// a `std::string`: nothing when it is empty.
     fn addString(self: *Saver, kv: mod.arch_table.Kv, value: []const u8) void {
         if (value.len == 0) return;
@@ -340,12 +329,12 @@ pub const Saver = struct {
         self.addCStr(kv, z.ptr);
     }
 
-    /// Ports the container `add_kv` (llama-model-saver.cpp:58 @171527522) for
+    /// Ports the container `add_kv` (llama-model-saver.cpp:61 @1579b0254) for
     /// an array: per layer, `n_layer()` values, written as one scalar when
     /// they all agree; nothing when there are none.
     fn addArr(self: *Saver, kv: mod.arch_table.Kv, comptime T: type, value: []const T, per_layer: bool) void {
         const n_values: usize = if (per_layer) self.model.hparams.nLayer() else value.len;
-        mod.impl.assert(n_values <= value.len, "llama-model-saver.cpp", 61, "n_values <= value.size()");
+        mod.impl.assert(n_values <= value.len, "llama-model-saver.cpp", 64, "n_values <= value.size()");
 
         if (n_values == 0) return;
 
@@ -378,7 +367,7 @@ pub const Saver = struct {
     }
 
     /// Ports the `std::vector<std::string>` overload of `add_kv`
-    /// (llama-model-saver.cpp:102 @171527522): written even when empty.
+    /// (llama-model-saver.cpp:105 @1579b0254): written even when empty.
     fn addStrArr(self: *Saver, kv: mod.arch_table.Kv, value: []const []const u8) void {
         const tmp = std.heap.c_allocator.alloc([*c]const u8, value.len) catch oom();
         defer std.heap.c_allocator.free(tmp);
@@ -395,19 +384,19 @@ pub const Saver = struct {
         mod.impl.llama_c.gguf_set_arr_str(self.gguf_ctx, k.ptr(), if (tmp.len == 0) null else tmp.ptr, tmp.len);
     }
 
-    /// Ports `add_tensor` (llama-model-saver.cpp:110 @171527522).
+    /// Ports `add_tensor` (llama-model-saver.cpp:113 @1579b0254).
     fn addTensor(self: *Saver, tensor: ?*const mod.impl.llama_c.ggml_tensor) void {
         const t = tensor orelse return;
         if (mod.impl.llama_c.gguf_find_tensor(self.gguf_ctx, &t.name) >= 0) {
             const name = std.mem.sliceTo(&t.name, 0);
             mod.impl.assert(std.mem.eql(u8, name, "rope_freqs.weight") or std.mem.eql(u8, name, "rope_factors_long.weight") or
-                std.mem.eql(u8, name, "rope_factors_short.weight"), "llama-model-saver.cpp", 118, "tensor_name == \"rope_freqs.weight\" || tensor_name == \"rope_factors_long.weight\" || tensor_name == \"rope_factors_short.weight\"");
+                std.mem.eql(u8, name, "rope_factors_short.weight"), "llama-model-saver.cpp", 121, "tensor_name == \"rope_freqs.weight\" || tensor_name == \"rope_factors_long.weight\" || tensor_name == \"rope_factors_short.weight\"");
             return;
         }
         mod.impl.llama_c.gguf_add_tensor(self.gguf_ctx, t);
     }
 
-    /// Ports `add_kv_from_model` (llama-model-saver.cpp:124 @171527522).
+    /// Ports `add_kv_from_model` (llama-model-saver.cpp:127 @1579b0254).
     ///
     /// Parameters:
     /// - `exc`: receives the `std::out_of_range` an unnamed rope scaling
@@ -457,6 +446,9 @@ pub const Saver = struct {
         self.addScalar(.vocab_size, if (hp.n_vocab_padded != 0) hp.n_vocab_padded else vocab.nTokens());
         if (hp.n_vocab_unpadded > 0) {
             self.addScalar(.vocab_size_unpadded, hp.n_vocab_unpadded);
+        }
+        if (hp.n_vocab_out_impl > 0) {
+            self.addScalar(.vocab_size_out, hp.n_vocab_out_impl);
         }
         self.addScalar(.context_length, hp.n_ctx_train);
         self.addScalar(.embedding_length, hp.n_embd);
@@ -726,7 +718,7 @@ pub const Saver = struct {
         self.addScalar(.tokenizer_remove_extra_ws, vocab.remove_extra_whitespaces);
         self.addScalar(.tokenizer_clean_spaces, vocab.clean_spaces);
         // `std::vector<char>`: no branch of the template matches it.
-        if (vocab.precompiled_charsmap.items.len != 0) mod.impl.abort("llama-model-saver.cpp", 98, "fatal error");
+        if (vocab.precompiled_charsmap.items.len != 0) mod.impl.abort("llama-model-saver.cpp", 101, "fatal error");
         if (vocab.special_fim_pre_id != mod.vocab.vocab.token_null) self.addScalar(.tokenizer_fim_pre_id, @as(u32, @bitCast(vocab.special_fim_pre_id)));
         if (vocab.special_fim_suf_id != mod.vocab.vocab.token_null) self.addScalar(.tokenizer_fim_suf_id, @as(u32, @bitCast(vocab.special_fim_suf_id)));
         if (vocab.special_fim_mid_id != mod.vocab.vocab.token_null) self.addScalar(.tokenizer_fim_mid_id, @as(u32, @bitCast(vocab.special_fim_mid_id)));
@@ -749,10 +741,11 @@ pub const Saver = struct {
 
         self.addScalar(.shortconv_l_cache, hp.n_shortconv_l_cache);
 
-        self.addArr(.xielu_alpha_n, f32, &hp.xielu_alpha_n, false);
-        self.addArr(.xielu_alpha_p, f32, &hp.xielu_alpha_p, false);
-        self.addArr(.xielu_beta, f32, &hp.xielu_beta, false);
-        self.addArr(.xielu_eps, f32, &hp.xielu_eps, false);
+        const xielu_per_layer = self.model.arch == .apertus;
+        self.addArr(.xielu_alpha_n, f32, &hp.xielu_alpha_n, xielu_per_layer);
+        self.addArr(.xielu_alpha_p, f32, &hp.xielu_alpha_p, xielu_per_layer);
+        self.addArr(.xielu_beta, f32, &hp.xielu_beta, xielu_per_layer);
+        self.addArr(.xielu_eps, f32, &hp.xielu_eps, xielu_per_layer);
 
         self.addScalar(.attn_res_block_size, hp.attn_res_block_size);
         self.addScalar(.activation_situ_beta, hp.situ_beta);
@@ -764,7 +757,7 @@ pub const Saver = struct {
         self.addScalar(.dense_3_feat_out, hp.dense_3_feat_out);
     }
 
-    /// Ports `add_tensors_from_model` (llama-model-saver.cpp:517 @171527522).
+    /// Ports `add_tensors_from_model` (llama-model-saver.cpp:524 @1579b0254).
     /// Looped architectures alias physical tensors across cache slots, so
     /// each layer tensor is saved once, by pointer.
     ///
@@ -793,9 +786,27 @@ pub const Saver = struct {
                 }
             }
         }
+
+        var scales: std.ArrayList(*const mod.impl.llama_c.ggml_tensor) = .empty;
+        defer scales.deinit(std.heap.c_allocator);
+        for ([_]*const std.AutoHashMapUnmanaged(*const mod.impl.llama_c.ggml_tensor, *mod.impl.llama_c.ggml_tensor){ &model.w_scales.scale, &model.w_scales.input_scale }) |map| {
+            var it = map.valueIterator();
+            while (it.next()) |sc| {
+                const slot = seen.getOrPut(std.heap.c_allocator, sc.*) catch oom();
+                if (!slot.found_existing) scales.append(std.heap.c_allocator, sc.*) catch oom();
+            }
+        }
+        std.mem.sort(*const mod.impl.llama_c.ggml_tensor, scales.items, {}, struct {
+            fn lt(_: void, a: *const mod.impl.llama_c.ggml_tensor, b: *const mod.impl.llama_c.ggml_tensor) bool {
+                return std.mem.order(u8, std.mem.sliceTo(&a.name, 0), std.mem.sliceTo(&b.name, 0)) == .lt;
+            }
+        }.lt);
+        for (scales.items) |sc| {
+            self.addTensor(sc);
+        }
     }
 
-    /// Ports `save` to a path (llama-model-saver.cpp:598 @171527522).
+    /// Ports `save` to a path (llama-model-saver.cpp:618 @1579b0254).
     ///
     /// Parameters:
     /// - `path_model`: where to write.
@@ -806,7 +817,7 @@ pub const Saver = struct {
     }
 };
 
-/// Ports `llama_vocab`'s `get_bpe_merges` (llama-vocab.cpp:4633 @171527522):
+/// Ports `llama_vocab`'s `get_bpe_merges` (llama-vocab.cpp:4638 @1579b0254):
 /// each merge as `left right`, at its rank; a rank no pair holds stays
 /// empty.
 ///

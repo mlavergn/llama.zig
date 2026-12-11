@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/dspark.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/dspark.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_dflash`'s `load_hparams_dsv4`, `load_hparams_mistral_large4`,
 //! `load_tensors_dspark`, `load_tensors_layers_dsv4`,
 //! `load_tensors_layers_mistral_large4`, `build_dspark_inp_block`,
@@ -25,7 +25,7 @@ fn oom() noreturn {
 }
 
 /// Ports `llama_model_dflash`'s `load_hparams_dsv4` (models/dspark.cpp:8
-/// @171527522): the DeepSeek-V4 DSpark backbone, whose stages are full
+/// @1579b0254): the DeepSeek-V4 DSpark backbone, whose stages are full
 /// DeepSeek-V4 blocks with a uniform sliding window (the draft's KV ring).
 ///
 /// Parameters:
@@ -87,7 +87,7 @@ pub fn loadHparamsDsv4(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_dflash`'s `load_hparams_mistral_large4`
-/// (models/dspark.cpp:54 @171527522): the Mistral Large 4 DSpark backbone,
+/// (models/dspark.cpp:54 @1579b0254): the Mistral Large 4 DSpark backbone,
 /// dense MLA stages with one sliding window and plain YaRN; the caller has
 /// read `kv_lora_rank`.
 ///
@@ -126,7 +126,7 @@ pub fn loadHparamsMistralLarge4(self: *llama.model.Model, ml: *const llama.loade
 }
 
 /// Ports `llama_model_dflash`'s `load_tensors_dspark` (models/dspark.cpp:79
-/// @171527522): the Markov head (DSpark is DFlash plus a semi-autoregressive
+/// @1579b0254): the Markov head (DSpark is DFlash plus a semi-autoregressive
 /// Markov head and a confidence head), the RNN head's joint projection --
 /// which with f_rnn also reads a mix of the target features of the last
 /// committed token -- and, on the plain backbone, the optional mask
@@ -148,7 +148,6 @@ pub fn loadTensorsDspark(self: *llama.model.Model, ml: *llama.loader.Loader, n_v
 
     self.dspark_markov_w1 = try self.createTensor(.{ .tensor = .dspark_markov_w1, .suffix = "weight" }, &.{ dspark_markov_rank, l.n_vocab }, 0, exc);
     self.dspark_markov_w2 = try self.createTensor(.{ .tensor = .dspark_markov_w2, .suffix = "weight" }, &.{ dspark_markov_rank, n_vocab_draft }, 0, exc);
-    self.dspark_markov_w2_s = try self.createTensor(.{ .tensor = .dspark_markov_w2, .suffix = "scale" }, &.{1}, nr, exc);
     self.dspark_markov_w2_b = try self.createTensor(.{ .tensor = .dspark_markov_w2, .suffix = "bias" }, &.{n_vocab_draft}, nr, exc);
 
     self.dspark_conf_proj = try self.createTensor(.{ .tensor = .dspark_conf_proj, .suffix = "weight" }, &.{ l.n_embd + dspark_markov_rank, 1 }, nr, exc);
@@ -175,7 +174,7 @@ pub fn loadTensorsDspark(self: *llama.model.Model, ml: *llama.loader.Loader, n_v
 }
 
 /// Ports `llama_model_dflash`'s `load_tensors_layers_dsv4`
-/// (models/dspark.cpp:111 @171527522): the DeepSeek-V4 stages; single-pass
+/// (models/dspark.cpp:110 @1579b0254): the DeepSeek-V4 stages; single-pass
 /// hyper-connections collapse with the last FFN pre-mix and have no
 /// hc_head.
 ///
@@ -242,7 +241,7 @@ pub fn loadTensorsLayersDsv4(self: *llama.model.Model, exc: *llama.impl.Exceptio
 }
 
 /// Ports `llama_model_dflash`'s `load_tensors_layers_mistral_large4`
-/// (models/dspark.cpp:165 @171527522): the mask embeddings and the dense MLA
+/// (models/dspark.cpp:164 @1579b0254): the mask embeddings and the dense MLA
 /// stages.
 ///
 /// Parameters:
@@ -280,8 +279,8 @@ pub fn loadTensorsLayersMistralLarge4(self: *llama.model.Model, exc: *llama.impl
     }
 }
 
-/// Ports `llama_model_dflash`'s `build_dspark_inp_block` (models/dspark.cpp:194
-/// @171527522): a DSpark block `[anchor, mask_1, ..., mask_k]` per sequence
+/// Ports `llama_model_dflash`'s `build_dspark_inp_block` (models/dspark.cpp:193
+/// @1579b0254): a DSpark block `[anchor, mask_1, ..., mask_k]` per sequence
 /// -- slot k > 0 uses mask row k - 1, the anchor its (normed) token
 /// embedding. Run by the base layers and the Mistral Large 4 graph.
 ///
@@ -332,13 +331,13 @@ pub fn buildDsparkInpBlock(b: *const llama.graph.Builder, model: *const llama.mo
 fn stoi(s: [:0]const u8) i64 {
     return switch (stdlib.num.stoi(s)) {
         .ok => |v| v,
-        .no_conversion => llama.impl.llama_c.ggml_abort(src, 254, "terminating due to uncaught exception of type std::invalid_argument: stoi: no conversion"),
-        .out_of_range => llama.impl.llama_c.ggml_abort(src, 254, "terminating due to uncaught exception of type std::out_of_range: stoi: out of range"),
+        .no_conversion => llama.impl.llama_c.ggml_abort(src, 253, "terminating due to uncaught exception of type std::invalid_argument: stoi: no conversion"),
+        .out_of_range => llama.impl.llama_c.ggml_abort(src, 253, "terminating due to uncaught exception of type std::out_of_range: stoi: out of range"),
     };
 }
 
-/// `chunk`, a lambda of `build_dspark_markov_head` (models/dspark.cpp:232
-/// @171527522): the `k`-th rank-wide third of the joint projection.
+/// `chunk`, a lambda of `build_dspark_markov_head` (models/dspark.cpp:231
+/// @1579b0254): the `k`-th rank-wide third of the joint projection.
 fn jointChunk(ctx: *llama.impl.llama_c.ggml_context, joint: *llama.impl.llama_c.ggml_tensor, rank: i64, n_blocks: i64, k: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, joint, rank, n_blocks, joint.nb[1], @as(usize, @intCast(k * rank)) * llama.impl.llama_c.ggml_element_size(joint)));
 }
@@ -357,7 +356,7 @@ const MarkovDraw = struct {
     is_greedy: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// `state_rows`, a lambda of `build_dspark_markov_head`
-    /// (models/dspark.cpp:232 @171527522): `n_rows` values from
+    /// (models/dspark.cpp:231 @1579b0254): `n_rows` values from
     /// offset `off` of the state at block position `i`, `[n_rows, n_blocks]`.
     fn stateRows(self: *const MarkovDraw, n_rows: i64, off: i64, i: i64) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
@@ -365,8 +364,8 @@ const MarkovDraw = struct {
         return llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, rs, n_rows, self.n_blocks, @as(usize, @intCast(self.block_drafts)) * rs.nb[1], @as(usize, @intCast(i)) * rs.nb[1] + @as(usize, @intCast(off)) * llama.impl.llama_c.ggml_element_size(rs)));
     }
 
-    /// `draw`, a lambda of `build_dspark_markov_head` (models/dspark.cpp:232
-    /// @171527522): the token of block
+    /// `draw`, a lambda of `build_dspark_markov_head` (models/dspark.cpp:231
+    /// @1579b0254): the token of block
     /// position `i` drawn from `softmax(top_k(col) * inv_temp)`, as the
     /// backend dist sampler draws it.
     ///
@@ -408,7 +407,7 @@ const MarkovDraw = struct {
     }
 };
 
-/// Ports `build_dspark_markov_head` (models/dspark.cpp:232 @171527522):
+/// Ports `build_dspark_markov_head` (models/dspark.cpp:231 @1579b0254):
 /// DSpark's Markov bias on the draft logits, chained through each block's
 /// positions, and the confidence head beside it, which is optional. With a
 /// joint projection the head is a gated RNN whose state is carried across
@@ -425,14 +424,14 @@ fn buildDsparkMarkovHead(b: *const llama.graph.Builder, model: *const llama.mode
 
     const w1 = model.dspark_markov_w1;
     const w2 = model.dspark_markov_w2;
-    llama.impl.assert(w1 != null and w2 != null, src, 239, "w1 && w2 && \"DSpark markov weights not loaded\"");
+    llama.impl.assert(w1 != null and w2 != null, src, 238, "w1 && w2 && \"DSpark markov weights not loaded\"");
 
     // The confidence head is optional.
     const has_conf = model.dspark_conf_proj != null;
 
     // The RNN head: a gated state carried across block positions.
     const is_rnn = model.dspark_joint_proj != null;
-    llama.impl.assert(!is_rnn or hidden != null, src, 246, "!is_rnn || hidden != nullptr");
+    llama.impl.assert(!is_rnn or hidden != null, src, 245, "!is_rnn || hidden != nullptr");
 
     // [n_vocab, n_tokens]
     const base = res.t_logits.?;
@@ -440,9 +439,9 @@ fn buildDsparkMarkovHead(b: *const llama.graph.Builder, model: *const llama.mode
     const n_tok = base.ne[1];
 
     const it = model.gguf_kv.get("dflash.block_size");
-    llama.impl.assert(it != null, src, 253, "it != model.gguf_kv.end() && \"DSpark draft requires 'dflash.block_size' in GGUF metadata\"");
+    llama.impl.assert(it != null, src, 252, "it != model.gguf_kv.end() && \"DSpark draft requires 'dflash.block_size' in GGUF metadata\"");
     const block_size = stoi(it.?.*);
-    llama.impl.assert(block_size > 0, src, 255, "block_size > 0");
+    llama.impl.assert(block_size > 0, src, 254, "block_size > 0");
 
     // The bonus anchor of SpecForge's exports: slot 0 is a bonus token, not
     // a prediction slot.
@@ -451,7 +450,7 @@ fn buildDsparkMarkovHead(b: *const llama.graph.Builder, model: *const llama.mode
     const i_draft_beg: i64 = if (sample_from_anchor) 0 else 1;
 
     const n_blocks: i64 = b.ubatch.n_seqs_unq;
-    llama.impl.assert(n_blocks > 0 and @rem(n_tok, n_blocks) == 0, src, 263, "n_blocks > 0 && n_tok % n_blocks == 0 && \"DSpark markov head requires equal-size blocks\"");
+    llama.impl.assert(n_blocks > 0 and @rem(n_tok, n_blocks) == 0, src, 262, "n_blocks > 0 && n_tok % n_blocks == 0 && \"DSpark markov head requires equal-size blocks\"");
     // The tokens per block in this ubatch at run time (the anchor and the
     // drafted positions), bounded by the training block_size.
     const block_drafts = @divTrunc(n_tok, n_blocks);
@@ -483,7 +482,7 @@ fn buildDsparkMarkovHead(b: *const llama.graph.Builder, model: *const llama.mode
     var f_rnn: ?*llama.impl.llama_c.ggml_tensor = null;
     if (rnn_state) |rs| {
         // The anchor row holds f_rnn, so it cannot be a draft row.
-        llama.impl.assert(!has_conf and !sample_from_anchor and rs.ne[0] == n_embd, src, 290, "!has_conf && !sample_from_anchor && rnn_state->ne[0] == n_embd");
+        llama.impl.assert(!has_conf and !sample_from_anchor and rs.ne[0] == n_embd, src, 289, "!has_conf && !sample_from_anchor && rnn_state->ne[0] == n_embd");
         f_rnn = dr.stateRows(n_embd, 0, 0);
         if (block_drafts > i_draft_beg) {
             // [1, n_blocks]
@@ -496,7 +495,7 @@ fn buildDsparkMarkovHead(b: *const llama.graph.Builder, model: *const llama.mode
     // The draws keep the top n_cand candidates; the verifier's q is their
     // distribution.
     dr.n_cand = @min(64, n_vocab);
-    llama.impl.assert(rnn_state == null or 2 + 2 * dr.n_cand <= n_embd, src, 300, "!rnn_state || 2 + 2*n_cand <= n_embd");
+    llama.impl.assert(rnn_state == null or 2 + 2 * dr.n_cand <= n_embd, src, 299, "!rnn_state || 2 + 2*n_cand <= n_embd");
 
     const softcap: f32 = if (softcap_after_bias) b.hparams.f_final_logit_softcapping else 0.0;
 
@@ -540,7 +539,7 @@ fn buildDsparkMarkovHead(b: *const llama.graph.Builder, model: *const llama.mode
                 joint = llama.impl.llama_c.ggml_concat(ctx, joint, f, 0);
             }
             // [3R, n_blocks]
-            joint = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, model.dspark_joint_proj, joint), model.dspark_joint_proj_b);
+            joint = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.dspark_joint_proj.?, joint), model.dspark_joint_proj_b);
 
             const gate: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_sigmoid(ctx, jointChunk(ctx, joint, rank, n_blocks, 0));
             const cand: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_tanh(ctx, jointChunk(ctx, joint, rank, n_blocks, 1));
@@ -551,7 +550,7 @@ fn buildDsparkMarkovHead(b: *const llama.graph.Builder, model: *const llama.mode
         }
 
         // [n_vocab_draft, n_blocks]
-        var bias: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(w2.?, markov, model.dspark_markov_w2_s);
+        var bias: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(w2.?, markov);
         if (model.dspark_markov_w2_b) |w2_b| {
             bias = llama.impl.llama_c.ggml_add(ctx, bias, w2_b);
         }
@@ -581,7 +580,7 @@ fn buildDsparkMarkovHead(b: *const llama.graph.Builder, model: *const llama.mode
             // [1, n_blocks].
             const conf_inp_i: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, conf_inp, conf_inp.ne[0], n_blocks, @as(usize, @intCast(block_drafts)) * conf_inp.nb[1], @as(usize, @intCast(i)) * conf_inp.nb[1]);
             const feat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, llama.impl.llama_c.ggml_cont(ctx, conf_inp_i), markov, 0);
-            var conf: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, model.dspark_conf_proj, feat);
+            var conf: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(model.dspark_conf_proj.?, feat);
             if (model.dspark_conf_proj_b) |pb| {
                 conf = llama.impl.llama_c.ggml_add(ctx, conf, pb);
             }
@@ -632,7 +631,7 @@ fn buildDsparkMarkovHead(b: *const llama.graph.Builder, model: *const llama.mode
 }
 
 /// Ports the constructor of `llama_model_dflash`'s `graph_dspark`
-/// (models/dspark.cpp:457 @171527522): the DSpark decoder on the plain
+/// (models/dspark.cpp:456 @1579b0254): the DSpark decoder on the plain
 /// backbone, the cache injection of an embedding batch, or a token batch
 /// through the layers to the logits and the Markov head. The Inkling2 RNN
 /// head's state arrives as the state embedding of the block's tokens.
@@ -646,7 +645,7 @@ pub fn buildGraphDspark(model: *const llama.model.Model, b: *const llama.graph.B
     const ctx = b.ctx0;
     const hp = b.hparams;
     const g = llama.models.dflash.GraphBase.init(model, b);
-    b.ubatch.assertEmbdOrToken(src, 458);
+    b.ubatch.assertEmbdOrToken(src, 457);
     if (b.ubatch.embd != null or b.ubatch.embd_row != null) {
         _ = g.buildInject();
         return;
@@ -688,7 +687,7 @@ pub fn buildGraphDspark(model: *const llama.model.Model, b: *const llama.graph.B
 }
 
 /// Ports the constructor of `llama_model_dflash`'s `graph_dsv4`
-/// (models/dspark.cpp:502 @171527522): the DeepSeek-V4 DSpark decoder, in
+/// (models/dspark.cpp:501 @1579b0254): the DeepSeek-V4 DSpark decoder, in
 /// the same two modes as the DFlash one. An embedding batch is the
 /// encoder's fused target features: each stage projects them through its
 /// `wkv` and writes K into the draft's ring cache. A token batch is a noise
@@ -714,7 +713,7 @@ pub fn buildGraphDsv4(model: *const llama.model.Model, b: *const llama.graph.Bui
     const inp_attn = b.buildAttnInpKIswa();
 
     // KV cache injection: the fused target features from the encoder.
-    b.ubatch.assertEmbdOrToken(src, 513);
+    b.ubatch.assertEmbdOrToken(src, 512);
     if (b.ubatch.embd != null or b.ubatch.embd_row != null) {
         const inp_g = llama.models.dflash.buildInjectInp(b, model);
         b.cb(inp_g, "inp_g_embeddings", -1);
@@ -726,7 +725,7 @@ pub fn buildGraphDsv4(model: *const llama.model.Model, b: *const llama.graph.Bui
             // The main track's KV, kv_norm(wkv(main_x)), RoPE'd on its
             // trailing dimensions with the same parameters as the
             // uncompressed layers in build_attention_impl.
-            var kv = b.buildLoraMm(layer.wkv.?, inp_g, null);
+            var kv = b.buildLoraMm(layer.wkv.?, inp_g);
             kv = b.buildNorm(kv, layer.attn_kv_norm, null, .rms, il);
             kv = llama.impl.llama_c.ggml_reshape_3d(ctx, kv, n_embd_head, 1, b.n_tokens);
 
@@ -806,7 +805,7 @@ pub fn buildGraphDsv4(model: *const llama.model.Model, b: *const llama.graph.Bui
         }, il);
         b.cb(moe_out, "ffn_moe_out", il);
 
-        const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il);
+        const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
         b.cb(ffn_shexp, "ffn_shexp", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -827,7 +826,7 @@ pub fn buildGraphDsv4(model: *const llama.model.Model, b: *const llama.graph.Bui
     b.cb(cur, "result_norm", -1);
 
     const head = llama.models.dflash.getLmHead(b, model);
-    cur = b.buildLoraMm(head.output, cur, head.output_s);
+    cur = b.buildLoraMm(head, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 
@@ -836,8 +835,8 @@ pub fn buildGraphDsv4(model: *const llama.model.Model, b: *const llama.graph.Bui
     }
 }
 
-/// The `rope` lambda of `graph_dsv41`'s constructor (models/dspark.cpp:646
-/// @171527522): the ratio-0 layers' plain
+/// The `rope` lambda of `graph_dsv41`'s constructor (models/dspark.cpp:645
+/// @1579b0254): the ratio-0 layers' plain
 /// RoPE at `rope_theta`, without YaRN (`original_seq_len` 0).
 fn dsv41Rope(b: *const llama.graph.Builder, t_: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, n_embd_head_rope: i64, n_embd_head_nope: i64) *llama.impl.llama_c.ggml_tensor {
     const t: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_rope_ext(b.ctx0, t_, inp_pos, null, @intCast(n_embd_head_rope), b.rope_type, 0, b.freq_base, 1.0, 0.0, 1.0, 0.0, 0.0);
@@ -845,7 +844,7 @@ fn dsv41Rope(b: *const llama.graph.Builder, t_: *llama.impl.llama_c.ggml_tensor,
 }
 
 /// Ports the constructor of `llama_model_dflash`'s `graph_dsv41`
-/// (models/dspark.cpp:646 @171527522): the DeepSeek-V4.1 DSpark decoder, in
+/// (models/dspark.cpp:645 @1579b0254): the DeepSeek-V4.1 DSpark decoder, in
 /// two modes by batch type as `graph_dsv4` has. An embedding batch writes
 /// every stage's `kv_norm(wkv(main_proj(target features)))` into its window
 /// ring; a token batch runs `[anchor, noise...]` through the stages with
@@ -863,13 +862,13 @@ pub fn buildGraphDsv41(model: *const llama.model.Model, b: *const llama.graph.Bu
     const n_embd_head_rope: i64 = hp.nRot(0);
     const n_embd_head_nope = n_embd_head - n_embd_head_rope;
 
-    llama.impl.assert(hp.dsv4_hc_single_pass, src, 652, "hparams.dsv4_hc_single_pass");
+    llama.impl.assert(hp.dsv4_hc_single_pass, src, 651, "hparams.dsv4_hc_single_pass");
 
     const inp_pos = b.buildInpPos();
 
     const inp_attn = b.buildAttnInpKIswa();
 
-    b.ubatch.assertEmbdOrToken(src, 665);
+    b.ubatch.assertEmbdOrToken(src, 664);
     if (b.ubatch.embd != null or b.ubatch.embd_row != null) {
         const inp_g = llama.models.dflash.buildInjectInp(b, model);
         b.cb(inp_g, "main_x", -1);
@@ -878,7 +877,7 @@ pub fn buildGraphDsv41(model: *const llama.model.Model, b: *const llama.graph.Bu
         while (il < b.n_layer) : (il += 1) {
             const layer = &model.layers[@intCast(il)];
 
-            var kv = b.buildLoraMm(layer.wkv.?, inp_g, null);
+            var kv = b.buildLoraMm(layer.wkv.?, inp_g);
             kv = b.buildNorm(kv, layer.attn_kv_norm, null, .rms, il);
             kv = llama.impl.llama_c.ggml_reshape_3d(ctx, kv, n_embd_head, 1, b.n_tokens);
             kv = dsv41Rope(b, kv, inp_pos, n_embd_head_rope, n_embd_head_nope);
@@ -918,8 +917,8 @@ pub fn buildGraphDsv41(model: *const llama.model.Model, b: *const llama.graph.Bu
     const o_group_dim = n_heads_group * n_embd_head;
     const kq_scale: f32 = 1.0 / stdlib.libm.sqrtfInt(n_embd_head);
 
-    llama.impl.assert(n_embd_head == b.n_embd_head_v, src, 712, "n_embd_head == n_embd_head_v");
-    llama.impl.assert(@rem(b.n_head, n_groups) == 0, src, 713, "n_head % n_groups == 0");
+    llama.impl.assert(n_embd_head == b.n_embd_head_v, src, 711, "n_embd_head == n_embd_head_v");
+    llama.impl.assert(@rem(b.n_head, n_groups) == 0, src, 712, "n_head % n_groups == 0");
 
     inpL = llama.impl.llama_c.ggml_reshape_3d(ctx, inpL, b.n_embd, 1, b.n_tokens);
     inpL = llama.impl.llama_c.ggml_repeat_4d(ctx, inpL, b.n_embd, hc, b.n_tokens, 1);
@@ -952,22 +951,22 @@ pub fn buildGraphDsv41(model: *const llama.model.Model, b: *const llama.graph.Bu
         // The non-causal draft context: block queries see the main-KV ring
         // plus every block key.
         {
-            var qr = b.buildLoraMm(layer.wq_a.?, cur, null);
+            var qr = b.buildLoraMm(layer.wq_a.?, cur);
             qr = b.buildNorm(qr, layer.attn_q_a_norm, null, .rms, il);
             b.cb(qr, "qr_norm", il);
 
-            var q = b.buildLoraMm(layer.wq_b.?, qr, null);
+            var q = b.buildLoraMm(layer.wq_b.?, qr);
             q = llama.impl.llama_c.ggml_reshape_3d(ctx, q, n_embd_head, b.n_head, b.n_tokens);
             q = dsv41Rope(b, q, inp_pos, n_embd_head_rope, n_embd_head_nope);
             b.cb(q, "q", il);
 
-            var kv = b.buildLoraMm(layer.wkv.?, cur, null);
+            var kv = b.buildLoraMm(layer.wkv.?, cur);
             kv = b.buildNorm(kv, layer.attn_kv_norm, null, .rms, il);
             kv = llama.impl.llama_c.ggml_reshape_3d(ctx, kv, n_embd_head, 1, b.n_tokens);
             kv = dsv41Rope(b, kv, inp_pos, n_embd_head_rope, n_embd_head_nope);
             b.cb(kv, "kv", il);
 
-            var out = b.buildAttn(inp_attn, null, null, null, q, kv, kv, null, layer.attn_sinks, null, kq_scale, il);
+            var out = b.buildAttn(inp_attn, null, null, q, kv, kv, null, layer.attn_sinks, null, kq_scale, il);
             b.cb(out, "attn_raw", il);
 
             out = llama.impl.llama_c.ggml_reshape_3d(ctx, out, n_embd_head, b.n_head, b.n_tokens);
@@ -977,12 +976,12 @@ pub fn buildGraphDsv41(model: *const llama.model.Model, b: *const llama.graph.Bu
 
             out = llama.impl.llama_c.ggml_reshape_3d(ctx, out, o_group_dim, n_groups, b.n_tokens);
             out = llama.impl.llama_c.ggml_permute(ctx, out, 0, 2, 1, 3);
-            var oa: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wo_a, out);
+            var oa: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wo_a.?, out);
             b.cb(oa, "attn_wo_a", il);
             oa = llama.impl.llama_c.ggml_permute(ctx, oa, 0, 2, 1, 3);
             oa = llama.impl.llama_c.ggml_cont_2d(ctx, oa, o_lora_rank * n_groups, b.n_tokens);
 
-            cur = b.buildLoraMm(layer.wo_b.?, oa, null);
+            cur = b.buildLoraMm(layer.wo_b.?, oa);
             b.cb(cur, "attn_out", il);
         }
 
@@ -1014,7 +1013,7 @@ pub fn buildGraphDsv41(model: *const llama.model.Model, b: *const llama.graph.Bu
         }, il);
         b.cb(moe_out, "ffn_moe_out", il);
 
-        const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il);
+        const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
         b.cb(ffn_shexp, "ffn_shexp", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -1038,7 +1037,7 @@ pub fn buildGraphDsv41(model: *const llama.model.Model, b: *const llama.graph.Bu
     b.cb(cur, "result_norm", -1);
 
     const head = llama.models.dflash.getLmHead(b, model);
-    cur = b.buildLoraMm(head.output, cur, head.output_s);
+    cur = b.buildLoraMm(head, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 
@@ -1048,13 +1047,13 @@ pub fn buildGraphDsv41(model: *const llama.model.Model, b: *const llama.graph.Bu
 }
 
 /// `rope`, a lambda of `graph_mistral_large4`'s constructor
-/// (models/dspark.cpp:849 @171527522): plain RoPE, no LeRoPE in the draft.
+/// (models/dspark.cpp:848 @1579b0254): plain RoPE, no LeRoPE in the draft.
 fn ml4Rope(b: *const llama.graph.Builder, t: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_rope_ext(b.ctx0, t, inp_pos, null, @intCast(b.n_rot), b.rope_type, b.n_ctx_orig, b.freq_base, b.freq_scale, b.ext_factor, b.attn_factor, b.beta_fast, b.beta_slow);
 }
 
 /// `build_kv`, a lambda of `graph_mistral_large4`'s constructor
-/// (models/dspark.cpp:849 @171527522): the latent K of `x` with its roped
+/// (models/dspark.cpp:848 @1579b0254): the latent K of `x` with its roped
 /// part, and the normalized latent alone.
 fn ml4BuildKv(model: *const llama.model.Model, b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, il: c_int) struct { *llama.impl.llama_c.ggml_tensor, *llama.impl.llama_c.ggml_tensor } {
     const ctx = b.ctx0;
@@ -1062,7 +1061,7 @@ fn ml4BuildKv(model: *const llama.model.Model, b: *const llama.graph.Builder, x:
     const kv_lora_rank: i64 = b.hparams.n_lora_kv;
     const n_rot = b.n_rot;
 
-    const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wkv_a_mqa, x);
+    const kv_cmpr_pe: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, x);
     b.cb(kv_cmpr_pe, "kv_cmpr_pe", il);
 
     var kv_cmpr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, kv_cmpr_pe, kv_lora_rank, b.n_tokens, llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, kv_lora_rank + n_rot), 0);
@@ -1078,7 +1077,7 @@ fn ml4BuildKv(model: *const llama.model.Model, b: *const llama.graph.Builder, x:
 }
 
 /// Ports the constructor of `llama_model_dflash`'s `graph_mistral_large4`
-/// (models/dspark.cpp:849 @171527522): the Mistral Large 4 DSpark, dense MLA
+/// (models/dspark.cpp:848 @1579b0254): the Mistral Large 4 DSpark, dense MLA
 /// stages in two modes like `graph_dsv41` -- an embeddings batch writes the
 /// latent K of `target_norm(fc(features))` to the cache, with no attention
 /// norm; a token batch decodes the `[anchor, mask_1, ...]` block, non-causal.
@@ -1105,7 +1104,7 @@ pub fn buildGraphMistralLarge4(model: *const llama.model.Model, b: *const llama.
 
     const inp_attn = b.buildAttnInpKIswa();
 
-    b.ubatch.assertEmbdOrToken(src, 889);
+    b.ubatch.assertEmbdOrToken(src, 888);
     if (b.ubatch.embd != null or b.ubatch.embd_row != null) {
         const inp_g = llama.models.dflash.buildInjectInp(b, model);
         b.cb(inp_g, "main_x", -1);
@@ -1151,7 +1150,7 @@ pub fn buildGraphMistralLarge4(model: *const llama.model.Model, b: *const llama.
         b.cb(cur, "attn_norm", il);
 
         {
-            const q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wq, cur);
+            const q: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wq.?, cur);
             b.cb(q, "q", il);
 
             // {n_embd_head_nope, n_tokens, n_head}
@@ -1159,7 +1158,7 @@ pub fn buildGraphMistralLarge4(model: *const llama.model.Model, b: *const llama.
             q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
 
             // {kv_lora_rank, n_head, n_tokens}
-            var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+            var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wk_b.?, q_nope);
             q_nope_absorbed = llama.impl.llama_c.ggml_permute(ctx, q_nope_absorbed, 0, 2, 1, 3);
             b.cb(q_nope_absorbed, "q_nope_absorbed", il);
 
@@ -1174,15 +1173,15 @@ pub fn buildGraphMistralLarge4(model: *const llama.model.Model, b: *const llama.
             b.cb(Kcur, "Kcur", il);
 
             // wv_b applied after the attention, so the K rotation is already undone.
-            var out = b.buildAttn(inp_attn, null, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            var out = b.buildAttn(inp_attn, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(out, "attn_latent", il);
 
             // {kv_lora_rank, n_tokens, n_head} -> {n_embd_head_v_mla, n_tokens, n_head}
             out = llama.impl.llama_c.ggml_reshape_3d(ctx, out, kv_lora_rank, n_head, n_tokens);
-            out = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wv_b, llama.impl.llama_c.ggml_permute(ctx, out, 0, 2, 1, 3));
+            out = b.buildLoraMm(layer.wv_b.?, llama.impl.llama_c.ggml_permute(ctx, out, 0, 2, 1, 3));
             out = llama.impl.llama_c.ggml_cont_2d(ctx, llama.impl.llama_c.ggml_permute(ctx, out, 0, 2, 1, 3), n_embd_head_v_mla * n_head, n_tokens);
 
-            cur = b.buildLoraMm(layer.wo.?, out, layer.wo_s);
+            cur = b.buildLoraMm(layer.wo.?, out);
             b.cb(cur, "attn_out", il);
         }
 
@@ -1192,7 +1191,7 @@ pub fn buildGraphMistralLarge4(model: *const llama.model.Model, b: *const llama.
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         inpL = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
@@ -1204,7 +1203,7 @@ pub fn buildGraphMistralLarge4(model: *const llama.model.Model, b: *const llama.
     b.res.t_embd = cur;
 
     const head = llama.models.dflash.getLmHead(b, model);
-    var logits = b.buildLoraMm(head.output, cur, head.output_s);
+    var logits = b.buildLoraMm(head, cur);
 
     // The softcap does not apply to the Markov bias.
     if (hp.f_final_logit_softcapping != 0.0) {

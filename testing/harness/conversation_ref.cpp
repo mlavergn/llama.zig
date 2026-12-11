@@ -62,7 +62,10 @@
 //   `common/arg.cpp`'s handlers read them: --reasoning-format, -rea /
 //   --reasoning, --reasoning-budget, --reasoning-budget-message,
 //   --reasoning-effort, --[no-]reasoning-preserve, --[no-]skip-chat-parsing,
-//   --chat-template-kwargs and -co / --color.
+//   --chat-template-kwargs and -co / --color; and the grammar flags --grammar,
+//   --grammar-file, -j / --json-schema and -jf / --json-schema-file, whose
+//   grammar the server task starts from and whose schema the request carries
+//   (`params.sampling.json_schema`, v1.1.1 57577675a).
 // Reads turns from stdin; exits 1 with the CLI's sentence on a prompt that
 // does not fit.
 
@@ -73,6 +76,7 @@
 #include "log.h"
 #include "sampling.h"
 #include "json.h"
+#include "json-schema-to-grammar.h"
 #include "llama.h"
 
 #include "cli-ui.h"
@@ -84,11 +88,14 @@
 #include <cstring>
 #include <ctime>
 #include <exception>
+#include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -108,7 +115,18 @@ struct chat_opts {
     bool                               skip_parsing     = false;
     std::map<std::string, std::string> kwargs;
     bool                               color            = false;
+    common_grammar                     grammar;     // params.sampling.grammar
+    std::string                        json_schema; // params.sampling.json_schema
 };
+
+// `read_file` (common/arg.cpp:44 @1579b0254), as the file forms read.
+static std::string read_text(const std::string & fname) {
+    std::ifstream file(fname);
+    if (!file) {
+        throw std::runtime_error("error: failed to open file '" + fname + "'\n");
+    }
+    return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
 
 static void quiet_log(enum ggml_log_level level, const char * text, void *) {
     if (level == GGML_LOG_LEVEL_ERROR || level == GGML_LOG_LEVEL_WARN) {
@@ -265,6 +283,15 @@ static bool parse_chat_flags(int argc, char ** argv, int i, chat_opts & o) {
             }
         } else if (a == "-co" || a == "--color") {
             o.color = truthy(next());
+        } else if (a == "--grammar" || a == "--grammar-file") {
+            const std::string v = next();
+            o.grammar = {COMMON_GRAMMAR_TYPE_USER, a == "--grammar" ? v : read_text(v)};
+            o.json_schema.clear();
+        } else if (a == "-j" || a == "--json-schema" || a == "-jf" || a == "--json-schema-file") {
+            const std::string v      = next();
+            const std::string schema = (a == "-j" || a == "--json-schema") ? v : read_text(v);
+            o.grammar     = {COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, json_schema_to_grammar(json::parse(schema))};
+            o.json_schema = schema;
         } else {
             fprintf(stderr, "conversation_ref: unknown chat flag %s\n", a.c_str());
             return false;
@@ -433,6 +460,15 @@ int main(int argc, char ** argv) {
         inputs.enable_thinking       = enable_thinking_default;
         inputs.chat_template_kwargs  = opts.kwargs;
         inputs.force_pure_content    = opts.skip_parsing;
+        // `oaicompat_chat_params_parse` (server-common.cpp:1490 @1579b0254): the
+        // command line's schema, since the body names none; {} is any object
+        if (!opts.json_schema.empty()) {
+            json schema = json::parse(opts.json_schema);
+            if (schema.is_object() && schema.empty()) {
+                schema["type"] = "object";
+            }
+            inputs.json_schema = schema.dump();
+        }
         auto et = opts.kwargs.find("enable_thinking");
         if (et != opts.kwargs.end()) {
             if (et->second == "true") inputs.enable_thinking = true;
@@ -474,6 +510,7 @@ int main(int argc, char ** argv) {
         // fields when the template has an end-of-thinking tag.
         common_params_sampling sp;
         sp.temp = 0.0f;
+        sp.grammar = opts.grammar;
         session->apply_sampling(sp);
         sp.reasoning_budget_tokens = opts.budget;
         if (!session->thinking_end_tags().empty()) {

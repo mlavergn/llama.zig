@@ -12,7 +12,7 @@
 //! `llama.cpp/tools/server/server-task.h`; `common_grammar_value` and
 //! `common_prompt_checkpoint` from
 //! `llama.cpp/common/common.h` and `llama.cpp/common/common.cpp`
-//! (llama.cpp v1.1.0, `171527522`). The result types are `result.zig`.
+//! (llama.cpp v1.1.1, `1579b0254`). The result types are `result.zig`.
 //! Each declaration names what it ports and the line it began at.
 //!
 //! # The chat parse
@@ -43,7 +43,7 @@ const tools_common = @import("tools_common");
 // -----------------------------------------------------------------------------
 // common_params_sampling, as a task carries it
 
-/// Ports `common_grammar_value` (common/common.h:219 @171527522).
+/// Ports `common_grammar_value` (common/common.h:219 @1579b0254).
 pub fn grammarValue(s: *const tools_common.params.Sampling) []const u8 {
     return s.grammar;
 }
@@ -99,7 +99,7 @@ fn cloneSpeculative(a: std.mem.Allocator, s: *const tools_common.params.Speculat
     return deepClone(a, s.*);
 }
 
-/// Ports `common_speculative_type_name_str` (speculative.cpp:2911 @171527522).
+/// Ports `common_speculative_type_name_str` (speculative.cpp:2911 @1579b0254).
 ///
 /// Return: owned by `a`.
 pub fn speculativeTypeNameStr(a: std.mem.Allocator, types: []const tools_common.params.SpeculativeType) common_chat.exception.Error![]u8 {
@@ -118,7 +118,7 @@ pub fn speculativeTypeNameStr(a: std.mem.Allocator, types: []const tools_common.
 // -----------------------------------------------------------------------------
 // enums
 
-/// Ports `server_task_type` (server-task.h:16 @171527522).
+/// Ports `server_task_type` (server-task.h:16 @1579b0254).
 pub const TaskType = enum(c_int) {
     completion,
     embedding,
@@ -140,7 +140,7 @@ pub const TaskType = enum(c_int) {
     tts,
 };
 
-/// Ports `task_response_type` (server-task.h:38 @171527522).
+/// Ports `task_response_type` (server-task.h:38 @1579b0254).
 pub const ResponseType = enum(c_int) {
     none, // llama.cpp native format
     oai_chat,
@@ -151,7 +151,7 @@ pub const ResponseType = enum(c_int) {
     anthropic,
 };
 
-/// Ports `stop_type` (server-task.h:48 @171527522).
+/// Ports `stop_type` (server-task.h:48 @1579b0254).
 pub const StopType = enum(c_int) {
     none,
     eos,
@@ -159,7 +159,7 @@ pub const StopType = enum(c_int) {
     limit,
 };
 
-/// Ports `server_control_action` (server-task.h:55 @171527522).
+/// Ports `server_control_action` (server-task.h:55 @1579b0254).
 pub const ControlAction = enum(c_int) {
     none,
     reasoning_end,
@@ -173,7 +173,7 @@ pub const ControlAction = enum(c_int) {
     clear, // drop the conversation
 };
 
-/// Ports `server_control_response` (server-task.h:69 @171527522): a response
+/// Ports `server_control_response` (server-task.h:69 @1579b0254): a response
 /// of a realtime conversation. Strings are the owner's arena's.
 pub const ControlResponse = struct {
     out_mode: mtmd.helper_gen.OutMode = mtmd.helper_gen.OutMode.auto,
@@ -183,7 +183,7 @@ pub const ControlResponse = struct {
     voice: []const u8 = "", // empty: model default
 };
 
-/// Ports `stop_type_to_str` (server-task.cpp:243 @171527522).
+/// Ports `stop_type_to_str` (server-task.cpp:243 @1579b0254).
 pub fn stopTypeToStr(ty: StopType) []const u8 {
     return switch (ty) {
         .eos => "eos",
@@ -196,7 +196,7 @@ pub fn stopTypeToStr(ty: StopType) []const u8 {
 // -----------------------------------------------------------------------------
 // task_params
 
-/// Ports `task_params` (server-task.h:77 @171527522). Strings and lists are
+/// Ports `task_params` (server-task.h:77 @1579b0254). Strings and lists are
 /// the owner's arena's.
 pub const TaskParams = struct {
     stream: bool = false,
@@ -280,7 +280,7 @@ pub const TaskParams = struct {
         return p;
     }
 
-    /// Ports `format_logit_bias` (server-task.cpp:19 @171527522), a member of `task_params`.
+    /// Ports `format_logit_bias` (server-task.cpp:19 @1579b0254), a member of `task_params`.
     ///
     /// Return: owned by `a`.
     pub fn formatLogitBias(self: *const TaskParams, a: std.mem.Allocator, logit_bias: []const llama.impl.llama_c.llama_logit_bias) common_chat.exception.Error!json.Value {
@@ -297,7 +297,7 @@ pub const TaskParams = struct {
         return data;
     }
 
-    /// Ports `to_json` (server-task.cpp:30 @171527522), a member of
+    /// Ports `to_json` (server-task.cpp:30 @1579b0254), a member of
     /// `task_params`: the request's settings as `/completion` echoes them
     /// back; `only_metrics` leaves out the lists and the grammar.
     ///
@@ -433,7 +433,7 @@ pub const TaskParams = struct {
 // -----------------------------------------------------------------------------
 // task_result_state
 
-/// Ports `task_result_state` (server-task.h:136 @171527522): what an HTTP
+/// Ports `task_result_state` (server-task.h:136 @1579b0254): what an HTTP
 /// thread tracks across a task's streamed results -- the text so far, the
 /// message parsed from it, tool-call ids, and the Responses and Anthropic
 /// streams' block state.
@@ -463,7 +463,7 @@ pub const TaskResultState = struct {
     /// The chat session a state owns.
     pub const Session = common_chat.session.Session;
 
-    /// Ports the constructor of `task_result_state` (server-task.cpp:151 @171527522):
+    /// Ports the constructor of `task_result_state` (server-task.cpp:151 @1579b0254):
     /// a copy of the request's chat session (null: the default one, which
     /// parses everything as content), its message so far, and fresh
     /// Responses ids.
@@ -512,7 +512,7 @@ pub const TaskResultState = struct {
         return mod.common.genToolCallId(a);
     }
 
-    /// Ports `update_chat_msg` (server-task.cpp:159 @171527522), a member of
+    /// Ports `update_chat_msg` (server-task.cpp:159 @1579b0254), a member of
     /// `task_result_state`: feeds the new text and tokens to the chat
     /// session (`finish` on the last), and reports what changed. With `filter_tool_calls`
     /// a tool call's name is held back until its arguments start (or the
@@ -628,7 +628,7 @@ pub fn cloneDiff(a: std.mem.Allocator, d: common_chat.MsgDiff) common_chat.excep
 // -----------------------------------------------------------------------------
 // server_task
 
-/// Ports `gen_audio`'s `inp` (mtmd-helper.h:436 @171527522), the RAII wrapper
+/// Ports `gen_audio`'s `inp` (mtmd-helper.h:436 @1579b0254), the RAII wrapper
 /// of `mtmd_helper_gen_audio_inp`. A `set_*` keeps its own
 /// copy; `get` hands out pointers valid as long as this is alive. Since
 /// A voice is a speaker reference (a voice bitmap), not a string.
@@ -666,10 +666,10 @@ pub const TtsInp = struct {
     }
 };
 
-/// Ports `server_task` (server-task.h:166 @171527522). Movable: everything it
+/// Ports `server_task` (server-task.h:166 @1579b0254). Movable: everything it
 /// owns is behind its arena pointer, its token list and its child list.
 pub const Task = struct {
-    /// Ports `server_task`'s `decision` (server-task.h:209 @171527522),
+    /// Ports `server_task`'s `decision` (server-task.h:209 @1579b0254),
     /// used by SERVER_TASK_TYPE_DECISION: where to read the model output of
     /// each option, exactly one of the two lists is used. The lists are the
     /// task's own (`gpa`), freed by `Task.deinit`.
@@ -687,22 +687,22 @@ pub const Task = struct {
         // if set, the outputs are the pooled embeddings of the sequence, one score per class
         pooled: bool = false,
 
-        // for a joint head: one value per prompt token, see llama_batch_ext_set_decision_order()
-        // the scores are the first n_scores rows of the embeddings
-        order: std.ArrayList(i32) = .empty,
-        n_scores: i32 = 0,
+        // joint head: span id of each prompt token, see llama_batch_ext_set_pool_span()
+        span: std.ArrayList(i32) = .empty,
+        // llama_pool_span_type of span k at index k - 1
+        span_types: std.ArrayList(i32) = .empty,
 
-        // one value per prompt token, see llama_batch_ext_set_decision_group()
-        group: std.ArrayList(i32) = .empty,
+        // one value per prompt token, see llama_batch_ext_set_attn_scope()
+        attn_scope: std.ArrayList(i32) = .empty,
 
-        /// Ports `pos_first` (server-task.h:224 @171527522): the first
+        /// Ports `pos_first` (server-task.h:224 @1579b0254): the first
         /// prompt position that is read, -1 if none.
         pub fn posFirst(self: *const Decision) i32 {
             var pos = self.pointer;
             for (self.markers.items) |marker| {
                 pos = if (pos < 0) marker else @min(pos, marker);
             }
-            for (self.order.items, 0..) |o, i| {
+            for (self.span.items, 0..) |o, i| {
                 if (o != 0) {
                     const ii: i32 = @intCast(i);
                     return if (pos < 0) ii else @min(pos, ii);
@@ -716,12 +716,13 @@ pub const Task = struct {
             self.label_groups.deinit(gpa);
             self.label_pos.deinit(gpa);
             self.markers.deinit(gpa);
-            self.order.deinit(gpa);
-            self.group.deinit(gpa);
+            self.span.deinit(gpa);
+            self.span_types.deinit(gpa);
+            self.attn_scope.deinit(gpa);
         }
     };
 
-    /// Ports `server_task`'s `slot_action` (server-task.h:197 @171527522).
+    /// Ports `server_task`'s `slot_action` (server-task.h:197 @1579b0254).
     pub const SlotAction = struct {
         id_slot: c_int = 0,
         filename: []const u8 = "",
@@ -805,21 +806,21 @@ pub const Task = struct {
         self.* = .{};
     }
 
-    /// Ports `n_tokens` (server-task.h:257 @171527522).
+    /// Ports `n_tokens` (server-task.h:257 @1579b0254).
     pub fn nTokens(self: *const Task) i32 {
         return @truncate(@as(i64, @intCast(self.tokens.size())));
     }
 
-    /// Ports `need_embd` (server-task.h:261 @171527522).
+    /// Ports `need_embd` (server-task.h:261 @1579b0254).
     pub fn needEmbd(self: *const Task) bool {
         return switch (self.type) {
             .embedding, .rerank => true,
-            .decision => self.decision.markers.items.len != 0 or self.decision.order.items.len != 0 or self.decision.pooled,
+            .decision => self.decision.markers.items.len != 0 or self.decision.span.items.len != 0 or self.decision.pooled,
             else => false,
         };
     }
 
-    /// Ports `need_logits` (server-task.h:273 @171527522).
+    /// Ports `need_logits` (server-task.h:273 @1579b0254).
     pub fn needLogits(self: *const Task) bool {
         return switch (self.type) {
             .completion, .infill, .transcribe_rt => true,
@@ -828,7 +829,7 @@ pub const Task = struct {
         };
     }
 
-    /// Ports `need_sampling` (server-task.h:286 @171527522).
+    /// Ports `need_sampling` (server-task.h:286 @1579b0254).
     pub fn needSampling(self: *const Task) bool {
         return switch (self.type) {
             .completion, .infill, .tts, .transcribe_rt => true,
@@ -836,7 +837,7 @@ pub const Task = struct {
         };
     }
 
-    /// Ports `get_list_id` (server-task.h:299 @171527522): every task's id and
+    /// Ports `get_list_id` (server-task.h:299 @1579b0254): every task's id and
     /// its children's, in a libc++ `unordered_set` reserved for `tasks.size()`.
     pub fn getListId(gpa: std.mem.Allocator, tasks: []const Task) common_chat.exception.Error!mod.queue.IdSet {
         var ids = try mod.queue.IdSet.initCapacity(gpa, tasks.len);
@@ -850,7 +851,7 @@ pub const Task = struct {
         return ids;
     }
 
-    /// Ports `apply_chat_session` (server-task.h:310 @171527522): the
+    /// Ports `apply_chat_session` (server-task.h:310 @1579b0254): the
     /// session's sampling (grammar, triggers, preserved tokens, generation
     /// prompt), format, stop strings and message spans, for a templated
     /// session; an untemplated one changes nothing.
@@ -870,7 +871,7 @@ pub const Task = struct {
         self.params.message_spans = try self.tokens.findMessageSpans(a, session.messageDelimiters());
     }
 
-    /// Ports `add_child` (server-task.h:321 @171527522): a copy of this task
+    /// Ports `add_child` (server-task.h:321 @1579b0254): a copy of this task
     /// as a child, with its own sampling seed.
     pub fn addChild(self: *Task, gpa: std.mem.Allocator, id_parent: c_int, id_child: c_int) common_chat.exception.Error!void {
         var copy: Task = .{};
@@ -892,17 +893,17 @@ pub const Task = struct {
         try self.child_tasks.append(gpa, copy);
     }
 
-    /// Ports `is_parent` (server-task.h:340 @171527522).
+    /// Ports `is_parent` (server-task.h:340 @1579b0254).
     pub fn isParent(self: *const Task) bool {
         return self.child_tasks.items.len > 0;
     }
 
-    /// Ports `is_child` (server-task.h:344 @171527522).
+    /// Ports `is_child` (server-task.h:344 @1579b0254).
     pub fn isChild(self: *const Task) bool {
         return self.id_parent != -1;
     }
 
-    /// Ports `is_stateless` (server-task.h:349 @171527522): embedding and
+    /// Ports `is_stateless` (server-task.h:349 @1579b0254): embedding and
     /// rerank tasks always process their whole prompt, their state is never
     /// reused.
     pub fn isStateless(self: *const Task) bool {
@@ -913,14 +914,14 @@ pub const Task = struct {
 // -----------------------------------------------------------------------------
 // result_prompt_progress, completion_token_output
 
-/// Ports `result_prompt_progress` (server-task.h:354 @171527522).
+/// Ports `result_prompt_progress` (server-task.h:354 @1579b0254).
 pub const ResultPromptProgress = struct {
     total: i32 = 0,
     cache: i32 = 0,
     processed: i32 = 0,
     time_ms: i64 = 0,
 
-    /// Ports `result_prompt_progress`'s `to_json` (server-task.cpp:234 @171527522).
+    /// Ports `result_prompt_progress`'s `to_json` (server-task.cpp:234 @1579b0254).
     pub fn toJson(self: ResultPromptProgress, a: std.mem.Allocator) common_chat.exception.Error!json.Value {
         var o = mod.common.Obj.init(a);
         errdefer o.deinit();
@@ -932,10 +933,10 @@ pub const ResultPromptProgress = struct {
     }
 };
 
-/// Ports `completion_token_output` (server-task.h:391 @171527522): one
+/// Ports `completion_token_output` (server-task.h:391 @1579b0254): one
 /// generated token, its probability and its candidates'.
 pub const CompletionTokenOutput = struct {
-    /// Ports `completion_token_output`'s `prob_info` (server-task.h:395 @171527522).
+    /// Ports `completion_token_output`'s `prob_info` (server-task.h:395 @1579b0254).
     pub const ProbInfo = struct {
         tok: llama.impl.llama_c.llama_token = 0,
         txt: []const u8 = "",
@@ -958,7 +959,7 @@ pub const CompletionTokenOutput = struct {
         return o;
     }
 
-    /// Ports `completion_token_output`'s `to_json` (server-task.cpp:256 @171527522):
+    /// Ports `completion_token_output`'s `to_json` (server-task.cpp:256 @1579b0254):
     /// the candidates, each with its text cut to whole characters.
     ///
     /// Return: owned by `a`.
@@ -978,7 +979,7 @@ pub const CompletionTokenOutput = struct {
         return probs_for_token;
     }
 
-    /// Ports `probs_vector_to_json` (server-task.cpp:274 @171527522), a member of `completion_token_output`.
+    /// Ports `probs_vector_to_json` (server-task.cpp:274 @1579b0254), a member of `completion_token_output`.
     ///
     /// Return: owned by `a`.
     pub fn probsVectorToJson(a: std.mem.Allocator, probs: []const CompletionTokenOutput, post_sampling_probs: bool) common_chat.exception.Error!json.Value {
@@ -998,7 +999,7 @@ pub const CompletionTokenOutput = struct {
         return out;
     }
 
-    /// Ports `logarithm` (server-task.cpp:296 @171527522), a member of
+    /// Ports `logarithm` (server-task.cpp:296 @1579b0254), a member of
     /// `completion_token_output`: the JSON library writes -inf as null, so
     /// log(0) is the lowest float instead.
     pub fn logarithm(x: f32) f32 {
@@ -1006,7 +1007,7 @@ pub const CompletionTokenOutput = struct {
         return if (x == 0.0) -std.math.floatMax(f32) else stdlib.libm.logf(x);
     }
 
-    /// Ports `str_to_bytes` (server-task.cpp:301 @171527522), a member of `completion_token_output`.
+    /// Ports `str_to_bytes` (server-task.cpp:301 @1579b0254), a member of `completion_token_output`.
     pub fn strToBytes(str: []const u8) mod.common.Bytes {
         return .{ .s = str };
     }
@@ -1015,7 +1016,7 @@ pub const CompletionTokenOutput = struct {
 // -----------------------------------------------------------------------------
 // the prompt cache
 
-/// Ports `common_prompt_checkpoint` (common/common.h:1341 @171527522), the
+/// Ports `common_prompt_checkpoint` (common/common.h:1344 @1579b0254), the
 /// members the prompt cache reads. Its buffers are the owner's allocator's;
 /// `common_state_data`'s no-init allocator is `realloc` without a fill.
 pub const PromptCheckpoint = struct {
@@ -1033,24 +1034,24 @@ pub const PromptCheckpoint = struct {
     // (optional) speculative-decoding implementation state stashed with the checkpoint
     data_spec: []u8 = &.{},
 
-    /// Ports `common_prompt_checkpoint`'s `size` (common/common.cpp:2424 @171527522).
+    /// Ports `common_prompt_checkpoint`'s `size` (common/common.cpp:2426 @1579b0254).
     pub fn size(self: *const PromptCheckpoint) usize {
         return self.data_tgt.len + self.data_dft.len + self.data_spec.len;
     }
 
-    /// Ports `common_prompt_checkpoint`'s `empty` (common/common.cpp:2428 @171527522).
+    /// Ports `common_prompt_checkpoint`'s `empty` (common/common.cpp:2430 @1579b0254).
     pub fn empty(self: *const PromptCheckpoint) bool {
         return self.data_tgt.len == 0;
     }
 
-    /// Ports `common_prompt_checkpoint`'s `update_pos` (common/common.cpp:2443 @171527522).
+    /// Ports `common_prompt_checkpoint`'s `update_pos` (common/common.cpp:2445 @1579b0254).
     pub fn updatePos(self: *PromptCheckpoint, n_tokens: i64, pos_min: llama.impl.llama_c.llama_pos, pos_max: llama.impl.llama_c.llama_pos) void {
         self.n_tokens = n_tokens;
         self.pos_min = pos_min;
         self.pos_max = pos_max;
     }
 
-    /// Ports `common_prompt_checkpoint`'s `clear` (common/common.cpp:2432 @171527522).
+    /// Ports `common_prompt_checkpoint`'s `clear` (common/common.cpp:2434 @1579b0254).
     pub fn clear(self: *PromptCheckpoint, a: std.mem.Allocator) void {
         self.n_tokens = 0;
         self.pos_min = 0;
@@ -1078,14 +1079,14 @@ pub const PromptCheckpoint = struct {
         }
     }
 
-    /// Ports `common_prompt_checkpoint`'s `update_tgt` (common/common.cpp:2452 @171527522).
+    /// Ports `common_prompt_checkpoint`'s `update_tgt` (common/common.cpp:2454 @1579b0254).
     pub fn updateTgt(self: *PromptCheckpoint, a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) common_chat.exception.Error!void {
-        try updateBuf(&self.data_tgt, a, ctx, seq_id, flags, 2466);
+        try updateBuf(&self.data_tgt, a, ctx, seq_id, flags, 2468);
     }
 
-    /// Ports `common_prompt_checkpoint`'s `update_dft` (common/common.cpp:2470 @171527522).
+    /// Ports `common_prompt_checkpoint`'s `update_dft` (common/common.cpp:2472 @1579b0254).
     pub fn updateDft(self: *PromptCheckpoint, a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) common_chat.exception.Error!void {
-        try updateBuf(&self.data_dft, a, ctx, seq_id, flags, 2484);
+        try updateBuf(&self.data_dft, a, ctx, seq_id, flags, 2486);
     }
 
     fn loadBuf(buf: []const u8, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) bool {
@@ -1095,18 +1096,18 @@ pub const PromptCheckpoint = struct {
         return n == buf.len;
     }
 
-    /// Ports `common_prompt_checkpoint`'s `load_tgt` (common/common.cpp:2488 @171527522):
+    /// Ports `common_prompt_checkpoint`'s `load_tgt` (common/common.cpp:2490 @1579b0254):
     /// false if the state could not be restored.
     pub fn loadTgt(self: *const PromptCheckpoint, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) bool {
         return loadBuf(self.data_tgt, ctx, seq_id, flags);
     }
 
-    /// Ports `common_prompt_checkpoint`'s `load_dft` (common/common.cpp:2504 @171527522).
+    /// Ports `common_prompt_checkpoint`'s `load_dft` (common/common.cpp:2506 @1579b0254).
     pub fn loadDft(self: *const PromptCheckpoint, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) bool {
         return loadBuf(self.data_dft, ctx, seq_id, flags);
     }
 
-    /// Ports `common_prompt_checkpoint`'s `clear_dft` (common/common.cpp:2524 @171527522).
+    /// Ports `common_prompt_checkpoint`'s `clear_dft` (common/common.cpp:2526 @1579b0254).
     pub fn clearDft(self: *PromptCheckpoint, a: std.mem.Allocator) void {
         a.free(self.data_dft);
         a.free(self.data_spec);
@@ -1125,7 +1126,7 @@ pub const PromptCheckpoint = struct {
     }
 };
 
-/// One element of `checkpoints` (server-slot-sched.h:25 @171527522), a member of
+/// One element of `checkpoints` (server-slot-sched.h:25 @1579b0254), a member of
 /// `server_prompt` (`slot_sched.zig`): a `std::shared_ptr<const common_prompt_checkpoint>`. A
 /// checkpoint does not change after it is created, so the prompt cache
 /// shares it with the slot instead of a copy.

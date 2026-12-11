@@ -3,8 +3,9 @@
 #
 # `testing/harness/metal_ops_dump.c` runs TOP_K_MASK, the two-stage ARGMAX, POOL_1D,
 # `-1` expert ids, SCALE, the implicit-GEMM CONV_2D, the gated-delta-net
-# replay, MUL_MAT's `src1` precisions, NVFP4 and NORM + MUL fusion on the
-# GPU, built once against the port and once against `llama.cpp.zmake`.
+# replay, MUL_MAT's `src1` precisions, NVFP4, NORM + MUL fusion, short-row
+# SOFT_MAX/SUM_ROWS/MEAN, ELU/EXPM1/XIELU, weight-scaled MUL_MAT(_ID) and a
+# fused group's concurrency on the GPU, built once against the port and once against `llama.cpp.zmake`.
 # Both link the same `.m` files and the same kernels, so only the host layer
 # in `src/ggml/metal/` differs. Its header says what `backend-ops`,
 # `node-diff --gpu` and `metal-diff` each leave out.

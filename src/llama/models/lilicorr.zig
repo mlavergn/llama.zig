@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/lilicorr.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/lilicorr.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_dflash`'s `load_hparams_lilicorr`, `load_tensors_lilicorr`
 //! and `graph_lilicorr`, and `build_lilicorr_scores`. The class is
 //! `dflash.zig`'s.
@@ -19,7 +19,7 @@ fn oom() noreturn {
 }
 
 /// Ports `llama_model_dflash`'s `load_hparams_lilicorr` (models/lilicorr.cpp:3
-/// @171527522): the scorer's keys, all required once its hidden size is
+/// @1579b0254): the scorer's keys, all required once its hidden size is
 /// there, and their checks.
 ///
 /// Parameters:
@@ -49,7 +49,7 @@ pub fn loadHparamsLilicorr(self: *llama.model.Model, ml: *const llama.loader.Loa
 }
 
 /// Ports `llama_model_dflash`'s `load_tensors_lilicorr` (models/lilicorr.cpp:18
-/// @171527522): the scorer's tensors -- its blocks are numbered past the
+/// @1579b0254): the scorer's tensors -- its blocks are numbered past the
 /// decoder's, and its layers' weights live in the first `lilicorr_layers`
 /// layers -- then the convs.
 ///
@@ -62,7 +62,6 @@ pub fn loadHparamsLilicorr(self: *llama.model.Model, ml: *const llama.loader.Loa
 pub fn loadTensorsLilicorr(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
-    const nr = llama.loader.tensor_not_required;
 
     const hidden: i64 = hp.lilicorr_hidden_size;
     const top_k: i64 = hp.lilicorr_candidate_topk;
@@ -78,11 +77,9 @@ pub fn loadTensorsLilicorr(self: *llama.model.Model, ml: *llama.loader.Loader, e
     if (hidden != l.n_embd) {
         self.lilicorr_token_proj = try self.createTensor(.{ .tensor = .lilicorr_token_proj, .suffix = "weight" }, &.{ l.n_embd, hidden }, 0, exc);
         self.lilicorr_token_proj_b = try self.createTensor(.{ .tensor = .lilicorr_token_proj, .suffix = "bias" }, &.{hidden}, 0, exc);
-        self.lilicorr_token_proj_s = try self.createTensor(.{ .tensor = .lilicorr_token_proj, .suffix = "scale" }, &.{1}, nr, exc);
     }
     self.lilicorr_pass_hidden_proj = try self.createTensor(.{ .tensor = .lilicorr_pass_hidden_proj, .suffix = "weight" }, &.{ hp.n_embd, hidden }, 0, exc);
     self.lilicorr_pass_hidden_proj_b = try self.createTensor(.{ .tensor = .lilicorr_pass_hidden_proj, .suffix = "bias" }, &.{hidden}, 0, exc);
-    self.lilicorr_pass_hidden_proj_s = try self.createTensor(.{ .tensor = .lilicorr_pass_hidden_proj, .suffix = "scale" }, &.{1}, nr, exc);
     self.lilicorr_feature_norm = try self.createTensor(.{ .tensor = .ffn_norm, .suffix = "weight", .bid = feature_bid }, &.{5}, 0, exc);
     self.lilicorr_feature_norm_b = try self.createTensor(.{ .tensor = .ffn_norm, .suffix = "bias", .bid = feature_bid }, &.{5}, 0, exc);
     self.lilicorr_feature_mlp_1 = try self.createTensor(.{ .tensor = .ffn_up, .suffix = "weight", .bid = feature_bid }, &.{ 5, hidden }, 0, exc);
@@ -94,7 +91,6 @@ pub fn loadTensorsLilicorr(self: *llama.model.Model, ml: *llama.loader.Loader, e
     self.lilicorr_attention_bias = try self.createTensor(.{ .tensor = .lilicorr_attn_bias, .suffix = "bias" }, &.{ slots * top_k, slots * top_k, heads }, 0, exc);
     self.lilicorr_context_proj = try self.createTensor(.{ .tensor = .lilicorr_context_proj, .suffix = "weight" }, &.{ l.n_embd, hidden }, 0, exc);
     self.lilicorr_context_proj_b = try self.createTensor(.{ .tensor = .lilicorr_context_proj, .suffix = "bias" }, &.{hidden}, 0, exc);
-    self.lilicorr_context_proj_s = try self.createTensor(.{ .tensor = .lilicorr_context_proj, .suffix = "scale" }, &.{1}, nr, exc);
     var li: u32 = 0;
     while (li < hp.lilicorr_layers) : (li += 1) {
         const bid: i32 = @bitCast(@as(u32, @bitCast(l.n_layer_all)) +% li);
@@ -106,13 +102,10 @@ pub fn loadTensorsLilicorr(self: *llama.model.Model, ml: *llama.loader.Loader, e
         layer.lilicorr_attn_in_proj_b = try self.createTensor(.{ .tensor = .lilicorr_attn_in_proj, .suffix = "bias", .bid = i }, &.{3 * hidden}, 0, exc);
         layer.lilicorr_attn_out_proj = try self.createTensor(.{ .tensor = .attn_out, .suffix = "weight", .bid = bid }, &.{ hidden, hidden }, 0, exc);
         layer.lilicorr_attn_out_proj_b = try self.createTensor(.{ .tensor = .attn_out, .suffix = "bias", .bid = bid }, &.{hidden}, 0, exc);
-        layer.lilicorr_attn_out_proj_s = try self.createTensor(.{ .tensor = .attn_out, .suffix = "scale", .bid = bid }, &.{1}, nr, exc);
         layer.lilicorr_mlp_0 = try self.createTensor(.{ .tensor = .ffn_up, .suffix = "weight", .bid = bid }, &.{ hidden, mlp }, 0, exc);
         layer.lilicorr_mlp_0_b = try self.createTensor(.{ .tensor = .ffn_up, .suffix = "bias", .bid = bid }, &.{mlp}, 0, exc);
-        layer.lilicorr_mlp_0_s = try self.createTensor(.{ .tensor = .ffn_up, .suffix = "scale", .bid = bid }, &.{1}, nr, exc);
         layer.lilicorr_mlp_2 = try self.createTensor(.{ .tensor = .ffn_down, .suffix = "weight", .bid = bid }, &.{ mlp, hidden }, 0, exc);
         layer.lilicorr_mlp_2_b = try self.createTensor(.{ .tensor = .ffn_down, .suffix = "bias", .bid = bid }, &.{hidden}, 0, exc);
-        layer.lilicorr_mlp_2_s = try self.createTensor(.{ .tensor = .ffn_down, .suffix = "scale", .bid = bid }, &.{1}, nr, exc);
     }
     self.lilicorr_output_norm = try self.createTensor(.{ .tensor = .lilicorr_output_norm, .suffix = "weight" }, &.{hidden}, 0, exc);
     self.lilicorr_anchor_norm = try self.createTensor(.{ .tensor = .lilicorr_anchor_norm, .suffix = "weight" }, &.{hidden}, 0, exc);
@@ -128,7 +121,7 @@ pub fn loadTensorsLilicorr(self: *llama.model.Model, ml: *llama.loader.Loader, e
     try llama.models.dflash2.loadTensorsDflash2Conv(self, exc);
 }
 
-/// Ports `build_lilicorr_scores` (models/lilicorr.cpp:82 @171527522):
+/// Ports `build_lilicorr_scores` (models/lilicorr.cpp:76 @1579b0254):
 /// LiliCorr's lattice. Every drafted position's top-k candidates, ordered by
 /// logit, become nodes -- their token embeddings, the position's hidden
 /// state, five rank features and a slot and rank embedding -- which a small
@@ -148,9 +141,9 @@ fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.
     const top_k: i64 = hp.lilicorr_candidate_topk;
     const heads: i64 = hp.lilicorr_num_heads;
     const n_blocks: i64 = b.ubatch.n_seqs_unq;
-    llama.impl.assert(n_blocks > 0 and @rem(n_tokens, n_blocks) == 0, src, 95, "n_blocks > 0 && n_tokens % n_blocks == 0");
-    llama.impl.assert(res.t_logits.?.ne[1] == n_tokens, src, 96, "res->t_logits->ne[1] == n_tokens");
-    llama.impl.assert(anchors_ != null, src, 97, "anchors && tok_embd");
+    llama.impl.assert(n_blocks > 0 and @rem(n_tokens, n_blocks) == 0, src, 89, "n_blocks > 0 && n_tokens % n_blocks == 0");
+    llama.impl.assert(res.t_logits.?.ne[1] == n_tokens, src, 90, "res->t_logits->ne[1] == n_tokens");
+    llama.impl.assert(anchors_ != null, src, 91, "anchors && tok_embd");
     const anchors = anchors_.?;
 
     const t_logits = res.t_logits.?;
@@ -160,7 +153,7 @@ fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.
     const slots = block_size - 1;
     const nodes = slots * top_k;
     const factor_dim: i64 = model.lilicorr_out_head.?.ne[1];
-    llama.impl.assert(tokens_per_block == block_size, src, 105, "tokens_per_block == block_size");
+    llama.impl.assert(tokens_per_block == block_size, src, 99, "tokens_per_block == block_size");
 
     var candidates: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_top_k(ctx, t_logits, @intCast(top_k));
     const logits_rows: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, t_logits, 1, t_logits.ne[0], n_tokens);
@@ -196,20 +189,20 @@ fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.
     feature = llama.impl.llama_c.ggml_reshape_2d(ctx, feature, 5, nodes * n_blocks);
 
     const embeds: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_rows(ctx, tok_embd, llama.impl.llama_c.ggml_reshape_1d(ctx, cand_run, nodes * n_blocks));
-    const token_states: *llama.impl.llama_c.ggml_tensor = if (n_embd == hidden) embeds else llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_token_proj.?, embeds, model.lilicorr_token_proj_s), model.lilicorr_token_proj_b);
+    const token_states: *llama.impl.llama_c.ggml_tensor = if (n_embd == hidden) embeds else llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_token_proj.?, embeds), model.lilicorr_token_proj_b);
 
     const pass_blk: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, res.t_embd, n_embd, block_size, n_blocks);
     const passes: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, pass_blk, n_embd, slots, n_blocks, pass_blk.nb[1], pass_blk.nb[2], pass_blk.nb[1])), n_embd, slots * n_blocks);
 
-    var pass_states: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_pass_hidden_proj.?, passes, model.lilicorr_pass_hidden_proj_s), model.lilicorr_pass_hidden_proj_b);
+    var pass_states: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_pass_hidden_proj.?, passes), model.lilicorr_pass_hidden_proj_b);
 
     pass_states = llama.impl.llama_c.ggml_reshape_4d(ctx, pass_states, hidden, 1, slots, n_blocks);
     pass_states = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_repeat_4d(ctx, pass_states, hidden, top_k, slots, n_blocks), hidden, nodes * n_blocks);
 
     var feature_states: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_norm(ctx, feature, 1.0e-5);
     feature_states = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, feature_states, model.lilicorr_feature_norm), model.lilicorr_feature_norm_b);
-    feature_states = llama.impl.llama_c.ggml_silu(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_feature_mlp_1.?, feature_states, null), model.lilicorr_feature_mlp_1_b));
-    feature_states = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_feature_mlp_3.?, feature_states, null), model.lilicorr_feature_mlp_3_b);
+    feature_states = llama.impl.llama_c.ggml_silu(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_feature_mlp_1.?, feature_states), model.lilicorr_feature_mlp_1_b));
+    feature_states = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_feature_mlp_3.?, feature_states), model.lilicorr_feature_mlp_3_b);
 
     const slot: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, model.lilicorr_slot_embedding, hidden, 1, slots, 1);
     const rank_embd: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, model.lilicorr_rank_embedding, hidden, top_k, 1, 1);
@@ -220,14 +213,14 @@ fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.
     x = llama.impl.llama_c.ggml_add(ctx, x, pos);
     const anchor_blk: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, anchors, n_embd, block_size, n_blocks);
     const anchor: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, anchor_blk, n_embd, 1, n_blocks, anchor_blk.nb[1], anchor_blk.nb[2], 0)), n_embd, n_blocks);
-    var anchor_state: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_context_proj.?, anchor, model.lilicorr_context_proj_s), model.lilicorr_context_proj_b);
+    var anchor_state: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_context_proj.?, anchor), model.lilicorr_context_proj_b);
 
     const head_dim = @divTrunc(hidden, heads);
     var layer_i: u32 = 0;
     while (layer_i < hp.lilicorr_layers) : (layer_i += 1) {
         const weights = &model.layers[layer_i];
         const attn_input: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, x, hp.f_norm_rms_eps), weights.lilicorr_attn_norm);
-        var qkv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_attn_in_proj.?, attn_input, null), weights.lilicorr_attn_in_proj_b);
+        var qkv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_attn_in_proj.?, attn_input), weights.lilicorr_attn_in_proj_b);
         qkv = llama.impl.llama_c.ggml_reshape_3d(ctx, qkv, 3 * hidden, nodes, n_blocks);
         const hd: usize = @intCast(head_dim);
         const hid: usize = @intCast(hidden);
@@ -238,11 +231,11 @@ fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.
         var joined: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_out_prod(ctx, v, llama.impl.llama_c.ggml_transpose(ctx, attn));
         joined = llama.impl.llama_c.ggml_permute(ctx, joined, 0, 2, 1, 3);
         var attn_output: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont_2d(ctx, joined, hidden, nodes * n_blocks);
-        attn_output = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_attn_out_proj.?, attn_output, weights.lilicorr_attn_out_proj_s), weights.lilicorr_attn_out_proj_b);
+        attn_output = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_attn_out_proj.?, attn_output), weights.lilicorr_attn_out_proj_b);
         x = llama.impl.llama_c.ggml_add(ctx, x, attn_output);
         var mlp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, x, hp.f_norm_rms_eps), weights.lilicorr_mlp_norm);
-        mlp = llama.impl.llama_c.ggml_silu(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_mlp_0.?, mlp, weights.lilicorr_mlp_0_s), weights.lilicorr_mlp_0_b));
-        mlp = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_mlp_2.?, mlp, weights.lilicorr_mlp_2_s), weights.lilicorr_mlp_2_b);
+        mlp = llama.impl.llama_c.ggml_silu(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_mlp_0.?, mlp), weights.lilicorr_mlp_0_b));
+        mlp = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_mlp_2.?, mlp), weights.lilicorr_mlp_2_b);
         x = llama.impl.llama_c.ggml_add(ctx, x, mlp);
     }
 
@@ -252,16 +245,16 @@ fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.
     anchor_nodes = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_repeat_4d(ctx, anchor_nodes, hidden, nodes, n_blocks, 1), hidden, nodes * n_blocks);
     var factor_in: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, x, anchor_nodes, 0);
     factor_in = llama.impl.llama_c.ggml_concat(ctx, factor_in, llama.impl.llama_c.ggml_mul(ctx, x, anchor_nodes), 0);
-    var factors: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_factor_input_proj.?, factor_in, null), model.lilicorr_factor_input_proj_b);
+    var factors: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_factor_input_proj.?, factor_in), model.lilicorr_factor_input_proj_b);
     factors = llama.impl.llama_c.ggml_silu(ctx, factors);
 
-    var out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_out_head.?, factors, null), model.lilicorr_out_head_b);
+    var out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_out_head.?, factors), model.lilicorr_out_head_b);
     out = llama.impl.llama_c.ggml_reshape_4d(ctx, llama.impl.llama_c.ggml_l2_norm(ctx, out, hp.lilicorr_vector_eps), factor_dim, top_k, slots, n_blocks);
 
-    var in: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_in_head.?, factors, null), model.lilicorr_in_head_b);
+    var in: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_in_head.?, factors), model.lilicorr_in_head_b);
     in = llama.impl.llama_c.ggml_reshape_4d(ctx, llama.impl.llama_c.ggml_l2_norm(ctx, in, hp.lilicorr_vector_eps), factor_dim, top_k, slots, n_blocks);
 
-    var anchor_out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_anchor_out_head.?, anchor_state, null), model.lilicorr_anchor_out_head_b);
+    var anchor_out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_anchor_out_head.?, anchor_state), model.lilicorr_anchor_out_head_b);
     anchor_out = llama.impl.llama_c.ggml_l2_norm(ctx, anchor_out, hp.lilicorr_vector_eps);
     anchor_out = llama.impl.llama_c.ggml_reshape_3d(ctx, anchor_out, factor_dim, 1, n_blocks);
 
@@ -284,7 +277,7 @@ fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.
 }
 
 /// Ports the constructor of `llama_model_dflash`'s `graph_lilicorr`
-/// (models/lilicorr.cpp:244 @171527522): the LiliCorr decoder. An embedding
+/// (models/lilicorr.cpp:238 @1579b0254): the LiliCorr decoder. An embedding
 /// batch is injected and its context features exposed for LiliCorr to
 /// retrieve; a token batch runs the layers to the logits, and a full block
 /// per sequence -- which carries the anchors the scorer needs -- is scored.
@@ -297,7 +290,7 @@ fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.
 pub fn buildGraphLilicorr(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const g = llama.models.dflash.GraphBase.init(model, b);
-    b.ubatch.assertEmbdOrToken(src, 245);
+    b.ubatch.assertEmbdOrToken(src, 239);
     if (b.ubatch.embd != null or b.ubatch.embd_row != null) {
         // The context features, exposed for LiliCorr to retrieve.
         b.res.t_h_nextn = g.buildInject();

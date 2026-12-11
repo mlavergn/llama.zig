@@ -1,0 +1,11 @@
+{#- strip, trim, lstrip and rstrip take Python's Unicode whitespace and whole code points of `chars`, and `none` for chars.
+    (U+001C..U+001F are whitespace too, but they are zigjinja's provenance sentinels, which no template or input may hold.) -#}
+{%- set s = '　 hello  ' -%}
+[{{ s|trim }}]|[{{ s.strip() }}]|[{{ s.lstrip() }}]|[{{ s.rstrip() }}]
+{%- set t = '、hi。' %}{% set u = '　、hi　' %}{% set c = '　' -%}
+[{{ t|trim(c) }}]|[{{ t.strip(c) }}]|[{{ u|trim(c) }}]|[{{ u.lstrip(c) }}]|[{{ u.rstrip(chars=c) }}]
+{%- set v = '　hello ' -%}
+[{{ v|trim(none) }}]|[{{ v|trim(chars=none) }}]|[{{ v.strip(none) }}]|[{{ v.lstrip(none) }}]|[{{ v.rstrip(none) }}]
+{%- set w = ' x      ' -%}
+[{{ w|trim }}]|[{{ w.lstrip() }}]|[{{ w.rstrip() }}]|[{{ '​zw​'|trim }}]|[{{ 'été'.strip('é') }}]|[{{ 'xyxéyx'.strip('xy') }}]
+{%- for m in messages %}<{{ m.content|trim }}><{{ m.content.lstrip() }}><{{ m.content.rstrip(' \n') }}><{{ ('  ' + m.content + '  ')|trim }}><{{ ('a' + m.content + 'b')|trim }}><{{ (' ' + m.content + m.content + ' ').strip() }}>{% endfor %}

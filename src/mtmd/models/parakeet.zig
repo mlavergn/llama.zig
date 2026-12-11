@@ -5,17 +5,17 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/parakeet.cpp` at v1.1.0
-//! (`171527522`). Each declaration names what it ports and the line it
+//! Ports `llama.cpp/tools/mtmd/models/parakeet.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration names what it ports and the line it
 //! began at.
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// `PARAKEET_LOCAL_ATTN_THRESHOLD` (parakeet.cpp:3 @171527522).
+/// `PARAKEET_LOCAL_ATTN_THRESHOLD` (parakeet.cpp:3 @1579b0254).
 const parakeet_local_attn_threshold: c_int = 8192;
-/// `PARAKEET_LOCAL_ATTN_WINDOW` (parakeet.cpp:4 @171527522).
+/// `PARAKEET_LOCAL_ATTN_WINDOW` (parakeet.cpp:4 @1579b0254).
 const parakeet_local_attn_window: c_int = 128;
 
 /// `1.0f / std::sqrt(d_head)` with an `int` `d_head`: the double overload,
@@ -24,7 +24,7 @@ fn invSqrt(d_head: c_int) f32 {
     return @floatCast(1.0 / @sqrt(@as(f64, @floatFromInt(d_head))));
 }
 
-/// Ports `build` (parakeet.cpp:7 @171527522), a member of
+/// Ports `build` (parakeet.cpp:7 @1579b0254), a member of
 /// `mtmd_graph_parakeet`: conv
 /// subsampling and the conformer encoder.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {

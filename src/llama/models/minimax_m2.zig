@@ -4,15 +4,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/minimax-m2.cpp` at v1.1.0
-//! (`171527522`): `llama_model_minimax_m2`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/minimax-m2.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_minimax_m2`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_minimax_m2`'s `load_arch_hparams` (models/minimax-m2.cpp:3 @171527522).
+/// Ports `llama_model_minimax_m2`'s `load_arch_hparams` (models/minimax-m2.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -27,7 +27,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_minimax_m2`'s `load_arch_tensors` (models/minimax-m2.cpp:14 @171527522).
+/// Ports `llama_model_minimax_m2`'s `load_arch_tensors` (models/minimax-m2.cpp:14 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
 
@@ -58,13 +58,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_minimax_m2`'s `build_arch_graph` (models/minimax-m2.cpp:43 @171527522).
+/// Ports `llama_model_minimax_m2`'s `build_arch_graph` (models/minimax-m2.cpp:43 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_minimax_m2`'s `graph`
-/// (models/minimax-m2.cpp:47 @171527522). Unlike most, it does not assert
+/// (models/minimax-m2.cpp:47 @1579b0254). Unlike most, it does not assert
 /// that the head size is `n_rot`: MiniMax rotates 64 of its 128 dimensions.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
@@ -119,7 +119,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         }
 
         if (il == b.n_layer - 1) {
@@ -165,7 +165,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

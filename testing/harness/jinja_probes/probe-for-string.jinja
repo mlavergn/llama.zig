@@ -1,0 +1,7 @@
+{#- a string iterates as its bytes, each unmarked. -#}
+{%- for c in 'abc' %}{{ c }}{{ loop.index }}{{ loop.length }}{{ loop.first }}{{ loop.revindex }}{% if loop.last %}!{% endif %}{% endfor %}
+{%- for c in '' %}{{ c }}{% else %}empty{% endfor %}
+{%- for c in 'abc' if c != 'b' %}{{ c }}{{ loop.length }}{% endfor %}
+{%- for c in 'é' %}{{ loop.length }}{% endfor %}
+{%- for a in 'ab' %}{% for b in '12' %}{{ a }}{{ b }}{{ loop.index }}{% endfor %}{% endfor %}
+{%- for m in messages %}{% for ch in m.content + 'bc' %}[{{ ch }}]{% endfor %}{% for ch in m.content %}{{ ch|upper }}{% else %}none{% endfor %}{% endfor %}

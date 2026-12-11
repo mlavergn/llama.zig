@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/server/server-cors-proxy.h` (llama.cpp v1.1.0,
-//! `171527522`) -- `proxy_header_to_lower`, `proxy_request` and
+//! Ports `llama.cpp/tools/server/server-cors-proxy.h` (llama.cpp v1.1.1,
+//! `1579b0254`) -- `proxy_header_to_lower`, `proxy_request` and
 //! `proxy_make_handler` -- and `common_http_parse_url` from `llama.cpp/common/http.h`.
 //! Each declaration names what it ports and the line it began at. The
 //! forwarding itself is `proxy.zig`'s `server_http_proxy`.
@@ -15,7 +15,7 @@ const common_chat = @import("common_chat");
 const mod = @import("module.zig");
 const tools_common = @import("tools_common");
 
-/// Ports `common_http_url` (common/http.h:17 @171527522).
+/// Ports `common_http_url` (common/http.h:17 @1579b0254).
 pub const HttpUrl = struct {
     scheme: []const u8 = "",
     user: []const u8 = "",
@@ -36,7 +36,7 @@ fn stoi(a: std.mem.Allocator, s: []const u8) !c_int {
     };
 }
 
-/// Ports `common_http_parse_url` (common/http.h:31 @171527522): scheme, user and
+/// Ports `common_http_parse_url` (common/http.h:31 @1579b0254): scheme, user and
 /// password, host (an IPv6 literal unbracketed), port and path.
 pub fn parseUrl(a: std.mem.Allocator, url: []const u8) !HttpUrl {
     var parts: HttpUrl = .{};
@@ -90,12 +90,12 @@ pub fn parseUrl(a: std.mem.Allocator, url: []const u8) !HttpUrl {
     return parts;
 }
 
-/// Ports `proxy_header_to_lower` (server-cors-proxy.h:16 @171527522).
+/// Ports `proxy_header_to_lower` (server-cors-proxy.h:16 @1579b0254).
 fn proxyHeaderToLower(a: std.mem.Allocator, header: []const u8) ![]u8 {
     return std.ascii.allocLowerString(a, header);
 }
 
-/// Ports `proxy_request` (server-cors-proxy.h:23 @171527522): the `url`
+/// Ports `proxy_request` (server-cors-proxy.h:23 @1579b0254): the `url`
 /// parameter's target, and the request's `x-llama-server-proxy-header-*`
 /// headers with that prefix removed, forwarded. The target must resolve to
 /// public addresses (unless `allow_private_urls`,
@@ -181,7 +181,7 @@ const handler_configs = [_]HandlerConfig{
     .{ .method = "POST", .allow_private_urls = true },
 };
 
-/// Ports `proxy_make_handler` (server-cors-proxy.h:88 @171527522): a handler
+/// Ports `proxy_make_handler` (server-cors-proxy.h:88 @1579b0254): a handler
 /// that proxies requests with `method`.
 ///
 /// Parameters:

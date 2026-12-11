@@ -11,6 +11,29 @@ The detail behind any line is in that commit's diff and message.
 
 ---
 
+## 1.1.1 -- 2026-12-10 -- upstream v1.1.1 (`1579b0254`, `b12977`)
+
+Driven from the Mac in seven parallel lanes (ggml, Metal, CUDA, Vulkan, libllama, tools, chat), merged by file ownership; the GB10's CUDA and Vulkan gates and both Windows machines' ran on the merged tree before the commit.
+
+- **Changed:**
+  - 844 touched citations, 433 unmapped hunks, 30 uncited files; 12,255 citation sites repinned, 639 line literals moved
+  - ggml 1.2.0: `ggml_mul_mat_ext`/`_id_ext` with weight and input scales (FP8, NVFP4), `ggml_needs_scale`, internal ops (`ggml_internal_saxpy`), `ggml_flash_attn_ext_set_sinks`/`set_bias`, CONCAT backward, BF16 `src1` in `MUL_MAT`/`MUL_MAT_ID`, gguf's NUL rule
+  - libllama: per-layer `_s`/`_in_s` scale tensors become `llama_weight_scales` (every model file); pool spans, span types and attention scopes replace the decision order and group (`llama-ext.h`); 3 architectures (`clef-omni`, `ergo`, `minicpm5-moe`), qwen4, Apertus v1.5; recurrent states read in place; SWA cell reuse
+  - Metal short-row softmax and sum-rows, weight-scale pass; CUDA fusion moved to `fusion.cu`, Inkling 2 fusions, internal ops; Vulkan FA kv rows, FP8 and scaled matmul, conv halo, SSM scan coopmat2
+  - the Apertus and Olala chat parsers, Qwen4's think and tool format; the server's background shell tasks and jobs, `--json-schema` fallback, clef-omni decisions; cpp-httplib 0.69; stb_image 2.34
+  - the shell tool spawns through `stdlib.subproc.spawnJob` (`fork`/`execve` from std, SIGPIPE back to default), not `posix_spawnp`: no new `libc.zig` declarations
+  - zigjinja `0962de2` (v4.0.0): v1.1.1's jinja (Unicode strip, Python modulo, string iteration, truthy functions, negative indexes, `replace` count 0), positional `dict()`/`namespace()`
+  - `upstream-map` scans `stdlib/` (37 citations there had never been repinned); `upstream-relines` knows `context.zig`'s helpers
+- **Found:**
+  - ggml's `impl.abort` passed assert text to `ggml_abort` as a format string, so 211 asserts with `%` printed garbage (`mmproj-fixtures`)
+  - v1.1.1's 16-byte Q-stride assert in `ggml_flash_attn_ext` rejects 2-wide heads: the qwen3tts, drama3 and Fish S2 fixtures widened to 4 (`mmproj-fixtures`); `llama-dense` lost 28 scale tensors, so `gguf-split`'s splits were redone (`tools-diff`)
+  - `context.zig`'s 59 assert line literals were still at v1.1.0 (`server-diff audio`); 6 swallowed errors in the shell tool and WebSocket close (`make validate`'s lint)
+  - upstream itself: its Metal FLASH_ATTN_EXT with `kv=257` row lists aborts its own encoder (`backend-ops` filters it); pooled spans under `SPLIT_MODE_TENSOR` abort its meta backend (`context-diff` sends none there); every vllm-decision2 task fails "failed to get embeddings", and a queued question then raced the cancels (`decision.cases` now one question per request)
+- **Open:**
+  - the GB10's Linux CPU, model, libmtmd, chat, tools and server gates (`SYNC.md`), `server-diff tools` among them for the fork-based spawn on glibc
+  - `server-diff` `tools`' four startup cases (unmasked ports) and `realtime` (hangs): harness defects from before this sync, each confirmed by `--self` and listed in `SYNC.md`
+  - ggml core's other aborts print the placeholder location `ggml-alloc.zig:0`; `CLAUDE.md`'s "278" CUDA file count still has no derivation (B has 212 `.cu`, 99 `.cuh`)
+
 ## 1.1.0 -- 2026-12-07 -- upstream v1.1.0 (`171527522`, `b12774`)
 
 Driven from the Mac: every Mac gate ran before the commit; the GB10's and the Windows machines' run as their pickups.
@@ -36,9 +59,9 @@ Driven from the Mac: every Mac gate ran before the commit; the GB10's and the Wi
   - fault injection of the cases the porting agents added, and Metal coverage (CONV_2D GEMM, gated-delta-net replay, `prec_f32`/`bf16`, NVFP4, NORM+MUL as src1)
   - `server-diff` `tools` (unmasked ports, stops at 261) and `realtime` (hangs on both sides): harness defects from before this sync
   - x86's SSE2 `stbi__idct_simd` is not ported; `audio.zig`'s `strictSquareSum` hard-codes a group of 4; `CLAUDE.md`'s "278" CUDA file count has no recorded derivation
-  - GB10, DESKTOP-BR7J5S9, LAPTOP-7VRPJ0S9 and zigggml pickups (`SYNC.md`)
+  - GB10, DESKTOP-BR7J5S9 and LAPTOP-7VRPJ0S9 pickups (`SYNC.md`)
 
-## 1.0.0 -- 2026-11-17 -- upstream v1.0.0 (`b1b770d90`, `b12359`) -- `e5205e4`
+## 1.0.0 -- 2026-11-17 -- upstream v1.0.0 (`b1b770d90`, `b12359`) -- `ba771ab`
 
 Driven from the GB10: every Linux gate ran before the commit; the Mac's run as its pickup.
 
@@ -54,7 +77,7 @@ Driven from the GB10: every Linux gate ran before the commit; the Mac's run as i
   - zigjinja `6efb5e4` (v3.1.11)
 - **Open:** Mac and DESKTOP-BR7J5S9 pickups (`SYNC.md`); Metal ported blind.
 
-## 0.9.0 -- 2026-11-10 -- upstream v0.9.0 (`cd959bae9`, `b12110`) -- `ff4ce0c`
+## 0.9.0 -- 2026-11-10 -- upstream v0.9.0 (`cd959bae9`, `b12110`) -- `9e801bf`
 
 - **Changed:**
   - 584 touched citations, 278 unmapped hunks, 43 uncited files; 11,020 citation sites repinned
@@ -68,9 +91,9 @@ Driven from the GB10: every Linux gate ran before the commit; the Mac's run as i
   - a libmtmd write-after-free
   - NEON `vmaxq_f32` is `FMAX` (propagates NaN), Zig's `@max` is `FMAXNM`: a q8_0 block with a NaN got a different scale (GB10, a T5 fixture)
   - DeepSeek V4 / Qwen4-Exp embeddings: reported upstream (#32036)
-- **Pickups:** GB10 clear (`32ca8b6`), DESKTOP-BR7J5S9 clear (`f08a6a0`).
+- **Pickups:** GB10 clear (`dc96115`), DESKTOP-BR7J5S9 clear (`108fcae`).
 
-## 0.8.0 -- 2026-11-09 -- upstream v0.8.0 (`8642541b2`, `b11960`) -- `cfd9292`
+## 0.8.0 -- 2026-11-09 -- upstream v0.8.0 (`8642541b2`, `b11960`) -- `e885615`
 
 - **Changed:**
   - 793 touched citations, 784 unmapped hunks (`upstream-map` now covers `tools/server` and cpp-httplib); 10,066 sites repinned; `upstream-literals` added
@@ -85,7 +108,7 @@ Driven from the GB10: every Linux gate ran before the commit; the Mac's run as i
   - five harness faults on the GB10; `cuda-ops-diff`/`vk-ops-diff` extras made to follow `-o` lists
 - **Pickups:** GB10 clear (`t5-dense` CUDA-offload `kq-1` left unattributed); DESKTOP-BR7J5S9 clear.
 
-## 0.7.0 -- 2026-11-04 -- upstream v0.7.0 (`620d2225c`, `b11669`) -- `0acdb2c`
+## 0.7.0 -- 2026-11-04 -- upstream v0.7.0 (`620d2225c`, `b11669`) -- `803741a`
 
 - **Changed:**
   - 770 touched citations, 336 unmapped hunks, 27 uncited files; 9,450 sites repinned
@@ -96,9 +119,9 @@ Driven from the GB10: every Linux gate ran before the commit; the Mac's run as i
   - cpp-httplib 0.61.0, slot checkpoints and draft state, five new decision-API types
   - paths with a space fixed in the `Makefile`s and `xcframework/`
 - **Found:** `decision_confidence_score`'s vectorization group (GB10).
-- **Pickups:** GB10 clear; DESKTOP-BR7J5S9 clear, `llama-cli.exe` and the tools building for Windows again (`675d18a`). JWHLPTOP excluded from here on.
+- **Pickups:** GB10 clear; DESKTOP-BR7J5S9 clear, `llama-cli.exe` and the tools building for Windows again (`b332a4a`). JWHLPTOP excluded from here on.
 
-## 0.6.0 -- 2026-11-03 -- upstream v0.6.0 (`d81235049`, `b11429`) -- `38978d0`
+## 0.6.0 -- 2026-11-03 -- upstream v0.6.0 (`d81235049`, `b11429`) -- `3b68dc8`
 
 - **Changed:**
   - 760 touched citations, 413 unmapped hunks, 42 uncited files; 9,584 sites repinned
@@ -109,7 +132,7 @@ Driven from the GB10: every Linux gate ran before the commit; the Mac's run as i
   - `/v1/systemone` decision API, `llm-jp-harmony` chat parser
 - **Found:** one CUDA and one Linux build fix (GB10); the tiled kernels' first gate (Windows).
 
-## 0.5.0 -- 2026-11-02 -- upstream v0.5.0 (`7fe450e19`, `b11146`) -- `e9c4b5b`
+## 0.5.0 -- 2026-11-02 -- upstream v0.5.0 (`7fe450e19`, `b11146`) -- `3780dcc`
 
 - **Changed:**
   - 762 touched citations (461 from Vulkan's file split), 246 unmapped hunks, 24 uncited files; 9,560 sites repinned
@@ -117,7 +140,7 @@ Driven from the GB10: every Linux gate ran before the commit; the Mac's run as i
   - q1_0 repack; Metal tuning keyed by GPU family; four Metal fusions; the `ling3` chat parser
 - **Found:** `impl_c.zig` missed five new `#define`s until `struct-layout` diffed the header's names.
 
-## 0.4.1 -- 2026-10-29 -- upstream v0.4.1 (`b29c606e2`, `b10964`) -- `d4f0a16`
+## 0.4.1 -- 2026-10-29 -- upstream v0.4.1 (`b29c606e2`, `b10964`) -- `5d9e262`
 
 - **Changed:**
   - 197 touched citations, 168 unmapped hunks, 43 uncited files; 7,231 sites repinned
@@ -127,18 +150,18 @@ Driven from the GB10: every Linux gate ran before the commit; the Mac's run as i
 
 ### Between 0.4.1 and 0.5.0
 
-- **Stage 9, chat parsing** (`1862287`, `216f26f`): `common_json`, JSON schema to grammar, the PEG parser, templates and the per-model parsers, all under `cli/`.
-- **Stage 10, `llama-server`** (`216f26f`): the server, cpp-httplib, the web UI, router mode and the downloader, under `tools/server/`.
+- **Stage 9, chat parsing** (`2531422`, `9914ef8`): `common_json`, JSON schema to grammar, the PEG parser, templates and the per-model parsers, all under `cli/`.
+- **Stage 10, `llama-server`** (`9914ef8`): the server, cpp-httplib, the web UI, router mode and the downloader, under `tools/server/`.
 - Found: a use-after-free in zigjinja's `loop.previtem`, seen only in ReleaseSafe (`chat-parse-diff`); nothing in `tools/server/` compiled for Linux (`std.c.Stat`); every native Linux Zig binary took `compiler_rt`'s `expf` (fixed by linking `libgcc.a` first).
 
-## 0.4.0 -- 2026-10-28 -- upstream v0.4.0 (`5266f24da`, `b10809`) -- `a67ea88`
+## 0.4.0 -- 2026-10-28 -- upstream v0.4.0 (`5266f24da`, `b10809`) -- `51a5cfe`
 
 The first sync, and the sync tooling's first real run.
 
 - **Changed:** 456 touched citations, 217 unmapped hunks, 29 uncited files; 7,601 citations repinned, 529 line literals moved.
 - **Found:** `gen-hparams` dropped every member after a mid-struct member function; `gen-model-tables` stopped on a conditional RoPE arm.
 
-## 0.3.0 -- 2026-10-27 -- upstream v0.3.0 (`c1d0e7a00`, `b10621`) -- `bd498fc`
+## 0.3.0 -- 2026-10-27 -- upstream v0.3.0 (`c1d0e7a00`, `b10621`) -- `b8d3f99`
 
 The port as built before syncing began, pinned at v0.3.0 throughout. Versions `0.0.2`-`0.0.44`.
 

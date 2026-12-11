@@ -5,15 +5,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/muse-glimmer.cpp` at v1.1.0
-//! (`171527522`): `llama_model_muse_glimmer`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/muse-glimmer.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_muse_glimmer`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_muse_glimmer`'s `load_arch_hparams` (src/models/muse-glimmer.cpp:3 @171527522).
+/// Ports `llama_model_muse_glimmer`'s `load_arch_hparams` (src/models/muse-glimmer.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -36,7 +36,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_muse_glimmer`'s `load_arch_tensors` (src/models/muse-glimmer.cpp:22 @171527522).
+/// Ports `llama_model_muse_glimmer`'s `load_arch_tensors` (src/models/muse-glimmer.cpp:22 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
 
@@ -78,13 +78,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_muse_glimmer`'s `build_arch_graph` (src/models/muse-glimmer.cpp:186 @171527522).
+/// Ports `llama_model_muse_glimmer`'s `build_arch_graph` (src/models/muse-glimmer.cpp:186 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_muse_glimmer`'s `graph`
-/// (src/models/muse-glimmer.cpp:58 @171527522).
+/// (src/models/muse-glimmer.cpp:58 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -130,7 +130,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
             // gate = wqkv_gate @ attn_inp, from the pre-attention hidden
             // state.
-            var gate = b.buildLoraMm(layer.wqkv_gate.?, attn_inp, null);
+            var gate = b.buildLoraMm(layer.wqkv_gate.?, attn_inp);
             b.cb(gate, "attn_gate_proj", il);
 
             // The QK norm. attn_q_norm's weight was synthesized at
@@ -149,7 +149,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
             // The attention. wo is deferred: the gate goes between attn_out
             // and o_proj.
-            cur = b.buildAttn(inp_attn, null, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
 
             gate = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
@@ -157,7 +157,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
             b.cb(cur, "attn_gated", il);
 
-            cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+            cur = b.buildLoraMm(layer.wo.?, cur);
             b.cb(cur, "attn_o_proj", il);
         }
 
@@ -178,7 +178,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "ffn_norm", il);
 
         // A dense SwiGLU feed-forward.
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         cur = llama.impl.llama_c.ggml_rms_norm(ctx, cur, post_norm_eps);
@@ -200,7 +200,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head, then the output multiplier.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);
 
     // The final logits' tanh soft-cap, from Gemma 3.

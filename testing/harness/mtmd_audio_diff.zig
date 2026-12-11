@@ -41,6 +41,7 @@ extern fn ref_istft_free(s: ?*anyopaque) void;
 extern fn ref_istft_reset(s: ?*anyopaque) void;
 extern fn ref_istft_frame(s: ?*anyopaque, spec: [*]const f32, out: [*]f32) usize;
 extern fn ref_istft_flush(s: ?*anyopaque, out: [*]f32) usize;
+extern fn ref_audio_embd_pad_rows(embd: [*]f32, n_tokens: usize, n_embd_row: usize, n_embd_out: usize) void;
 
 // -----------------------------------------------------------------------------
 // logs
@@ -401,6 +402,33 @@ fn runIstft(n_fft: c_int, hop: c_int, n_frames: usize) !void {
     std.debug.print("istft {d:>5}/{d:<4}         {s}\n", .{ @as(u32, @intCast(n_fft)), @as(u32, @intCast(hop)), if (n_fail == before) "ok" else "FAIL" });
 }
 
+/// `mtmd_audio_embd_pad_rows` (v1.1.1): the audio rows of a deepstack
+/// omni model widened to the vision rows, zeros after each.
+fn runPadRows(n_tokens: usize, n_embd_row: usize, n_embd_out: usize) !void {
+    n_cases += 1;
+    const out_ref = try std.heap.c_allocator.alloc(f32, n_tokens * n_embd_out);
+    defer std.heap.c_allocator.free(out_ref);
+    var port: std.ArrayList(f32) = .empty;
+    defer port.deinit(std.heap.c_allocator);
+    var rng = std.Random.DefaultPrng.init(n_tokens * 131 + n_embd_row * 7 + n_embd_out);
+    for (0..n_tokens * n_embd_row) |i| {
+        const v = rng.random().float(f32) * 2 - 1;
+        out_ref[i] = v;
+        try port.append(std.heap.c_allocator, v);
+    }
+    // what the slots past the rows held before, on both sides: the padding
+    // must overwrite it
+    for (out_ref[n_tokens * n_embd_row ..]) |*v| v.* = std.math.nan(f32);
+    try port.ensureTotalCapacity(std.heap.c_allocator, n_tokens * n_embd_out);
+    for (port.allocatedSlice()[port.items.len..]) |*v| v.* = std.math.nan(f32);
+    ref_audio_embd_pad_rows(out_ref.ptr, n_tokens, n_embd_row, n_embd_out);
+    try mtmd_audio.embdPadRows(&port, n_tokens, n_embd_row, n_embd_out);
+    n_checks += out_ref.len + 1;
+    const ok = port.items.len == out_ref.len and std.mem.eql(u8, std.mem.sliceAsBytes(out_ref), std.mem.sliceAsBytes(port.items));
+    if (!ok) fail("pad rows {d}x{d}->{d}: differs", .{ n_tokens, n_embd_row, n_embd_out });
+    std.debug.print("pad rows {d:>3}x{d:<3}->{d:<5} {s}\n", .{ n_tokens, n_embd_row, n_embd_out, if (ok) "ok" else "FAIL" });
+}
+
 pub fn main(init: std.process.Init) !u8 {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     var quick = false;
@@ -421,6 +449,10 @@ pub fn main(init: std.process.Init) !u8 {
     }
     if (filter == null or std.mem.indexOf(u8, "istft", filter.?) != null) {
         for ([_][2]c_int{ .{ 16, 4 }, .{ 20, 5 }, .{ 100, 25 }, .{ 1024, 256 }, .{ 1920, 480 }, .{ 30, 30 }, .{ 25, 7 } }) |cf| try runIstft(cf[0], cf[1], 40);
+    }
+
+    if (filter == null or std.mem.indexOf(u8, "pad rows", filter.?) != null) {
+        for ([_][3]usize{ .{ 0, 4, 8 }, .{ 1, 2, 8 }, .{ 3, 4, 4 }, .{ 5, 3, 12 }, .{ 13, 256, 512 }, .{ 7, 64, 256 } }) |pr| try runPadRows(pr[0], pr[1], pr[2]);
     }
 
     if (n_fail != 0) {

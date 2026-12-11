@@ -7,8 +7,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/gemma-embedding2.cpp` at v1.1.0
-//! (`171527522`): `llama_model_gemma_embedding2`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/gemma-embedding2.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_gemma_embedding2`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph` with
 //! `build_inp_per_layer`.
 
@@ -17,7 +17,7 @@ const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
 /// Ports `llama_model_gemma_embedding2`'s `load_arch_hparams`
-/// (models/gemma-embedding2.cpp:3 @171527522).
+/// (models/gemma-embedding2.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -40,7 +40,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_gemma_embedding2`'s `load_arch_tensors`
-/// (models/gemma-embedding2.cpp:21 @171527522).
+/// (models/gemma-embedding2.cpp:21 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -99,13 +99,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_gemma_embedding2`'s `build_arch_graph`
-/// (models/gemma-embedding2.cpp:75 @171527522).
+/// (models/gemma-embedding2.cpp:75 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_gemma_embedding2`'s `graph`
-/// (models/gemma-embedding2.cpp:79 @171527522). `t_embd` is not expanded
+/// (models/gemma-embedding2.cpp:79 @1579b0254). `t_embd` is not expanded
 /// here: `build_pooling` expands what it reads.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
@@ -141,9 +141,9 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
         // Self-attention.
         {
-            var Qcur = b.buildLoraMm(layer.wq.?, cur, layer.wq_s);
-            var Kcur = b.buildLoraMm(layer.wk.?, cur, layer.wk_s);
-            var Vcur = b.buildLoraMm(layer.wv.?, cur, layer.wv_s);
+            var Qcur = b.buildLoraMm(layer.wq.?, cur);
+            var Kcur = b.buildLoraMm(layer.wk.?, cur);
+            var Vcur = b.buildLoraMm(layer.wv.?, cur);
             b.cb(Qcur, "Qcur", il);
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
@@ -164,7 +164,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(Qcur, "Qcur_pos", il);
             b.cb(Kcur, "Kcur_pos", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, hp.f_attention_scale, il);
+            cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, hp.f_attention_scale, il);
         }
 
         if (il == b.n_layer - 1) {
@@ -182,7 +182,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(attn_out, layer.ffn_norm, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .gelu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .gelu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, -1);
@@ -195,7 +195,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             const pe_in = cur;
             b.cb(cur, "pe_in", il);
 
-            cur = b.buildLoraMm(layer.per_layer_inp_gate.?, cur, null); // [n_embd_per_layer, n_tokens]
+            cur = b.buildLoraMm(layer.per_layer_inp_gate.?, cur); // [n_embd_per_layer, n_tokens]
             cur = llama.impl.llama_c.ggml_gelu(ctx, cur);
 
             var inp_this_layer: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, inp_per_layer, inp_per_layer.ne[0], inp_per_layer.ne[1], inp_per_layer.nb[1], @as(usize, @intCast(il)) * inp_per_layer.nb[2]);
@@ -205,7 +205,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             }
 
             cur = llama.impl.llama_c.ggml_mul(ctx, cur, inp_this_layer);
-            cur = b.buildLoraMm(layer.per_layer_proj.?, cur, null); // [n_embd, n_tokens]
+            cur = b.buildLoraMm(layer.per_layer_proj.?, cur); // [n_embd, n_tokens]
             cur = b.buildNorm(cur, layer.per_layer_post_norm, null, .rms, il);
             b.cb(cur, "per_layer_embd_out", il);
 
@@ -227,13 +227,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
 
     // Projecting per token is the same as projecting after mean pooling.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_embd", -1);
     b.res.t_embd = cur;
 }
 
 /// Ports `llama_model_gemma_embedding2::graph`'s `build_inp_per_layer`
-/// (models/gemma-embedding2.cpp:212 @171527522): the Python code's
+/// (models/gemma-embedding2.cpp:212 @1579b0254): the Python code's
 /// `EmbeddingGemma2TextPLE`. The model has no per-layer token embeddings;
 /// the per-layer inputs come from the projection alone.
 ///
@@ -245,7 +245,7 @@ fn buildInpPerLayer(model: *const llama.model.Model, b: *const llama.graph.Build
     const ctx = b.ctx0;
     const n_embd_per_layer: i64 = b.hparams.n_embd_per_layer;
 
-    var cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, model.per_layer_model_proj, inpL); // [n_embd_per_layer * n_layer, n_tokens]
+    var cur: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(model.per_layer_model_proj.?, inpL); // [n_embd_per_layer * n_layer, n_tokens]
     cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / stdlib.libm.sqrtfInt(b.n_embd));
     cur = llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd_per_layer, b.n_layer, b.n_tokens);
 

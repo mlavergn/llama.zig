@@ -5,7 +5,7 @@
 //!
 //! Ports `common_chat_parser_params`, `common_chat_parse` and
 //! `common_chat_peg_parse` from `llama.cpp/common/chat.h` and
-//! `llama.cpp/common/chat.cpp` (llama.cpp v1.1.0, `171527522`). Each
+//! `llama.cpp/common/chat.cpp` (llama.cpp v1.1.1, `1579b0254`). Each
 //! declaration names what it ports and the line it began at.
 
 const std = @import("std");
@@ -13,7 +13,7 @@ const mod = @import("module.zig");
 const json = @import("json");
 const peg = @import("peg");
 
-/// Ports `common_chat_parser_params` (chat.h:370 @171527522): per-message
+/// Ports `common_chat_parser_params` (chat.h:370 @1579b0254): per-message
 /// parsing syntax, derived from `common_chat_params`.
 pub const ParserParams = struct {
     format: mod.msg.Format = .content_only,
@@ -24,7 +24,7 @@ pub const ParserParams = struct {
     parser: ?*const peg.Arena = null,
 };
 
-/// Ports `common_chat_parse` (chat.cpp:1894 @171527522).
+/// Ports `common_chat_parse` (chat.cpp:1919 @1579b0254).
 pub fn parse(gpa: std.mem.Allocator, input: *const mod.input.Input, is_partial: bool, params: *const ParserParams) mod.exception.Error!mod.msg.Msg {
     return pegParse(gpa, params.parser, input, is_partial, params);
 }
@@ -41,7 +41,7 @@ fn mapperKind(format: mod.msg.Format) mod.chat_peg.Mapper.Kind {
     };
 }
 
-/// Ports `common_chat_peg_parse` (chat.cpp:1900 @171527522): the reply,
+/// Ports `common_chat_peg_parse` (chat.cpp:1925 @1579b0254): the reply,
 /// with the generation prompt in front, parsed leniently and mapped to an
 /// assistant message. A partial reply that fails past its start still maps
 /// what it matched; anything else that fails throws.

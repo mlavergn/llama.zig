@@ -1,0 +1,5 @@
+{#- dict() and namespace() take a mapping or a list of pairs before the keywords. -#}
+{%- set d = {'a': 1, 'b': 2} -%}
+{{ dict(d)|tojson }}|{{ dict(d, c=3)|tojson }}|{{ dict(d, a=9)|tojson }}|{{ dict([['x', 1], ['y', 2]])|tojson }}|{{ dict([['x', 1]], z=0)|tojson }}|{{ dict()|tojson }}|{{ dict(k='v')|tojson }}|{{ dict({})|tojson }}
+{%- set ns = namespace(d) %}{{ ns.a }}{{ ns.b }}{% set ns2 = namespace(d, b=5) %}{{ ns2.b }}{% set ns3 = namespace([['q', 7]]) %}{{ ns3.q }}
+{%- for m in messages %}{% set md = dict({}, role=m.role) %}{% set md = dict(md, id=m.content) %}{{ md|tojson }}{{ md.id }}{% endfor %}

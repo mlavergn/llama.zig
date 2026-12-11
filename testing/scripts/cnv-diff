@@ -286,6 +286,28 @@ FLAGS='--no-reasoning-preserve' scenario "plain-resend-reasoning-off" "$PLAIN" 4
 # never-decoded token would keep one token too many.
 scenario "plain-resend-cut" "$PLAIN" 4096 24 "" "" "$tmp/think.jinja" <<< "$REASON_TURNS"
 
+# Grammars in a chat (v1.1.1 57577675a): a schema goes through the template
+# as the request's `json_schema`, and the template's own grammar --
+# reasoning, then the response format, prefilled with the generation prompt
+# -- replaces the command line's; `--grammar` is kept as given. `{}` is any
+# object. Thinking on and off, since the grammar spans the thinking block.
+SCHEMA='{"type":"object","properties":{"city":{"type":"string"},"country":{"type":"string"}},"required":["city","country"]}'
+echo "$SCHEMA" > "$tmp/schema.json"
+JSON_TURNS='What is the capital of France? Answer as JSON.
+And of Italy?'
+FLAGS="-j|$SCHEMA" scenario "plain-json-schema" "$PLAIN" 4096 400 "" "" <<< "$JSON_TURNS"
+FLAGS="-jf|$tmp/schema.json|--reasoning|off" scenario "plain-json-schema-file-no-think" "$PLAIN" 4096 64 "" "" <<< "$JSON_TURNS"
+FLAGS='--json-schema|{}|--reasoning|off' scenario "plain-json-schema-any-object" "$PLAIN" 4096 48 "" "" <<< "$JSON_TURNS"
+# A template that makes no grammar -- the pure-content one -- drops the
+# schema's: the reply is free.
+FLAGS="-j|$SCHEMA|--skip-chat-parsing|--reasoning|off" scenario "plain-json-schema-pure-content" "$PLAIN" 4096 48 "" "" <<< "$JSON_TURNS"
+echo 'root ::= ("Yes" | "No") ", " [a-z ]+ "."' > "$tmp/yesno.gbnf"
+FLAGS="--grammar-file|$tmp/yesno.gbnf|--reasoning|off" scenario "plain-grammar-chat" "$PLAIN" 4096 16 "" "" <<'TURNS'
+Is Paris the capital of France?
+Is Rome the capital of France?
+TURNS
+FLAGS="-j|$SCHEMA" scenario "hybrid-json-schema" "$HYBRID" 4096 400 "" "" <<< "$JSON_TURNS"
+
 # --fit, end to end: a margin far beyond any machine's memory, so the outcome
 # does not depend on the machine -- the context shrinks to -fitc's 4096 and,
 # where there is a GPU, no layer goes to it. An explicit -c 0 keeps the

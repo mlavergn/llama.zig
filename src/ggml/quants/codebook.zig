@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`):
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.1, `1579b0254`):
 //! `iq2_data_index` (2833), `iq2_grid_size` (2841), `iq2_compare_func`,
 //! `iq2xs_init_impl` (2838), `iq2xs_free_impl`, and the `iq3` equivalents at
 //! 3679-3900. The tables they embed are in `grids.zig`, extracted separately.
@@ -42,20 +42,20 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `NGRID_IQ1S` (ggml-common.h:1131 @171527522).
+/// Ports `NGRID_IQ1S` (ggml-common.h:1131 @1579b0254).
 const ngrid_iq1s = 2048;
 
-/// Ports `iq2_entry_t` (ggml-quants.c:2840 @171527522).
+/// Ports `iq2_entry_t` (ggml-quants.c:2840 @1579b0254).
 const Iq2Entry = struct {
     grid: ?[*]u64 = null,
     map: ?[*]i32 = null,
     neighbours: ?[*]u16 = null,
 };
 
-/// Ports `iq2_data` (ggml-quants.c:2842 @171527522). Four slots: xxs, xs, 1-bit, s.
+/// Ports `iq2_data` (ggml-quants.c:2842 @1579b0254). Four slots: xxs, xs, 1-bit, s.
 var iq2_data: [4]Iq2Entry = @splat(.{});
 
-/// Ports `iq2_data_index` (ggml-quants.c:2849 @171527522).
+/// Ports `iq2_data_index` (ggml-quants.c:2849 @1579b0254).
 ///
 /// `iq1_s` and `iq1_m` share slot 2: they index the same 2048-entry codebook.
 fn iq2DataIndex(t: ggml.impl.ggml_c.enum_ggml_type) usize {
@@ -68,7 +68,7 @@ fn iq2DataIndex(t: ggml.impl.ggml_c.enum_ggml_type) usize {
     };
 }
 
-/// Ports `iq2_grid_size` (ggml-quants.c:2856 @171527522).
+/// Ports `iq2_grid_size` (ggml-quants.c:2856 @1579b0254).
 fn iq2GridSize(t: ggml.impl.ggml_c.enum_ggml_type) usize {
     return switch (t) {
         ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS => 256,
@@ -89,7 +89,7 @@ const Dist = struct {
     d2: i32,
     index: i32,
 
-    /// Ports `iq2_compare_func` (ggml-quants.c:2863 @171527522).
+    /// Ports `iq2_compare_func` (ggml-quants.c:2863 @1579b0254).
     fn lessThan(_: void, a: Dist, b: Dist) bool {
         if (a.d2 != b.d2) return a.d2 < b.d2;
         return a.index < b.index;
@@ -108,7 +108,7 @@ inline fn unpackPositions(bits: u16, pos: *[8]i8) void {
     }
 }
 
-/// Ports `iq2xs_init_impl` (ggml-quants.c:2869 @171527522).
+/// Ports `iq2xs_init_impl` (ggml-quants.c:2869 @1579b0254).
 ///
 /// Idempotent: returns immediately if this type's codebook is already built.
 pub fn iq2xs_init_impl(t: ggml.impl.ggml_c.enum_ggml_type) callconv(.c) void {
@@ -267,7 +267,7 @@ fn fillNeighbours(pattern: usize, grid: [*]u64, grid_size: usize, dists: [*]Dist
     return n;
 }
 
-/// Ports `iq2xs_free_impl` (ggml-quants.c:3276 @171527522).
+/// Ports `iq2xs_free_impl` (ggml-quants.c:3276 @1579b0254).
 pub fn iq2xs_free_impl(t: ggml.impl.ggml_c.enum_ggml_type) callconv(.c) void {
     const gindex = iq2DataIndex(t);
     if (iq2_data[gindex].grid) |g| {
@@ -305,17 +305,17 @@ pub fn iq2Neighbours(t: ggml.impl.ggml_c.enum_ggml_type) [*]const u16 {
 // entry width, and the resulting code would be harder to check against either
 // original than two straightforward copies are.
 
-/// Ports `iq3_entry_t` (ggml-quants.c:3797 @171527522).
+/// Ports `iq3_entry_t` (ggml-quants.c:3797 @1579b0254).
 const Iq3Entry = struct {
     grid: ?[*]u32 = null,
     map: ?[*]i32 = null,
     neighbours: ?[*]u16 = null,
 };
 
-/// Ports `iq3_data` (ggml-quants.c:3799 @171527522). Two slots: grid size 256 and 512.
+/// Ports `iq3_data` (ggml-quants.c:3799 @1579b0254). Two slots: grid size 256 and 512.
 var iq3_data: [2]Iq3Entry = @splat(.{});
 
-/// Ports `iq3_data_index` (ggml-quants.c:3804 @171527522).
+/// Ports `iq3_data_index` (ggml-quants.c:3804 @1579b0254).
 fn iq3DataIndex(grid_size: c_int) usize {
     ggml.impl.assert(grid_size == 256 or grid_size == 512, "grid_size == 256 || grid_size == 512");
     return if (grid_size == 256) 0 else 1;
@@ -330,7 +330,7 @@ inline fn unpackPositions3(bits: u16, pos: *[4]i8) void {
     }
 }
 
-/// Ports `iq3xs_init_impl` (ggml-quants.c:3816 @171527522).
+/// Ports `iq3xs_init_impl` (ggml-quants.c:3816 @1579b0254).
 pub fn iq3xs_init_impl(grid_size_in: c_int) callconv(.c) void {
     const gindex = iq3DataIndex(grid_size_in);
     if (iq3_data[gindex].grid != null) return;
@@ -452,7 +452,7 @@ fn walkNeighbours(dists: [*]Dist, grid_size: usize, nwant: i32, out: ?[*]u16, lo
     return n;
 }
 
-/// Ports `iq3xs_free_impl` (ggml-quants.c:4017 @171527522).
+/// Ports `iq3xs_free_impl` (ggml-quants.c:4017 @1579b0254).
 pub fn iq3xs_free_impl(grid_size: c_int) callconv(.c) void {
     const gindex = iq3DataIndex(grid_size);
     if (iq3_data[gindex].grid) |g| {

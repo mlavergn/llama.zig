@@ -3,17 +3,19 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/concat.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/concat.cuh` at v1.1.0 (`171527522`). The
-//! kernels, `concat_cont` and `concat_non_cont`, stay CUDA.
+//! `llama.cpp/ggml/src/ggml-cuda/concat.cuh` at v1.1.1 (`1579b0254`). The
+//! kernels, `concat_cont`, `concat_non_cont` and `concat_non_cont_flat`,
+//! stay CUDA.
 //!
 //! # Launches
 //!
 //! Only `concat_cont<T, 0>` goes through `ggml_cuda_kernel_launch` (PDL);
 //! the `dim == 1` and `dim == 2` contiguous kernels and the non-contiguous
-//! one use `<<<>>>`. That asymmetry is upstream's and is kept.
+//! ones use `<<<>>>`. That asymmetry is upstream's and is kept.
 
+const std = @import("std");
 const ggml = @import("../module.zig");
-/// Ports `CUDA_CONCAT_BLOCK_SIZE` (concat.cuh:3 @171527522).
+/// Ports `CUDA_CONCAT_BLOCK_SIZE` (concat.cuh:3 @1579b0254).
 const block_size = 256;
 
 /// A `dim3` member from an `int64_t`: C++ converts modulo 2^32.
@@ -21,7 +23,7 @@ fn dimOf(v: i64) u32 {
     return @truncate(@as(u64, @bitCast(v)));
 }
 
-/// Ports `concat_cont_cuda` (concat.cu:56 @171527522).
+/// Ports `concat_cont_cuda` (concat.cu:56 @1579b0254).
 fn concatContCuda(comptime T: type, x: ?*const anyopaque, y: ?*const anyopaque, dst: ?*anyopaque, ne00: i64, ne01: i64, ne02: i64, ne0: i64, ne1: i64, ne2: i64, dim: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const n: i64 = ne0 * ne1 * ne2;
     const num_blocks: c_int = @truncate(@divTrunc(n + block_size - 1, block_size));
@@ -51,8 +53,9 @@ fn plane(comptime T: type, p: ?*const anyopaque, j3: i64, nb3: usize) usize {
     return @intFromPtr(p) +% elems *% @sizeOf(T);
 }
 
-/// Ports `concat_cuda` (concat.cu:143 @171527522) with its
-/// `launch_kernel` lambda.
+/// Ports `concat_cuda` (concat.cu:233 @1579b0254) with its
+/// `launch_kernel` lambda, whose flat arm (`concat_non_cont_flat`, new at
+/// v1.1.1) takes rows of at most half a block.
 fn concatCuda(comptime T: type, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, dim: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (dim != 3 and ggml.types.ggml_is_contiguous_to_3(src0) and ggml.types.ggml_is_contiguous_to_3(src1)) {
         var j3: i64 = 0;
@@ -81,8 +84,39 @@ fn concatCuda(comptime T: type, src0: *const ggml.impl.ggml_c.ggml_tensor, src1:
     } else {
         ggml.impl.assert(!ggml.types.ggml_is_quantized(src0.type), "!ggml_is_quantized(src0->type)");
 
+        const total_elems: i64 = ggml.types.ggml_nelements(dst);
+        const use_flat = dst.ne[0] <= block_size / 2 and total_elems > 0 and total_elems <= std.math.maxInt(i32);
+
+        const t = comptime ggml.cuda.kernels.typeName(T);
+        if (use_flat) {
+            const ne0_fd = ggml.cuda.common.initFastdivValues(@bitCast(dst.ne[0]));
+            const ne1_fd = ggml.cuda.common.initFastdivValues(@bitCast(dst.ne[1]));
+            const ne2_fd = ggml.cuda.common.initFastdivValues(@bitCast(dst.ne[2]));
+            const flat_blocks: c_int = @intCast(@min(@divTrunc(total_elems + block_size - 1, block_size), 65535));
+            const p: ggml.cuda.kernels.LaunchParams = .{
+                .grid = .{ .x = @bitCast(flat_blocks) },
+                .block = .{ .x = block_size },
+                .stream = stream,
+            };
+            const args = .{
+                @as(?*const anyopaque, src0.data), @as(?*const anyopaque, src1.data), @as(?*anyopaque, dst.data),
+                src0.ne[0],                        src0.ne[1],                        src0.ne[2],
+                src0.ne[3],                        @as(u64, src0.nb[0]),              @as(u64, src0.nb[1]),
+                @as(u64, src0.nb[2]),              @as(u64, src0.nb[3]),              @as(u64, src1.nb[0]),
+                @as(u64, src1.nb[1]),              @as(u64, src1.nb[2]),              @as(u64, src1.nb[3]),
+                @as(u32, @intCast(total_elems)),   ne0_fd,                            ne1_fd,
+                ne2_fd,                            @as(u64, dst.nb[0]),               @as(u64, dst.nb[1]),
+                @as(u64, dst.nb[2]),               @as(u64, dst.nb[3]),
+            };
+            switch (dim) {
+                inline 0...3 => |d| ggml.cuda.kernels.launch(ggml.cuda.kernels.get("concat", comptime ggml.cuda.kernels.tmpl("concat_non_cont_flat", &.{ t, ggml.cuda.kernels.int(d) })), p, args),
+                else => ggml.impl.ggml_c.ggml_abort(@src().file.ptr, @intCast(@src().line), "Invalid dim: %d", dim),
+            }
+            return;
+        }
+
         const p: ggml.cuda.kernels.LaunchParams = .{
-            .grid = .{ .x = dimOf(dst.ne[1]), .y = dimOf(dst.ne[2]), .z = dimOf(dst.ne[3]) },
+            .grid = .{ .x = dimOf(dst.ne[1]), .y = dimOf(@min(dst.ne[2], 65535)), .z = dimOf(@min(dst.ne[3], 65535)) },
             .block = .{ .x = block_size },
             .stream = stream,
         };
@@ -97,7 +131,6 @@ fn concatCuda(comptime T: type, src0: *const ggml.impl.ggml_c.ggml_tensor, src1:
             dst.ne[2],                         dst.ne[3],                         @as(u64, dst.nb[0]),
             @as(u64, dst.nb[1]),               @as(u64, dst.nb[2]),               @as(u64, dst.nb[3]),
         };
-        const t = comptime ggml.cuda.kernels.typeName(T);
         switch (dim) {
             inline 0...3 => |d| ggml.cuda.kernels.launch(ggml.cuda.kernels.get("concat", comptime ggml.cuda.kernels.tmpl("concat_non_cont", &.{ t, ggml.cuda.kernels.int(d) })), p, args),
             else => ggml.impl.ggml_c.ggml_abort(@src().file.ptr, @intCast(@src().line), "Invalid dim: %d", dim),
@@ -105,7 +138,7 @@ fn concatCuda(comptime T: type, src0: *const ggml.impl.ggml_c.ggml_tensor, src1:
     }
 }
 
-/// Ports `ggml_cuda_op_concat` (concat.cu:196 @171527522).
+/// Ports `ggml_cuda_op_concat` (concat.cu:306 @1579b0254).
 pub fn opConcat(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

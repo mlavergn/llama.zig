@@ -2,14 +2,14 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.1.0, `171527522`).
+//! Ported from `llama.cpp/src/llama-sampler.cpp` (v1.1.1, `1579b0254`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //! The grammar itself is `src/llama/grammar/`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_sampler_grammar` (llama-sampler.cpp:2667 @171527522).
+/// Ports `llama_sampler_grammar` (llama-sampler.cpp:2667 @1579b0254).
 const Gram = struct {
     vocab: ?*const llama.impl.llama_c.struct_llama_vocab,
 
@@ -24,25 +24,25 @@ fn emptyZ() [:0]u8 {
     return std.heap.c_allocator.dupeSentinel(u8, "", 0) catch llama.impl.abort(llama.sampler.core.src, 0, "out of memory");
 }
 
-/// Ports `llama_sampler_grammar_name` (llama-sampler.cpp:2676 @171527522).
+/// Ports `llama_sampler_grammar_name` (llama-sampler.cpp:2676 @1579b0254).
 fn grammarName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
     _ = smpl;
     return "grammar";
 }
 
-/// Ports `llama_sampler_grammar_accept_impl` (llama-sampler.cpp:2680 @171527522).
+/// Ports `llama_sampler_grammar_accept_impl` (llama-sampler.cpp:2680 @1579b0254).
 fn grammarAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Gram, smpl);
     if (ctx.grammar) |g| llama.grammar.grammar.acceptImpl(g, token);
 }
 
-/// Ports `llama_sampler_grammar_apply` (llama-sampler.cpp:2687 @171527522).
+/// Ports `llama_sampler_grammar_apply` (llama-sampler.cpp:2687 @1579b0254).
 fn grammarApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Gram, smpl);
     if (ctx.grammar) |g| llama.grammar.grammar.applyImpl(g, cur_p);
 }
 
-/// Ports `llama_sampler_grammar_reset` (llama-sampler.cpp:2705 @171527522).
+/// Ports `llama_sampler_grammar_reset` (llama-sampler.cpp:2705 @1579b0254).
 ///
 /// Rebuilds the grammar from its text, keeping its trigger configuration.
 fn grammarReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
@@ -68,7 +68,7 @@ fn grammarReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) 
     ctx.grammar = grammar_new;
 }
 
-/// Ports `llama_sampler_grammar_clone` (llama-sampler.cpp:2725 @171527522).
+/// Ports `llama_sampler_grammar_clone` (llama-sampler.cpp:2725 @1579b0254).
 fn grammarClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
     const ctx = llama.sampler.core.ctxOf(Gram, smpl);
 
@@ -88,7 +88,7 @@ fn grammarClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callcon
     return result;
 }
 
-/// Ports `llama_sampler_grammar_free` (llama-sampler.cpp:2746 @171527522).
+/// Ports `llama_sampler_grammar_free` (llama-sampler.cpp:2746 @1579b0254).
 fn grammarFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
     const ctx = llama.sampler.core.ctxOf(Gram, smpl);
 
@@ -99,7 +99,7 @@ fn grammarFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) v
     llama.sampler.core.destroy(Gram, ctx);
 }
 
-/// Ports `llama_sampler_grammar_i` (llama-sampler.cpp:2756 @171527522).
+/// Ports `llama_sampler_grammar_i` (llama-sampler.cpp:2756 @1579b0254).
 var grammar_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .name = grammarName,
     .accept = grammarAccept,
@@ -109,7 +109,7 @@ var grammar_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
     .free = grammarFree,
 };
 
-/// Ports `llama_sampler_init_grammar_impl` (llama-sampler.cpp:2771 @171527522).
+/// Ports `llama_sampler_init_grammar_impl` (llama-sampler.cpp:2771 @1579b0254).
 ///
 /// An empty or null grammar text gives a sampler with no grammar, which
 /// constrains nothing.
@@ -147,7 +147,7 @@ fn cSlice(comptime T: type, ptr: [*c]const T, n: usize) []const T {
     return ptr[0..n];
 }
 
-/// Ports `llama_sampler_init_grammar` (llama-sampler.cpp:2809 @171527522).
+/// Ports `llama_sampler_init_grammar` (llama-sampler.cpp:2809 @1579b0254).
 ///
 /// Parameters:
 /// - `vocab`: the vocabulary; borrowed for the sampler's lifetime.
@@ -159,7 +159,7 @@ pub fn llama_sampler_init_grammar(vocab: ?*const llama.impl.llama_c.struct_llama
     return initGrammarImpl(vocab, @ptrCast(grammar_str), @ptrCast(grammar_root), false, &.{}, &.{});
 }
 
-/// Ports `llama_sampler_init_grammar_lazy_patterns` (llama-sampler.cpp:2816 @171527522).
+/// Ports `llama_sampler_init_grammar_lazy_patterns` (llama-sampler.cpp:2816 @1579b0254).
 ///
 /// Parameters:
 /// - `vocab`: the vocabulary; borrowed for the sampler's lifetime.

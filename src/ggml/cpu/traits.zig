@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.1, `1579b0254`),
 //! the section beginning at line 218. Each declaration names the C it replaces
 //! and the line it began at.
 //!
@@ -76,7 +76,7 @@ fn entry(
     };
 }
 
-/// Ports `type_traits_cpu` (ggml-cpu.c:218 @171527522).
+/// Ports `type_traits_cpu` (ggml-cpu.c:218 @1579b0254).
 ///
 /// Read directly by `mul_mat`, `mul_mat_id` and `ggml_graph_plan` as well as
 /// through `ggml_get_type_traits_cpu`, so it is `pub` rather than file-local.
@@ -138,7 +138,7 @@ pub const table: [ggml.impl.ggml_c.GGML_TYPE_COUNT]ggml.impl.ggml_c.ggml_type_tr
     break :blk t;
 };
 
-/// Ports `ggml_get_type_traits_cpu` (ggml-cpu.c:427 @171527522).
+/// Ports `ggml_get_type_traits_cpu` (ggml-cpu.c:427 @1579b0254).
 ///
 /// Parameters:
 /// - `@"type"`: the tensor type to look up.

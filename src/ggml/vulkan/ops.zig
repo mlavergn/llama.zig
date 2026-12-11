@@ -5,8 +5,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp` and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h` at v1.1.0
-//! (`171527522`). The C++ specialises two templates per push-constant struct --
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h` at v1.1.1
+//! (`1579b0254`). The C++ specialises two templates per push-constant struct --
 //! `init_pushconst_fastdiv` and `init_pushconst_tensor_offsets` -- and the
 //! port switches on the struct's type at comptime.
 
@@ -34,7 +34,7 @@ pub fn typeSize(t: *const ggml.impl.ggml_c.ggml_tensor) u32 {
 // -----------------------------------------------------------------------------
 // Fast division
 
-/// Ports `init_fastdiv_values` (ggml-vulkan-push-constants.h:420 @171527522): `mp` and
+/// Ports `init_fastdiv_values` (ggml-vulkan-push-constants.h:432 @1579b0254): `mp` and
 /// `L` with `n / d == (mulhi(n, mp) + n) >> L`.
 pub fn initFastdivValues(d: u32, mp: *u32, L: *u32) void {
     // compute L = ceil(log2(d));
@@ -44,7 +44,7 @@ pub fn initFastdivValues(d: u32, mp: *u32, L: *u32) void {
     mp.* = @truncate(((@as(u64, 1) << 32) *% ((@as(u64, 1) << @intCast(L.*)) - d)) / d + 1);
 }
 
-/// Ports `pack_fastdiv_L` (ggml-vulkan-push-constants.h:431 @171527522).
+/// Ports `pack_fastdiv_L` (ggml-vulkan-push-constants.h:443 @1579b0254).
 pub fn packFastdivL(L0: u32, L1: u32, L2: u32) u32 {
     return L0 | (L1 << 8) | (L2 << 16);
 }
@@ -52,9 +52,10 @@ pub fn packFastdivL(L0: u32, L1: u32, L2: u32) u32 {
 /// Ports `init_pushconst_fastdiv` and its overload and specialisations for
 /// `vk_mat_mat_push_constants`, `vk_mat_mat_stream_k_fixup_push_constants`,
 /// `vk_op_unary_push_constants`, `vk_op_glu_push_constants`,
-/// `vk_op_count_experts_push_constants`, `vk_op_conv2d_push_constants`,
-/// `vk_op_conv3d_push_constants` and `vk_op_sum_rows_push_constants`
-/// (ggml-vulkan-push-constants.h:435, 440, 457, 468, 488, 495, 850, 889, 951 @171527522).
+/// `vk_op_count_experts_push_constants`, `vk_op_soft_max_push_constants`,
+/// `vk_op_conv2d_push_constants`, `vk_op_conv3d_push_constants` and
+/// `vk_op_sum_rows_push_constants`
+/// (ggml-vulkan-push-constants.h:447, 452, 469, 480, 500, 507, 622, 872, 911, 973 @1579b0254).
 pub fn initPushconstFastdiv(p: anytype) void {
     const T = @TypeOf(p.*);
     if (T == ggml.vulkan.push.MatMat) {
@@ -95,6 +96,9 @@ pub fn initPushconstFastdiv(p: anytype) void {
         initFastdivValues(p.ne20, &p.ne2_0mp, &p.ne2_0L);
     } else if (T == ggml.vulkan.push.CountExperts) {
         initFastdivValues(p.ne00, &p.ne00mp, &p.ne00L);
+    } else if (T == ggml.vulkan.push.SoftMax) {
+        initFastdivValues(p.ne01 *% p.ne02, &p.ne0_12mp, &p.ne0_12L);
+        initFastdivValues(p.ne01, &p.ne0_1mp, &p.ne0_1L);
     } else if (T == ggml.vulkan.push.Conv2d) {
         initFastdivValues(p.OW, &p.OWmp, &p.OWL);
         initFastdivValues(p.OW *% p.OH, &p.OWOHmp, &p.OWOHL);
@@ -109,7 +113,7 @@ pub fn initPushconstFastdiv(p: anytype) void {
 }
 
 /// Ports the `init_pushconst_fastdiv` overload for a stream-K
-/// `vk_mat_mat_push_constants` (ggml-vulkan-push-constants.h:448 @171527522):
+/// `vk_mat_mat_push_constants` (ggml-vulkan-push-constants.h:460 @1579b0254):
 /// the work-unit divisors too.
 pub fn initPushconstFastdivStreamK(p: *ggml.vulkan.push.MatMat, blocks_m: u32, blocks_n: u32) void {
     var k_units_L: u32 = undefined;
@@ -125,7 +129,7 @@ pub fn initPushconstFastdivStreamK(p: *ggml.vulkan.push.MatMat, blocks_m: u32, b
 // -----------------------------------------------------------------------------
 // Push-constant initialisers
 
-/// Ports `vk_op_unary_push_constants_init` (ggml-vulkan-push-constants.h:336 @171527522).
+/// Ports `vk_op_unary_push_constants_init` (ggml-vulkan-push-constants.h:348 @1579b0254).
 /// `ne` 0 means the destination's element count.
 pub fn unaryPushConstantsInit(src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, ne_in: i64) ggml.vulkan.push.Unary {
     ggml.impl.assert(ne_in != 0 or ggml.types.ggml_nelements(src0) == ggml.types.ggml_nelements(dst), "ne != 0 || (ggml_nelements(src0) == ggml_nelements(dst))");
@@ -155,7 +159,7 @@ pub fn unaryPushConstantsInit(src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *c
     return p; // offsets are initialized later in ggml_vk_op
 }
 
-/// Ports `vk_op_pad_push_constants_init` (ggml-vulkan-push-constants.h:380 @171527522).
+/// Ports `vk_op_pad_push_constants_init` (ggml-vulkan-push-constants.h:392 @1579b0254).
 pub fn padPushConstantsInit(src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.vulkan.push.Pad {
     const ne = ggml.types.ggml_nelements(dst);
     ggml.impl.assert(ne <= std.math.maxInt(u32), "ne <= (int64_t)std::numeric_limits<uint32_t>::max()");
@@ -192,7 +196,7 @@ pub fn padPushConstantsInit(src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *con
     return p; // fastdiv values and offsets are initialized later in ggml_vk_op
 }
 
-/// Ports `vk_op_sum_rows_push_constants_init` (ggml-vulkan-push-constants.h:934 @171527522).
+/// Ports `vk_op_sum_rows_push_constants_init` (ggml-vulkan-push-constants.h:956 @1579b0254).
 pub fn sumRowsPushConstantsInit(src: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, n_cols: i64) ggml.vulkan.push.SumRows {
     const type_size: u32 = @sizeOf(f32);
     var p: ggml.vulkan.push.SumRows = .{};
@@ -256,7 +260,7 @@ fn misalignIn(ctx: *const ggml.vulkan.context.BackendCtx, t: *const ggml.impl.gg
     return ggml.vulkan.context.getMisalignBytes(ctx, t) / unit;
 }
 
-/// Ports `init_pushconst_tensor_offsets` (ggml-vulkan-push-constants.h:992 @171527522), the
+/// Ports `init_pushconst_tensor_offsets` (ggml-vulkan-push-constants.h:1014 @1579b0254), the
 /// primary template, and its specialisations for the MatVecP021, MatVecNc,
 /// Fwht, Col2im1d, Dsv4HcComb, Dsv4HcPre, Dsv4HcPost, TopKMask, Unary, Glu,
 /// SumRows, Pad, Conv2d, Conv3d, Im2col3d, Binary, Concat, Upscale and Rope
@@ -271,7 +275,7 @@ fn misalignIn(ctx: *const ggml.vulkan.context.BackendCtx, t: *const ggml.impl.gg
 /// `init_pushconst_tensor_offsets`, `init_pushconst_tensor_offsets`,
 /// `init_pushconst_tensor_offsets`, `init_pushconst_tensor_offsets`,
 /// `init_pushconst_tensor_offsets`
-/// (ggml-vulkan-push-constants.h:1007, 1019, 1031, 1040, 1049, 1058, 1067, 1076, 1116, 1127, 1142, 1153, 1164, 1173, 1182, 1193, 1208, 1220, 1232 @171527522)):
+/// (ggml-vulkan-push-constants.h:1029, 1041, 1053, 1062, 1071, 1080, 1089, 1098, 1138, 1149, 1164, 1175, 1186, 1195, 1204, 1215, 1230, 1242, 1254 @1579b0254)):
 /// the elements by which each binding's start was rounded down, packed
 /// as the struct's shader expects; for a struct without them, the
 /// assertion that nothing was misaligned.
@@ -363,7 +367,7 @@ pub fn split512(ne: u32) [3]u32 {
     return .{ ne, 1, 1 };
 }
 
-/// Ports `ggml_vk_op_f32` (ggml-vulkan.cpp:10454 @171527522): picks the
+/// Ports `ggml_vk_op_f32` (ggml-vulkan.cpp:11202 @1579b0254): picks the
 /// op's pipeline, finishes the push constants, sizes the dispatch for the
 /// op, and binds the sources and destination as the op's shader expects.
 pub fn opF32(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: ?*const ggml.impl.ggml_c.ggml_tensor, src1: ?*const ggml.impl.ggml_c.ggml_tensor, src2: ?*const ggml.impl.ggml_c.ggml_tensor, src3: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, op: ggml.impl.ggml_c.enum_ggml_op, pc_in: anytype) void {
@@ -504,8 +508,12 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             }
         },
         ggml.impl.ggml_c.GGML_OP_POOL_1D => {
-            const N = u32Of(dst.ne[3] *% dst.ne[2]);
-            elements = .{ N *% u32Of(dst.ne[1]) *% u32Of(dst.ne[0]), 1, 1 };
+            const outputs: u32 = @truncate(@as(u64, @bitCast(ggml.types.ggml_nelements(dst))));
+            const outputs_per_workgroup: u32 = if (pipeline == ctx.device.pipeline_pool1d_subgroup_f32) 128 / ctx.device.subgroup_size else 512;
+            const workgroups = ceilDiv(outputs, outputs_per_workgroup);
+            const groups_y = ceilDiv(workgroups, limits.maxComputeWorkGroupCount[0]);
+            const groups_x = ceilDiv(workgroups, groups_y);
+            elements = .{ groups_x, groups_y, 1 };
         },
         ggml.impl.ggml_c.GGML_OP_POOL_2D => {
             const outputs: u32 = @truncate(@as(u64, @bitCast(ggml.types.ggml_nelements(dst))));
@@ -517,10 +525,17 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
         },
         ggml.impl.ggml_c.GGML_OP_CONV_2D, ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D => {
             if (PC != ggml.vulkan.push.Conv2d) ggml.impl.abort("invalid push constant type for CONV_2D");
-            const NPQ = pc.N *% pc.OH *% pc.OW;
-            const shape = ggml.vulkan.op_pipeline.convSelectShape(ctx, pc.Cout, NPQ);
-            const npq_blocks = ceilDiv(NPQ, ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)].NPQ);
-            elements = .{ pc.Cout, npq_blocks, 1 };
+            var hp: ggml.vulkan.op_pipeline.ConvHaloParams = undefined;
+            if (ggml.vulkan.op_pipeline.convHaloParams(ctx, s0, src1.?, dst, &hp)) {
+                elements = .{ ceilDiv(pc.Cout, hp.bs_k) *% hp.bs_k *% hp.split_k, hp.tiles, 1 };
+            } else {
+                const NPQ = pc.N *% pc.OH *% pc.OW;
+                const shape = ggml.vulkan.op_pipeline.convSelectShape(ctx, s0, dst, &split_k);
+                const block = ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)];
+                const npq_blocks = ceilDiv(NPQ, block.NPQ);
+                const channel_groups = if (split_k > 1) ceilDiv(pc.Cout, block.K) *% block.K *% split_k else pc.Cout;
+                elements = .{ channel_groups, npq_blocks, 1 };
+            }
             if (elements[1] > 512) {
                 elements[2] = ceilDiv(elements[1], 512);
                 elements[1] = 512;
@@ -528,12 +543,17 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
         },
         ggml.impl.ggml_c.GGML_OP_CONV_3D => {
             if (PC != ggml.vulkan.push.Conv3d) ggml.impl.abort("invalid push constant type for CONV_3D");
-            const NPQ = pc.N *% pc.OD *% pc.OH *% pc.OW;
-            const shape = ggml.vulkan.op_pipeline.conv3dSelectShape(ctx, s0, dst, &split_k);
-            const block = ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)];
-            const npq_blocks = ceilDiv(NPQ, block.NPQ);
-            const channel_groups = if (split_k > 1) ceilDiv(pc.OC, block.K) *% block.K *% split_k else pc.OC;
-            elements = .{ channel_groups, npq_blocks, 1 };
+            var hp: ggml.vulkan.op_pipeline.ConvHaloParams = undefined;
+            if (ggml.vulkan.op_pipeline.convHaloParams(ctx, s0, src1.?, dst, &hp)) {
+                elements = .{ ceilDiv(pc.OC, hp.bs_k) *% hp.bs_k *% hp.split_k, hp.tiles, 1 };
+            } else {
+                const NPQ = pc.N *% pc.OD *% pc.OH *% pc.OW;
+                const shape = ggml.vulkan.op_pipeline.convSelectShape(ctx, s0, dst, &split_k);
+                const block = ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)];
+                const npq_blocks = ceilDiv(NPQ, block.NPQ);
+                const channel_groups = if (split_k > 1) ceilDiv(pc.OC, block.K) *% block.K *% split_k else pc.OC;
+                elements = .{ channel_groups, npq_blocks, 1 };
+            }
             if (elements[1] > 512) {
                 elements[2] = ceilDiv(elements[1], 512);
                 elements[1] = 512;
@@ -586,7 +606,8 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
                 elements[2] = @min(elements[2], limits.maxComputeWorkGroupCount[2]);
             }
         },
-        ggml.impl.ggml_c.GGML_OP_ADD_ID => elements = .{ @truncate(ne01), @truncate(ne02), 1 },
+        // the shader loops over the tokens when there are more than the workgroups in y
+        ggml.impl.ggml_c.GGML_OP_ADD_ID => elements = .{ @truncate(ne01), @min(@as(u32, @truncate(ne02)), limits.maxComputeWorkGroupCount[1]), 1 },
         ggml.impl.ggml_c.GGML_OP_SET_ROWS => {
             var ne = u32Of(ggml.types.ggml_nelements(s0));
             if (ggml.types.ggml_is_quantized(dst.type)) {
@@ -602,7 +623,12 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
         else => elements = .{ u32Of(ggml.types.ggml_nelements(s0)), 1, 1 },
     }
 
-    if (PC == ggml.vulkan.push.Conv3d) {
+    if (PC == ggml.vulkan.push.Conv3d or PC == ggml.vulkan.push.Conv2d) {
+        var hp: ggml.vulkan.op_pipeline.ConvHaloParams = undefined;
+        if (ggml.vulkan.op_pipeline.convHaloParams(ctx, s0, src1.?, dst, &hp)) {
+            convHaloDispatch(ctx, subctx, pipeline, &pc, &hp, s0, dst, src0_buf, src1_buf, dst_buf, elements);
+            return;
+        }
         if (split_k > 1) {
             const ne = u32Of(ggml.types.ggml_nelements(dst));
             const scratch_size = ggml.types.ggml_nbytes(dst) *% split_k;
@@ -661,30 +687,107 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
     }
 }
 
+/// The halo arm of `ggml_vk_op_f32` for CONV_2D and CONV_3D
+/// (ggml-vulkan.cpp:11202 @1579b0254): an in-place filter is read as it is;
+/// otherwise the filter is first transposed from [OC][IC][KD][KH][KW] to
+/// f16 [IC][KD][KH][KW][OCP] in `prealloc_x`. With split-K the partials go
+/// to `prealloc_split_k` and are reduced into dst.
+fn convHaloDispatch(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, pipeline: *ggml.vulkan.pipeline.Pipeline, pc: anytype, hp: *const ggml.vulkan.op_pipeline.ConvHaloParams, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, src0_buf: ggml.vulkan.buffer.Subbuffer, src1_buf: ggml.vulkan.buffer.Subbuffer, dst_buf: ggml.vulkan.buffer.Subbuffer, elements: [3]u32) void {
+    const PC = @TypeOf(pc.*);
+    var out_buf = dst_buf;
+    if (hp.split_k > 1) {
+        const scratch_size = ggml.types.ggml_nbytes(dst) *% hp.split_k;
+        if (ctx.prealloc_size_split_k < scratch_size) {
+            ctx.prealloc_size_split_k = scratch_size;
+            ggml.vulkan.nodes.preallocateBuffers(ctx, subctx);
+        }
+        if (ctx.prealloc_split_k_need_sync) ggml.vulkan.context.syncBuffers(ctx, subctx);
+        out_buf = .{ .buffer = ctx.prealloc_split_k, .offset = 0, .size = scratch_size };
+        pc.dst_offset = 0;
+        ggml.vulkan.context.requestDescriptorSets(ctx, ctx.device.pipeline_matmul_split_k_reduce.?, 1);
+    }
+    const Reduce = struct {
+        fn f(c: *ggml.vulkan.context.BackendCtx, sc: *ggml.vulkan.submit.Context, h: *const ggml.vulkan.op_pipeline.ConvHaloParams, d: *const ggml.impl.ggml_c.ggml_tensor, out: ggml.vulkan.buffer.Subbuffer, dbuf: ggml.vulkan.buffer.Subbuffer) void {
+            if (h.split_k > 1) {
+                ggml.vulkan.context.syncBuffers(c, sc);
+                const ne = u32Of(ggml.types.ggml_nelements(d));
+                const reduce_pc = [2]u32{ ne, h.split_k };
+                ggml.vulkan.context.dispatch(c, sc, c.device.pipeline_matmul_split_k_reduce.?, &.{ out, dbuf }, &reduce_pc, .{ ne, 1, 1 });
+                c.prealloc_split_k_need_sync = true;
+            }
+        }
+    };
+    if (hp.filter_copy == 0) {
+        ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ src0_buf, src1_buf, out_buf }, pc, elements);
+        Reduce.f(ctx, subctx, hp, dst, out_buf, dst_buf);
+        return;
+    }
+    // Transpose [OC][IC][KD][KH][KW] to f16 [IC][KD][KH][KW][OCP].
+    // Round OC up to 8 to align each row to 16 bytes. The transpose leaves the padding unwritten.
+    const IC: u32 = if (PC == ggml.vulkan.push.Conv3d) pc.IC else pc.Cin;
+    const OC: u32 = if (PC == ggml.vulkan.push.Conv3d) pc.OC else pc.Cout;
+    const rows = IC *% hp.KW *% hp.KH *% hp.KD;
+    const ocp = (OC +% 7) & ~@as(u32, 7);
+    const size: u64 = @as(u64, rows) *% ocp *% @sizeOf(ggml.impl.ggml_c.ggml_fp16_t);
+    if (ctx.prealloc_size_x < size) {
+        ctx.prealloc_size_x = size;
+        ggml.vulkan.nodes.preallocateBuffers(ctx, subctx);
+    }
+    const cpy = (if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F32) ctx.device.pipeline_cpy_transpose_f32_f16 else ctx.device.pipeline_cpy_transpose_16).?;
+    ggml.vulkan.context.requestDescriptorSets(ctx, cpy, 1);
+    if (ctx.prealloc_x_need_sync) ggml.vulkan.context.syncBuffers(ctx, subctx);
+    var cp: ggml.vulkan.push.Unary = .{};
+    cp.ne = OC *% rows;
+    cp.ne00 = OC;
+    cp.ne01 = rows;
+    cp.ne02 = 1;
+    cp.ne03 = 1;
+    cp.nb00 = rows;
+    cp.nb01 = 1;
+    cp.ne10 = OC;
+    cp.ne11 = rows;
+    cp.ne12 = 1;
+    cp.ne13 = 1;
+    cp.nb10 = 1;
+    cp.nb11 = ocp;
+    cp.misalign_offsets = pc.knl_offset << 16;
+    initPushconstFastdiv(&cp);
+    // The transpose loops over tiles beyond the grid limit.
+    const max_groups = ctx.device.properties.limits.maxComputeWorkGroupCount;
+    const cpy_elements = [3]u32{ @min(ceilDiv(OC, 32), max_groups[0]), @min(ceilDiv(rows, 32), max_groups[1]), 1 };
+    const knl: ggml.vulkan.buffer.Subbuffer = .{ .buffer = ctx.prealloc_x, .offset = 0, .size = size };
+    ggml.vulkan.context.dispatch(ctx, subctx, cpy, &.{ src0_buf, knl }, &cp, cpy_elements);
+    ggml.vulkan.context.syncBuffers(ctx, subctx);
+    pc.knl_offset = 0;
+    ggml.vulkan.context.dispatch(ctx, subctx, pipeline, &.{ knl, src1_buf, out_buf }, pc, elements);
+    ctx.prealloc_x_need_sync = true;
+    Reduce.f(ctx, subctx, hp, dst, out_buf, dst_buf);
+}
+
 // -----------------------------------------------------------------------------
 // Shared helpers
 
 /// Ports the tensor overload of `ggml_vk_use_mul_mat_vec_id`
-/// (ggml-vulkan.cpp:8880 @171527522).
+/// (ggml-vulkan.cpp:9278 @1579b0254).
 pub fn useMulMatVecIdTensor(dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
     const src0 = dst.src[0].*;
     const ids = dst.src[2].*;
-    return ids.ne[1] <= 8 and (src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or ggml.types.ggml_is_quantized(src0.type));
+    return ids.ne[1] <= 8 and (src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 or ggml.types.ggml_is_quantized(src0.type));
 }
 
-/// Ports `ggml_vk_use_mul_mat_vec_id` (ggml-vulkan.cpp:8886 @171527522).
+/// Ports `ggml_vk_use_mul_mat_vec_id` (ggml-vulkan.cpp:9284 @1579b0254).
 pub fn useMulMatVecId(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     return useMulMatVecIdTensor(cgraph.nodes[@intCast(node_idx)].?);
 }
 
-/// Ports `ggml_vk_rms_num_partials` (ggml-vulkan.cpp:11937 @171527522).
+/// Ports `ggml_vk_rms_num_partials` (ggml-vulkan.cpp:12799 @1579b0254).
 pub fn rmsNumPartials(ctx: *const ggml.vulkan.context.BackendCtx, node: *const ggml.impl.ggml_c.ggml_tensor) u32 {
     const ne = u32Of(node.ne[0]);
     const denom = ctx.device.pipeline_add_rms[0][0][0].?.wg_denoms[0];
     return ceilDiv(ne, denom);
 }
 
-/// Ports `ggml_vk_rms_partials_size` (ggml-vulkan.cpp:11944 @171527522).
+/// Ports `ggml_vk_rms_partials_size` (ggml-vulkan.cpp:12806 @1579b0254).
 pub fn rmsPartialsSize(ctx: *const ggml.vulkan.context.BackendCtx, node: *const ggml.impl.ggml_c.ggml_tensor) u32 {
     const num_partials = rmsNumPartials(ctx, node);
     const a = ctx.device.partials_binding_alignment;
@@ -695,7 +798,7 @@ pub fn rmsPartialsSize(ctx: *const ggml.vulkan.context.BackendCtx, node: *const 
 // -----------------------------------------------------------------------------
 // The node switch
 
-/// The `switch (node->op)` of `ggml_vk_build_graph` (ggml-vulkan.cpp:13433 @171527522).
+/// The `switch (node->op)` of `ggml_vk_build_graph` (ggml-vulkan.cpp:14298 @1579b0254).
 ///
 /// Return: false where the C++ returns false, for an op it has no
 /// dispatch for.

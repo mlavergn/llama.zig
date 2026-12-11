@@ -65,6 +65,13 @@ POST /v1/chat/completions {"messages": [{"role": "user", "content": "x"}], "resp
 # (1945793e0) a json_schema response_format whose schema is not in the json_schema wrapper
 POST /v1/chat/completions {"messages": [{"role": "user", "content": "An integer between 1 and 9?"}], "response_format": {"type": "json_schema", "schema": {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}}, "max_tokens": 48, "temperature": 0}
 POST /v1/chat/completions {"messages": [{"role": "user", "content": "x"}], "response_format": {"type": "json_schema"}, "max_tokens": 4, "temperature": 0}
+# (57577675a) a schema with tools is refused; "off" disables reasoning as "none" does (v1.1.1)
+POST /v1/chat/completions {"messages": [{"role": "user", "content": "x"}], "tools": [{"type": "function", "function": {"name": "f", "parameters": {"type": "object"}}}], "response_format": {"type": "json_object"}, "max_tokens": 4, "temperature": 0}
+POST /v1/chat/completions {"messages": [{"role": "user", "content": "x"}], "tools": [{"type": "function", "function": {"name": "f", "parameters": {"type": "object"}}}], "tool_choice": "none", "json_schema": {"type": "object"}, "max_tokens": 8, "temperature": 0}
+POST /v1/chat/completions {"messages": [{"role": "user", "content": "Say hi."}], "max_tokens": 32, "temperature": 0, "reasoning_effort": "off"}
+POST /apply-template {"messages": [{"role": "user", "content": "Hello"}], "reasoning_effort": "off"}
+# (c82b79886) repetition_penalty is an alias of repeat_penalty
+POST /v1/chat/completions {"messages": [{"role": "user", "content": "Count to ten."}], "max_tokens": 24, "temperature": 0, "repetition_penalty": 1.5, "chat_template_kwargs": {"enable_thinking": false}}
 
 # continuation and prefill
 POST /v1/chat/completions {"messages": [{"role": "user", "content": "Tell me about Paris."}, {"role": "assistant", "content": "Paris is"}], "max_tokens": 16, "temperature": 0}
@@ -163,3 +170,14 @@ POST /v1/chat/completions {"messages": [{"role": "user", "content": "What is 2+2
 POST /v1/chat/completions {"messages": [{"role": "user", "content": "What is 2+2? Answer briefly."}], "max_tokens": 96, "temperature": 0, "stream": true}
 POST /v1/chat/completions {"messages": [{"role": "user", "content": "What is the weather in Paris?"}], "tools": [{"type": "function", "function": {"name": "get_weather", "description": "Get the weather", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}], "max_tokens": 200, "temperature": 0, "stream": true}
 POST /v1/chat/completions {"messages": [{"role": "user", "content": "Say hi."}], "max_tokens": 24, "temperature": 0, "chat_template_kwargs": {"enable_thinking": false}}
+
+# (57577675a) --json-schema reaches the chat template: the fallback when a request sets no
+# schema, grammar or response_format, and every field that overrides it
+!server -m $QWEN3 -c 4096 -np 1 -lv 4 --json-schema '{"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}'
+!fulllog
+POST /v1/chat/completions {"messages": [{"role": "user", "content": "An integer between 1 and 9?"}], "max_tokens": 48, "temperature": 0}
+POST /v1/chat/completions {"messages": [{"role": "user", "content": "An integer between 1 and 9?"}], "max_tokens": 48, "temperature": 0, "stream": true}
+POST /v1/chat/completions {"messages": [{"role": "user", "content": "A color?"}], "json_schema": {"type": "string", "enum": ["red", "green"]}, "max_tokens": 16, "temperature": 0}
+POST /v1/chat/completions {"messages": [{"role": "user", "content": "Say hi."}], "response_format": {"type": "text"}, "max_tokens": 16, "temperature": 0, "chat_template_kwargs": {"enable_thinking": false}}
+POST /v1/chat/completions {"messages": [{"role": "user", "content": "What is the weather in Paris?"}], "tools": [{"type": "function", "function": {"name": "get_weather", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}], "max_tokens": 64, "temperature": 0}
+POST /completion {"prompt": "An integer: ", "n_predict": 16, "temperature": 0}

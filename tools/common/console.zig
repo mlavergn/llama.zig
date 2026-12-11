@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/console.cpp` at v1.1.0 (`171527522`), its POSIX
+//! Ports `llama.cpp/common/console.cpp` at v1.1.1 (`1579b0254`), its POSIX
 //! and `_WIN32` arms side by side, as far as `llama-mtmd-cli` reaches them: `init`,
 //! `cleanup`, `set_display`, `readline` with both its readers, and every
 //! helper `readline_advanced` calls. Each declaration names the C++ it
@@ -21,7 +21,7 @@ const builtin = @import("builtin");
 
 const is_windows = builtin.os.tag == .windows;
 
-/// Ports `display_type` (console.h:11 @171527522).
+/// Ports `display_type` (console.h:11 @1579b0254).
 pub const Display = enum(c_int) { reset = 0, info, prompt, reasoning, user_input, err };
 
 const ansi_color_red = "\x1b[31m";
@@ -35,19 +35,19 @@ const ansi_bold = "\x1b[1m";
 // WEOF, as `char32_t`: `wint_t` is 16 bits on Windows
 const weof: u32 = if (is_windows) 0xFFFF else std.math.maxInt(u32);
 
-// Ports `advanced_display` and the console state (console.cpp:71 @171527522)
+// Ports `advanced_display` and the console state (console.cpp:71 @1579b0254)
 var advanced_display: bool = false;
 var simple_io: bool = true;
 var current_display: Display = .reset;
 var out_stream: ?*anyopaque = null; // `stdout` until `init`
 var tty: ?*anyopaque = null;
 var initial_state: std.c.termios = undefined;
-/// Ports `hConsole` (console.cpp:78 @171527522).
+/// Ports `hConsole` (console.cpp:78 @1579b0254).
 var h_console: win32.HANDLE = null;
 
 /// Ports `KEY_ARROW_LEFT`, `KEY_ARROW_RIGHT`, `KEY_ARROW_UP`, `KEY_ARROW_DOWN`,
 /// `KEY_HOME`, `KEY_END`, `KEY_CTRL_ARROW_LEFT`, `KEY_CTRL_ARROW_RIGHT`,
-/// `KEY_DELETE` (console.cpp:55, 56, 57, 58, 59, 60, 61, 62, 63 @171527522):
+/// `KEY_DELETE` (console.cpp:55, 56, 57, 58, 59, 60, 61, 62, 63 @1579b0254):
 /// private-use values for keys Windows reports with no character.
 const key_arrow_left: u32 = 0xE000;
 const key_arrow_right: u32 = 0xE001;
@@ -139,7 +139,7 @@ fn outFlush() void {
     } else stdlib.stdio.stdout().flush();
 }
 
-/// Ports `init` (console.cpp:90 @171527522), its `_WIN32` arm.
+/// Ports `init` (console.cpp:90 @1579b0254), its `_WIN32` arm.
 fn initWindows() void {
     // Windows-specific console initialization
     var mode: u32 = 0;
@@ -177,7 +177,7 @@ fn initWindows() void {
     if (simple_io) _ = stdlib.libc._setmode(stdlib.libc._fileno(stdlib.stdio.cStream(.stdin)), win32.o_u8text);
 }
 
-/// Ports `init` (console.cpp:90 @171527522).
+/// Ports `init` (console.cpp:90 @1579b0254).
 pub fn init(use_simple_io: bool, use_advanced_display: bool) void {
     advanced_display = use_advanced_display;
     simple_io = use_simple_io;
@@ -199,7 +199,7 @@ pub fn init(use_simple_io: bool, use_advanced_display: bool) void {
     _ = stdlib.libc.setlocale(stdlib.libc.LC.ALL, "");
 }
 
-/// Ports `cleanup` (console.cpp:152 @171527522).
+/// Ports `cleanup` (console.cpp:152 @1579b0254).
 pub fn cleanup() void {
     // Reset console display
     setDisplay(.reset);
@@ -216,7 +216,7 @@ pub fn cleanup() void {
     }
 }
 
-/// Ports `set_display` (console.cpp:174 @171527522): emit an ANSI code
+/// Ports `set_display` (console.cpp:174 @1579b0254): emit an ANSI code
 /// only when the display changes. The log is synchronous here, so
 /// `common_log_flush` has nothing to flush.
 pub fn setDisplay(display: Display) void {
@@ -235,7 +235,7 @@ pub fn setDisplay(display: Display) void {
     }
 }
 
-/// Ports `getchar32` (console.cpp:201 @171527522), its `_WIN32` arm: a key
+/// Ports `getchar32` (console.cpp:201 @1579b0254), its `_WIN32` arm: a key
 /// event, a special key as one of the `key_*` values, a surrogate pair joined.
 fn getchar32Windows() u32 {
     const console = win32.GetStdHandle(win32.std_input_handle);
@@ -278,7 +278,7 @@ fn getchar32Windows() u32 {
     }
 }
 
-/// Ports `getchar32` (console.cpp:201 @171527522); the POSIX arm has a
+/// Ports `getchar32` (console.cpp:201 @1579b0254); the POSIX arm has a
 /// 32-bit `wchar_t`, so no surrogate handling.
 fn getchar32() u32 {
     if (comptime is_windows) return getchar32Windows();
@@ -288,7 +288,7 @@ fn getchar32() u32 {
     return wc;
 }
 
-/// Ports `pop_cursor` (console.cpp:266 @171527522).
+/// Ports `pop_cursor` (console.cpp:266 @1579b0254).
 fn popCursor() void {
     if (comptime is_windows) {
         if (h_console != null) {
@@ -310,13 +310,13 @@ fn popCursor() void {
     outPutc('\x08');
 }
 
-/// Ports `estimateWidth` (console.cpp:287 @171527522).
+/// Ports `estimateWidth` (console.cpp:287 @1579b0254).
 fn estimateWidth(codepoint: u32) c_int {
     if (comptime is_windows) return 1;
     return stdlib.libc.wcwidth(codepoint);
 }
 
-/// Ports `put_codepoint` (console.cpp:296 @171527522), its `_WIN32` arm:
+/// Ports `put_codepoint` (console.cpp:296 @1579b0254), its `_WIN32` arm:
 /// the width is how far the console moved the cursor.
 fn putCodepointWindows(utf8: []const u8, expected_width: c_int) c_int {
     var info: win32.ScreenBufferInfo = undefined;
@@ -342,7 +342,7 @@ fn putCodepointWindows(utf8: []const u8, expected_width: c_int) c_int {
     return width;
 }
 
-/// Ports `put_codepoint` (console.cpp:296 @171527522).
+/// Ports `put_codepoint` (console.cpp:296 @1579b0254).
 fn putCodepoint(utf8: []const u8, expected_width: c_int) c_int {
     if (comptime is_windows) return putCodepointWindows(utf8, expected_width);
     // We can trust expectedWidth if we've got one
@@ -377,7 +377,7 @@ fn putCodepoint(utf8: []const u8, expected_width: c_int) c_int {
     return width;
 }
 
-/// Ports `replace_last` (console.cpp:357 @171527522).
+/// Ports `replace_last` (console.cpp:357 @1579b0254).
 fn replaceLast(ch: u8) void {
     if (comptime is_windows) {
         popCursor();
@@ -387,7 +387,7 @@ fn replaceLast(ch: u8) void {
     outPrintf("\x08%c", .{@as(c_int, ch)});
 }
 
-/// Ports `decode_utf8` (console.cpp:366 @171527522).
+/// Ports `decode_utf8` (console.cpp:366 @1579b0254).
 fn decodeUtf8(input: []const u8, pos: usize, advance: *usize) u32 {
     const ch: u32 = input[pos];
     if ((ch & 0x80) == 0) {
@@ -429,7 +429,7 @@ fn decodeUtf8(input: []const u8, pos: usize, advance: *usize) u32 {
     return 0xFFFD; // replacement character for invalid input
 }
 
-/// Ports `append_utf8` (console.cpp:412 @171527522).
+/// Ports `append_utf8` (console.cpp:412 @1579b0254).
 fn appendUtf8(a: std.mem.Allocator, ch: u32, o: *std.ArrayList(u8)) !void {
     if (ch <= 0x7F) {
         try o.append(a, @intCast(ch));
@@ -444,7 +444,7 @@ fn appendUtf8(a: std.mem.Allocator, ch: u32, o: *std.ArrayList(u8)) !void {
     }
 }
 
-/// Ports `prev_utf8_char_pos` (console.cpp:433 @171527522).
+/// Ports `prev_utf8_char_pos` (console.cpp:433 @1579b0254).
 fn prevUtf8CharPos(line: []const u8, pos_in: usize) usize {
     if (pos_in == 0) return 0;
     var pos = pos_in - 1;
@@ -452,7 +452,7 @@ fn prevUtf8CharPos(line: []const u8, pos_in: usize) usize {
     return pos;
 }
 
-/// Ports `next_utf8_char_pos` (console.cpp:442 @171527522).
+/// Ports `next_utf8_char_pos` (console.cpp:442 @1579b0254).
 fn nextUtf8CharPos(line: []const u8, pos_in: usize) usize {
     if (pos_in >= line.len) return line.len;
     var pos = pos_in + 1;
@@ -483,7 +483,7 @@ const Editor = struct {
         return tail_width;
     }
 
-    /// Ports `delete_at_cursor` (console.cpp:457 @171527522).
+    /// Ports `delete_at_cursor` (console.cpp:457 @1579b0254).
     fn deleteAtCursor(self: *Editor) void {
         if (self.char_pos >= self.widths.items.len) return;
 
@@ -502,7 +502,7 @@ const Editor = struct {
         moveCursor(-(tail_width + w));
     }
 
-    /// Ports `clear_current_line` (console.cpp:485 @171527522).
+    /// Ports `clear_current_line` (console.cpp:485 @1579b0254).
     fn clearCurrentLine(self: *const Editor) void {
         var total_width: c_int = 0;
         for (self.widths.items) |w| total_width += if (w > 0) w else 1;
@@ -514,7 +514,7 @@ const Editor = struct {
         }
     }
 
-    /// Ports `set_line_contents` (console.cpp:498 @171527522), with no
+    /// Ports `set_line_contents` (console.cpp:498 @1579b0254), with no
     /// cursor position: only history recall calls it here.
     fn setLineContents(self: *Editor, new_line: []const u8) !void {
         self.moveToLineStart();
@@ -542,7 +542,7 @@ const Editor = struct {
         }
     }
 
-    /// Ports `move_to_line_start` (console.cpp:530 @171527522).
+    /// Ports `move_to_line_start` (console.cpp:530 @1579b0254).
     fn moveToLineStart(self: *Editor) void {
         var back_width: c_int = 0;
         for (self.widths.items[0..self.char_pos]) |w| back_width += w;
@@ -551,7 +551,7 @@ const Editor = struct {
         self.byte_pos = 0;
     }
 
-    /// Ports `move_to_line_end` (console.cpp:540 @171527522).
+    /// Ports `move_to_line_end` (console.cpp:540 @1579b0254).
     fn moveToLineEnd(self: *Editor) void {
         var forward_width: c_int = 0;
         for (self.widths.items[self.char_pos..]) |w| forward_width += w;
@@ -560,7 +560,7 @@ const Editor = struct {
         self.byte_pos = self.line.items.len;
     }
 
-    /// Ports `move_word_left` (console.cpp:582 @171527522).
+    /// Ports `move_word_left` (console.cpp:582 @1579b0254).
     fn moveWordLeft(self: *Editor) void {
         if (self.char_pos == 0) return;
 
@@ -585,7 +585,7 @@ const Editor = struct {
         self.byte_pos = new_byte_pos;
     }
 
-    /// Ports `move_word_right` (console.cpp:620 @171527522).
+    /// Ports `move_word_right` (console.cpp:620 @1579b0254).
     fn moveWordRight(self: *Editor) void {
         if (self.char_pos >= self.widths.items.len) return;
 
@@ -610,7 +610,7 @@ const Editor = struct {
     }
 };
 
-/// Ports `has_ctrl_modifier` (console.cpp:550 @171527522): a `5` among the
+/// Ports `has_ctrl_modifier` (console.cpp:550 @1579b0254): a `5` among the
 /// `;`-separated parameters.
 fn hasCtrlModifier(params: []const u8) bool {
     var it = std.mem.splitScalar(u8, params, ';');
@@ -629,12 +629,12 @@ fn hasCtrlModifier(params: []const u8) bool {
     return false;
 }
 
-/// Ports `is_space_codepoint` (console.cpp:578 @171527522).
+/// Ports `is_space_codepoint` (console.cpp:578 @1579b0254).
 fn isSpaceCodepoint(cp: u32) bool {
     return stdlib.libc.iswspace(cp) != 0;
 }
 
-/// Ports `move_cursor` (console.cpp:667 @171527522), the POSIX arm.
+/// Ports `move_cursor` (console.cpp:667 @1579b0254), the POSIX arm.
 fn moveCursor(delta: c_int) void {
     if (delta == 0) return;
     if (comptime is_windows) {
@@ -667,7 +667,7 @@ fn moveCursor(delta: c_int) void {
     }
 }
 
-/// Ports `history_t` (console.cpp:700 @171527522): the lines read so far.
+/// Ports `history_t` (console.cpp:700 @1579b0254): the lines read so far.
 const History = struct {
     entries: std.ArrayList([]u8) = .empty,
     viewing_idx: usize = std.math.maxInt(usize),
@@ -717,13 +717,13 @@ const History = struct {
 
 var history: History = .{};
 
-/// Ports the `history_prev` lambda (console.cpp:771 @171527522).
+/// Ports the `history_prev` lambda (console.cpp:771 @1579b0254).
 fn historyPrev(a: std.mem.Allocator, ed: *Editor) !void {
     if (!history.isViewing()) try history.beginViewing(a, ed.line.items);
     if (history.prev()) |nl| try ed.setLineContents(nl);
 }
 
-/// Ports the `history_next` lambda (console.cpp:781 @171527522).
+/// Ports the `history_next` lambda (console.cpp:781 @1579b0254).
 fn historyNext(a: std.mem.Allocator, ed: *Editor) !void {
     if (history.isViewing()) {
         if (history.next()) |nl| {
@@ -735,7 +735,7 @@ fn historyNext(a: std.mem.Allocator, ed: *Editor) !void {
     }
 }
 
-/// Ports `readline_advanced` (console.cpp:754 @171527522): a line edited
+/// Ports `readline_advanced` (console.cpp:754 @1579b0254): a line edited
 /// in place with the cursor keys, backspace and history. A submitted line
 /// always ends with a newline.
 fn readlineAdvanced(a: std.mem.Allocator, line: *std.ArrayList(u8), multiline_input: bool) !bool {
@@ -979,7 +979,7 @@ fn readLinePosix(a: std.mem.Allocator, line: *std.ArrayList(u8)) !bool {
 }
 
 /// `std::libc.getline(std::wcin, wline)`, then upstream's `wstring_to_utf8`
-/// (common/common.cpp:899 @171527522): `stdin` is in a wide text mode here, which `init`
+/// (common/common.cpp:899 @1579b0254): `stdin` is in a wide text mode here, which `init`
 /// set. An end of input after some characters still yields them.
 ///
 /// Return: false when the stream is bad or at its end.
@@ -1005,7 +1005,7 @@ fn readLineWindows(a: std.mem.Allocator, line: *std.ArrayList(u8)) !bool {
     return true;
 }
 
-/// Ports `readline_simple` (console.cpp:1048 @171527522).
+/// Ports `readline_simple` (console.cpp:1048 @1579b0254).
 fn readlineSimple(a: std.mem.Allocator, line: *std.ArrayList(u8), multiline_input_in: bool) !bool {
     var multiline_input = multiline_input_in;
     line.clearRetainingCapacity();
@@ -1031,7 +1031,7 @@ fn readlineSimple(a: std.mem.Allocator, line: *std.ArrayList(u8), multiline_inpu
     return multiline_input;
 }
 
-/// Ports `readline` (console.cpp:1082 @171527522).
+/// Ports `readline` (console.cpp:1082 @1579b0254).
 ///
 /// Return: whether more input follows (a multi-line continuation).
 pub fn readline(a: std.mem.Allocator, line: *std.ArrayList(u8), multiline_input: bool) !bool {

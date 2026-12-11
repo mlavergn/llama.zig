@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/glm4v.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/glm4v.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
@@ -15,14 +15,14 @@ const PosCtx = struct {
     mrope_sections: [4]c_int,
 };
 
-/// The `add_pos` lambda (glm4v.cpp:66 @171527522) of `build`.
+/// The `add_pos` lambda (glm4v.cpp:66 @1579b0254) of `build`.
 fn addPos(ctx: ?*anyopaque, g: *mtmd.graph.Graph, cur: mtmd.graph.T, layer: *const mtmd.model.Layer) mtmd.graph.T {
     _ = layer;
     const p: *PosCtx = @ptrCast(@alignCast(ctx.?));
     return llama.impl.llama_c.ggml_rope_multi(g.ctx0, cur, p.positions, null, @divTrunc(g.d_head, 2), &p.mrope_sections, llama.impl.llama_c.GGML_ROPE_TYPE_VISION, 32768, g.hparams.rope_theta, 1, 0, 1, 32, 1);
 }
 
-/// Ports `build` (glm4v.cpp:3 @171527522), a member of `mtmd_graph_glm4v`.
+/// Ports `build` (glm4v.cpp:3 @1579b0254), a member of `mtmd_graph_glm4v`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

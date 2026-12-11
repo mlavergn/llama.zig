@@ -6,7 +6,7 @@
 //!
 //! Ports the model-specific switch of `mtmd_model_loader::load_tensors`
 //! and `mtmd_model::n_mmproj_embd` from `llama.cpp/tools/mtmd/mtmd-model.cpp`
-//! at v1.1.0 (`171527522`) -- `clip.cpp` until v0.9.0. Each declaration names what it ports and the line it
+//! at v1.1.1 (`1579b0254`) -- `clip.cpp` until v0.9.0. Each declaration names what it ports and the line it
 //! began at.
 //!
 //! # Order is part of the contract
@@ -106,7 +106,7 @@ fn hasFmt(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) b
 }
 
 /// Ports `load_tensors`'s `load_snake_vae` lambda (mtmd-model.cpp:1870
-/// @171527522): the `a.gen.vae.*` decoder, see `model.SnakeVae`.
+/// @1579b0254): the `a.gen.vae.*` decoder, see `model.SnakeVae`.
 fn loadSnakeVae(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     const vae = &tl.model.snake_vae;
     const p = "a.gen.vae";
@@ -150,7 +150,7 @@ fn getFmtOpt(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype
 }
 
 /// Ports `load_tensors`'s yue2 `read_host` lambda (mtmd-model.cpp:3117
-/// @171527522): an F32 tensor of at most two dimensions, of the given shape,
+/// @1579b0254): an F32 tensor of at most two dimensions, of the given shape,
 /// read from the file into `dst`.
 fn readHostShaped(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32), ne0: i64, ne1: i64) mod.clip.Error!void {
     const t = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
@@ -164,7 +164,7 @@ fn readHostShaped(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.Arr
 }
 
 /// Ports `load_tensors`'s `PROJECTOR_TYPE_YUE2_GEN` arm
-/// (mtmd-model.cpp:3105 @171527522): the NAR projections, its time
+/// (mtmd-model.cpp:3105 @1579b0254): the NAR projections, its time
 /// embedder (host) and the VAE.
 fn loadYue2Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     const model = tl.model;
@@ -196,7 +196,7 @@ fn loadYue2Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
 }
 
 /// Ports `load_tensors`'s `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` arm
-/// (mtmd-model.cpp:3255 @171527522): the depth decoder heads (its generic
+/// (mtmd-model.cpp:3255 @1579b0254): the depth decoder heads (its generic
 /// `a.gen.code.*` layers, position_embd and post_ln are loaded above), the
 /// condition encoder, the DiT and the vocoder.
 fn loadMusic3Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
@@ -281,7 +281,7 @@ fn hasFmtC(tl: *mod.clip.TensorLoader, comptime fmt: [*:0]const u8, prefix: [*:0
 }
 
 /// Ports `load_tensors`'s `load_mimi_decoder` lambda
-/// (mtmd-model.cpp:1563 @171527522): upsample, transformer, SEANet decoder.
+/// (mtmd-model.cpp:1563 @1579b0254): upsample, transformer, SEANet decoder.
 pub fn loadMimiDecoder(tl: *mod.clip.TensorLoader, n_tfm_layer: c_int) mod.clip.Error!void {
     const model = tl.model;
     model.gen_upsample_w = try get(tl, mod.names.TN_A_GEN_WAV_UPSAMPLE, .{W}, true);
@@ -306,7 +306,7 @@ pub fn loadMimiDecoder(tl: *mod.clip.TensorLoader, n_tfm_layer: c_int) mod.clip.
 }
 
 /// Ports `load_tensors`'s `load_dac_res` lambda (mtmd-model.cpp:1769
-/// @171527522): a DAC-style residual unit -- Snake, dilated conv, Snake,
+/// @1579b0254): a DAC-style residual unit -- Snake, dilated conv, Snake,
 /// conv k = 1 (voxcpm2 AudioVAE).
 fn loadDacRes(tl: *mod.clip.TensorLoader, q: []const u8) mod.clip.Error!mod.model.Code2Wav.DacRes {
     var ru: mod.model.Code2Wav.DacRes = .{};
@@ -322,7 +322,7 @@ fn loadDacRes(tl: *mod.clip.TensorLoader, q: []const u8) mod.clip.Error!mod.mode
 }
 
 /// Ports `load_tensors`'s `PROJECTOR_TYPE_VOXCPM2_GEN` arm
-/// (mtmd-model.cpp:3142 @171527522): the generic `a.gen.code.blk.*` tensors
+/// (mtmd-model.cpp:3142 @1579b0254): the generic `a.gen.code.blk.*` tensors
 /// are the LocDiT layers, LocEnc has the same hparams.
 fn loadVoxcpm2Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     const model = tl.model;
@@ -416,7 +416,7 @@ fn loadVoxcpm2Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
 }
 
 /// Ports `load_tensors`'s `PROJECTOR_TYPE_VOXCPM2_SPKENC` arm
-/// (mtmd-model.cpp:3228 @171527522): the AudioVAE encoder.
+/// (mtmd-model.cpp:3228 @1579b0254): the AudioVAE encoder.
 fn loadVoxcpm2Spkenc(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     const model = tl.model;
     const g = mod.models.voxcpm2_gen;
@@ -449,7 +449,7 @@ fn loadVoxcpm2Spkenc(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
 }
 
 /// The `load_bn` lambda of the CHATTERBOX_SPKENC arm (mtmd-model.cpp:3630
-/// @171527522).
+/// @1579b0254).
 fn cbxLoadBn(tl: *mod.clip.TensorLoader, p: []const u8, n: *mod.model.Chatterbox.Bn) mod.clip.Error!void {
     n.mean = try getCat(tl, p, ".running_mean", true);
     n.@"var" = try getCat(tl, p, ".running_var", true);
@@ -458,7 +458,7 @@ fn cbxLoadBn(tl: *mod.clip.TensorLoader, p: []const u8, n: *mod.model.Chatterbox
 }
 
 /// The `load_res2d` lambda of the CHATTERBOX_SPKENC arm (mtmd-model.cpp:3636
-/// @171527522).
+/// @1579b0254).
 fn cbxLoadRes2d(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatterbox.SpkRes2d) mod.clip.Error!void {
     var buf: [256]u8 = undefined;
     r.conv1_w = try getCat(tl, p, ".conv1.weight", true);
@@ -472,7 +472,7 @@ fn cbxLoadRes2d(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatter
 }
 
 /// The `load_cam_block` lambda of the CHATTERBOX_SPKENC arm
-/// (mtmd-model.cpp:3646 @171527522).
+/// (mtmd-model.cpp:3646 @1579b0254).
 fn cbxLoadCamBlock(tl: *mod.clip.TensorLoader, bp: []const u8, tp: []const u8, blk: *mod.model.Chatterbox.SpkCamBlock) mod.clip.Error!void {
     var pbuf: [200]u8 = undefined;
     var nbuf: [256]u8 = undefined;
@@ -496,7 +496,7 @@ fn cbxLoadCamBlock(tl: *mod.clip.TensorLoader, bp: []const u8, tp: []const u8, b
     blk.transit_w = try getCat(tl, tp, ".linear.weight", true);
 }
 
-/// The `has` lambda of the CHATTERBOX arm (mtmd-model.cpp:3359 @171527522),
+/// The `has` lambda of the CHATTERBOX arm (mtmd-model.cpp:3359 @1579b0254),
 /// over a name `std::to_string` and `+` would build.
 fn cbxHas(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) bool {
     var buf: [256]u8 = undefined;
@@ -505,7 +505,7 @@ fn cbxHas(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) b
 }
 
 /// The `load_enc_layer` lambda of the CHATTERBOX arm (mtmd-model.cpp:3362
-/// @171527522).
+/// @1579b0254).
 fn cbxLoadEncLayer(tl: *mod.clip.TensorLoader, p: []const u8, l: *mod.model.Chatterbox.EncLayer) mod.clip.Error!void {
     l.norm_mha_w = try getCat(tl, p, ".norm_mha.weight", true);
     l.norm_mha_b = try getCat(tl, p, ".norm_mha.bias", true);
@@ -529,7 +529,7 @@ fn cbxLoadEncLayer(tl: *mod.clip.TensorLoader, p: []const u8, l: *mod.model.Chat
 }
 
 /// The `load_causal` lambda of the CHATTERBOX arm (mtmd-model.cpp:3383
-/// @171527522).
+/// @1579b0254).
 fn cbxLoadCausal(tl: *mod.clip.TensorLoader, p: []const u8, b: *mod.model.Chatterbox.CausalBlock) mod.clip.Error!void {
     b.conv_w = try getCat(tl, p, ".block.0.weight", true);
     b.conv_b = try getCat(tl, p, ".block.0.bias", true);
@@ -538,7 +538,7 @@ fn cbxLoadCausal(tl: *mod.clip.TensorLoader, p: []const u8, b: *mod.model.Chatte
 }
 
 /// The `load_resnet` lambda of the CHATTERBOX arm (mtmd-model.cpp:3389
-/// @171527522).
+/// @1579b0254).
 fn cbxLoadResnet(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatterbox.Resnet) mod.clip.Error!void {
     var buf: [200]u8 = undefined;
     try cbxLoadCausal(tl, std.fmt.bufPrint(&buf, "{s}.block1", .{p}) catch unreachable, &r.block1);
@@ -550,7 +550,7 @@ fn cbxLoadResnet(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatte
 }
 
 /// The `load_tfm` lambda of the CHATTERBOX arm (mtmd-model.cpp:3397
-/// @171527522).
+/// @1579b0254).
 fn cbxLoadTfm(tl: *mod.clip.TensorLoader, p: []const u8, b: *mod.model.Chatterbox.TfmBlock) mod.clip.Error!void {
     b.norm1_w = try getCat(tl, p, ".norm1.weight", true);
     b.norm1_b = try getCat(tl, p, ".norm1.bias", true);
@@ -568,7 +568,7 @@ fn cbxLoadTfm(tl: *mod.clip.TensorLoader, p: []const u8, b: *mod.model.Chatterbo
 }
 
 /// The `load_stage` lambda of the CHATTERBOX arm (mtmd-model.cpp:3412
-/// @171527522).
+/// @1579b0254).
 fn cbxLoadStage(tl: *mod.clip.TensorLoader, p: []const u8, s_: *mod.model.Chatterbox.EstStage, boundary: bool) mod.clip.Error!void {
     var buf: [200]u8 = undefined;
     try cbxLoadResnet(tl, std.fmt.bufPrint(&buf, "{s}.0", .{p}) catch unreachable, &s_.res);
@@ -585,7 +585,7 @@ fn cbxLoadStage(tl: *mod.clip.TensorLoader, p: []const u8, s_: *mod.model.Chatte
 }
 
 /// The `load_hres` lambda of the CHATTERBOX arm (mtmd-model.cpp:3424
-/// @171527522).
+/// @1579b0254).
 fn cbxLoadHres(tl: *mod.clip.TensorLoader, p: []const u8, r: *mod.model.Chatterbox.HiftRes) mod.clip.Error!void {
     var buf: [256]u8 = undefined;
     var j: c_int = 0;
@@ -619,7 +619,7 @@ fn putCbx(tl: *mod.clip.TensorLoader, t: *llama.impl.llama_c.ggml_tensor) mod.cl
 }
 
 /// The load_tensors arm `PROJECTOR_TYPE_KOKORO` (mtmd-model.cpp:3689
-/// @171527522): the graphs and the host code look the tensors up by name
+/// @1579b0254): the graphs and the host code look the tensors up by name
 /// (`models/kokoro.zig`); a voice is a table of style rows, the audio
 /// pipeline reads the row it needs.
 fn loadKokoro(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
@@ -638,7 +638,7 @@ fn loadKokoro(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
 }
 
 /// The lambda of load_tensors' tiny-voca arm `read_host` (mtmd-model.cpp:3728
-/// @171527522): an F32 tensor of shape
+/// @1579b0254): an F32 tensor of shape
 /// `[ne0, ne1]` read from the file into `dst`.
 fn tinyVocaReadHost(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32), ne0: i64, ne1: i64) mod.clip.Error!void {
     // `__func__` inside a lambda is the closure's call operator's name
@@ -653,7 +653,7 @@ fn tinyVocaReadHost(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.A
 }
 
 /// The load_tensors arm `PROJECTOR_TYPE_TINY_VOCA` (mtmd-model.cpp:3704
-/// @171527522): the duration predictor and the source-filter heads, the
+/// @1579b0254): the duration predictor and the source-filter heads, the
 /// small linear layers read on the host, the optional unknown-word model,
 /// the input tables and the voices.
 fn loadTinyVoca(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
@@ -744,7 +744,7 @@ fn loadTinyVoca(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     mod.impl.logInf("%s: %zu predefined voices\n", .{ func, model.gen_voices.count() });
 }
 
-/// The `PROJECTOR_TYPE_CHATTERBOX` arm (mtmd-model.cpp:3356 @171527522) of
+/// The `PROJECTOR_TYPE_CHATTERBOX` arm (mtmd-model.cpp:3356 @1579b0254) of
 /// load_tensors.
 fn loadChatterbox(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     const func = "load_tensors";
@@ -933,7 +933,7 @@ fn loadChatterbox(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
 }
 
 /// The `take` lambda of the CHATTERBOX arm's voice loop (mtmd-model.cpp:3566
-/// @171527522): strips `suffix` off `voice` if it ends with it.
+/// @1579b0254): strips `suffix` off `voice` if it ends with it.
 fn cbxTake(voice: *[]const u8, suffix: []const u8) bool {
     const n = suffix.len;
     if (voice.len > n and std.mem.eql(u8, voice.*[voice.len - n ..], suffix)) {
@@ -943,7 +943,7 @@ fn cbxTake(voice: *[]const u8, suffix: []const u8) bool {
     return false;
 }
 
-/// Ports the `load_code2wav` lambda (mtmd-model.cpp:1783 @171527522) of
+/// Ports the `load_code2wav` lambda (mtmd-model.cpp:1783 @1579b0254) of
 /// `load_tensors`: code2wav, RVQ codes to raw PCM; drama3 has no quant,
 /// pre_conv or tfm projections (`with_proj` false).
 fn loadCode2wav(tl: *mod.clip.TensorLoader, with_proj: bool) mod.clip.Error!void {
@@ -1035,9 +1035,9 @@ fn loadCode2wav(tl: *mod.clip.TensorLoader, with_proj: bool) mod.clip.Error!void
 }
 
 /// Ports the model-specific switch of `load_tensors` (mtmd-model.cpp:1482
-/// @171527522), the `switch (model.proj_type)` after its generic layer loop.
+/// @1579b0254), the `switch (model.proj_type)` after its generic layer loop.
 /// Ports `load_tensors`'s `PROJECTOR_TYPE_FISH_S2_SPKENC` arm
-/// (mtmd-model.cpp:2697 @171527522): the codec encoder in the code2wav
+/// (mtmd-model.cpp:2697 @1579b0254): the codec encoder in the code2wav
 /// structs (`dac` = encoder blocks, `upsample` = quantizer downsample), the
 /// generic `a.blk.*` layers (0..3 last encoder block, 4..11 quantizer
 /// pre_module), the VQ and the backbone tables.
@@ -1109,7 +1109,7 @@ fn loadFishS2Spkenc(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
 }
 
 /// Ports the `PROJECTOR_TYPE_ZONOS3_GEN` arm of `load_tensors`, its
-/// `load_convnext` lambda (mtmd-model.cpp:3027 @171527522).
+/// `load_convnext` lambda (mtmd-model.cpp:3027 @1579b0254).
 fn zonos3LoadConvnext(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) mod.clip.Error!mod.model.Zonos3Wav.Convnext {
     return .{
         .dw_w = try getFmtOpt(tl, fmt ++ ".dw.weight", args, true),
@@ -1124,7 +1124,7 @@ fn zonos3LoadConvnext(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args
 }
 
 /// The `PROJECTOR_TYPE_ZONOS3_GEN` arm of `load_tensors`, its `has` lambda
-/// (mtmd-model.cpp:3024 @171527522): the tensor is in the file.
+/// (mtmd-model.cpp:3024 @1579b0254): the tensor is in the file.
 fn zonos3Has(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) mod.clip.Error!bool {
     var buf: [256]u8 = undefined;
     const name = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return mod.clip.throwStr("tensor name too long");
@@ -1132,7 +1132,7 @@ fn zonos3Has(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype
 }
 
 /// Ports the `PROJECTOR_TYPE_ZONOS3_GEN` arm of `load_tensors`,
-/// its `read_host` lambda (mtmd-model.cpp:3083 @171527522): a 2D F32 tensor read
+/// its `read_host` lambda (mtmd-model.cpp:3083 @1579b0254): a 2D F32 tensor read
 /// from the file into `dst`; returns its meta tensor.
 fn zonos3ReadHost(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32)) mod.clip.Error!*const llama.impl.llama_c.ggml_tensor {
     const t = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
@@ -1147,7 +1147,7 @@ fn zonos3ReadHost(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.Arr
 }
 
 /// Ports `load_tensors`'s `PROJECTOR_TYPE_ZONOS3_GEN` arm
-/// (mtmd-model.cpp:2993 @171527522): the codebook heads and tables, the
+/// (mtmd-model.cpp:2993 @1579b0254): the codebook heads and tables, the
 /// predefined voices, the ZAC codec decoder and its host-side mixer and
 /// resampler.
 fn loadZonos3Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
@@ -1465,7 +1465,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.mm_fc_w = try get(tl, mod.names.TN_MM_AUDIO_FC, .{W}, true);
             model.mm_fc_b = try get(tl, mod.names.TN_MM_AUDIO_FC, .{B}, true);
         },
-        // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd-model.cpp:2148 @171527522)
+        // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd-model.cpp:2148 @1579b0254)
         .vibevoice_asr => {
             const n_stage: usize = hparams.audio_patch_sizes.items.len;
             for (&model.cnx_enc, 0..) |*enc, eu| {
@@ -1511,7 +1511,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.mm_3_w = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(3), W }, true);
             model.mm_3_b = try get(tl, mod.names.TN_MM_AUDIO_MLP, .{ ci(3), B }, true);
         },
-        // `PROJECTOR_TYPE_INKLING2V` (mtmd-model.cpp:2194 @171527522)
+        // `PROJECTOR_TYPE_INKLING2V` (mtmd-model.cpp:2194 @1579b0254)
         .inkling2v => {
             // these come from the generic path above, where they are optional
             if (model.class_embedding == null or model.position_embeddings == null or model.pre_ln_w == null or model.pre_ln_b == null) {
@@ -1853,7 +1853,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.mm_fc_w = try get(tl, mod.names.TN_MM_AUDIO_FC, .{W}, true);
             model.mm_fc_b = try get(tl, mod.names.TN_MM_AUDIO_FC, .{B}, true);
         },
-        // `PROJECTOR_TYPE_HIGGS_AUDIO` (mtmd-model.cpp:2581 @171527522)
+        // `PROJECTOR_TYPE_HIGGS_AUDIO` (mtmd-model.cpp:2581 @1579b0254)
         .higgs_audio => {
             model.conv1d_1_w = try get(tl, mod.names.TN_CONV1D, .{ ci(1), W }, true);
             model.conv1d_1_b = try get(tl, mod.names.TN_CONV1D, .{ ci(1), B }, true);
@@ -1969,7 +1969,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.downsample_w = try get(tl, mod.names.TN_A_DOWNSAMPLE_CONV, .{W}, true);
             model.spk_proj_w = try get(tl, mod.names.TN_A_SPEAKER_PROJ, .{W}, true);
         },
-        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-model.cpp:3624 @171527522)
+        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-model.cpp:3624 @1579b0254)
         .chatterbox_spkenc => {
             const cb = &model.cbx;
             cb.spk_conv1_w = try tl.getTensor("a.spk.head.conv1.weight", true);
@@ -2001,7 +2001,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 }
             }
         },
-        // `PROJECTOR_TYPE_CHATTERBOX` (mtmd-model.cpp:3356 @171527522)
+        // `PROJECTOR_TYPE_CHATTERBOX` (mtmd-model.cpp:3356 @1579b0254)
         .chatterbox => try loadChatterbox(tl),
         .pockettts_gen => {
             const flow = &model.flow;
@@ -2091,7 +2091,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 mod.impl.logInf("%s: %zu predefined voices\n", .{ "load_tensors", model.gen_voices.count() });
             }
         },
-        // `PROJECTOR_TYPE_MOSHI` (mtmd-model.cpp:2839 @171527522)
+        // `PROJECTOR_TYPE_MOSHI` (mtmd-model.cpp:2839 @1579b0254)
         .moshi => {
             // streaming mimi encoder, its RVQ, then the backbone embeddings of the input codes
             try tl.loadSeanet(&model.seanet, false);
@@ -2106,7 +2106,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 return mod.clip.throwErr("%s: the input code embeddings do not match the codebooks\n", .{"load_tensors"});
             }
         },
-        // `PROJECTOR_TYPE_MOSHI_GEN` (mtmd-model.cpp:2854 @171527522)
+        // `PROJECTOR_TYPE_MOSHI_GEN` (mtmd-model.cpp:2854 @1579b0254)
         .moshi_gen => {
             // depformer, the generic loop above loaded the a.gen.code.blk.* tensors (per-step weights on dim 2)
             model.gen_code_proj_in_w = try get(tl, mod.names.TN_A_GEN_CODE_PROJ_IN, .{W}, true);
@@ -2129,13 +2129,13 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             c2w.quant_rest_cb_w = try get(tl, mod.names.TN_A_GEN_WAV_QUANT_REST_CB, .{W}, true);
             try loadMimiDecoder(tl, mod.models.moshi.mimi_n_layer);
         },
-        // `PROJECTOR_TYPE_YUE2_GEN` (mtmd-model.cpp:3105 @171527522)
+        // `PROJECTOR_TYPE_YUE2_GEN` (mtmd-model.cpp:3105 @1579b0254)
         .yue2_gen => try loadYue2Gen(tl),
-        // `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-model.cpp:3255 @171527522)
+        // `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-model.cpp:3255 @1579b0254)
         .minimax_music3_gen => try loadMusic3Gen(tl),
-        // `PROJECTOR_TYPE_VOXCPM2_GEN` (mtmd-model.cpp:3142 @171527522)
+        // `PROJECTOR_TYPE_VOXCPM2_GEN` (mtmd-model.cpp:3142 @1579b0254)
         .voxcpm2_gen => try loadVoxcpm2Gen(tl),
-        // `PROJECTOR_TYPE_VOXCPM2_SPKENC` (mtmd-model.cpp:3228 @171527522)
+        // `PROJECTOR_TYPE_VOXCPM2_SPKENC` (mtmd-model.cpp:3228 @1579b0254)
         .voxcpm2_spkenc => try loadVoxcpm2Spkenc(tl),
         .lfm3a_gen => {
             // must match the "tts" chat template, see conversion/lfm3.py
@@ -2212,11 +2212,11 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             // code2wav: RVQ codes -> raw PCM, lives in the same ctx as code_predictor
             try loadCode2wav(tl, true);
         },
-        // `PROJECTOR_TYPE_FISH_S2_SPKENC` (mtmd-model.cpp:2697 @171527522)
+        // `PROJECTOR_TYPE_FISH_S2_SPKENC` (mtmd-model.cpp:2697 @1579b0254)
         .fish_s2_spkenc => try loadFishS2Spkenc(tl),
-        // `PROJECTOR_TYPE_ZONOS3_GEN` (mtmd-model.cpp:2993 @171527522)
+        // `PROJECTOR_TYPE_ZONOS3_GEN` (mtmd-model.cpp:2993 @1579b0254)
         .zonos3_gen => try loadZonos3Gen(tl),
-        // `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-model.cpp:3342 @171527522)
+        // `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-model.cpp:3342 @1579b0254)
         .fish_s2_gen => {
             // generic a.gen.code.blk.* tensors are loaded by the loop above
             model.gen_code_tok_embd_w = try get(tl, mod.names.TN_A_GEN_CODE_TOK_EMBD, .{W}, true); // fast AR input
@@ -2230,7 +2230,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 return mod.clip.throwErr("%s: fish_s2_gen has no fast AR layer\n", .{func});
             }
         },
-        // `PROJECTOR_TYPE_ZONOS3_SPKENC` (mtmd-model.cpp:3611 @171527522)
+        // `PROJECTOR_TYPE_ZONOS3_SPKENC` (mtmd-model.cpp:3611 @1579b0254)
         .zonos3_spkenc => {
             // the graph reads the tensors by name
             const ctx_gguf = tl.loader.ctx_gguf;
@@ -2289,7 +2289,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 b.gamma = try get(tl, mod.names.TN_A_GEN_WAV_UP_GAMMA, .{il}, true);
             }
         },
-        // `PROJECTOR_TYPE_KOKORO`, `PROJECTOR_TYPE_TINY_VOCA` (mtmd-model.cpp:3689, 3704 @171527522)
+        // `PROJECTOR_TYPE_KOKORO`, `PROJECTOR_TYPE_TINY_VOCA` (mtmd-model.cpp:3689, 3704 @1579b0254)
         .kokoro => try loadKokoro(tl),
         .tiny_voca => try loadTinyVoca(tl),
         .voxtral, .voxtral_rt => {
@@ -2372,7 +2372,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                 return mod.clip.throwErr("%s: HunyuanVL requires a 2D F32 %s\n", .{ func, mod.clip.fmtKey(&pb, mod.names.TN_POS_EMBD, prefix) });
             }
         },
-        // `PROJECTOR_TYPE_HY_V4_FLASH` (mtmd-model.cpp:3909 @171527522)
+        // `PROJECTOR_TYPE_HY_V4_FLASH` (mtmd-model.cpp:3909 @1579b0254)
         .hy_v4_flash => {
             model.mm_0_w = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(0), W }, true);
             model.mm_0_b = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(0), B }, true);
@@ -2856,7 +2856,7 @@ inline fn neI(t: mod.graph.T, i: usize) c_int {
     return @truncate(mod.graph.ne(t, i));
 }
 
-/// Ports `n_mmproj_embd` (mtmd-model.cpp:5195 @171527522), a member of
+/// Ports `n_mmproj_embd` (mtmd-model.cpp:5195 @1579b0254), a member of
 /// `mtmd_model`: the embedding size of the projector's output, which must
 /// be the text model's.
 pub fn nMmprojEmbd(m: *const mod.model.Model) c_int {

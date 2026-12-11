@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`): the
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.1 (`1579b0254`): the
 //! tokenizer and its pattern table, the session, and the two sessions that
 //! extend it, `hybriddna` and `whitespace`.
 //!
@@ -25,11 +25,11 @@ fn oom() noreturn {
     llama.impl.abort("llama-vocab.cpp", 0, "out of memory");
 }
 
-/// Ports `dna_kmer_marker` (llama-vocab.cpp:1838 @171527522): U+E000.
+/// Ports `dna_kmer_marker` (llama-vocab.cpp:1838 @1579b0254): U+E000.
 pub const dna_kmer_marker = "\xee\x80\x80";
 
 /// The hybriddna session's constants: `open_tag`, `close_tag` and `k`
-/// (llama-vocab.cpp:2028, 2029, 2030 @171527522).
+/// (llama-vocab.cpp:2028, 2029, 2030 @1579b0254).
 const dna_open_tag = "<dna>";
 const dna_close_tag = "</dna>";
 const dna_k = 6;
@@ -40,7 +40,7 @@ const Patterns = struct {
 };
 
 /// Ports `llm_tokenizer_bpe`'s constructor's `switch` (llama-vocab.cpp:288
-/// @171527522), generated.
+/// @1579b0254), generated.
 fn patterns(pre: llama.vocab.vocab.PreType) Patterns {
     return switch (pre) {
         .flint => .{ .exprs = &.{
@@ -209,7 +209,7 @@ fn patterns(pre: llama.vocab.vocab.PreType) Patterns {
     };
 }
 
-/// Ports `llm_tokenizer_bpe` (llama-vocab.cpp:285 @171527522).
+/// Ports `llm_tokenizer_bpe` (llama-vocab.cpp:285 @1579b0254).
 pub const Tokenizer = struct {
     regex_exprs: []const []const u8,
     /// GPT-2 byte encoding; false for SPM-style BPE over raw UTF-8.
@@ -226,7 +226,7 @@ pub const Tokenizer = struct {
     pub fn deinit(_: *Tokenizer) void {}
 };
 
-/// Ports `llm_bigram_bpe` (llama-vocab.cpp:270 @171527522).
+/// Ports `llm_bigram_bpe` (llama-vocab.cpp:270 @1579b0254).
 const Bigram = struct {
     left: i32,
     right: i32,
@@ -249,7 +249,7 @@ const Symbol = struct {
 /// Which session `llama_vocab::impl`'s `tokenize` builds.
 const Mode = enum { plain, hybriddna, whitespace };
 
-/// Ports `llm_tokenizer_bpe_session` (llama-vocab.cpp:626 @171527522),
+/// Ports `llm_tokenizer_bpe_session` (llama-vocab.cpp:626 @1579b0254),
 /// and through `mode` the two sessions derived from it.
 pub const Session = struct {
     vocab: *const llama.vocab.Vocab,
@@ -266,7 +266,7 @@ pub const Session = struct {
     pad_char: u8 = 'A',
 
     /// The session `llama_vocab::impl`'s `tokenize` makes for `vocab`'s
-    /// tokenizer model (llama-vocab.cpp:3885 @171527522).
+    /// tokenizer model (llama-vocab.cpp:3890 @1579b0254).
     ///
     /// Return: the session; free it with `deinit`.
     pub fn init(vocab: *const llama.vocab.Vocab, tokenizer: *const Tokenizer) Session {
@@ -330,7 +330,7 @@ pub const Session = struct {
     }
 
     /// Ports `llm_tokenizer_bpe_session`'s `tokenize` (llama-vocab.cpp:668
-    /// @171527522). Nemotron 3.5 Embed drops the zero-width non-joiner after
+    /// @1579b0254). Nemotron 3.5 Embed drops the zero-width non-joiner after
     /// `[` and `<`; Soprano folds whitespace runs to one space and lowercases;
     /// Raon NFC-normalizes. A Metaspace pre-tokenizer with prepend_scheme
     /// "always": each non-newline chunk starts with an escaped space, and
@@ -527,7 +527,7 @@ pub const Session = struct {
     }
 
     /// Ports `llm_tokenizer_hybriddna_session`'s `tokenize` (llama-vocab.cpp:1845
-    /// @171527522), which mirrors HybridDNATokenizer.encode: text inside
+    /// @1579b0254), which mirrors HybridDNATokenizer.encode: text inside
     /// `<dna>...</dna>` is cut into fixed 6-mers, everything else goes
     /// through the base BPE, with optional tagging of untagged DNA
     /// (`auto_dna_tags`, Carbon-14B) and tail="pad_n" vocabularies, whose
@@ -725,7 +725,7 @@ pub const Session = struct {
     }
 
     /// Ports `llm_tokenizer_whitespace_session`'s `tokenize` (llama-vocab.cpp:2043
-    /// @171527522): whitespace dropped, each run between lowercased if the
+    /// @1579b0254): whitespace dropped, each run between lowercased if the
     /// normalizer says so, and BPE'd alone.
     fn tokenizeWhitespace(self: *Session, text: []const u8, output: *std.ArrayList(llama.vocab.Token), exc: *llama.impl.Exception) llama.impl.Thrown!void {
         const lowercase = self.vocab.normalizer_opts.lowercase;

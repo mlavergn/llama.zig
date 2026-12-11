@@ -1,18 +1,16 @@
 //! `GGML_OP_MUL_MAT` and `GGML_OP_MUL_MAT_ID`: choosing among MMVF, MMF,
-//! MMVQ, MMQ and cuBLAS, the cuBLAS path itself, and the predicates the
-//! fusion pass asks before fusing a matrix multiplication.
+//! MMVQ, MMQ and cuBLAS, the cuBLAS path itself, and the weight-scale
+//! epilogue.
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.1.0
-//! (`171527522`): `batched_mul_mat_traits`, `ggml_cuda_mul_mat_cublas_impl`,
-//! `ggml_cuda_mul_mat_cublas`, `ggml_cuda_should_fuse_mul_mat`,
-//! `ggml_cuda_should_fuse_mul_mat_vec_{f,q}`,
-//! `ggml_cuda_get_mul_mat_scale`, `ggml_cuda_get_mul_mat_id_scale`,
-//! `ggml_cuda_mul_mat_q_fusion_matches`, `ggml_cuda_should_fuse_mul_mat_q`,
-//! `ggml_cuda_mul_mat`,
-//! `ggml_cuda_mul_mat_id_needs_sync` and `ggml_cuda_mul_mat_id`. The kernel
-//! `k_compute_batched_ptrs` stays CUDA.
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu` at v1.1.1
+//! (`1579b0254`): `batched_mul_mat_traits`, `ggml_cuda_mul_mat_cublas_impl`,
+//! `ggml_cuda_mul_mat_cublas`, `ggml_cuda_mul_mat`,
+//! `ggml_cuda_mul_mat_id_needs_sync`, `ggml_cuda_mul_mat_id` and
+//! `ggml_cuda_op_mul_mat_scale`. The fusion predicates upstream moved to
+//! `fusion.cu` are in `fusion.zig`. The kernels `k_compute_batched_ptrs`,
+//! `mul_mat_scale_dense` and `mul_mat_scale_id` stay CUDA.
 
 const std = @import("std");
 const ggml = @import("../module.zig");
@@ -22,7 +20,7 @@ fn i32Of(x: i64) c_int {
     return @truncate(x);
 }
 
-/// Ports `batched_mul_mat_traits` (ggml-cuda.cu:1867 @171527522), for each `T`.
+/// Ports `batched_mul_mat_traits` (ggml-cuda.cu:1872 @1579b0254), for each `T`.
 const Traits = struct {
     cuda_type_size: usize,
     compute_type: ggml.cuda.common.cuda_c.cublasComputeType_t,
@@ -49,7 +47,7 @@ fn traitsOf(comptime t: ggml.impl.ggml_c.enum_ggml_type) Traits {
     };
 }
 
-/// Ports `ggml_cuda_mul_mat_cublas_impl` (ggml-cuda.cu:1912 @171527522).
+/// Ports `ggml_cuda_mul_mat_cublas_impl` (ggml-cuda.cu:1917 @1579b0254).
 /// `dst`'s leading dimension is `nb1 / sizeof(float)`, not
 /// `ne0`: an F32 chunk from `mulMatCublas` keeps the full destination's row
 /// stride.
@@ -251,15 +249,15 @@ fn mulMatCublasImpl(comptime compute_type: ggml.impl.ggml_c.enum_ggml_type, ctx:
     }
 }
 
-/// Ports `ggml_cuda_mul_mat_cublas` (ggml-cuda.cu:2125 @171527522). An F32 product over an F16 or BF16 `src0` whose F32 copy would
+/// Ports `ggml_cuda_mul_mat_cublas` (ggml-cuda.cu:2130 @1579b0254). An F32 product over an F16 or BF16 `src0` whose F32 copy would
 /// pass 512 MiB is done in chunks of `src0` rows, each converted on its own.
 /// The precision is `ggml_prec_get_acc`'s and an `F8_E4M3`
-/// weight converts as a quantized one does.
+/// weight (any type that needs a scale) converts as a quantized one does.
 pub fn mulMatCublas(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const x = ggml.cuda.common.info().devices[@intCast(ctx.device)].cc;
     const prec: ggml.impl.ggml_c.enum_ggml_prec = ggml.ops.ggml_prec_get_acc(dst);
     var compute_type = src0.type;
-    if (ggml.types.ggml_is_quantized(compute_type) or compute_type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) {
+    if (ggml.types.ggml_is_quantized(compute_type) or ggml.types.ggml_needs_scale(compute_type)) {
         compute_type = if (ggml.cuda.common.fastFp16HardwareAvailable(x)) ggml.impl.ggml_c.GGML_TYPE_F16 else ggml.impl.ggml_c.GGML_TYPE_F32;
         if (ggml.cuda.common.info().devices[@intCast(ctx.device)].prefer_fp32_acc) {
             compute_type = ggml.impl.ggml_c.GGML_TYPE_BF16;
@@ -338,238 +336,29 @@ pub fn mulMatCublas(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_
     }
 }
 
-/// Ports `ggml_cuda_should_fuse_mul_mat` (ggml-cuda.cu:2209 @171527522).
-pub fn shouldFuseMulMat(ffn_up: *const ggml.impl.ggml_c.ggml_tensor, ffn_gate: *const ggml.impl.ggml_c.ggml_tensor, glu: *const ggml.impl.ggml_c.ggml_tensor, ffn_up_bias: ?*const ggml.impl.ggml_c.ggml_tensor, ffn_gate_bias: ?*const ggml.impl.ggml_c.ggml_tensor, ffn_up_scale: ?*const ggml.impl.ggml_c.ggml_tensor, ffn_gate_scale: ?*const ggml.impl.ggml_c.ggml_tensor) bool {
-    const has_bias = ffn_up_bias != null or ffn_gate_bias != null;
-    const has_scale = ffn_up_scale != null or ffn_gate_scale != null;
-
-    if (has_bias and (ffn_up_bias == null or ffn_gate_bias == null)) return false;
-    if (has_scale and (ffn_up_scale == null or ffn_gate_scale == null)) return false;
-
-    const is_mul_mat = ffn_up.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT and ffn_gate.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT and glu.op == ggml.impl.ggml_c.GGML_OP_GLU;
-    const is_mul_mat_id = ffn_up.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and ffn_gate.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and glu.op == ggml.impl.ggml_c.GGML_OP_GLU;
-
-    if (!is_mul_mat and !is_mul_mat_id) return false;
-
-    const expected_bias_op: ggml.impl.ggml_c.enum_ggml_op = if (is_mul_mat) ggml.impl.ggml_c.GGML_OP_ADD else ggml.impl.ggml_c.GGML_OP_ADD_ID;
-    const ffn_up_bias_src: *const ggml.impl.ggml_c.ggml_tensor = if (has_scale) ffn_up_scale.? else ffn_up;
-    const ffn_gate_bias_src: *const ggml.impl.ggml_c.ggml_tensor = if (has_scale) ffn_gate_scale.? else ffn_gate;
-    const ffn_up_out: *const ggml.impl.ggml_c.ggml_tensor = if (has_bias) ffn_up_bias.? else ffn_up_bias_src;
-    const ffn_gate_out: *const ggml.impl.ggml_c.ggml_tensor = if (has_bias) ffn_gate_bias.? else ffn_gate_bias_src;
-
-    if (glu.src[0] != ffn_gate_out or glu.src[1] != ffn_up_out) return false;
-
-    if (has_scale) {
-        const us = ffn_up_scale.?;
-        const gs = ffn_gate_scale.?;
-        if (us.op != ggml.impl.ggml_c.GGML_OP_MUL or gs.op != ggml.impl.ggml_c.GGML_OP_MUL) return false;
-        const up_has_mm = us.src[0] == ffn_up or us.src[1] == ffn_up;
-        const gate_has_mm = gs.src[0] == ffn_gate or gs.src[1] == ffn_gate;
-        if (!up_has_mm or !gate_has_mm) return false;
-    }
-
-    if (has_bias) {
-        const ub = ffn_up_bias.?;
-        const gb = ffn_gate_bias.?;
-        if (ub.op != expected_bias_op or gb.op != expected_bias_op) return false;
-
-        if (expected_bias_op == ggml.impl.ggml_c.GGML_OP_ADD) {
-            const up_has_mul = ub.src[0] == ffn_up_bias_src or ub.src[1] == ffn_up_bias_src;
-            const gate_has_mul = gb.src[0] == ffn_gate_bias_src or gb.src[1] == ffn_gate_bias_src;
-            if (!up_has_mul or !gate_has_mul) return false;
-        } else { // GGML_OP_ADD_ID
-            if (ub.src[0] != ffn_up_bias_src or gb.src[0] != ffn_gate_bias_src) return false;
-            if (ub.src[2] != ffn_up.src[2] or gb.src[2] != ffn_gate.src[2]) return false;
-        }
-    }
-
-    const up0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, ffn_up.src[0]);
-    const gate0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, ffn_gate.src[0]);
-    if (up0.type != gate0.type or !ggml.types.ggml_are_same_shape(up0, gate0) or !ggml.types.ggml_are_same_stride(up0, gate0)) return false;
-
-    if (ffn_up.src[1] != ffn_gate.src[1]) return false;
-
-    if (is_mul_mat_id and ffn_up.src[2] != ffn_gate.src[2]) return false;
-
-    const glu_op = ggml.types.ggml_get_glu_op(glu);
-    if (glu_op != ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU and glu_op != ggml.impl.ggml_c.GGML_GLU_OP_GEGLU and glu_op != ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_OAI and
-        glu_op != ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_CLAMP) return false;
-
-    // swapped
-    if (ggml.impl.getOpParamsI32(glu, 1) != 0) return false;
-
-    return true;
-}
-
-/// Ports `ggml_cuda_should_fuse_mul_mat_vec_f` (ggml-cuda.cu:2303 @171527522).
-/// An `F8_E4M3` weight qualifies, and the gate's weight, when
-/// given, must take MMVF too.
-pub fn shouldFuseMulMatVecF(tensor: *const ggml.impl.ggml_c.ggml_tensor, gate: ?*const ggml.impl.ggml_c.ggml_tensor) bool {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor.src[1]);
-    const dst = tensor;
-
-    const is_mul_mat_id = tensor.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID;
-
-    var use_mul_mat_vec_f = (src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or
-        src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) and
-        src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 and dst.type == ggml.impl.ggml_c.GGML_TYPE_F32;
-
-    const x = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
-    const warp_size = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].warp_size;
-    const ncols: i64 = if (is_mul_mat_id) src1.ne[2] else src1.ne[1];
-    use_mul_mat_vec_f = use_mul_mat_vec_f and ggml.cuda.mmvf.shouldUseMmvf(src0, x, warp_size, ncols);
-
-    if (gate) |g| {
-        if (!ggml.cuda.mmvf.shouldUseMmvf(ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, g.src[0]), x, warp_size, ncols)) return false;
-    }
-
-    //we only support fusion for ncols_dst = 1
-    if (tensor.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT and dst.ne[1] != 1) return false;
-    if (tensor.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and dst.ne[2] != 1) return false;
-
-    return use_mul_mat_vec_f;
-}
-
-/// Ports `ggml_cuda_should_fuse_mul_mat_vec_q` (ggml-cuda.cu:2336 @171527522).
-/// It asks `ggml_cuda_should_use_mmvq` for the batch limit.
-pub fn shouldFuseMulMatVecQ(tensor: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor.src[1]);
-    const dst = tensor;
-
-    const bad_padding_clear = ggml.backend.ggml_backend_buffer_get_usage(src0.buffer) == ggml.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_COMPUTE and
-        ggml.types.ggml_nbytes(src0) != ggml.backend.ggml_backend_buffer_get_alloc_size(src0.buffer, src0) and src0.view_src != null;
-
-    const x = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
-    const use_mul_mat_vec_q = ggml.cuda.mmvq.shouldUseMmvq(src0.type, x, src1.ne[1]) and !bad_padding_clear and
-        src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 and dst.type == ggml.impl.ggml_c.GGML_TYPE_F32;
-
-    // fusion is not universally faster on Pascal
-    if (x < ggml.cuda.common.cc.volta) return false;
-    //we only support fusion for ncols_dst = 1
-    if (tensor.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT and dst.ne[1] != 1) return false;
-    if (tensor.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and dst.ne[2] > ggml.cuda.mmvq.getMmidMaxBatch(src0.type, x)) return false;
-
-    // do not fuse the matmuls that few-row MMQ takes in ggml_cuda_mul_mat_id
-    if (tensor.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and ggml.cuda.mmq_few.shouldUseMmqFew(src0, src1, tensor.src[2], x)) return false;
-
-    return use_mul_mat_vec_q;
-}
-
-/// Ports `ggml_cuda_get_mul_mat_scale` (ggml-cuda.cu:2424 @171527522): the
-/// weight scale that `scale_node` (`MUL`) applies to the output of `mm_node`
-/// (`MUL_MAT`), or null. It is shared with `graph_optimize`,
-/// and accepts `F8_E4M3` weights too.
-pub fn getMulMatScale(scale_node: *const ggml.impl.ggml_c.ggml_tensor, mm_node: *const ggml.impl.ggml_c.ggml_tensor) ?*const ggml.impl.ggml_c.ggml_tensor {
-    const scale_lhs_mm = scale_node.src[0] == mm_node;
-    const scale_rhs_mm = scale_node.src[1] == mm_node;
-    if (!scale_lhs_mm and !scale_rhs_mm) return null;
-
-    const scale = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, if (scale_lhs_mm) scale_node.src[1] else scale_node.src[0]);
-    const w = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, mm_node.src[0]);
-    if ((w.type != ggml.impl.ggml_c.GGML_TYPE_NVFP4 and w.type != ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) or scale_node.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
-        scale.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(scale) or ggml.types.ggml_nelements(scale) != 1 or
-        !ggml.types.ggml_are_same_shape(scale_node, mm_node)) return null;
-
-    return scale;
-}
-
-/// Ports `ggml_cuda_get_mul_mat_id_scale` (ggml-cuda.cu:2442 @171527522): the
-/// same for `MUL_MAT_ID` with one scale per expert -- `RESHAPE`, `REPEAT`
-/// and `GET_ROWS` (by the ids) of the scales, then the `MUL`.
-pub fn getMulMatIdScale(reshape: *const ggml.impl.ggml_c.ggml_tensor, repeat: *const ggml.impl.ggml_c.ggml_tensor, getrows_n: *const ggml.impl.ggml_c.ggml_tensor, scale_node: *const ggml.impl.ggml_c.ggml_tensor, mm_node: *const ggml.impl.ggml_c.ggml_tensor) ?*const ggml.impl.ggml_c.ggml_tensor {
-    if (repeat.src[0] != reshape or getrows_n.src[0] != repeat or getrows_n.src[1] != mm_node.src[2]) return null;
-    if (!((scale_node.src[0] == mm_node and scale_node.src[1] == getrows_n) or
-        (scale_node.src[0] == getrows_n and scale_node.src[1] == mm_node))) return null;
-
-    const scale = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, reshape.src[0]);
-    const w = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, mm_node.src[0]);
-    if ((w.type != ggml.impl.ggml_c.GGML_TYPE_NVFP4 and w.type != ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) or scale_node.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
-        scale.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(scale) or ggml.types.ggml_nelements(scale) != w.ne[2] or
-        !ggml.types.ggml_are_same_shape(scale_node, mm_node)) return null;
-
-    return scale;
-}
-
-/// Ports `ggml_cuda_mul_mat_q_fusion_matches` (ggml-cuda.cu:2464 @171527522):
-/// whether gate/up/GLU has a fused MMQ kernel at all. Buffer-
-/// and batch-size independent, so `graph_optimize` produces the same graph
-/// topology for every ubatch size. `up` may be any node here, so its sources
-/// are not read until its op says they exist. `up` may be a
-/// `MUL_MAT_ID` too (the MoE gate/up/GLU). `up_scale` and
-/// `gate_scale` are the `MUL` nodes applying the NVFP4 weight scales between
-/// the matmuls and the GLU, and both matmuls must ask one `src1` precision.
-pub fn mulMatQFusionMatches(up: *const ggml.impl.ggml_c.ggml_tensor, gate: *const ggml.impl.ggml_c.ggml_tensor, glu: *const ggml.impl.ggml_c.ggml_tensor, device: c_int, up_scale: ?*const ggml.impl.ggml_c.ggml_tensor, gate_scale: ?*const ggml.impl.ggml_c.ggml_tensor) bool {
-    if (up.op != ggml.impl.ggml_c.GGML_OP_MUL_MAT and up.op != ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) return false;
-
-    const x_up = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, up.src[0]);
-    const y = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, up.src[1]);
-
-    if (!ggml.cuda.mmq.fusionSupported(x_up.type) or y.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
-
-    // The fused kernel is only compiled for weights whose rows fill whole tiles (no fallback).
-    if (ggml.cuda.mmq.needsFallback(x_up.ne[1])) return false;
-
-    if (!shouldFuseMulMat(up, gate, glu, null, null, up_scale, gate_scale)) return false;
-
-    // The fused kernel runs both MUL_MATs at one src1 precision, see ggml_cuda_mul_mat_q.
-    if (ggml.ops.ggml_prec_get_src(up, 1) != ggml.ops.ggml_prec_get_src(gate, 1)) return false;
-
-    // The fused write-back applies SWIGLU_OAI with the default alpha and limit of ggml_cuda_op_swiglu_oai_single.
-    if (ggml.types.ggml_get_glu_op(glu) == ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_OAI and (ggml.impl.getOpParamsF32(glu, 2) != 1.702 or ggml.impl.getOpParamsF32(glu, 3) != 7.0)) return false;
-
-    // NVIDIA only: the fused write-back relies on the MMA accumulator layout.
-    return ggml.cuda.common.turingMmaAvailable(ggml.cuda.common.info().devices[@intCast(device)].cc);
-}
-
-/// The C's `bad_padding_clear` lambda in `ggml_cuda_should_fuse_mul_mat_q`:
-/// the padding of a compute-buffer weight that is a view cannot be cleared,
-/// see `ggml_cuda_mul_mat`.
-fn badPaddingClear(x: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    return ggml.backend.ggml_backend_buffer_get_usage(x.buffer) == ggml.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_COMPUTE and
-        ggml.types.ggml_nbytes(x) != ggml.backend.ggml_backend_buffer_get_alloc_size(x.buffer, x) and x.view_src != null;
-}
-
-/// Ports `ggml_cuda_should_fuse_mul_mat_q` (ggml-cuda.cu:2496 @171527522):
-/// `mulMatQFusionMatches` and the checks that depend on the
-/// buffers and the batch. For `MUL_MAT_ID` the kernel choice is
-/// `ggml_cuda_mul_mat_id`'s, with the nominal tiles of all experts. A `MUL_MAT` that few-row MMQ takes is not fused.
-pub fn shouldFuseMulMatQ(up: *const ggml.impl.ggml_c.ggml_tensor, gate: *const ggml.impl.ggml_c.ggml_tensor, glu: *const ggml.impl.ggml_c.ggml_tensor, up_scale: ?*const ggml.impl.ggml_c.ggml_tensor, gate_scale: ?*const ggml.impl.ggml_c.ggml_tensor) bool {
-    // A hinted matmul can be fused, but its unfused path may be faster (e.g. FWHT for GGML_HINT_SRC0_IS_HADAMARD).
-    if (ggml.impl.getOpParamsI32(up, 1) != ggml.impl.ggml_c.GGML_HINT_NONE or ggml.impl.getOpParamsI32(gate, 1) != ggml.impl.ggml_c.GGML_HINT_NONE) return false;
-
-    const device = ggml.cuda.common.getDevice();
-    if (!mulMatQFusionMatches(up, gate, glu, device, up_scale, gate_scale) or badPaddingClear(ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, up.src[0])) or badPaddingClear(ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, gate.src[0]))) return false;
-
-    // The batch size checks are done here, not in ggml_cuda_mul_mat_q_fusion_matches.
-    const x_up = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, up.src[0]);
-    const y = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, up.src[1]);
-    const x = ggml.cuda.common.info().devices[@intCast(device)].cc;
-
-    // For MUL_MAT_ID: the MMVQ/MMQ choice of ggml_cuda_mul_mat_id, with the nominal tiles of all experts (the per-expert token counts are only known on the GPU).
-    const is_id = up.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID;
-    const ncols: i64 = if (is_id) y.ne[2] else y.ne[1];
-    const nchannels: i64 = if (is_id) x_up.ne[2] else y.ne[2] * y.ne[3];
-    const use_mmvq = if (is_id) ncols <= ggml.cuda.mmvq.getMmidMaxBatch(x_up.type, x) else ggml.cuda.mmvq.shouldUseMmvq(x_up.type, x, ncols);
-    // do not fuse the matmuls that few-row MMQ takes in ggml_cuda_mul_mat; for MUL_MAT_ID the fused MMQ keeps the expert gate and up
-    if (!is_id and ggml.cuda.mmq_few.shouldUseMmqFew(x_up, y, null, x)) return false;
-    if (use_mmvq or !ggml.cuda.mmq.shouldUseMmq(x_up.type, x, ncols, if (is_id) x_up.ne[2] else 0)) return false;
-
-    // The fused kernel needs one block per tile (no stream-k split), so only fuse if the tiling is efficient.
-    return ggml.cuda.mmq.fusionIsEfficient(x_up.type, ggml.ops.ggml_prec_get_src(up, 1), x_up.ne[1], ncols, nchannels, device);
-}
-
-/// Ports `ggml_cuda_mul_mat` (ggml-cuda.cu:2535 @171527522). Few-row MMQ takes a per-type number of `src1` columns up to 24 ahead of
+/// Ports `ggml_cuda_mul_mat` (ggml-cuda.cu:2216 @1579b0254). Few-row MMQ takes a per-type number of `src1` columns up to 24 ahead of
 /// MMVQ and MMQ, and an `F8_E4M3` weight tries cuBLASLt's FP8 GEMM before
 /// cuBLAS.
-pub fn mulMat(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+///
+/// Return: true if a scaled matmul applied its weight scale in-kernel
+/// (mmvq/mmq epilogue or cuBLASLt fp8 fold), so the caller can skip the
+/// separate `opMulMatScale` pass.
+pub fn mulMat(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) bool {
     const ne01 = src0.ne[1];
     const ne11 = src1.ne[1];
     const ne2 = dst.ne[2];
     const ne3 = dst.ne[3];
 
-    if (ggml.cuda.fwht.opMulMatUseFwht(dst) and ggml.cuda.fwht.opFwht(ctx, src1, dst)) return;
+    if (ggml.cuda.fwht.opMulMatUseFwht(dst) and ggml.cuda.fwht.opFwht(ctx, src1, dst)) return false;
+
+    // mmvq and mmq can fold the weight scale (src[2]) into their epilogue for NVFP4 per-tensor scales
+    const scale_fold = ggml.impl.getSrcScale(dst, 0) != null and
+        src0.type == ggml.impl.ggml_c.GGML_TYPE_NVFP4 and ggml.types.ggml_nelements(ggml.impl.getSrcScale(dst, 0).?) == 1;
+    var fusion: ggml.cuda.common.MmFusionArgsHost = .{};
+    if (scale_fold) {
+        fusion.x_scale = ggml.impl.getSrcScale(dst, 0);
+        fusion.prec_src1 = ggml.ops.ggml_prec_get_src(dst, 1);
+    }
 
     // If src0 is a temporary compute buffer it may have some padding that
     // needs to be cleared for mul_mat_vec_q or mul_mat_q. But if src0 is
@@ -577,25 +366,26 @@ pub fn mulMat(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml
     // cuBLAS is used.
     const bad_padding_clear = ggml.backend.ggml_backend_buffer_get_usage(src0.buffer) == ggml.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_COMPUTE and
         ggml.types.ggml_nbytes(src0) != ggml.backend.ggml_backend_buffer_get_alloc_size(src0.buffer, src0) and src0.view_src != null;
-    if (bad_padding_clear or src1.type != ggml.impl.ggml_c.GGML_TYPE_F32 or dst.type != ggml.impl.ggml_c.GGML_TYPE_F32) {
+    // MMVQ, MMQ and MMVF (BF16 and FP8 weights) also read a BF16 src1, MMF only an F32 src1
+    if (bad_padding_clear or (src1.type != ggml.impl.ggml_c.GGML_TYPE_F32 and src1.type != ggml.impl.ggml_c.GGML_TYPE_BF16) or dst.type != ggml.impl.ggml_c.GGML_TYPE_F32) {
         mulMatCublas(ctx, src0, src1, dst);
-        return;
+        return false;
     }
 
     const x = ggml.cuda.common.info().devices[@intCast(ctx.device)].cc;
     const warp_size = ggml.cuda.common.info().devices[@intCast(ctx.device)].warp_size;
 
-    if (ggml.cuda.mmvf.shouldUseMmvf(src0, x, warp_size, ne11)) {
+    if (ggml.cuda.mmvf.shouldUseMmvf(src0, src1.type, x, warp_size, ne11, false)) {
         // The custom vector kernel can be used over batched cuBLAS GEMM.
         // But this is only faster for GPUs without tensor cores or with a thin src0 matrix (particularly KQV in attention)
         ggml.cuda.mmvf.mulMatVecF(ctx, src0, src1, null, dst, null);
-        return;
+        return false;
     }
     // A transposed vector can still use MMVF (i.e. ne01 == 1)
     if (ne01 == 1 and ne11 > ggml.cuda.mmvf.max_batch_size and ne2 == 1 and ne3 == 1 and
         src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 and
         ggml.types.ggml_is_contiguous(src0) and ggml.types.ggml_is_contiguous(src1) and ggml.types.ggml_is_contiguous(dst) and
-        ggml.cuda.mmvf.shouldUseMmvf(src1, x, warp_size, 1))
+        ggml.cuda.mmvf.shouldUseMmvf(src1, src0.type, x, warp_size, 1, false))
     {
         var dst_vec = dst.*;
         dst_vec.ne[0] = ne11;
@@ -604,66 +394,74 @@ pub fn mulMat(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml
         dst_vec.nb[2] = dst_vec.nb[1];
         dst_vec.nb[3] = dst_vec.nb[1];
         ggml.cuda.mmvf.mulMatVecF(ctx, src1, src0, null, &dst_vec, null);
-        return;
+        return false;
     }
-    if (ggml.cuda.mmf.shouldUseMmf(src0.type, x, warp_size, &src0.ne, &src0.nb, i32Of(ne11), false)) {
+    if (src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.cuda.mmf.shouldUseMmf(src0.type, x, warp_size, &src0.ne, &src0.nb, i32Of(ne11), false)) {
         ggml.cuda.mmf.mulMatF(ctx, src0, src1, null, dst);
-        return;
+        return false;
     }
     // from a per-type number of src1 columns up to 24, few-row MMQ is faster than MMVQ and MMQ
-    const use_mmq_few = ggml.cuda.mmq_few.shouldUseMmqFew(src0, src1, null, x);
+    const use_mmq_few = ggml.cuda.mmq_few.shouldUseMmqFew(src0, src1, null, dst, x);
     if (!use_mmq_few and ggml.cuda.mmvq.shouldUseMmvq(src0.type, x, ne11)) {
-        ggml.cuda.mmvq.mulMatVecQ(ctx, src0, src1, null, dst, null);
-        return;
+        const fold = scale_fold and ggml.cuda.fusion.shouldFuseMulMatVecQ(dst);
+        ggml.cuda.mmvq.mulMatVecQ(ctx, src0, src1, null, dst, if (fold) &fusion else null);
+        return fold;
     }
     if (use_mmq_few) {
-        ggml.cuda.mmq_few.mulMatQFew(ctx, src0, src1, null, dst);
-        return;
+        ggml.cuda.mmq_few.mulMatQFew(ctx, src0, src1, null, dst, if (scale_fold) &fusion else null);
+        return scale_fold;
     }
     if (ggml.cuda.mmq.shouldUseMmq(src0.type, x, ne11, 0)) {
-        ggml.cuda.mmq.mulMatQ(ctx, src0, src1, null, dst, null);
-        return;
+        ggml.cuda.mmq.mulMatQ(ctx, src0, src1, null, dst, if (scale_fold) &fusion else null);
+        return scale_fold;
     }
-    if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 and ggml.cuda.fp8.mulMatFp8(ctx, src0, src1, dst, null)) return;
+    if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 and ggml.ops.ggml_prec_get_acc(dst) != ggml.impl.ggml_c.GGML_PREC_F32) {
+        const w_scale = ggml.impl.getSrcScale(dst, 0);
+        const weight_scale: ?*const ggml.impl.ggml_c.ggml_tensor = if (w_scale != null and ggml.types.ggml_nelements(w_scale.?) == 1) w_scale else null;
+        if (ggml.cuda.fp8.mulMatFp8(ctx, src0, src1, dst, weight_scale)) {
+            return weight_scale != null;
+        }
+    }
     mulMatCublas(ctx, src0, src1, dst);
+    return false;
 }
 
-/// Ports `ggml_cuda_mul_mat_id_needs_sync` (ggml-cuda.cu:2601 @171527522).
+/// Ports `ggml_cuda_mul_mat_id_needs_sync` (ggml-cuda.cu:2298 @1579b0254).
 pub fn mulMatIdNeedsSync(dst: *const ggml.impl.ggml_c.ggml_tensor, x: c_int) bool {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
 
     const warp_size = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].warp_size;
 
-    if (src1.type != ggml.impl.ggml_c.GGML_TYPE_F32 or dst.type != ggml.impl.ggml_c.GGML_TYPE_F32) return true;
+    if ((src1.type != ggml.impl.ggml_c.GGML_TYPE_F32 and src1.type != ggml.impl.ggml_c.GGML_TYPE_BF16) or dst.type != ggml.impl.ggml_c.GGML_TYPE_F32) return true;
 
     if (dst.ne[2] <= ggml.cuda.mmvq.max_batch_size) {
         if (ggml.types.ggml_is_quantized(src0.type)) {
             if (dst.ne[2] <= ggml.cuda.mmvq.getMmidMaxBatch(src0.type, x)) return false;
-        } else if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 and ggml.cuda.mmvf.shouldUseMmvf(src0, x, warp_size, dst.ne[2])) {
-            return false;
-        } else if (src0.type != ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 and ggml.cuda.common.cc.isAmd(x) and @rem(src0.ne[0], 2) == 0) {
+        } else if (ggml.cuda.mmvf.shouldUseMmvf(src0, src1.type, x, warp_size, dst.ne[2], true)) {
             return false;
         }
     }
 
-    if (ggml.cuda.mmq_few.shouldUseMmqFew(src0, src1, dst.src[2], x)) return false;
+    if (ggml.cuda.mmq_few.shouldUseMmqFew(src0, src1, dst.src[2], dst, x)) return false;
 
     if (ggml.cuda.mmq.shouldUseMmq(src0.type, x, src1.ne[2], src0.ne[2])) return false;
 
-    if (ggml.cuda.mmf.shouldUseMmf(src0.type, x, warp_size, &src0.ne, &src0.nb, i32Of(src1.ne[2]), true)) return false;
+    if (src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.cuda.mmf.shouldUseMmf(src0.type, x, warp_size, &src0.ne, &src0.nb, i32Of(src1.ne[2]), true)) return false;
 
     return true;
 }
 
-/// Ports `ggml_cuda_mul_mat_id` (ggml-cuda.cu:2638 @171527522). An
-/// `F8_E4M3` weight takes MMVF at a small batch on every vendor.
-pub fn mulMatId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+/// Ports `ggml_cuda_mul_mat_id` (ggml-cuda.cu:2333 @1579b0254).
+///
+/// Return: true if a scaled matmul applied its weight scale in-kernel
+/// (mmvq/mmq epilogue fold).
+pub fn mulMatId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) bool {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
     const ids = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
 
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
     ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type  == GGML_TYPE_F32");
 
     const ne02 = src0.ne[2];
@@ -683,44 +481,49 @@ pub fn mulMatId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
     const x = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
     const warp_size = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].warp_size;
 
+    // mmvq and mmq can fold the per-expert weight scale (src[3]) into their epilogue for NVFP4
+    const scale_fold = ggml.impl.getSrcScale(dst, 0) != null and
+        src0.type == ggml.impl.ggml_c.GGML_TYPE_NVFP4 and ggml.types.ggml_nelements(ggml.impl.getSrcScale(dst, 0).?) == src0.ne[2] and
+        ggml.types.ggml_is_contiguous(ggml.impl.getSrcScale(dst, 0).?);
+    var fusion: ggml.cuda.common.MmFusionArgsHost = .{};
+    if (scale_fold) {
+        fusion.x_scale = ggml.impl.getSrcScale(dst, 0);
+        fusion.prec_src1 = ggml.ops.ggml_prec_get_src(dst, 1);
+    }
+
     // [TAG_MUL_MAT_ID_CUDA_GRAPHS]
-    if (src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 and dst.type == ggml.impl.ggml_c.GGML_TYPE_F32) {
+    if ((src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16) and dst.type == ggml.impl.ggml_c.GGML_TYPE_F32) {
         // up to 24 tokens few-row MMQ is faster than MMQ, on DGX Spark also faster than MMVQ
-        const use_mmq_few = ggml.cuda.mmq_few.shouldUseMmqFew(src0, src1, ids, x);
+        const use_mmq_few = ggml.cuda.mmq_few.shouldUseMmqFew(src0, src1, ids, dst, x);
 
         comptime std.debug.assert(ggml.cuda.mmvq.max_batch_size == ggml.cuda.mmvf.max_batch_size);
         if (!use_mmq_few and ne2 <= ggml.cuda.mmvq.max_batch_size) {
             if (ggml.types.ggml_is_quantized(src0.type)) {
                 const mmvq_mmid_max = ggml.cuda.mmvq.getMmidMaxBatch(src0.type, x);
                 if (ne2 <= mmvq_mmid_max) {
-                    ggml.cuda.mmvq.mulMatVecQ(ctx, src0, src1, ids, dst, null);
-                    return;
+                    const fold = scale_fold and ggml.cuda.fusion.shouldFuseMulMatVecQ(dst);
+                    ggml.cuda.mmvq.mulMatVecQ(ctx, src0, src1, ids, dst, if (fold) &fusion else null);
+                    return fold;
                 }
-            } else if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 and ggml.cuda.mmvf.shouldUseMmvf(src0, x, warp_size, ne2)) {
+            } else if (ggml.cuda.mmvf.shouldUseMmvf(src0, src1.type, x, warp_size, ne2, true)) {
                 ggml.cuda.mmvf.mulMatVecF(ctx, src0, src1, ids, dst, null);
-                return;
-            } else {
-                // MMVF reads src0 in pairs of values, so it needs an even number of columns
-                if (src0.type != ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 and ggml.cuda.common.cc.isAmd(x) and @rem(src0.ne[0], 2) == 0) {
-                    ggml.cuda.mmvf.mulMatVecF(ctx, src0, src1, ids, dst, null);
-                    return;
-                }
+                return false;
             }
         }
 
         if (use_mmq_few) {
-            ggml.cuda.mmq_few.mulMatQFew(ctx, src0, src1, ids, dst);
-            return;
+            ggml.cuda.mmq_few.mulMatQFew(ctx, src0, src1, ids, dst, null);
+            return false;
         }
 
         if (ggml.cuda.mmq.shouldUseMmq(src0.type, x, ne12, ne02)) {
-            ggml.cuda.mmq.mulMatQ(ctx, src0, src1, ids, dst, null);
-            return;
+            ggml.cuda.mmq.mulMatQ(ctx, src0, src1, ids, dst, if (scale_fold) &fusion else null);
+            return scale_fold;
         }
 
-        if (ggml.cuda.mmf.shouldUseMmf(src0.type, x, warp_size, &src0.ne, &src0.nb, i32Of(src1.ne[2]), true)) {
+        if (src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.cuda.mmf.shouldUseMmf(src0.type, x, warp_size, &src0.ne, &src0.nb, i32Of(src1.ne[2]), true)) {
             ggml.cuda.mmf.mulMatF(ctx, src0, src1, ids, dst);
-            return;
+            return false;
         }
     }
 
@@ -733,7 +536,7 @@ pub fn mulMatId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
     ggml.impl.assert(nb2 % nb1 == 0, "nb2  % nb1  == 0");
 
     const type_src1_sorted: ggml.impl.ggml_c.enum_ggml_type = if ((src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 and !ggml.cuda.common.fastFp16HardwareAvailable(x)) or
-        ggml.types.ggml_is_quantized(src0.type) or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) ggml.impl.ggml_c.GGML_TYPE_F32 else src0.type;
+        ggml.types.ggml_is_quantized(src0.type) or ggml.types.ggml_needs_scale(src0.type)) ggml.impl.ggml_c.GGML_TYPE_F32 else src0.type;
     const type_dst_sorted: ggml.impl.ggml_c.enum_ggml_type = ggml.impl.ggml_c.GGML_TYPE_F32;
     const ts_src1_sorted = ggml.types.ggml_type_size(type_src1_sorted);
     const ts_dst_sorted = ggml.types.ggml_type_size(type_dst_sorted);
@@ -839,7 +642,7 @@ pub fn mulMatId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
         dst_slice.nb[3] = @as(usize, @intCast(dst_slice.ne[2])) * dst_slice.nb[2];
         dst_slice.data = dst_data_cur;
 
-        mulMat(ctx, &src0_slice, &src1_slice, &dst_slice);
+        _ = mulMat(ctx, &src0_slice, &src1_slice, &dst_slice);
         ggml.cuda.common.cudaCheck(ggml.cuda.common.cuda_c.cudaGetLastError(), "cudaGetLastError()", @src());
 
         src1_data_cur += src1_slice.nb[2];
@@ -847,4 +650,53 @@ pub fn mulMatId(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
     }
 
     ggml.cuda.getrows.getRowsCuda(dst_sorted.get(), type_dst_sorted, ids_from_sorted, dst.data, dst.type, ne0, @as(usize, @intCast(ne0)) * ts_dst_sorted, n_rows * @as(usize, @intCast(ne0)) * ts_dst_sorted, n_rows * @as(usize, @intCast(ne0)) * ts_dst_sorted, ne_get_rows, 1, 1, @sizeOf(i32), rows_i32, rows_i32, nb1, nb2, nb3, stream);
+    return false;
+}
+
+/// Ports `CUDA_MUL_MAT_SCALE_BLOCK_SIZE` (ggml-cuda.cu:2513 @1579b0254).
+const mul_mat_scale_block_size = 256;
+
+/// Ports `ggml_cuda_op_mul_mat_scale` (ggml-cuda.cu:2548 @1579b0254): the
+/// epilogue for a scaled `MUL_MAT`/`MUL_MAT_ID` (weight scale in `src[2]`
+/// dense / `src[3]` id) whose kernel did not fold it. The kernels,
+/// `mul_mat_scale_dense` and `mul_mat_scale_id`, stay CUDA.
+pub fn opMulMatScale(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+    const is_id = dst.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID;
+    const scale_opt = ggml.impl.getSrcScale(dst, 0);
+    ggml.impl.assert(scale_opt != null and scale_opt.?.type == ggml.impl.ggml_c.GGML_TYPE_F32, "scale != NULL && scale->type == GGML_TYPE_F32");
+    const scale = scale_opt.?;
+    ggml.impl.assert(ggml.types.ggml_is_contiguous(dst), "ggml_is_contiguous(dst)");
+
+    const dst_d: ?*f32 = @ptrCast(@alignCast(dst.data));
+    const scale_d: ?*const f32 = @ptrCast(@alignCast(scale.data));
+    const stream = ctx.stream();
+
+    const ne0 = dst.ne[0];
+    const ne1 = dst.ne[1];
+    const ne2 = dst.ne[2];
+    const ne3 = dst.ne[3];
+    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+
+    // per-expert scale is indexed through ids (scalar [n_expert] or 2D per-channel [n_out, n_expert]);
+    // per-tensor / dense scale is a plain broadcast
+    const per_channel_expert = is_id and scale.ne[0] == ne0 and scale.ne[1] == src0.ne[2];
+    const per_expert = is_id and (ggml.types.ggml_nelements(scale) == src0.ne[2] or per_channel_expert);
+
+    if (per_expert) {
+        const ids = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+        const total = ne0 * ne1 * ne2;
+        const blocks = @divTrunc(total + mul_mat_scale_block_size - 1, mul_mat_scale_block_size);
+        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("ggml-cuda", "mul_mat_scale_id"), .{ .grid = .of(blocks, 1, 1), .block = .{ .x = mul_mat_scale_block_size }, .stream = stream }, .{
+            dst_d,                                        scale_d,                                      @as(?*const i32, @ptrCast(@alignCast(ids.data))),       ne0,                                                              ne1, ne2,
+            @as(i64, @intCast(ids.nb[0] / @sizeOf(i32))), @as(i64, @intCast(ids.nb[1] / @sizeOf(i32))), @as(usize, if (per_channel_expert) scale.nb[0] else 0), @as(usize, if (per_channel_expert) scale.nb[1] else scale.nb[0]),
+        });
+    } else {
+        const total = ne0 * ne1 * ne2 * ne3;
+        const blocks = @divTrunc(total + mul_mat_scale_block_size - 1, mul_mat_scale_block_size);
+        ggml.cuda.kernels.launch(ggml.cuda.kernels.get("ggml-cuda", "mul_mat_scale_dense"), .{ .grid = .of(blocks, 1, 1), .block = .{ .x = mul_mat_scale_block_size }, .stream = stream }, .{
+            dst_d,       scale_d,     ne0,         ne1,         ne2,         ne3,
+            scale.ne[0], scale.ne[1], scale.ne[2], scale.ne[3], scale.nb[0], scale.nb[1],
+            scale.nb[2], scale.nb[3],
+        });
+    }
 }

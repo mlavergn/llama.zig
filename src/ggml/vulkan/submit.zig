@@ -6,8 +6,8 @@
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp`,
 //! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp`, and
-//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.0
-//! (`171527522`). A `vk_context` is a `std::shared_ptr` in the C++, kept alive
+//! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` at v1.1.1
+//! (`1579b0254`). A `vk_context` is a `std::shared_ptr` in the C++, kept alive
 //! either by the backend context's garbage list or by the one caller that
 //! made it ("temporary"); here the owner frees it explicitly.
 
@@ -15,16 +15,16 @@ const std = @import("std");
 const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `VK_DEVICE_DESCRIPTOR_POOL_SIZE` (ggml-vulkan-types.h:208 @171527522).
+/// Ports `VK_DEVICE_DESCRIPTOR_POOL_SIZE` (ggml-vulkan-types.h:208 @1579b0254).
 pub const descriptor_pool_size = 256;
 
-/// Ports `vk_semaphore` (ggml-vulkan-types.h:1130 @171527522).
+/// Ports `vk_semaphore` (ggml-vulkan-types.h:1167 @1579b0254).
 pub const Semaphore = struct {
     s: ggml.vulkan.common.vulkan_c.VkSemaphore = null,
     value: u64 = 0,
 };
 
-/// Ports `vk_submission` (ggml-vulkan-types.h:1146 @171527522).
+/// Ports `vk_submission` (ggml-vulkan-types.h:1183 @1579b0254).
 pub const Submission = struct {
     buffer: ?*ggml.vulkan.device.CommandBuffer = null,
     wait_semaphores: std.ArrayList(Semaphore) = .empty,
@@ -39,16 +39,16 @@ pub const Submission = struct {
     }
 };
 
-/// Ports `vk_sequence` (ggml-vulkan-types.h:1155 @171527522).
+/// Ports `vk_sequence` (ggml-vulkan-types.h:1192 @1579b0254).
 pub const Sequence = std.ArrayList(Submission);
 
-/// Ports `vk_staging_memcpy` (ggml-vulkan-types.h:1165 @171527522).
+/// Ports `vk_staging_memcpy` (ggml-vulkan-types.h:1206 @1579b0254).
 pub const StagingMemcpy = struct { dst: [*]u8, src: [*]const u8, n: usize };
 
-/// Ports `vk_staging_memset` (ggml-vulkan-types.h:1173 @171527522).
+/// Ports `vk_staging_memset` (ggml-vulkan-types.h:1214 @1579b0254).
 pub const StagingMemset = struct { dst: [*]u8, val: u32, n: usize };
 
-/// Ports `vk_context_struct` (ggml-vulkan-types.h:1196 @171527522).
+/// Ports `vk_context_struct` (ggml-vulkan-types.h:1237 @1579b0254).
 ///
 /// `s` points at the last submission of the last sequence; it is an index
 /// pair here, since the sequences' storage moves as they grow.
@@ -100,7 +100,7 @@ fn oom() noreturn {
     ggml.impl.abort("ggml_vulkan: out of memory");
 }
 
-/// Ports `ggml_vk_create_temporary_context` (ggml-vulkan.cpp:1085 @171527522):
+/// Ports `ggml_vk_create_temporary_context` (ggml-vulkan.cpp:1143 @1579b0254):
 /// a context the caller owns and frees with `Context.destroy`.
 pub fn createTemporaryContext(p: *ggml.vulkan.device.CommandPool) *Context {
     const result = std.heap.c_allocator.create(Context) catch oom();
@@ -108,7 +108,7 @@ pub fn createTemporaryContext(p: *ggml.vulkan.device.CommandPool) *Context {
     return result;
 }
 
-/// Ports `ggml_vk_create_cmd_buffer` (ggml-vulkan.cpp:893 @171527522).
+/// Ports `ggml_vk_create_cmd_buffer` (ggml-vulkan.cpp:951 @1579b0254).
 fn createCmdBuffer(device: *ggml.vulkan.device.Device, p: *ggml.vulkan.device.CommandPool) ggml.vulkan.common.VkError!*ggml.vulkan.device.CommandBuffer {
     var info = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkCommandBufferAllocateInfo, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
     info.commandPool = p.pool;
@@ -122,7 +122,7 @@ fn createCmdBuffer(device: *ggml.vulkan.device.Device, p: *ggml.vulkan.device.Co
     return cb;
 }
 
-/// Ports `ggml_vk_get_or_create_cmd_buffer` (ggml-vulkan.cpp:6465 @171527522).
+/// Ports `ggml_vk_get_or_create_cmd_buffer` (ggml-vulkan.cpp:6779 @1579b0254).
 pub fn getOrCreateCmdBuffer(device: *ggml.vulkan.device.Device, pool: *ggml.vulkan.device.CommandPool) *ggml.vulkan.device.CommandBuffer {
     return getOrCreateCmdBufferChecked(device, pool) catch ggml.vulkan.common.abortLastError();
 }
@@ -140,7 +140,7 @@ fn getOrCreateCmdBufferChecked(device: *ggml.vulkan.device.Device, pool: *ggml.v
     return createCmdBuffer(device, pool);
 }
 
-/// Ports `ggml_vk_begin_submission` (ggml-vulkan.cpp:6476 @171527522).
+/// Ports `ggml_vk_begin_submission` (ggml-vulkan.cpp:6790 @1579b0254).
 pub fn beginSubmission(device: *ggml.vulkan.device.Device, p: *ggml.vulkan.device.CommandPool, one_time: bool) Submission {
     return beginSubmissionChecked(device, p, one_time) catch ggml.vulkan.common.abortLastError();
 }
@@ -156,7 +156,7 @@ fn beginSubmissionChecked(device: *ggml.vulkan.device.Device, p: *ggml.vulkan.de
     return sub;
 }
 
-/// Ports `ggml_vk_cmd_label_begin` (ggml-vulkan.cpp:6488 @171527522).
+/// Ports `ggml_vk_cmd_label_begin` (ggml-vulkan.cpp:6802 @1579b0254).
 fn cmdLabelBegin(buf: ggml.vulkan.common.vulkan_c.VkCommandBuffer, name: [*:0]const u8) void {
     var label = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkDebugUtilsLabelEXT, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT);
     label.pLabelName = name;
@@ -164,7 +164,7 @@ fn cmdLabelBegin(buf: ggml.vulkan.common.vulkan_c.VkCommandBuffer, name: [*:0]co
     ggml.vulkan.instance.instance.pfn_vkCmdBeginDebugUtilsLabelEXT.?(buf, &label);
 }
 
-/// Ports `ggml_vk_debug_label` (ggml-vulkan-types.h:1519 @171527522): a debug
+/// Ports `ggml_vk_debug_label` (ggml-vulkan-types.h:1561 @1579b0254): a debug
 /// region for GPU profilers, a no-op unless `GGML_VK_DEBUG_MARKERS` turned
 /// on `VK_EXT_debug_utils`. At most one of `subctx` and `qhandle` is set,
 /// depending on the scope the label was opened in; the C++'s destructor is
@@ -243,7 +243,7 @@ pub const DebugLabel = struct {
     }
 };
 
-/// Ports `ggml_vk_ctx_end` (ggml-vulkan.cpp:6495 @171527522).
+/// Ports `ggml_vk_ctx_end` (ggml-vulkan.cpp:6809 @1579b0254).
 pub fn ctxEnd(ctx: *Context) void {
     ctxEndChecked(ctx) catch ggml.vulkan.common.abortLastError();
 }
@@ -262,7 +262,7 @@ fn ctxEndChecked(ctx: *Context) ggml.vulkan.common.VkError!void {
     ctx.has_s = false;
 }
 
-/// Ports `ggml_vk_ctx_begin` (ggml-vulkan.cpp:6514 @171527522): starts a new
+/// Ports `ggml_vk_ctx_begin` (ggml-vulkan.cpp:6828 @1579b0254): starts a new
 /// sequence of one submission.
 pub fn ctxBegin(device: *ggml.vulkan.device.Device, subctx: *Context) void {
     ctxBeginChecked(device, subctx) catch ggml.vulkan.common.abortLastError();
@@ -290,7 +290,7 @@ fn ctxBeginChecked(device: *ggml.vulkan.device.Device, subctx: *Context) ggml.vu
 }
 
 /// The `submit` of `vk_queue_handle_synchronized` and
-/// `vk_queue_handle_unsynchronized` (ggml-vulkan-types.h:361, 369 @171527522): a
+/// `vk_queue_handle_unsynchronized` (ggml-vulkan-types.h:368, 376 @1579b0254): a
 /// queue submission, serialised by the handle's mutex unless the queue
 /// synchronises itself, and first by the device's submit mutex where the
 /// NVIDIA workaround set one. A lost device prints what is known about it
@@ -312,7 +312,7 @@ pub fn queueSubmitChecked(h: *ggml.vulkan.device.QueueHandle, submits: []const g
     return ggml.vulkan.common.check(result, "vk::Queue::submit");
 }
 
-/// Ports `ggml_vk_submit` (ggml-vulkan.cpp:904 @171527522): submits every
+/// Ports `ggml_vk_submit` (ggml-vulkan.cpp:962 @1579b0254): submits every
 /// recorded sequence as timeline-semaphore submissions, then forgets them.
 pub fn submit(ctx: *Context, fence: ggml.vulkan.common.vulkan_c.VkFence) void {
     submitChecked(ctx, fence) catch ggml.vulkan.common.abortLastError();
@@ -398,7 +398,7 @@ fn submitChecked(ctx: *Context, fence: ggml.vulkan.common.vulkan_c.VkFence) ggml
     ctx.has_s = false;
 }
 
-/// `VK_CHECK` (ggml-vulkan-types.h:210 @171527522) around a wait: a lost device
+/// `VK_CHECK` (ggml-vulkan-types.h:210 @1579b0254) around a wait: a lost device
 /// prints what is known about it; any failure logs and throws, and nothing
 /// catches it.
 pub fn vkCheck(result: ggml.vulkan.common.vulkan_c.VkResult, comptime msg: [:0]const u8, device: *ggml.vulkan.device.Device) void {
@@ -429,7 +429,7 @@ fn waitAndResetFenceChecked(device: *ggml.vulkan.device.Device, fence: ggml.vulk
     try ggml.vulkan.common.check(ggml.vulkan.common.dispatch.vkResetFences.?(device.device, 1, &fence), "vk::Device::resetFences");
 }
 
-/// Ports `ggml_vk_print_device_fault_info` (ggml-vulkan.cpp:149 @171527522).
+/// Ports `ggml_vk_print_device_fault_info` (ggml-vulkan.cpp:158 @1579b0254).
 pub fn printDeviceFaultInfo(device: *ggml.vulkan.device.Device) void {
     const pfn = device.pfn_vkGetDeviceFaultInfoEXT orelse return;
     if (!device.device_fault) return;
@@ -469,7 +469,7 @@ pub fn printDeviceFaultInfo(device: *ggml.vulkan.device.Device) void {
     }
 }
 
-/// Ports `ggml_vk_print_device_lost_info` (ggml-vulkan.cpp:250 @171527522).
+/// Ports `ggml_vk_print_device_lost_info` (ggml-vulkan.cpp:260 @1579b0254).
 pub fn printDeviceLostInfo(device: *ggml.vulkan.device.Device) void {
     printDeviceFaultInfo(device);
     if (device.serialize_submissions and device.diag_cgraph != null and device.diag_prev_start >= 0) {
@@ -480,7 +480,7 @@ pub fn printDeviceLostInfo(device: *ggml.vulkan.device.Device) void {
     }
 }
 
-/// Ports `ggml_vk_command_pool_cleanup` (ggml-vulkan.cpp:1123 @171527522):
+/// Ports `ggml_vk_command_pool_cleanup` (ggml-vulkan.cpp:1181 @1579b0254):
 /// resets the pool and marks its buffers reusable.
 pub fn commandPoolCleanup(device: *ggml.vulkan.device.Device, p: *ggml.vulkan.device.CommandPool) void {
     // Requires command buffers to be done
@@ -488,7 +488,7 @@ pub fn commandPoolCleanup(device: *ggml.vulkan.device.Device, p: *ggml.vulkan.de
     for (p.cmd_buffers.items) |cb| cb.in_use = false;
 }
 
-/// Ports `ggml_vk_queue_command_pools_cleanup` (ggml-vulkan.cpp:1135 @171527522).
+/// Ports `ggml_vk_queue_command_pools_cleanup` (ggml-vulkan.cpp:1193 @1579b0254).
 pub fn queueCommandPoolsCleanup(device: *ggml.vulkan.device.Device) void {
     // Arbitrary frequency to cleanup/reuse command buffers
     const cleanup_frequency = 10;
@@ -496,7 +496,7 @@ pub fn queueCommandPoolsCleanup(device: *ggml.vulkan.device.Device) void {
     if (device.transfer_queue) |q| if (q.cmd_pool.buffersInUse() >= cleanup_frequency) commandPoolCleanup(device, &q.cmd_pool);
 }
 
-/// The memory barrier `ggml_vk_sync_buffers` records (ggml-vulkan.cpp:1153 @171527522),
+/// The memory barrier `ggml_vk_sync_buffers` records (ggml-vulkan.cpp:1211 @1579b0254),
 /// without the backend context's bookkeeping, which `context.syncBuffers`
 /// adds.
 pub fn syncBuffersBarrier(subctx: *Context) void {
@@ -511,24 +511,24 @@ pub fn syncBuffersBarrier(subctx: *Context) void {
     ggml.vulkan.common.dispatch.vkCmdPipelineBarrier.?(subctx.cmd(), q.stage_flags, q.stage_flags, 0, 1, &barrier, 0, null, 0, null);
 }
 
-/// Ports `ggml_vk_reset_event` (ggml-vulkan.cpp:1175 @171527522).
+/// Ports `ggml_vk_reset_event` (ggml-vulkan.cpp:1233 @1579b0254).
 pub fn resetEvent(ctx: *Context, event: ggml.vulkan.common.vulkan_c.VkEvent) void {
     ggml.vulkan.common.dispatch.vkCmdResetEvent.?(ctx.cmd(), event, ctx.p.?.q.?.stage_flags);
 }
 
-/// Ports `ggml_vk_set_event` (ggml-vulkan.cpp:1184 @171527522).
+/// Ports `ggml_vk_set_event` (ggml-vulkan.cpp:1242 @1579b0254).
 pub fn setEvent(ctx: *Context, event: ggml.vulkan.common.vulkan_c.VkEvent) void {
     ggml.vulkan.common.dispatch.vkCmdSetEvent.?(ctx.cmd(), event, ctx.p.?.q.?.stage_flags);
 }
 
-/// Ports `ggml_vk_wait_events` (ggml-vulkan.cpp:1193 @171527522).
+/// Ports `ggml_vk_wait_events` (ggml-vulkan.cpp:1251 @1579b0254).
 pub fn waitEvents(ctx: *Context, events: []const ggml.vulkan.common.vulkan_c.VkEvent) void {
     if (events.len == 0) return;
     const stage = ctx.p.?.q.?.stage_flags;
     ggml.vulkan.common.dispatch.vkCmdWaitEvents.?(ctx.cmd(), @intCast(events.len), events.ptr, stage, stage, 0, null, 0, null, 0, null);
 }
 
-/// Ports `deferred_memcpy` (ggml-vulkan.cpp:6593 @171527522).
+/// Ports `deferred_memcpy` (ggml-vulkan.cpp:6907 @1579b0254).
 pub fn deferredMemcpy(dst: [*]u8, src: [*]const u8, size: usize, memcpys: ?*std.ArrayList(StagingMemcpy)) void {
     if (memcpys) |list| {
         list.append(std.heap.c_allocator, .{ .dst = dst, .src = src, .n = size }) catch oom();
@@ -537,7 +537,7 @@ pub fn deferredMemcpy(dst: [*]u8, src: [*]const u8, size: usize, memcpys: ?*std.
     }
 }
 
-/// Ports `deferred_memset` (ggml-vulkan.cpp:6601 @171527522).
+/// Ports `deferred_memset` (ggml-vulkan.cpp:6915 @1579b0254).
 pub fn deferredMemset(dst: [*]u8, val: u32, size: usize, memsets: ?*std.ArrayList(StagingMemset)) void {
     if (memsets) |list| {
         list.append(std.heap.c_allocator, .{ .dst = dst, .val = val, .n = size }) catch oom();
@@ -581,7 +581,7 @@ fn slices2d(src_off: usize, dst_off: usize, spitch: usize, dpitch: usize, width:
     return out;
 }
 
-/// Ports `ggml_vk_ensure_sync_staging_buffer` for a device (ggml-vulkan-buffers.cpp:387 @171527522).
+/// Ports `ggml_vk_ensure_sync_staging_buffer` for a device (ggml-vulkan-buffers.cpp:387 @1579b0254).
 pub fn ensureSyncStagingBuffer(device: *ggml.vulkan.device.Device, size: usize) void {
     ensureSyncStagingBufferChecked(device, size) catch ggml.impl.abort("ggml_vulkan: memory allocation failed");
 }
@@ -596,7 +596,7 @@ fn ensureSyncStagingBufferChecked(device: *ggml.vulkan.device.Device, size: usiz
     }
 }
 
-/// Ports `ggml_vk_buffer_write_2d_async` (ggml-vulkan-buffers.cpp:531 @171527522).
+/// Ports `ggml_vk_buffer_write_2d_async` (ggml-vulkan-buffers.cpp:531 @1579b0254).
 ///
 /// Return: false when `src` is not pinned and `sync_staging` is off -- the
 /// caller must fall back.
@@ -638,12 +638,12 @@ fn bufferWrite2dAsyncChecked(subctx: *Context, dst: *ggml.vulkan.buffer.Buffer, 
     return true;
 }
 
-/// Ports `ggml_vk_buffer_write_async` (ggml-vulkan-buffers.cpp:599 @171527522).
+/// Ports `ggml_vk_buffer_write_async` (ggml-vulkan-buffers.cpp:599 @1579b0254).
 pub fn bufferWriteAsync(subctx: *Context, dst: *ggml.vulkan.buffer.Buffer, offset: usize, src: [*]const u8, size: usize, sync_staging: bool) bool {
     return bufferWrite2dAsync(subctx, dst, offset, src, size, size, size, 1, sync_staging);
 }
 
-/// Ports `ggml_vk_begin_sync_ctx` (ggml-vulkan-buffers.cpp:407 @171527522):
+/// Ports `ggml_vk_begin_sync_ctx` (ggml-vulkan-buffers.cpp:407 @1579b0254):
 /// a temporary context from `pool`, begun. The caller destroys it.
 fn beginSyncCtx(device: *ggml.vulkan.device.Device, pool: *ggml.vulkan.device.CommandPool) *Context {
     return beginSyncCtxChecked(device, pool) catch ggml.vulkan.common.abortLastError();
@@ -659,7 +659,7 @@ fn beginSyncCtxChecked(device: *ggml.vulkan.device.Device, pool: *ggml.vulkan.de
     return subctx;
 }
 
-/// Ports `ggml_vk_submit_sync` (ggml-vulkan-buffers.cpp:413 @171527522): ends
+/// Ports `ggml_vk_submit_sync` (ggml-vulkan-buffers.cpp:413 @1579b0254): ends
 /// `subctx`, runs its staged host writes, submits it and waits, then runs
 /// its staged host reads.
 fn submitSync(device: *ggml.vulkan.device.Device, subctx: *Context) void {
@@ -681,7 +681,7 @@ fn submitSyncChecked(device: *ggml.vulkan.device.Device, subctx: *Context) ggml.
     runMemcpys(subctx.out_memcpys.items);
 }
 
-/// Ports `ggml_vk_buffer_write_2d` (ggml-vulkan-buffers.cpp:604 @171527522).
+/// Ports `ggml_vk_buffer_write_2d` (ggml-vulkan-buffers.cpp:604 @1579b0254).
 pub fn bufferWrite2d(dst: *ggml.vulkan.buffer.Buffer, offset: usize, src: [*]const u8, spitch: usize, dpitch: usize, width: usize, height: usize) void {
     bufferWrite2dChecked(dst, offset, src, spitch, dpitch, width, height) catch ggml.vulkan.common.abortLastError();
 }
@@ -711,12 +711,12 @@ fn bufferWrite2dChecked(dst: *ggml.vulkan.buffer.Buffer, offset: usize, src: [*]
     try submitSyncChecked(device, subctx);
 }
 
-/// Ports `ggml_vk_buffer_write` (ggml-vulkan-buffers.cpp:627 @171527522).
+/// Ports `ggml_vk_buffer_write` (ggml-vulkan-buffers.cpp:627 @1579b0254).
 pub fn bufferWrite(dst: *ggml.vulkan.buffer.Buffer, offset: usize, src: [*]const u8, size: usize) void {
     bufferWrite2d(dst, offset, src, size, size, size, 1);
 }
 
-/// Ports `ggml_vk_buffer_read_2d_async` (ggml-vulkan-buffers.cpp:632 @171527522).
+/// Ports `ggml_vk_buffer_read_2d_async` (ggml-vulkan-buffers.cpp:632 @1579b0254).
 pub fn bufferRead2dAsync(subctx: *Context, src: *ggml.vulkan.buffer.Buffer, offset: usize, dst: [*]u8, spitch: usize, dpitch: usize, width: usize, height: usize, sync_staging: bool) bool {
     ggml.impl.assert(width > 0, "width > 0");
     ggml.impl.assert(height > 0, "height > 0");
@@ -754,12 +754,12 @@ pub fn bufferRead2dAsync(subctx: *Context, src: *ggml.vulkan.buffer.Buffer, offs
     return true;
 }
 
-/// Ports `ggml_vk_buffer_read_async` (ggml-vulkan-buffers.cpp:707 @171527522).
+/// Ports `ggml_vk_buffer_read_async` (ggml-vulkan-buffers.cpp:707 @1579b0254).
 pub fn bufferReadAsync(subctx: *Context, src: *ggml.vulkan.buffer.Buffer, offset: usize, dst: [*]u8, size: usize, sync_staging: bool) bool {
     return bufferRead2dAsync(subctx, src, offset, dst, size, size, size, 1, sync_staging);
 }
 
-/// Ports `ggml_vk_buffer_host_read_direct` (ggml-vulkan-buffers.cpp:711 @171527522).
+/// Ports `ggml_vk_buffer_host_read_direct` (ggml-vulkan-buffers.cpp:711 @1579b0254).
 fn bufferHostReadDirect(buf: *const ggml.vulkan.buffer.Buffer) bool {
     // If the device is not an UMA device the memory is host-accessible through rebar. While writing
     // through PCIe is sufficient fast reading back data from PCIe is slower than going through
@@ -779,7 +779,7 @@ fn hostReadBarrier(subctx: *Context) void {
     ggml.vulkan.common.dispatch.vkCmdPipelineBarrier.?(subctx.cmd(), ggml.vulkan.common.vulkan_c.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | ggml.vulkan.common.vulkan_c.VK_PIPELINE_STAGE_TRANSFER_BIT, ggml.vulkan.common.vulkan_c.VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, null, 0, null);
 }
 
-/// Ports `ggml_vk_buffer_read_2d` (ggml-vulkan-buffers.cpp:721 @171527522).
+/// Ports `ggml_vk_buffer_read_2d` (ggml-vulkan-buffers.cpp:721 @1579b0254).
 pub fn bufferRead2d(src: *ggml.vulkan.buffer.Buffer, offset: usize, dst: [*]u8, spitch: usize, dpitch: usize, width: usize, height: usize) void {
     const device = src.device;
     if (bufferHostReadDirect(src)) {
@@ -809,12 +809,12 @@ pub fn bufferRead2d(src: *ggml.vulkan.buffer.Buffer, offset: usize, dst: [*]u8, 
     submitSync(device, subctx);
 }
 
-/// Ports `ggml_vk_buffer_read` (ggml-vulkan-buffers.cpp:755 @171527522).
+/// Ports `ggml_vk_buffer_read` (ggml-vulkan-buffers.cpp:755 @1579b0254).
 pub fn bufferRead(src: *ggml.vulkan.buffer.Buffer, offset: usize, dst: [*]u8, size: usize) void {
     bufferRead2d(src, offset, dst, size, size, size, 1);
 }
 
-/// Ports `ggml_vk_buffer_copy_async` (ggml-vulkan-buffers.cpp:760 @171527522).
+/// Ports `ggml_vk_buffer_copy_async` (ggml-vulkan-buffers.cpp:760 @1579b0254).
 pub fn bufferCopyAsync(ctx: *Context, dst: *ggml.vulkan.buffer.Buffer, dst_offset: usize, src: *ggml.vulkan.buffer.Buffer, src_offset: usize, size: usize) void {
     // Make sure both buffers are on same device
     ggml.impl.assert(src.device == dst.device, "src->device == dst->device");
@@ -822,7 +822,7 @@ pub fn bufferCopyAsync(ctx: *Context, dst: *ggml.vulkan.buffer.Buffer, dst_offse
     vkCmdCopyBuffer(ctx.cmd(), src.buffer, dst.buffer, 1, @ptrCast(&bc));
 }
 
-/// Ports `ggml_vk_buffer_copy` (ggml-vulkan-buffers.cpp:770 @171527522).
+/// Ports `ggml_vk_buffer_copy` (ggml-vulkan-buffers.cpp:770 @1579b0254).
 pub fn bufferCopy(dst: *ggml.vulkan.buffer.Buffer, dst_offset: usize, src: *ggml.vulkan.buffer.Buffer, src_offset: usize, size: usize) void {
     if (src.device == dst.device) {
         const device = src.device;
@@ -843,7 +843,7 @@ pub fn bufferCopy(dst: *ggml.vulkan.buffer.Buffer, dst_offset: usize, src: *ggml
     }
 }
 
-/// Ports `ggml_vk_buffer_memset_async` (ggml-vulkan-buffers.cpp:790 @171527522).
+/// Ports `ggml_vk_buffer_memset_async` (ggml-vulkan-buffers.cpp:790 @1579b0254).
 pub fn bufferMemsetAsync(ctx: *Context, dst: *ggml.vulkan.buffer.Buffer, offset: usize, val: u32, size: usize) void {
     if (dst.memory_property_flags & ggml.vulkan.common.vulkan_c.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT != 0 and dst.device.uma) {
         deferredMemset(@as([*]u8, @ptrCast(dst.ptr.?)) + offset, val, size, &ctx.memsets);
@@ -853,7 +853,7 @@ pub fn bufferMemsetAsync(ctx: *Context, dst: *ggml.vulkan.buffer.Buffer, offset:
     ggml.vulkan.common.dispatch.vkCmdFillBuffer.?(ctx.cmd(), dst.buffer, offset, size, val);
 }
 
-/// Ports `ggml_vk_buffer_memset` (ggml-vulkan-buffers.cpp:803 @171527522).
+/// Ports `ggml_vk_buffer_memset` (ggml-vulkan-buffers.cpp:803 @1579b0254).
 pub fn bufferMemset(dst: *ggml.vulkan.buffer.Buffer, offset: usize, val: u32, size: usize) void {
     bufferMemsetChecked(dst, offset, val, size) catch ggml.vulkan.common.abortLastError();
 }
@@ -895,7 +895,7 @@ pub fn bufferMemsetChecked(dst: *ggml.vulkan.buffer.Buffer, offset: usize, val: 
     try submitSyncChecked(device, subctx);
 }
 
-/// Ports `vk_buffer_region` (ggml-vulkan-types.h:1181 @171527522): one
+/// Ports `vk_buffer_region` (ggml-vulkan-types.h:1222 @1579b0254): one
 /// device range and the host memory it is written from or read into.
 pub const BufferRegion = struct {
     buf: *ggml.vulkan.buffer.Buffer,
@@ -904,7 +904,7 @@ pub const BufferRegion = struct {
     size: usize,
 };
 
-/// Ports `vk_buffer_copy_region` (ggml-vulkan-types.h:1188 @171527522).
+/// Ports `vk_buffer_copy_region` (ggml-vulkan-types.h:1229 @1579b0254).
 pub const BufferCopyRegion = struct {
     dst: *ggml.vulkan.buffer.Buffer,
     dst_offset: usize,
@@ -918,7 +918,7 @@ fn copyOne(cmd: ggml.vulkan.common.vulkan_c.VkCommandBuffer, src: ggml.vulkan.co
     vkCmdCopyBuffer(cmd, src, dst, 1, @ptrCast(&bc));
 }
 
-/// Ports `ggml_vk_staging_size_n` (ggml-vulkan-buffers.cpp:834 @171527522):
+/// Ports `ggml_vk_staging_size_n` (ggml-vulkan-buffers.cpp:834 @1579b0254):
 /// the staging a batch needs -- every unpinned region's bytes, capped at
 /// one suballocation block, but never less than its largest region.
 fn stagingSizeN(device: *ggml.vulkan.device.Device, regions: []const BufferRegion) usize {
@@ -933,7 +933,7 @@ fn stagingSizeN(device: *ggml.vulkan.device.Device, regions: []const BufferRegio
     return @max(max, @min(total, @as(usize, @intCast(device.suballocation_block_size))));
 }
 
-/// Ports `ggml_vk_buffer_write_n_async` (ggml-vulkan-buffers.cpp:851 @171527522):
+/// Ports `ggml_vk_buffer_write_n_async` (ggml-vulkan-buffers.cpp:851 @1579b0254):
 /// records host-to-device copies, pinned memory directly and the rest
 /// through `staging` from `staging_offset` on.
 ///
@@ -963,7 +963,7 @@ pub fn bufferWriteNAsync(subctx: *Context, regions: []const BufferRegion, stagin
     return i;
 }
 
-/// Ports `ggml_vk_buffer_read_n_async` (ggml-vulkan-buffers.cpp:880 @171527522):
+/// Ports `ggml_vk_buffer_read_n_async` (ggml-vulkan-buffers.cpp:880 @1579b0254):
 /// `bufferWriteNAsync` the other way.
 ///
 /// Return: the number of regions recorded; it stops when staging is full.
@@ -992,7 +992,7 @@ pub fn bufferReadNAsync(subctx: *Context, regions: []const BufferRegion, staging
     return i;
 }
 
-/// Ports `ggml_vk_buffer_copy_n_async` (ggml-vulkan-buffers.cpp:908 @171527522).
+/// Ports `ggml_vk_buffer_copy_n_async` (ggml-vulkan-buffers.cpp:908 @1579b0254).
 pub fn bufferCopyNAsync(subctx: *Context, regions: []const BufferCopyRegion) void {
     syncBuffersBarrier(subctx);
 
@@ -1002,7 +1002,7 @@ pub fn bufferCopyNAsync(subctx: *Context, regions: []const BufferCopyRegion) voi
     }
 }
 
-/// Ports `ggml_vk_buffer_write_n` (ggml-vulkan-buffers.cpp:919 @171527522):
+/// Ports `ggml_vk_buffer_write_n` (ggml-vulkan-buffers.cpp:919 @1579b0254):
 /// many host-to-device writes, mapped buffers by `memcpy` and the rest in as
 /// few synchronous submissions as the staging buffer allows.
 pub fn bufferWriteN(regions: []const BufferRegion) void {
@@ -1040,7 +1040,7 @@ pub fn bufferWriteN(regions: []const BufferRegion) void {
     }
 }
 
-/// Ports `ggml_vk_buffer_read_n` (ggml-vulkan-buffers.cpp:958 @171527522):
+/// Ports `ggml_vk_buffer_read_n` (ggml-vulkan-buffers.cpp:958 @1579b0254):
 /// many device-to-host reads, host-mapped UMA buffers through the mapping
 /// after one barrier, the rest staged as `bufferWriteN` stages writes.
 pub fn bufferReadN(regions: []const BufferRegion) void {
@@ -1094,7 +1094,7 @@ pub fn bufferReadN(regions: []const BufferRegion) void {
     }
 }
 
-/// Ports `ggml_vk_buffer_copy_n` (ggml-vulkan-buffers.cpp:1019 @171527522):
+/// Ports `ggml_vk_buffer_copy_n` (ggml-vulkan-buffers.cpp:1019 @1579b0254):
 /// many copies, cross-device ones one at a time through staging and the
 /// rest in one submission.
 pub fn bufferCopyN(regions: []const BufferCopyRegion) void {

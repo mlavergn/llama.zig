@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.1.0,
-//! `171527522`), the `__AVX2__` arms of the K-quant dot products. Each
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/x86/quants.c` (v1.1.1,
+//! `1579b0254`), the `__AVX2__` arms of the K-quant dot products. Each
 //! function names the C it replaces and the line it began at; the `__AVX__`
 //! and scalar arms below each are not compiled at x86-64-v3.
 //!
@@ -19,7 +19,7 @@
 const std = @import("std");
 const ggml = @import("../../../module.zig");
 
-/// Ports `ggml_vec_dot_q2_K_q8_K` (arch/x86/quants.c:1656 @171527522), the
+/// Ports `ggml_vec_dot_q2_K_q8_K` (arch/x86/quants.c:1656 @1579b0254), the
 /// `__AVX2__` arm.
 ///
 /// The mins go straight into the float accumulator, eight lanes fused with
@@ -111,7 +111,7 @@ pub fn ggml_vec_dot_q2_K_q8_K(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc);
 }
 
-/// Ports `ggml_vec_dot_q3_K_q8_K` (arch/x86/quants.c:1848 @171527522), the
+/// Ports `ggml_vec_dot_q3_K_q8_K` (arch/x86/quants.c:1848 @1579b0254), the
 /// `__AVX2__` arm.
 ///
 /// Two low bits from `qs` and the third from `hmask`, inverted: the high
@@ -246,7 +246,7 @@ pub fn ggml_vec_dot_q3_K_q8_K(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc);
 }
 
-/// Ports `ggml_vec_dot_q4_K_q8_K` (arch/x86/quants.c:2120 @171527522), the
+/// Ports `ggml_vec_dot_q4_K_q8_K` (arch/x86/quants.c:2120 @1579b0254), the
 /// `__AVX2__` arm.
 ///
 /// `q5_K` without the fifth bit, and with the mins kept as four lanes,
@@ -335,7 +335,7 @@ pub fn ggml_vec_dot_q4_K_q8_K(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc) + ggml.cpu.quants.arch.avx2.mm_cvtss_f32(acc_m);
 }
 
-/// Ports `ggml_vec_dot_q5_K_q8_K` (arch/x86/quants.c:2298 @171527522), the
+/// Ports `ggml_vec_dot_q5_K_q8_K` (arch/x86/quants.c:2298 @1579b0254), the
 /// `__AVX2__` arm.
 ///
 /// The mins are applied first, against `q8_K`'s `bsums`, through two
@@ -444,7 +444,7 @@ pub fn ggml_vec_dot_q5_K_q8_K(
     s[0] = ggml.cpu.quants.arch.common.hsum_float_8(acc) + summs;
 }
 
-/// Ports `ggml_vec_dot_q6_K_q8_K` (arch/x86/quants.c:2508 @171527522), the
+/// Ports `ggml_vec_dot_q6_K_q8_K` (arch/x86/quants.c:2508 @1579b0254), the
 /// `__AVX2__` arm.
 ///
 /// Six-bit weights, four in `ql` and two in `qh`, with signed `int8`

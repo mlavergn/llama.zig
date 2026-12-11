@@ -10,7 +10,7 @@
 //!   `llama_kv_cache_iswa_context`
 //! - `llama.cpp/src/llama-kv-cache-iswa.cpp` -- their bodies
 //!
-//! All at v1.1.0 (`171527522`).
+//! All at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const mod = @import("module.zig");
@@ -40,7 +40,7 @@ const ChainedFilter = struct {
     }
 };
 
-/// Ports `llama_kv_cache_iswa` (llama-kv-cache-iswa.h:14 @171527522): two
+/// Ports `llama_kv_cache_iswa` (llama-kv-cache-iswa.h:14 @1579b0254): two
 /// `llama_kv_cache`s, the first for the non-SWA layers and the second for
 /// the SWA layers.
 pub const KvCacheIswa = struct {
@@ -49,8 +49,8 @@ pub const KvCacheIswa = struct {
     kv_swa: *mod.kv_cache.KvCache,
 
     /// Ports the constructor of `llama_kv_cache_iswa` that takes the
-    /// hyperparameters (llama-kv-cache-iswa.cpp:34 @171527522); the one
-    /// that does not (llama-kv-cache-iswa.cpp:14 @171527522) passes the
+    /// hyperparameters (llama-kv-cache-iswa.cpp:34 @1579b0254); the one
+    /// that does not (llama-kv-cache-iswa.cpp:14 @1579b0254) passes the
     /// model's, which is `hparams = null` here.
     ///
     /// Parameters:
@@ -127,14 +127,14 @@ pub const KvCacheIswa = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `clear` (llama-kv-cache-iswa.cpp:108 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `clear` (llama-kv-cache-iswa.cpp:108 @1579b0254).
     pub fn clear(self: *KvCacheIswa, data: bool) void {
         self.kv_base.clear(data);
         self.kv_swa.clear(data);
     }
 
     /// Ports `llama_kv_cache_iswa`'s `seq_rm` (llama-kv-cache-iswa.cpp:113
-    /// @171527522): both halves, whatever the first answers.
+    /// @1579b0254): both halves, whatever the first answers.
     pub fn seqRm(self: *KvCacheIswa, seq_id: i32, p0: i32, p1: i32) bool {
         var res = true;
         res = res and self.kv_base.seqRm(seq_id, p0, p1);
@@ -142,50 +142,50 @@ pub const KvCacheIswa = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `seq_cp` (llama-kv-cache-iswa.cpp:122 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `seq_cp` (llama-kv-cache-iswa.cpp:122 @1579b0254).
     pub fn seqCp(self: *KvCacheIswa, seq_id_src: i32, seq_id_dst: i32, p0: i32, p1: i32) void {
         self.kv_base.seqCp(seq_id_src, seq_id_dst, p0, p1);
         self.kv_swa.seqCp(seq_id_src, seq_id_dst, p0, p1);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `seq_keep` (llama-kv-cache-iswa.cpp:127 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `seq_keep` (llama-kv-cache-iswa.cpp:127 @1579b0254).
     pub fn seqKeep(self: *KvCacheIswa, seq_id: i32) void {
         self.kv_base.seqKeep(seq_id);
         self.kv_swa.seqKeep(seq_id);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `seq_add` (llama-kv-cache-iswa.cpp:132 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `seq_add` (llama-kv-cache-iswa.cpp:132 @1579b0254).
     pub fn seqAdd(self: *KvCacheIswa, seq_id: i32, p0: i32, p1: i32, shift: i32) void {
         self.kv_base.seqAdd(seq_id, p0, p1, shift);
         self.kv_swa.seqAdd(seq_id, p0, p1, shift);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `seq_div` (llama-kv-cache-iswa.cpp:137 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `seq_div` (llama-kv-cache-iswa.cpp:137 @1579b0254).
     pub fn seqDiv(self: *KvCacheIswa, seq_id: i32, p0: i32, p1: i32, d: c_int) void {
         self.kv_base.seqDiv(seq_id, p0, p1, d);
         self.kv_swa.seqDiv(seq_id, p0, p1, d);
     }
 
     /// Ports `llama_kv_cache_iswa`'s `seq_pos_min` (llama-kv-cache-iswa.cpp:142
-    /// @171527522): the base cache is a superset of the SWA cache, so the
+    /// @1579b0254): the base cache is a superset of the SWA cache, so the
     /// SWA cache answers.
     pub fn seqPosMin(self: *const KvCacheIswa, seq_id: i32) i32 {
         return self.kv_swa.seqPosMin(seq_id);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `seq_pos_max` (llama-kv-cache-iswa.cpp:147 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `seq_pos_max` (llama-kv-cache-iswa.cpp:147 @1579b0254).
     pub fn seqPosMax(self: *const KvCacheIswa, seq_id: i32) i32 {
         return self.kv_swa.seqPosMax(seq_id);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `memory_breakdown` (llama-kv-cache-iswa.cpp:151 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `memory_breakdown` (llama-kv-cache-iswa.cpp:151 @1579b0254).
     pub fn memoryBreakdown(self: *const KvCacheIswa, out: *std.ArrayList(mod.memory.BuftSize)) void {
         self.kv_base.memoryBreakdown(out);
         self.kv_swa.memoryBreakdown(out);
     }
 
     /// Ports `llama_kv_cache_iswa`'s `init_batch` (llama-kv-cache-iswa.cpp:159
-    /// @171527522): a simple split when the cache is unified, then an equal
+    /// @1579b0254): a simple split when the cache is unified, then an equal
     /// split -- a sequence split under `embd_all`, which keeps each sequence
     /// whole; each must place every ubatch in both caches.
     pub fn initBatch(self: *KvCacheIswa, balloc: *mod.batch.BatchAllocr, n_ubatch: u32, embd_all: bool) *IswaContext {
@@ -246,18 +246,18 @@ pub const KvCacheIswa = struct {
         return IswaContext.createBatch(self, sinfos_base, sinfos_swa, ubatches);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `init_full` (llama-kv-cache-iswa.cpp:243 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `init_full` (llama-kv-cache-iswa.cpp:243 @1579b0254).
     pub fn initFull(self: *KvCacheIswa) *IswaContext {
         return IswaContext.createFull(self);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `init_update` (llama-kv-cache-iswa.cpp:247 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `init_update` (llama-kv-cache-iswa.cpp:247 @1579b0254).
     pub fn initUpdate(self: *KvCacheIswa, lctx: *anyopaque, optimize: bool) *IswaContext {
         return IswaContext.createUpdate(self, lctx, optimize);
     }
 
     /// Ports `llama_kv_cache_iswa`'s `get_can_shift` (llama-kv-cache-iswa.cpp:251
-    /// @171527522): only when both can and the two are the same size.
+    /// @1579b0254): only when both can and the two are the same size.
     pub fn getCanShift(self: *const KvCacheIswa) bool {
         return self.kv_base.getCanShift() and
             self.kv_swa.getCanShift() and
@@ -265,25 +265,25 @@ pub const KvCacheIswa = struct {
     }
 
     /// Ports `llama_kv_cache_iswa`'s `state_write` (llama-kv-cache-iswa.cpp:257
-    /// @171527522): the base cache, which skips itself for a partial state,
+    /// @1579b0254): the base cache, which skips itself for a partial state,
     /// then the SWA one.
     pub fn stateWrite(self: *const KvCacheIswa, w: mod.io.Writer, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         try self.kv_base.stateWrite(w, seq_id, flags, exc);
         try self.kv_swa.stateWrite(w, seq_id, flags, exc);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `state_read` (llama-kv-cache-iswa.cpp:262 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `state_read` (llama-kv-cache-iswa.cpp:262 @1579b0254).
     pub fn stateRead(self: *KvCacheIswa, r: mod.io.Reader, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         try self.kv_base.stateRead(r, seq_id, flags, exc);
         try self.kv_swa.stateRead(r, seq_id, flags, exc);
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `get_base` (llama-kv-cache-iswa.cpp:267 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `get_base` (llama-kv-cache-iswa.cpp:267 @1579b0254).
     pub fn getBase(self: *const KvCacheIswa) *mod.kv_cache.KvCache {
         return self.kv_base;
     }
 
-    /// Ports `llama_kv_cache_iswa`'s `get_swa` (llama-kv-cache-iswa.cpp:271 @171527522).
+    /// Ports `llama_kv_cache_iswa`'s `get_swa` (llama-kv-cache-iswa.cpp:271 @1579b0254).
     pub fn getSwa(self: *const KvCacheIswa) *mod.kv_cache.KvCache {
         return self.kv_swa;
     }
@@ -403,7 +403,7 @@ fn retainedCopy(list: []const mod.batch.Ubatch) std.ArrayList(mod.batch.Ubatch) 
     return out;
 }
 
-/// Ports `llama_kv_cache_iswa_context` (llama-kv-cache-iswa.h:100 @171527522).
+/// Ports `llama_kv_cache_iswa_context` (llama-kv-cache-iswa.h:100 @1579b0254).
 pub const IswaContext = struct {
     /// The index of the next ubatch to process.
     i_next: usize = 0,
@@ -413,7 +413,7 @@ pub const IswaContext = struct {
     status: mod.memory.Status,
 
     /// Ports the error constructor of `llama_kv_cache_iswa_context`
-    /// (llama-kv-cache-iswa.cpp:279 @171527522).
+    /// (llama-kv-cache-iswa.cpp:279 @1579b0254).
     pub fn createStatus(status: mod.memory.Status) *IswaContext {
         const self = std.heap.c_allocator.create(IswaContext) catch oom();
         self.* = .{ .status = status };
@@ -421,7 +421,7 @@ pub const IswaContext = struct {
     }
 
     /// Ports the full-cache constructor of `llama_kv_cache_iswa_context`
-    /// (llama-kv-cache-iswa.cpp:288 @171527522).
+    /// (llama-kv-cache-iswa.cpp:288 @1579b0254).
     pub fn createFull(kv: *KvCacheIswa) *IswaContext {
         const self = std.heap.c_allocator.create(IswaContext) catch oom();
         const b = kv.getBase().initFull();
@@ -431,7 +431,7 @@ pub const IswaContext = struct {
     }
 
     /// Ports the update constructor of `llama_kv_cache_iswa_context`
-    /// (llama-kv-cache-iswa.cpp:281 @171527522).
+    /// (llama-kv-cache-iswa.cpp:281 @1579b0254).
     pub fn createUpdate(kv: *KvCacheIswa, lctx: *anyopaque, optimize: bool) *IswaContext {
         const self = std.heap.c_allocator.create(IswaContext) catch oom();
         const b = kv.getBase().initUpdate(lctx, optimize);
@@ -441,7 +441,7 @@ pub const IswaContext = struct {
     }
 
     /// Ports the batch constructor of `llama_kv_cache_iswa_context`
-    /// (llama-kv-cache-iswa.cpp:297 @171527522): each half gets its own copy
+    /// (llama-kv-cache-iswa.cpp:297 @1579b0254): each half gets its own copy
     /// of the ubatches, as the C++ copies them.
     pub fn createBatch(kv: *KvCacheIswa, sinfos_base: std.ArrayList(mod.kv_cache.SlotInfo), sinfos_swa: std.ArrayList(mod.kv_cache.SlotInfo), ubatches: std.ArrayList(mod.batch.Ubatch)) *IswaContext {
         const self = std.heap.c_allocator.create(IswaContext) catch oom();
@@ -459,7 +459,7 @@ pub const IswaContext = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_kv_cache_iswa_context`'s `next` (llama-kv-cache-iswa.cpp:311 @171527522).
+    /// Ports `llama_kv_cache_iswa_context`'s `next` (llama-kv-cache-iswa.cpp:311 @1579b0254).
     pub fn next(self: *IswaContext) bool {
         std.debug.assert(self.status == .success);
         _ = self.ctx_base.?.next();
@@ -469,7 +469,7 @@ pub const IswaContext = struct {
     }
 
     /// Ports `llama_kv_cache_iswa_context`'s `apply` (llama-kv-cache-iswa.cpp:324
-    /// @171527522): both halves apply, whatever the first answers.
+    /// @1579b0254): both halves apply, whatever the first answers.
     pub fn apply(self: *IswaContext) bool {
         std.debug.assert(!mod.memory.statusIsFail(self.status));
         var res = true;
@@ -478,24 +478,24 @@ pub const IswaContext = struct {
         return res;
     }
 
-    /// Ports `llama_kv_cache_iswa_context`'s `get_status` (llama-kv-cache-iswa.cpp:335 @171527522).
+    /// Ports `llama_kv_cache_iswa_context`'s `get_status` (llama-kv-cache-iswa.cpp:335 @1579b0254).
     pub fn getStatus(self: *const IswaContext) mod.memory.Status {
         return self.status;
     }
 
-    /// Ports `llama_kv_cache_iswa_context`'s `get_ubatch` (llama-kv-cache-iswa.cpp:339 @171527522).
+    /// Ports `llama_kv_cache_iswa_context`'s `get_ubatch` (llama-kv-cache-iswa.cpp:339 @1579b0254).
     pub fn getUbatch(self: *const IswaContext) *const mod.batch.Ubatch {
         std.debug.assert(self.status == .success);
         return &self.ubatches.items[self.i_next];
     }
 
-    /// Ports `llama_kv_cache_iswa_context`'s `get_base` (llama-kv-cache-iswa.cpp:345 @171527522).
+    /// Ports `llama_kv_cache_iswa_context`'s `get_base` (llama-kv-cache-iswa.cpp:345 @1579b0254).
     pub fn getBase(self: *const IswaContext) *const mod.kv_cache.KvCacheContext {
         std.debug.assert(self.status == .success);
         return self.ctx_base.?;
     }
 
-    /// Ports `llama_kv_cache_iswa_context`'s `get_swa` (llama-kv-cache-iswa.cpp:351 @171527522).
+    /// Ports `llama_kv_cache_iswa_context`'s `get_swa` (llama-kv-cache-iswa.cpp:351 @1579b0254).
     pub fn getSwa(self: *const IswaContext) *const mod.kv_cache.KvCacheContext {
         std.debug.assert(self.status == .success);
         return self.ctx_swa.?;

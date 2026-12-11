@@ -58,6 +58,7 @@ extern fn ref_model_tensor(model: *const llama.impl.llama_c.llama_model, field: 
 extern fn ref_n_layers(model: *const llama.impl.llama_c.llama_model) usize;
 extern fn ref_n_tensors(model: *const llama.impl.llama_c.llama_model) usize;
 extern fn ref_tensor_at(model: *const llama.impl.llama_c.llama_model, i: usize, name: *[*:0]const u8) *llama.impl.llama_c.ggml_tensor;
+extern fn ref_w_scale(model: *const llama.impl.llama_c.llama_model, i: usize, kind: c_int) ?[*:0]const u8;
 extern fn ref_n_devices(model: *const llama.impl.llama_c.llama_model) usize;
 extern fn ref_device(model: *const llama.impl.llama_c.llama_model, i: usize) llama.impl.llama_c.ggml_backend_dev_t;
 extern fn ref_dev_layer(model: *const llama.impl.llama_c.llama_model, il: c_int) llama.impl.llama_c.ggml_backend_dev_t;
@@ -66,6 +67,8 @@ extern fn ref_memory_breakdown(model: *const llama.impl.llama_c.llama_model, i: 
 extern fn ref_hash_tensor(t: *const llama.impl.llama_c.ggml_tensor) u64;
 
 var checks: usize = 0;
+/// Weight and input scales seen mapped, across every model loaded.
+var n_scaled: usize = 0;
 var failures: usize = 0;
 var case_failures: usize = 0;
 
@@ -438,6 +441,15 @@ fn runFullCase(fc: FullCase) void {
             const rt = ref_tensor_at(r, i, &name);
             expectStr("tensors_by_name key", std.mem.span(name), std.mem.sliceTo(&t.name, 0));
             compareTensor("tensor", rt, t, hash);
+            // the weight and input scales `create_tensor` mapped it to
+            const ps = m.w_scales.get(t);
+            const pi = m.w_scales.getInput(t);
+            const rs = ref_w_scale(r, i, 0);
+            const ri = ref_w_scale(r, i, 1);
+            expectStr("w_scales.scale", if (rs) |p| std.mem.span(p) else "(null)", if (ps) |p| std.mem.sliceTo(&p.name, 0) else "(null)");
+            expectStr("w_scales.input_scale", if (ri) |p| std.mem.span(p) else "(null)", if (pi) |p| std.mem.sliceTo(&p.name, 0) else "(null)");
+            if (ps != null) n_scaled += 1;
+            if (pi != null) n_scaled += 1;
         }
 
         // Every model-level tensor, and every member of every layer, the
@@ -1519,6 +1531,30 @@ pub fn main(init: std.process.Init) !void {
         runFullCase(.{ .name = "tensors: metadata only", .path = derive(dir, path, "qtensorless", Qwen.asIs), .edit = Edit.none });
     }
 
+    // Weight and input scales (v1.1.1): every tensor placed and every
+    // scale mapped to its weight by `create_tensor`, on the device and on
+    // the CPU, with the experts overridden to the CPU (a scale goes where
+    // its weight is), and without allocating.
+    var n_scales_fixtures: usize = 0;
+    for (args[2..]) |a| {
+        const name = std.fs.path.basename(a);
+        if (!std.mem.startsWith(u8, name, "llama-scales-")) continue;
+        n_scales_fixtures += 1;
+        const path = try std.heap.c_allocator.dupeSentinel(u8, a, 0);
+        const variants = .{
+            .{ "scales: default", Edit.none },
+            .{ "scales: cpu only", Edit.cpuOnly },
+            .{ "scales: no mmap", Edit.noMmap },
+            .{ "scales: ffn overridden to CPU", Edit.overrideFfnCpu },
+            .{ "scales: no alloc", Edit.noAlloc },
+        };
+        inline for (variants) |v| {
+            var nb: [160]u8 = undefined;
+            runFullCase(.{ .name = try std.fmt.bufPrint(&nb, "{s} {s}", .{ name, v[0] }), .path = path, .edit = v[1] });
+        }
+    }
+    if (n_scales_fixtures == 0) std.debug.print("  scales: no llama-scales fixture given -- run testing/scripts/gen-arch-fixtures\n", .{});
+
     // Lazy reads, on the architectures that mark a tensor lazy: every lazy
     // mode, with and without mmap, offloaded and not.
     var n_lazy: usize = 0;
@@ -1554,5 +1590,6 @@ pub fn main(init: std.process.Init) !void {
         std.debug.print("FAIL: {d} of {d} loader results differ, Zig vs llama-model-loader.cpp\n", .{ failures, checks });
         std.process.exit(1);
     }
+    std.debug.print("  {d} weight and input scales mapped\n", .{n_scaled});
     std.debug.print("PASS: {d} loader results identical, Zig vs llama-model-loader.cpp\n", .{checks});
 }

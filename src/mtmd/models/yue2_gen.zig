@@ -7,8 +7,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/yue2-gen.cpp` at v1.1.0
-//! (`171527522`), the `mtmd_graph_yue2_gen` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/yue2-gen.cpp` at v1.1.1
+//! (`1579b0254`), the `mtmd_graph_yue2_gen` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`, and the `PROJECTOR_TYPE_YUE2_GEN`
 //! arm of `mtmd_get_graph_builder` (`llama.cpp/tools/mtmd/mtmd-graph.cpp`).
 //! Each declaration names what it ports and the line it began at.
@@ -17,28 +17,28 @@ const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// `n_latent` (mtmd/models/models.h:792 @171527522), a static member of `mtmd_graph_yue2_gen`.
+/// `n_latent` (mtmd/models/models.h:792 @1579b0254), a static member of `mtmd_graph_yue2_gen`.
 pub const n_latent: c_int = 64;
-/// `n_freq` (mtmd/models/models.h:793 @171527522): the time embedder input.
+/// `n_freq` (mtmd/models/models.h:793 @1579b0254): the time embedder input.
 pub const n_freq: c_int = 256;
-/// `n_channels` (mtmd/models/models.h:794 @171527522).
+/// `n_channels` (mtmd/models/models.h:794 @1579b0254).
 pub const n_channels: c_int = 2;
-/// `vae_ratio` (mtmd/models/models.h:795 @171527522): output samples per latent frame.
+/// `vae_ratio` (mtmd/models/models.h:795 @1579b0254): output samples per latent frame.
 pub const vae_ratio: c_int = 1920;
-/// `vae_trim` (mtmd/models/models.h:796 @171527522): a decode of n frames has
+/// `vae_trim` (mtmd/models/models.h:796 @1579b0254): a decode of n frames has
 /// `vae_ratio * n - vae_trim` samples.
 pub const vae_trim: c_int = 64;
-/// `rope_theta` (mtmd/models/models.h:797 @171527522).
+/// `rope_theta` (mtmd/models/models.h:797 @1579b0254).
 pub const rope_theta: f32 = 1000000.0;
-/// `n_ctx_max` (mtmd/models/models.h:798 @171527522): the AR prefix and the NAR rows of one chunk.
+/// `n_ctx_max` (mtmd/models/models.h:798 @1579b0254): the AR prefix and the NAR rows of one chunk.
 pub const n_ctx_max: c_int = 24576;
-/// `ode_steps` (mtmd/models/models.h:799 @171527522): midpoint solver.
+/// `ode_steps` (mtmd/models/models.h:799 @1579b0254): midpoint solver.
 pub const ode_steps: c_int = 32;
 
-/// Ports `build` (yue2-gen.cpp:3 @171527522), a member of
+/// Ports `build` (yue2-gen.cpp:3 @1579b0254), a member of
 /// `mtmd_graph_yue2_gen`, with the builder's parameters derived as
 /// `mtmd_get_graph_builder`'s `PROJECTOR_TYPE_YUE2_GEN` arm does
-/// (mtmd-graph.cpp:1085 @171527522).
+/// (mtmd-graph.cpp:1085 @1579b0254).
 ///
 /// Parameters: `g` the graph to build; `params` the encode, null on
 /// reserve.

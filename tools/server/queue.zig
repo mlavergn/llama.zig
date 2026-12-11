@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/server/server-queue.cpp` and
-//! `llama.cpp/tools/server/server-queue.h` (llama.cpp v1.1.0, `171527522`):
+//! `llama.cpp/tools/server/server-queue.h` (llama.cpp v1.1.1, `1579b0254`):
 //! `server_queue`, `server_response` and `server_response_reader`. Each
 //! declaration names what it ports and the line it began at.
 //!
@@ -93,12 +93,12 @@ pub const IdSet = struct {
     }
 };
 
-/// Ports `task_resets_idle_timer` (server-queue.cpp:24 @171527522).
+/// Ports `task_resets_idle_timer` (server-queue.cpp:24 @1579b0254).
 fn taskResetsIdleTimer(t: anytype) bool {
     return t != .metrics;
 }
 
-/// Ports `server_queue` (server-queue.h:15 @171527522).
+/// Ports `server_queue` (server-queue.h:15 @1579b0254).
 pub fn Queue(comptime Task: type) type {
     return struct {
         const Self = @This();
@@ -143,7 +143,7 @@ pub fn Queue(comptime Task: type) type {
             return .{ .gpa = gpa };
         }
 
-        /// Ports the destructor of `server_queue` (server-queue.h:51 @171527522), and frees the queued tasks.
+        /// Ports the destructor of `server_queue` (server-queue.h:51 @1579b0254), and frees the queued tasks.
         pub fn deinit(self: *Self) void {
             self.workerStop();
             for ([_]*std.ArrayList(Task){ &self.queue_tasks, &self.queue_tasks_deferred, &self.queue_tasks_unhandled }) |q| {
@@ -157,7 +157,7 @@ pub fn Queue(comptime Task: type) type {
             if (front) try q.insert(self.gpa, 0, task) else try q.append(self.gpa, task);
         }
 
-        /// Ports `server_queue`'s `post` (server-queue.cpp:28 @171527522): one task,
+        /// Ports `server_queue`'s `post` (server-queue.cpp:28 @1579b0254): one task,
         /// whose id is already set.
         ///
         /// Return: the task's id.
@@ -176,7 +176,7 @@ pub fn Queue(comptime Task: type) type {
             return task_id;
         }
 
-        /// Ports `server_queue`'s vector `post` (server-queue.cpp:50 @171527522):
+        /// Ports `server_queue`'s vector `post` (server-queue.cpp:50 @1579b0254):
         /// gives each task without an id the next one, in order.
         pub fn postMany(self: *Self, tasks: []Task, front: bool) !void {
             self.mutex_tasks.lock();
@@ -197,7 +197,7 @@ pub fn Queue(comptime Task: type) type {
             self.condition_tasks.signal();
         }
 
-        /// Ports `server_queue`'s `defer` (server-queue.cpp:76 @171527522).
+        /// Ports `server_queue`'s `defer` (server-queue.cpp:76 @1579b0254).
         pub fn deferTask(self: *Self, task: Task) !void {
             self.mutex_tasks.lock();
             defer self.mutex_tasks.unlock();
@@ -207,7 +207,7 @@ pub fn Queue(comptime Task: type) type {
             self.condition_tasks.signal();
         }
 
-        /// Ports `server_queue`'s `get_new_id` (server-queue.cpp:84 @171527522).
+        /// Ports `server_queue`'s `get_new_id` (server-queue.cpp:84 @1579b0254).
         pub fn getNewId(self: *Self) i32 {
             self.mutex_tasks.lock();
             defer self.mutex_tasks.unlock();
@@ -216,7 +216,7 @@ pub fn Queue(comptime Task: type) type {
             return new_id;
         }
 
-        /// Ports `server_queue`'s `pop_deferred_task` (server-queue.cpp:90 @171527522).
+        /// Ports `server_queue`'s `pop_deferred_task` (server-queue.cpp:90 @1579b0254).
         pub fn popDeferredTask(self: *Self, id_slot: i32) !void {
             self.mutex_tasks.lock();
             defer self.mutex_tasks.unlock();
@@ -243,7 +243,7 @@ pub fn Queue(comptime Task: type) type {
             self.condition_tasks.signal();
         }
 
-        /// Ports `server_queue`'s `wait_until_no_sleep` (server-queue.cpp:115 @171527522):
+        /// Ports `server_queue`'s `wait_until_no_sleep` (server-queue.cpp:115 @1579b0254):
         /// if sleeping, request exiting sleep state and wait until it is
         /// done; the server then stays awake until the caller calls
         /// `releaseInflight`.
@@ -262,7 +262,7 @@ pub fn Queue(comptime Task: type) type {
             self.n_inflight += 1;
         }
 
-        /// Ports `server_queue`'s `release_inflight` (server-queue.cpp:131 @171527522):
+        /// Ports `server_queue`'s `release_inflight` (server-queue.cpp:131 @1579b0254):
         /// let the server sleep again once the caller no longer uses the
         /// server state.
         pub fn releaseInflight(self: *Self) void {
@@ -272,14 +272,14 @@ pub fn Queue(comptime Task: type) type {
             self.n_inflight -= 1;
         }
 
-        /// Ports `server_queue`'s `is_sleeping` (server-queue.h:77 @171527522).
+        /// Ports `server_queue`'s `is_sleeping` (server-queue.h:77 @1579b0254).
         pub fn isSleeping(self: *Self) bool {
             self.mutex_tasks.lock();
             defer self.mutex_tasks.unlock();
             return self.sleeping;
         }
 
-        /// Ports `server_queue`'s `terminate` (server-queue.cpp:137 @171527522).
+        /// Ports `server_queue`'s `terminate` (server-queue.cpp:137 @1579b0254).
         pub fn terminate(self: *Self) void {
             self.mutex_tasks.lock();
             defer self.mutex_tasks.unlock();
@@ -287,7 +287,7 @@ pub fn Queue(comptime Task: type) type {
             self.condition_tasks.broadcast();
         }
 
-        /// Ports `server_queue`'s `queue_tasks_deferred_size` (server-queue.h:112 @171527522).
+        /// Ports `server_queue`'s `queue_tasks_deferred_size` (server-queue.h:112 @1579b0254).
         pub fn queueTasksDeferredSize(self: *Self) usize {
             self.mutex_tasks.lock();
             defer self.mutex_tasks.unlock();
@@ -295,7 +295,7 @@ pub fn Queue(comptime Task: type) type {
         }
 
         /// Ports `on_new_task`, `on_update_slots` and
-        /// `on_sleeping_state` (server-queue.h:126, 131, 140 @171527522):
+        /// `on_sleeping_state` (server-queue.h:126, 131, 140 @1579b0254):
         /// one context for the first two, which the server binds to the
         /// same `server_context`.
         pub fn onCallbacks(self: *Self, ctx: *anyopaque, new_task: NewTaskFn, update_slots: UpdateSlotsFn) void {
@@ -308,7 +308,7 @@ pub fn Queue(comptime Task: type) type {
             try self.callback_sleeping_state.append(self.gpa, .{ .ctx = ctx, .f = f });
         }
 
-        /// Ports `server_queue`'s `process_new_tasks` (server-queue.cpp:143 @171527522).
+        /// Ports `server_queue`'s `process_new_tasks` (server-queue.cpp:143 @1579b0254).
         ///
         /// Return: true when the queue was terminated.
         fn processNewTasks(self: *Self, is_yielding: bool) !bool {
@@ -338,7 +338,7 @@ pub fn Queue(comptime Task: type) type {
             }
         }
 
-        /// Ports `server_queue`'s `worker_loop` (server-queue.cpp:168 @171527522).
+        /// Ports `server_queue`'s `worker_loop` (server-queue.cpp:168 @1579b0254).
         fn workerLoop(self: *Self) void {
             while (true) {
                 {
@@ -382,7 +382,7 @@ pub fn Queue(comptime Task: type) type {
             }
         }
 
-        /// Ports `server_queue`'s `worker_stop` (server-queue.cpp:214 @171527522).
+        /// Ports `server_queue`'s `worker_stop` (server-queue.cpp:214 @1579b0254).
         fn workerStop(self: *Self) void {
             const t = self.worker.thread orelse return;
             self.mutex_tasks.lock();
@@ -394,7 +394,7 @@ pub fn Queue(comptime Task: type) type {
             self.worker.thread = null;
         }
 
-        /// Ports `server_queue`'s `yield_to_queue` (server-queue.cpp:227 @171527522):
+        /// Ports `server_queue`'s `yield_to_queue` (server-queue.cpp:227 @1579b0254):
         /// runs `work` here while the worker thread keeps taking tasks.
         pub fn yieldToQueue(self: *Self, work_ctx: anytype, comptime work: fn (@TypeOf(work_ctx)) anyerror!void) anyerror!void {
             ggmlAssert(self.worker.thread != null, 228, "worker.thread.joinable() && \"yield_to_queue() requires start_loop() to be running\"");
@@ -448,7 +448,7 @@ pub fn Queue(comptime Task: type) type {
             if (exception) |e| return e;
         }
 
-        /// Ports `server_queue`'s `start_loop` (server-queue.cpp:283 @171527522):
+        /// Ports `server_queue`'s `start_loop` (server-queue.cpp:283 @1579b0254):
         /// the decode loop, until `terminate`.
         pub fn startLoop(self: *Self, idle_sleep_ms: i64) !void {
             self.running = true;
@@ -534,7 +534,7 @@ pub fn Queue(comptime Task: type) type {
             }
         }
 
-        /// Ports `server_queue`'s `cleanup_pending_task` (server-queue.cpp:373 @171527522).
+        /// Ports `server_queue`'s `cleanup_pending_task` (server-queue.cpp:373 @1579b0254).
         /// Called with the lock held, by `post` alone.
         fn cleanupPendingTask(self: *Self, id_target: i32) void {
             for ([_]*std.ArrayList(Task){ &self.queue_tasks, &self.queue_tasks_deferred, &self.queue_tasks_unhandled }) |q| {
@@ -553,8 +553,9 @@ pub fn Queue(comptime Task: type) type {
     };
 }
 
-/// Ports `server_response` (server-queue.h:159 @171527522). `ResultPtr` is a
-/// pointer to a result; the queue owns the results in it.
+/// Ports `server_response` (server-queue.h:159 @1579b0254). `ResultPtr` is a
+/// pointer to a result, whose type makes the error a terminated reader
+/// gets (`makeTerminated`); the queue owns the results in it.
 pub fn Response(comptime ResultPtr: type) type {
     return struct {
         const Self = @This();
@@ -576,7 +577,7 @@ pub fn Response(comptime ResultPtr: type) type {
             self.waiting_task_ids.deinit();
         }
 
-        /// Ports `server_response`'s `add_waiting_task_id` (server-queue.cpp:394 @171527522).
+        /// Ports `server_response`'s `add_waiting_task_id` (server-queue.cpp:394 @1579b0254).
         pub fn addWaitingTaskId(self: *Self, id_task: i32) !void {
             tools_common.log.dbg("res  %12.*s: add task %d to waiting list. current waiting = %d (before add)\n", .{ @as(c_int, 12), "add_waiting_task_id", id_task, @as(c_int, @intCast(self.waiting_task_ids.count())) });
             self.mutex_results.lock();
@@ -584,7 +585,7 @@ pub fn Response(comptime ResultPtr: type) type {
             try self.waiting_task_ids.insert(id_task);
         }
 
-        /// Ports `server_response`'s `add_waiting_task_ids` (server-queue.cpp:401 @171527522).
+        /// Ports `server_response`'s `add_waiting_task_ids` (server-queue.cpp:401 @1579b0254).
         pub fn addWaitingTaskIds(self: *Self, id_tasks: *const IdSet) !void {
             self.mutex_results.lock();
             defer self.mutex_results.unlock();
@@ -595,7 +596,7 @@ pub fn Response(comptime ResultPtr: type) type {
             }
         }
 
-        /// Ports `server_response`'s `remove_waiting_task_id` (server-queue.cpp:410 @171527522).
+        /// Ports `server_response`'s `remove_waiting_task_id` (server-queue.cpp:410 @1579b0254).
         pub fn removeWaitingTaskId(self: *Self, id_task: i32) void {
             tools_common.log.dbg("res  %12.*s: remove task %d from waiting list. current waiting = %d (before remove)\n", .{ @as(c_int, 12), "remove_waiting_task_id", id_task, @as(c_int, @intCast(self.waiting_task_ids.count())) });
             self.mutex_results.lock();
@@ -614,7 +615,7 @@ pub fn Response(comptime ResultPtr: type) type {
             self.queue_results.shrinkRetainingCapacity(w);
         }
 
-        /// Ports `server_response`'s `remove_waiting_task_ids` (server-queue.cpp:423 @171527522).
+        /// Ports `server_response`'s `remove_waiting_task_ids` (server-queue.cpp:423 @1579b0254).
         pub fn removeWaitingTaskIds(self: *Self, id_tasks: *const IdSet) void {
             self.mutex_results.lock();
             defer self.mutex_results.unlock();
@@ -648,24 +649,38 @@ pub fn Response(comptime ResultPtr: type) type {
             return null;
         }
 
-        /// Ports `server_response`'s `recv` (server-queue.cpp:432 @171527522).
+        /// Ports `make_result_terminated` (server-queue.cpp:432 @1579b0254):
+        /// the error a reader gets once no more results will be sent, for the
+        /// first of its tasks in the set's order. The result type makes it
+        /// (`makeTerminated(gpa, id)`); a `std::bad_alloc` here would end the
+        /// process, as one escaping an HTTP worker does.
+        fn makeResultTerminated(self: *Self, id_tasks: *const IdSet) ResultPtr {
+            ggmlAssert(id_tasks.count() != 0, 433, "!id_tasks.empty()");
+            var it = id_tasks.map.iterator();
+            const first = it.next().?.key;
+            return @typeInfo(ResultPtr).pointer.child.makeTerminated(self.gpa, first) catch std.c.abort();
+        }
+
+        /// Ports `server_response`'s `recv` (server-queue.cpp:441 @1579b0254):
+        /// after `terminate`, the pending results first, then an
+        /// `ERROR_TYPE_UNAVAILABLE` error.
         pub fn recv(self: *Self, id_tasks: *const IdSet) ResultPtr {
             while (true) {
                 self.mutex_results.lock();
                 defer self.mutex_results.unlock();
-                while (true) {
-                    if (!self.running) {
-                        tools_common.log.dbg("res  %12.*s: %s : queue result stop\n", .{ @as(c_int, 12), "operator()", "recv" });
-                        std.c.abort(); // we cannot return here since the caller is HTTP code
-                    }
-                    if (self.queue_results.items.len != 0) break;
+                while (self.running and self.queue_results.items.len == 0) {
                     self.condition_results.wait(&self.mutex_results);
                 }
                 if (self.takeFirst(id_tasks)) |r| return r;
+
+                if (!self.running) {
+                    tools_common.log.dbg("res  %12.*s: %s", .{ @as(c_int, 12), "recv", "queue result stop\n" });
+                    return self.makeResultTerminated(id_tasks);
+                }
             }
         }
 
-        /// Ports `server_response`'s `recv_with_timeout` (server-queue.cpp:455 @171527522):
+        /// Ports `server_response`'s `recv_with_timeout` (server-queue.cpp:465 @1579b0254):
         /// one deadline for the whole wait, so results of other tasks waking
         /// the condition do not extend it.
         ///
@@ -676,16 +691,18 @@ pub fn Response(comptime ResultPtr: type) type {
             defer self.mutex_results.unlock();
             while (true) {
                 if (self.takeFirst(id_tasks)) |r| return r;
-                const ok = self.condition_results.waitUntil(&self.mutex_results, deadline);
+
                 if (!self.running) {
-                    tools_common.log.dbg("res  %12.*s: %s : queue result stop\n", .{ @as(c_int, 12), "recv_with_timeout", "recv_with_timeout" });
-                    std.c.abort(); // we cannot return here since the caller is HTTP code
+                    tools_common.log.dbg("res  %12.*s: %s", .{ @as(c_int, 12), "recv_with_timeout", "queue result stop\n" });
+                    return self.makeResultTerminated(id_tasks);
                 }
+
+                const ok = self.condition_results.waitUntil(&self.mutex_results, deadline);
                 if (!ok) return null;
             }
         }
 
-        /// Ports `server_response`'s `send` (server-queue.cpp:486 @171527522).
+        /// Ports `server_response`'s `send` (server-queue.cpp:497 @1579b0254).
         /// Takes the result; drops it when nobody waits for its task.
         pub fn send(self: *Self, result: ResultPtr) !void {
             tools_common.log.dbg("res  %12.*s: sending result for task id = %d\n", .{ @as(c_int, 12), "send", result.id });
@@ -700,7 +717,7 @@ pub fn Response(comptime ResultPtr: type) type {
             result.destroy(self.gpa);
         }
 
-        /// Ports `server_response`'s `broadcast` (server-queue.cpp:501 @171527522).
+        /// Ports `server_response`'s `broadcast` (server-queue.cpp:512 @1579b0254).
         pub fn broadcast(self: *Self, result: ResultPtr) !void {
             defer result.destroy(self.gpa);
             self.mutex_results.lock();
@@ -715,15 +732,18 @@ pub fn Response(comptime ResultPtr: type) type {
             self.condition_results.broadcast();
         }
 
-        /// Ports `server_response`'s `terminate` (server-queue.cpp:512 @171527522).
+        /// Ports `server_response`'s `terminate` (server-queue.cpp:523 @1579b0254):
+        /// wakes up all readers, used when no more results will be sent.
         pub fn terminate(self: *Self) void {
+            self.mutex_results.lock();
+            defer self.mutex_results.unlock();
             self.running = false;
             self.condition_results.broadcast();
         }
     };
 }
 
-/// Ports `server_response_reader` (server-queue.h:208 @171527522). `State`
+/// Ports `server_response_reader` (server-queue.h:209 @1579b0254). `State`
 /// is `task_result_state`: `State.init(gpa, session)` makes one, from a
 /// chat session or (null) the default one.
 pub fn ResponseReader(comptime Task: type, comptime ResultPtr: type, comptime State: type) type {
@@ -749,7 +769,7 @@ pub fn ResponseReader(comptime Task: type, comptime ResultPtr: type, comptime St
             };
         }
 
-        /// Ports the destructor of `server_response_reader` (server-queue.h:223 @171527522).
+        /// Ports the destructor of `server_response_reader` (server-queue.h:224 @1579b0254).
         pub fn deinit(self: *Self) void {
             self.stop() catch |err| switch (err) {
                 error.OutOfMemory => {},
@@ -759,16 +779,16 @@ pub fn ResponseReader(comptime Task: type, comptime ResultPtr: type, comptime St
             self.id_tasks.deinit();
         }
 
-        /// Ports `server_response_reader`'s `get_new_id` (server-queue.h:227 @171527522).
+        /// Ports `server_response_reader`'s `get_new_id` (server-queue.h:228 @1579b0254).
         pub fn getNewId(self: *Self) i32 {
             return self.queue_tasks.getNewId();
         }
 
-        /// Ports `server_response_reader`'s `post_task` (server-queue.cpp:521 @171527522).
+        /// Ports `server_response_reader`'s `post_task` (server-queue.cpp:533 @1579b0254).
         pub fn postTask(self: *Self, task_in: Task, front: bool) !void {
             var task = task_in;
-            ggmlAssert(self.id_tasks.count() == 0, 522, "id_tasks.empty() && \"post_task() can only be called once per reader\"");
-            ggmlAssert(!task.isParent(), 523, "!task.is_parent() && \"not supported, use post_tasks() instead\"");
+            ggmlAssert(self.id_tasks.count() == 0, 534, "id_tasks.empty() && \"post_task() can only be called once per reader\"");
+            ggmlAssert(!task.isParent(), 535, "!task.is_parent() && \"not supported, use post_tasks() instead\"");
             task.index = 0;
             try self.id_tasks.insert(task.id);
             try self.states.append(self.gpa, try State.init(self.gpa, null));
@@ -776,11 +796,11 @@ pub fn ResponseReader(comptime Task: type, comptime ResultPtr: type, comptime St
             _ = try self.queue_tasks.post(task, front);
         }
 
-        /// Ports `server_response_reader`'s `post_tasks` (server-queue.cpp:531 @171527522):
+        /// Ports `server_response_reader`'s `post_tasks` (server-queue.cpp:543 @1579b0254):
         /// every task's state, and its children's, a copy of `session` (null: the
         /// default session).
         pub fn postTasks(self: *Self, tasks: []Task, session: ?*const State.Session, front: bool) !void {
-            ggmlAssert(self.id_tasks.count() == 0, 532, "id_tasks.empty() && \"post_tasks() can only be called once per reader\"");
+            ggmlAssert(self.id_tasks.count() == 0, 544, "id_tasks.empty() && \"post_tasks() can only be called once per reader\"");
             self.id_tasks.deinit();
             self.id_tasks = try Task.getListId(self.gpa, tasks);
             try self.states.ensureTotalCapacity(self.gpa, tasks.len);
@@ -796,17 +816,17 @@ pub fn ResponseReader(comptime Task: type, comptime ResultPtr: type, comptime St
                     try self.states.append(self.gpa, try State.init(self.gpa, session));
                 }
             }
-            ggmlAssert(self.states.items.len == self.id_tasks.count(), 545, "states.size() == id_tasks.size()");
+            ggmlAssert(self.states.items.len == self.id_tasks.count(), 557, "states.size() == id_tasks.size()");
             try self.queue_results.addWaitingTaskIds(&self.id_tasks);
             try self.queue_tasks.postMany(tasks, front);
         }
 
-        /// Ports `server_response_reader`'s `has_next` (server-queue.cpp:550 @171527522).
+        /// Ports `server_response_reader`'s `has_next` (server-queue.cpp:562 @1579b0254).
         pub fn hasNext(self: *const Self) bool {
             return !self.cancelled and self.received_count < self.id_tasks.count();
         }
 
-        /// Ports `server_response_reader`'s `next` (server-queue.cpp:556 @171527522).
+        /// Ports `server_response_reader`'s `next` (server-queue.cpp:568 @1579b0254).
         ///
         /// Return: null when `should_stop` said so before a result came.
         pub fn next(self: *Self, should_stop: anytype) !?ResultPtr {
@@ -824,7 +844,7 @@ pub fn ResponseReader(comptime Task: type, comptime ResultPtr: type, comptime St
                 if (self.states.items.len != 0) {
                     // update the generation state if needed
                     const idx = result.index;
-                    ggmlAssert(idx < self.states.items.len, 573, "idx < states.size()");
+                    ggmlAssert(idx < self.states.items.len, 585, "idx < states.size()");
                     try result.update(&self.states.items[idx]);
                 }
                 if (result.isStop()) self.received_count += 1;
@@ -832,7 +852,7 @@ pub fn ResponseReader(comptime Task: type, comptime ResultPtr: type, comptime St
             }
         }
 
-        /// Ports `server_response_reader`'s `batch_response` (server-queue.h:240 @171527522).
+        /// Ports `server_response_reader`'s `batch_response` (server-queue.h:241 @1579b0254).
         pub const BatchResponse = struct {
             is_terminated: bool = false, // if true, indicates that processing was stopped before all results were received
             results: []?ResultPtr = &.{},
@@ -845,7 +865,7 @@ pub fn ResponseReader(comptime Task: type, comptime ResultPtr: type, comptime St
             }
         };
 
-        /// Ports `server_response_reader`'s `wait_for_all` (server-queue.cpp:586 @171527522).
+        /// Ports `server_response_reader`'s `wait_for_all` (server-queue.cpp:598 @1579b0254).
         pub fn waitForAll(self: *Self, should_stop: anytype) !BatchResponse {
             var batch_res: BatchResponse = .{};
             errdefer batch_res.deinit(self.gpa);
@@ -861,14 +881,14 @@ pub fn ResponseReader(comptime Task: type, comptime ResultPtr: type, comptime St
                     return batch_res;
                 }
                 const idx = res.index;
-                ggmlAssert(idx < batch_res.results.len, 601, "idx < batch_res.results.size() && \"index out of range\"");
-                ggmlAssert(batch_res.results[idx] == null, 602, "batch_res.results[idx] == nullptr && \"duplicate result received\"");
+                ggmlAssert(idx < batch_res.results.len, 613, "idx < batch_res.results.size() && \"index out of range\"");
+                ggmlAssert(batch_res.results[idx] == null, 614, "batch_res.results[idx] == nullptr && \"duplicate result received\"");
                 batch_res.results[idx] = res;
             }
             return batch_res;
         }
 
-        /// Ports `server_response_reader`'s `stop` (server-queue.cpp:608 @171527522).
+        /// Ports `server_response_reader`'s `stop` (server-queue.cpp:620 @1579b0254).
         pub fn stop(self: *Self) !void {
             self.queue_results.removeWaitingTaskIds(&self.id_tasks);
             if (self.hasNext() and !self.cancelled) {
@@ -958,6 +978,11 @@ const TestResult = struct {
     pub fn destroy(self: *TestResult, gpa: std.mem.Allocator) void {
         gpa.destroy(self);
     }
+    pub fn makeTerminated(gpa: std.mem.Allocator, id: i32) !*TestResult {
+        const r = try gpa.create(TestResult);
+        r.* = .{ .id = id, .err = true };
+        return r;
+    }
 };
 
 const Never = struct {
@@ -995,6 +1020,31 @@ test "ids, ordering and a reader round trip" {
     defer batch.deinit(gpa);
     try std.testing.expect(!batch.is_terminated);
     for (batch.results, 0..) |r, i| try std.testing.expectEqual(@as(i32, @intCast(i)), r.?.id);
+}
+
+test "after terminate a reader gets its pending result, then the shutdown error" {
+    const gpa = std.testing.allocator;
+    var resp = try Response(*TestResult).init(gpa);
+    defer resp.deinit();
+    try resp.addWaitingTaskId(7);
+    var ids = try IdSet.init(gpa);
+    defer ids.deinit();
+    try ids.insert(7);
+    const r = try gpa.create(TestResult);
+    r.* = .{ .id = 7, .index = 3 };
+    try resp.send(r);
+    resp.terminate();
+    const first = resp.recv(&ids);
+    defer first.destroy(gpa);
+    try std.testing.expect(!first.err);
+    try std.testing.expectEqual(@as(usize, 3), first.index);
+    const second = resp.recv(&ids);
+    defer second.destroy(gpa);
+    try std.testing.expect(second.err);
+    try std.testing.expectEqual(@as(i32, 7), second.id);
+    const third = resp.recvWithTimeout(&ids, 5).?;
+    defer third.destroy(gpa);
+    try std.testing.expect(third.err);
 }
 
 test "front posts reverse, cancel cleans up" {

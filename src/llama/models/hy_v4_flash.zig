@@ -8,8 +8,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/hy-v4-flash.cpp` at v1.1.0
-//! (`171527522`): the rope and view helpers, `llama_model_hy_v4_flash`'s
+//! Ported from `llama.cpp/src/models/hy-v4-flash.cpp` at v1.1.1
+//! (`1579b0254`): the rope and view helpers, `llama_model_hy_v4_flash`'s
 //! `load_arch_hparams`, `load_arch_tensors`, `engram_index`, `engram_hash`
 //! and `build_arch_graph`, `llm_graph_input_hy_v4_flash`,
 //! `llm_graph_input_pool`, and its `graph` with the hyper-connection,
@@ -28,23 +28,23 @@ fn oom() noreturn {
     llama.impl.abort(src, 0, "out of memory");
 }
 
-/// Ports `HY_V4_FLASH_ENGRAM_DEAD` (models/hy-v4-flash.cpp:13 @171527522): a
+/// Ports `HY_V4_FLASH_ENGRAM_DEAD` (models/hy-v4-flash.cpp:13 @1579b0254): a
 /// token that cannot be hashed -- outside the map, or an embedding (image)
 /// position.
 const engram_dead: i64 = -1;
 
-/// Ports `HY_V4_FLASH_ENGRAM_EPS` (models/hy-v4-flash.cpp:16 @171527522): the
+/// Ports `HY_V4_FLASH_ENGRAM_EPS` (models/hy-v4-flash.cpp:16 @1579b0254): the
 /// reference Engram norms leave eps unset, so they use the fp32 machine
 /// epsilon, not `rms_norm_eps`.
 const engram_eps: f32 = 1.1920929e-07;
 
-/// `LLAMA_MAX_PLE_HEADS` (llama-hparams.h:14 @171527522).
+/// `LLAMA_MAX_PLE_HEADS` (llama-hparams.h:14 @1579b0254).
 const max_ple_heads: usize = 64;
 
 // -----------------------------------------------------------------------------
 // Helpers
 
-/// Ports `hy_v4_flash_rope_to_neox` (models/hy-v4-flash.cpp:20 @171527522):
+/// Ports `hy_v4_flash_rope_to_neox` (models/hy-v4-flash.cpp:20 @1579b0254):
 /// the weights keep the reference's interleaved rope pairs, the M-RoPE
 /// kernels need NeoX halves; q and k get the same reorder, so their dot
 /// product does not change.
@@ -55,25 +55,25 @@ fn ropeToNeox(ctx: *llama.impl.llama_c.ggml_context, x_: *llama.impl.llama_c.ggm
     return llama.impl.llama_c.ggml_reshape_3d(ctx, x, n_rot, x.ne[2], x.ne[3]);
 }
 
-/// Ports `hy_v4_flash_pos` (models/hy-v4-flash.cpp:28 @171527522): IMROPE
+/// Ports `hy_v4_flash_pos` (models/hy-v4-flash.cpp:28 @1579b0254): IMROPE
 /// rotates the last pairs with the 4th position, the reference uses t
 /// there.
 fn mropePos(ctx: *llama.impl.llama_c.ggml_context, pos: *llama.impl.llama_c.ggml_tensor, n_tokens: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_concat(ctx, llama.impl.llama_c.ggml_view_1d(ctx, pos, 3 * n_tokens, 0), llama.impl.llama_c.ggml_view_1d(ctx, pos, n_tokens, 0), 0);
 }
 
-/// Ports `hy_v4_flash_elem_offset` (models/hy-v4-flash.cpp:32 @171527522).
+/// Ports `hy_v4_flash_elem_offset` (models/hy-v4-flash.cpp:32 @1579b0254).
 fn elemOffset(t: *const llama.impl.llama_c.ggml_tensor, i: i64) usize {
     return llama.impl.llama_c.ggml_row_size(t.type, i);
 }
 
-/// Ports `hy_v4_flash_view_1d` (models/hy-v4-flash.cpp:36 @171527522):
+/// Ports `hy_v4_flash_view_1d` (models/hy-v4-flash.cpp:36 @1579b0254):
 /// `ne0` elements from element `j0`.
 fn view1d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_1d(ctx, t, ne0, elemOffset(t, j0));
 }
 
-/// Ports `hy_v4_flash_view_2d` (models/hy-v4-flash.cpp:40 @171527522):
+/// Ports `hy_v4_flash_view_2d` (models/hy-v4-flash.cpp:40 @1579b0254):
 /// `ne0` by `ne1` from element `j0` of each row.
 fn view2d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_tensor, ne0: i64, ne1: i64, j0: i64) *llama.impl.llama_c.ggml_tensor {
     return llama.impl.llama_c.ggml_view_2d(ctx, t, ne0, ne1, t.nb[1], elemOffset(t, j0));
@@ -83,7 +83,7 @@ fn view2d(ctx: *llama.impl.llama_c.ggml_context, t: *llama.impl.llama_c.ggml_ten
 // Loading
 
 /// Ports `llama_model_hy_v4_flash`'s `load_arch_hparams`
-/// (models/hy-v4-flash.cpp:44 @171527522).
+/// (models/hy-v4-flash.cpp:44 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -260,7 +260,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// Ports `llama_model_hy_v4_flash`'s `load_arch_tensors`
-/// (models/hy-v4-flash.cpp:203 @171527522).
+/// (models/hy-v4-flash.cpp:203 @1579b0254).
 ///
 /// Parameters:
 /// - `self`: the model being loaded.
@@ -414,7 +414,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_hy_v4_flash`'s `graph_nodes_per_tensor`
-/// (src/models/models.h:2491 @171527522).
+/// (src/models/models.h:2519 @1579b0254).
 ///
 /// Return: the graph size budget, 32 nodes per model tensor.
 pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
@@ -422,7 +422,7 @@ pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {
 }
 
 /// Ports `llama_model_hy_v4_flash`'s `engram_index`
-/// (models/hy-v4-flash.cpp:337 @171527522): -1 when the layer has no Engram
+/// (models/hy-v4-flash.cpp:337 @1579b0254): -1 when the layer has no Engram
 /// module, else its index among the Engram layers.
 fn engramIndex(model: *const llama.model.Model, il: i32) i32 {
     const hp = &model.hparams;
@@ -438,7 +438,7 @@ fn engramIndex(model: *const llama.model.Model, il: i32) i32 {
 }
 
 /// Ports `llama_model_hy_v4_flash`'s `engram_hash`
-/// (models/hy-v4-flash.cpp:348 @171527522): the n-gram hash of module `e`,
+/// (models/hy-v4-flash.cpp:348 @1579b0254): the n-gram hash of module `e`,
 /// one row id and one validity per (token, column). A short history is
 /// padded with the pad id; only an embedding position is invalid.
 fn engramHash(model: *const llama.model.Model, e: usize, ubatch: *const llama.batch.Ubatch, prev: []const i32, ids: []i32, valid: []f32) void {
@@ -487,7 +487,7 @@ fn engramHash(model: *const llama.model.Model, e: usize, ubatch: *const llama.ba
 }
 
 /// Ports `llama_model_hy_v4_flash`'s `build_arch_graph`
-/// (models/hy-v4-flash.cpp:450 @171527522).
+/// (models/hy-v4-flash.cpp:450 @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -508,7 +508,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 // Graph inputs
 
 /// Ports `llm_graph_input_hy_v4_flash` (models/hy-v4-flash.cpp:394
-/// @171527522): the Engram row ids and their validity are host-side, so
+/// @1579b0254): the Engram row ids and their validity are host-side, so
 /// they are graph inputs rather than computed.
 const InpEngram = struct {
     engram_ids: std.ArrayList(*llama.impl.llama_c.ggml_tensor) = .empty,
@@ -523,7 +523,7 @@ const InpEngram = struct {
     }
 
     /// Ports `llm_graph_input_hy_v4_flash`'s `set_input`
-    /// (models/hy-v4-flash.cpp:409 @171527522).
+    /// (models/hy-v4-flash.cpp:409 @1579b0254).
     pub fn setInput(self: *InpEngram, ubatch_: ?*const llama.batch.Ubatch) void {
         if (self.engram_ids.items.len == 0) {
             return;
@@ -563,7 +563,7 @@ const InpEngram = struct {
     }
 
     /// Ports `llm_graph_input_hy_v4_flash`'s `can_reuse`
-    /// (models/hy-v4-flash.cpp:439 @171527522): the memory context is
+    /// (models/hy-v4-flash.cpp:439 @1579b0254): the memory context is
     /// rebuilt for every batch, so it is re-fetched, as deepseek41 does.
     pub fn canReuse(self: *InpEngram, params: *const llama.graph.Params) bool {
         self.mctx = params.mctx.?.cast(llama.kv_cache_dsa_iswa.DsaIswaContext).getDsa().getMla();
@@ -577,7 +577,7 @@ const InpEngram = struct {
 };
 
 /// Ports `llama_model_hy_v4_flash`'s `llm_graph_input_pool`
-/// (models/hy-v4-flash.cpp:633 @171527522): the pools of the indexer,
+/// (models/hy-v4-flash.cpp:633 @1579b0254): the pools of the indexer,
 /// rebuilt from the cells of the indexer cache for every ubatch.
 const InpPool = struct {
     /// I32 `[kpool, n_pool]`.
@@ -592,12 +592,12 @@ const InpPool = struct {
     mctx: *const llama.kv_cache.KvCacheContext,
     kpool: u32,
 
-    /// Ports `llm_graph_input_pool`'s `set_input` (models/hy-v4-flash.cpp:638 @171527522).
+    /// Ports `llm_graph_input_pool`'s `set_input` (models/hy-v4-flash.cpp:638 @1579b0254).
     pub fn setInput(self: *InpPool, ubatch: ?*const llama.batch.Ubatch) void {
         self.mctx.setInputKpool(self.pool_idxs.?, self.pool_pos.?, self.pool_mask.?, self.tail_idxs.?, ubatch.?, self.kpool);
     }
 
-    /// Ports `llm_graph_input_pool`'s `can_reuse` (models/hy-v4-flash.cpp:642 @171527522).
+    /// Ports `llm_graph_input_pool`'s `can_reuse` (models/hy-v4-flash.cpp:642 @1579b0254).
     pub fn canReuse(self: *InpPool, params: *const llama.graph.Params) bool {
         self.mctx = params.mctx.?.cast(llama.kv_cache_dsa_iswa.DsaIswaContext).getDsa().getLid();
 
@@ -608,7 +608,7 @@ const InpPool = struct {
     }
 
     /// Ports `llm_graph_input_pool`'s `n_pool` (models/hy-v4-flash.cpp:652
-    /// @171527522): every cell can start a pool, plus one misaligned pool
+    /// @1579b0254): every cell can start a pool, plus one misaligned pool
     /// per sequence.
     fn nPool(mctx: *const llama.kv_cache.KvCacheContext, n_seq_max: u32, kpool: u32) i64 {
         return mctx.getNKv() / kpool +% n_seq_max;
@@ -619,7 +619,7 @@ const InpPool = struct {
 // Engram and hyper-connections
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_engram`
-/// (models/hy-v4-flash.cpp:457 @171527522): Engram adds its delta to the hc
+/// (models/hy-v4-flash.cpp:457 @1579b0254): Engram adds its delta to the hc
 /// streams before the attention.
 fn buildEngram(b: *const llama.graph.Builder, model: *const llama.model.Model, x: *llama.impl.llama_c.ggml_tensor, rows: *llama.impl.llama_c.ggml_tensor, valid: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -643,7 +643,7 @@ fn buildEngram(b: *const llama.graph.Builder, model: *const llama.model.Model, x
     b.cb(r, "engram_rows_normed", il);
 
     // The fused key/value projection has a bias.
-    var kv = b.buildLoraMm(layer.engram_kv.?, r, null);
+    var kv = b.buildLoraMm(layer.engram_kv.?, r);
     kv = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, kv, n_embd, hc + 1, nt), layer.engram_kv_b);
     b.cb(kv, "engram_kv", il);
 
@@ -683,7 +683,7 @@ fn buildEngram(b: *const llama.graph.Builder, model: *const llama.model.Model, x
 }
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_hc_reduce`
-/// (models/hy-v4-flash.cpp:516 @171527522): the hc streams `x[:, i, :]`
+/// (models/hy-v4-flash.cpp:516 @1579b0254): the hc streams `x[:, i, :]`
 /// weighted by `w[i, :]` and summed, `[n_embd, n_tokens]`.
 fn buildHcReduce(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, weights: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -712,7 +712,7 @@ fn buildHcReduce(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tens
     return result.?;
 }
 
-/// Mirrors the graph's `hc_pre` (src/models/models.h:2506 @171527522): iHC,
+/// Mirrors the graph's `hc_pre` (src/models/models.h:2534 @1579b0254): iHC,
 /// the same layout as hy_v4.
 const HcPre = struct {
     /// The collapsed stream.
@@ -722,7 +722,7 @@ const HcPre = struct {
 };
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_hc_pre`
-/// (models/hy-v4-flash.cpp:543 @171527522): an iHC's mixes -- the pre
+/// (models/hy-v4-flash.cpp:543 @1579b0254): an iHC's mixes -- the pre
 /// weights it reduces the streams with, and the post weights, scaled by
 /// `hc_magnitude`, for `build_hc_post`.
 fn buildHcPre(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, hc_fn: *llama.impl.llama_c.ggml_tensor, hc_scale: *llama.impl.llama_c.ggml_tensor, hc_base: *llama.impl.llama_c.ggml_tensor, il: c_int) HcPre {
@@ -734,7 +734,7 @@ fn buildHcPre(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor,
 
     const flat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, x, hc * b.n_embd, nt);
     const flat_norm: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_rms_norm(ctx, flat, hp.f_norm_rms_eps);
-    const mixes: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, hc_fn, flat_norm);
+    const mixes: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(hc_fn, flat_norm);
     b.cb(mixes, "hc_mixes", il);
 
     const scale_pre = view1d(ctx, hc_scale, 1, 0);
@@ -761,7 +761,7 @@ fn buildHcPre(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor,
 }
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_hc_post`
-/// (models/hy-v4-flash.cpp:581 @171527522): the block's output spread over
+/// (models/hy-v4-flash.cpp:581 @1579b0254): the block's output spread over
 /// the streams by `post` and added to the residual streams. The comb is the
 /// identity here: each stream keeps its own residual, hy_v4 has no
 /// cross-stream mix.
@@ -795,7 +795,7 @@ fn buildHcPost(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor
 }
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_hc_head`
-/// (models/hy-v4-flash.cpp:610 @171527522): the streams reduced to one for
+/// (models/hy-v4-flash.cpp:610 @1579b0254): the streams reduced to one for
 /// the output head.
 fn buildHcHead(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, hc_fn: *llama.impl.llama_c.ggml_tensor, hc_scale: *llama.impl.llama_c.ggml_tensor, hc_base: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -805,7 +805,7 @@ fn buildHcHead(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor
 
     const flat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, x, hc * b.n_embd, nt);
     const flat_norm: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_rms_norm(ctx, flat, hp.f_norm_rms_eps);
-    const mixes: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, hc_fn, flat_norm);
+    const mixes: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(hc_fn, flat_norm);
     b.cb(mixes, "hc_head_mixes", -1);
 
     var pre: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, mixes, hc_scale);
@@ -821,7 +821,7 @@ fn buildHcHead(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor
 // The pooled indexer
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_inp_pool`
-/// (models/hy-v4-flash.cpp:665 @171527522).
+/// (models/hy-v4-flash.cpp:665 @1579b0254).
 fn buildInpPool(b: *const llama.graph.Builder, inp_attn: *llama.graph.InpAttnKDsaIswa) *InpPool {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -847,7 +847,7 @@ fn buildInpPool(b: *const llama.graph.Builder, inp_attn: *llama.graph.InpAttnKDs
 }
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_indexer_rope`
-/// (models/hy-v4-flash.cpp:688 @171527522): rotates only the trailing
+/// (models/hy-v4-flash.cpp:688 @1579b0254): rotates only the trailing
 /// `n_rot` of each indexer head, leaving the head's front untouched.
 fn buildIndexerRope(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_tensor, pos: *llama.impl.llama_c.ggml_tensor, n_idx: i64, freq_base: f32, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -874,7 +874,7 @@ fn buildIndexerRope(b: *const llama.graph.Builder, x: *llama.impl.llama_c.ggml_t
 }
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_pool_select`
-/// (models/hy-v4-flash.cpp:715 @171527522): the kq_mask of the sparse
+/// (models/hy-v4-flash.cpp:715 @1579b0254): the kq_mask of the sparse
 /// layer, opened on the best scored pools of the token's sequence plus the
 /// token's own pool.
 fn buildPoolSelect(
@@ -902,21 +902,21 @@ fn buildPoolSelect(
     const n_kv: i64 = mctx_lid.getNKv();
 
     // The query comes from the q lora residual of the main attention.
-    var iq = b.buildLoraMm(layer.indexer_attn_q_b.?, qr, null);
+    var iq = b.buildLoraMm(layer.indexer_attn_q_b.?, qr);
     iq = llama.impl.llama_c.ggml_reshape_3d(ctx, iq, n_idx, n_idx_head, n_tokens);
     iq = buildIndexerRope(b, iq, inp_pos, n_idx, freq_base, il);
     b.cb(iq, "indexer_q", il);
 
     // Key side: a weight-only RMSNorm, unlike glm5-next's LayerNorm with a
     // bias this model lacks.
-    var ik = b.buildLoraMm(layer.indexer_attn_k.?, cur, null);
+    var ik = b.buildLoraMm(layer.indexer_attn_k.?, cur);
     ik = b.buildNorm(ik, layer.indexer_k_norm, null, .rms, il);
     b.cb(ik, "indexer_k", il);
 
     // The value and the gate are linear in the token's key, so the cache
     // holds them and the pools are built from them.
-    const iv = b.buildLoraMm(layer.indexer_kpool_value.?, ik, null);
-    const ig = b.buildLoraMm(layer.indexer_kpool_gate.?, ik, null);
+    const iv = b.buildLoraMm(layer.indexer_kpool_value.?, ik);
+    const ig = b.buildLoraMm(layer.indexer_kpool_gate.?, ik);
     b.cb(ig, "indexer_gate", il);
 
     const packed_: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, llama.impl.llama_c.ggml_concat(ctx, iv, ig, 0), 2 * n_idx, 1, n_tokens);
@@ -952,7 +952,7 @@ fn buildPoolSelect(
     pooled = buildIndexerRope(b, llama.impl.llama_c.ggml_reshape_3d(ctx, pooled, n_idx, 1, n_pool), inp_pool.pool_pos.?, n_idx, freq_base, il);
     b.cb(pooled, "indexer_pool_k", il);
 
-    var weights = b.buildLoraMm(layer.indexer_proj.?, cur, null);
+    var weights = b.buildLoraMm(layer.indexer_proj.?, cur);
     weights = llama.impl.llama_c.ggml_scale(ctx, weights, 1.0 / stdlib.libm.sqrtfInt(n_idx * n_idx_head));
     b.cb(weights, "indexer_weights", il);
 
@@ -994,7 +994,7 @@ fn buildPoolSelect(
 // Attention and MoE
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_attention`
-/// (models/hy-v4-flash.cpp:813 @171527522): gated MLA as MQA, over the SWA
+/// (models/hy-v4-flash.cpp:813 @1579b0254): gated MLA as MQA, over the SWA
 /// cache on the sliding-window layers and over the cells of the picked
 /// pools on the sparse ones.
 fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.Model, inp_attn: *llama.graph.InpAttnKDsaIswa, inp_pool: *InpPool, cur: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -1014,16 +1014,16 @@ fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.Model
     const kq_scale: f32 = 1.0 / stdlib.libm.sqrtfInt(n_embd_head_k);
     const freq_base_l = model.getRopeFreqBase(b.cparams, uil);
 
-    var qr = b.buildLoraMm(layer.wq_a.?, cur, null);
+    var qr = b.buildLoraMm(layer.wq_a.?, cur);
     qr = b.buildNorm(qr, layer.attn_q_a_norm, null, .rms, il);
     b.cb(qr, "q_resid", il);
 
-    const q = b.buildLoraMm(layer.wq_b.?, qr, null);
+    const q = b.buildLoraMm(layer.wq_b.?, qr);
 
     var q_nope: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q, n_embd_head_qk_nope, n_head_l, n_tokens, llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k) * n_head_lu, 0);
     var q_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q, n_embd_head_qk_rope, n_head_l, n_tokens, llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k), llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_k) * n_head_lu, llama.impl.llama_c.ggml_row_size(q.type, n_embd_head_qk_nope));
 
-    const kv_cmpr_pe = b.buildLoraMm(layer.wkv_a_mqa.?, cur, null);
+    const kv_cmpr_pe = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
     var kv_cmpr: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, kv_cmpr_pe, kv_lora_rank, n_tokens, llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, kv_lora_rank + n_embd_head_qk_rope), 0);
     var k_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, kv_cmpr_pe, n_embd_head_qk_rope, 1, n_tokens, llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, kv_lora_rank + n_embd_head_qk_rope), llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, kv_lora_rank + n_embd_head_qk_rope), llama.impl.llama_c.ggml_row_size(kv_cmpr_pe.type, kv_lora_rank));
 
@@ -1040,7 +1040,7 @@ fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.Model
     b.cb(kv_cmpr, "kv_cmpr", il);
 
     q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
-    var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.wk_b, q_nope);
+    var q_nope_absorbed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wk_b.?, q_nope);
     q_nope_absorbed = llama.impl.llama_c.ggml_permute(ctx, q_nope_absorbed, 0, 2, 1, 3);
 
     // The rope goes last so `build_rope_shift()` can shift the cache in
@@ -1054,7 +1054,7 @@ fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.Model
     var attn: *llama.impl.llama_c.ggml_tensor = undefined;
 
     if (hp.isSwa(uil)) {
-        attn = b.buildAttn(inp_attn.getSwa(), null, null, null, Qcur, Kcur, Vcur, null, layer.attn_sinks, layer.wv_b, kq_scale, il);
+        attn = b.buildAttn(inp_attn.getSwa(), null, null, Qcur, Kcur, Vcur, null, layer.attn_sinks, layer.wv_b, kq_scale, il);
     } else {
         // As `build_attn` of the DSA input, with the cells of the picked
         // pools instead of a top-k of cells.
@@ -1073,16 +1073,16 @@ fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.Model
         const k = mctx_mla.getK(ctx, il);
         const v: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, k, kv_lora_rank, k.ne[1], k.ne[2], k.ne[3], k.nb[1], k.nb[2], k.nb[3], 0);
 
-        attn = b.buildAttnMha(Qcur, k, v, null, sel, null, layer.attn_sinks, layer.wv_b, n_sel, kq_scale, il);
+        attn = b.buildAttnMha(Qcur, k, v, sel, null, null, null, layer.attn_sinks, layer.wv_b, n_sel, kq_scale, il);
     }
     b.cb(attn, "attn_kqv", il);
 
-    var gate = b.buildLoraMm(layer.wqkv_gate.?, cur, null);
+    var gate = b.buildLoraMm(layer.wqkv_gate.?, cur);
     gate = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
     attn = llama.impl.llama_c.ggml_mul(ctx, attn, gate);
     b.cb(attn, "attn_gated", il);
 
-    var out = b.buildLoraMm(layer.wo.?, attn, null);
+    var out = b.buildLoraMm(layer.wo.?, attn);
     out = b.buildNorm(out, layer.attn_post_norm, null, .rms, il);
     b.cb(out, "attn_out", il);
 
@@ -1090,7 +1090,7 @@ fn buildAttention(b: *const llama.graph.Builder, model: *const llama.model.Model
 }
 
 /// Ports `llama_model_hy_v4_flash`'s graph's `build_latent_moe`
-/// (models/hy-v4-flash.cpp:914 @171527522): the routed experts run at
+/// (models/hy-v4-flash.cpp:914 @1579b0254): the routed experts run at
 /// `n_expert_latent`, the router and the shared expert at `n_embd`.
 fn buildLatentMoe(b: *const llama.graph.Builder, model: *const llama.model.Model, cur: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -1099,10 +1099,10 @@ fn buildLatentMoe(b: *const llama.graph.Builder, model: *const llama.model.Model
 
     // The router scores the full-width input, the experts take the latent
     // one.
-    const logits = b.buildLoraMm(layer.ffn_gate_inp.?, cur, null);
+    const logits = b.buildLoraMm(layer.ffn_gate_inp.?, cur);
     b.cb(logits, "ffn_moe_logits", il);
 
-    const routed_in = if (layer.ffn_routed_down) |w| b.buildLoraMm(w, cur, null) else cur;
+    const routed_in = if (layer.ffn_routed_down) |w| b.buildLoraMm(w, cur) else cur;
 
     var moe_out = b.buildMoeFfn(routed_in, .{
         .gate_inp = null,
@@ -1121,11 +1121,11 @@ fn buildLatentMoe(b: *const llama.graph.Builder, model: *const llama.model.Model
     b.cb(moe_out, "ffn_moe_out", il);
 
     if (layer.ffn_routed_up) |w| {
-        moe_out = b.buildLoraMm(w, moe_out, null);
+        moe_out = b.buildLoraMm(w, moe_out);
         b.cb(moe_out, "ffn_moe_up", il);
     }
 
-    const shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il);
+    const shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
     b.cb(shexp, "ffn_shexp", il);
 
     return llama.impl.llama_c.ggml_add(ctx, moe_out, shexp);
@@ -1135,7 +1135,7 @@ fn buildLatentMoe(b: *const llama.graph.Builder, model: *const llama.model.Model
 // The graph
 
 /// Ports the constructor of `llama_model_hy_v4_flash`'s `graph`
-/// (models/hy-v4-flash.cpp:957 @171527522).
+/// (models/hy-v4-flash.cpp:957 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -1233,7 +1233,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "ffn_norm", il);
 
         if (@as(u32, @intCast(il)) < hp.n_layer_dense_lead) {
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         } else {
             cur = buildLatentMoe(b, model, cur, il);
         }
@@ -1268,7 +1268,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, null);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }

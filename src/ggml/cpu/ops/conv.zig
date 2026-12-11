@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Two kernels reach the matmul
@@ -38,7 +38,7 @@
 const std = @import("std");
 const ggml = @import("../../module.zig");
 
-/// Ports `ggml_compute_forward_mul_mat` (ggml-cpu.c:1290 @171527522), which
+/// Ports `ggml_compute_forward_mul_mat` (ggml-cpu.c:1341 @1579b0254), which
 /// `cpu/mulmat.zig` provides, by its C name.
 inline fn uz(x: i64) usize {
     return @intCast(x);
@@ -61,7 +61,7 @@ inline fn zeroDst(dst: *ggml.impl.ggml_c.ggml_tensor) void {
 // ggml_compute_forward_conv_transpose_1d
 
 /// Ports `ggml_compute_forward_conv_transpose_1d_f16_f32` and
-/// `ggml_compute_forward_conv_transpose_1d_f32` (ops.cpp:6656, 6742 @171527522).
+/// `ggml_compute_forward_conv_transpose_1d_f32` (ops.cpp:6656, 6742 @1579b0254).
 ///
 /// The two differ in the kernel element type and, per #31854, in
 /// the work buffer's layout: the `f16` variant keeps the permuted source in
@@ -183,7 +183,7 @@ fn permuteSrc1d(l: *const ggml.cpu.defs.BinaryLocals, src1: *ggml.impl.ggml_c.gg
     }
 }
 
-/// Ports `ggml_compute_forward_conv_transpose_1d` (ops.cpp:6830 @171527522).
+/// Ports `ggml_compute_forward_conv_transpose_1d` (ops.cpp:6830 @1579b0254).
 pub fn ggml_compute_forward_conv_transpose_1d(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -241,7 +241,7 @@ const Im2col = struct {
     }
 };
 
-/// Ports `ggml_compute_forward_im2col_f32` (ops.cpp:6856 @171527522).
+/// Ports `ggml_compute_forward_im2col_f32` (ops.cpp:6856 @1579b0254).
 ///
 /// src0: kernel [OC, IC, KH, KW]; src1: image [N, IC, IH, IW];
 /// dst: result [N, OH, OW, IC*KH*KW].
@@ -297,7 +297,7 @@ fn im2colF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
     }
 }
 
-/// Ports `ggml_compute_forward_im2col_f16` (ops.cpp:6932 @171527522).
+/// Ports `ggml_compute_forward_im2col_f16` (ops.cpp:6932 @1579b0254).
 ///
 /// The same walk as `im2colF32`, writing `f16`, from an `f16` or `f32` image.
 fn im2colF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -357,7 +357,7 @@ fn im2colF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
     }
 }
 
-/// Ports `ggml_compute_forward_im2col` (ops.cpp:7012 @171527522).
+/// Ports `ggml_compute_forward_im2col` (ops.cpp:7012 @1579b0254).
 pub fn ggml_compute_forward_im2col(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     switch (dst.type) {
         ggml.impl.ggml_c.GGML_TYPE_F16 => im2colF16(params, dst),
@@ -366,7 +366,7 @@ pub fn ggml_compute_forward_im2col(params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_im2col_back_f32` (ops.cpp:7033 @171527522).
+/// Ports `ggml_compute_forward_im2col_back_f32` (ops.cpp:7033 @1579b0254).
 ///
 /// Note the roles swap against `im2col`: the image geometry comes from `dst`
 /// and the kernel's from `src1`. `%` and `/` on a negative offset truncate
@@ -460,7 +460,7 @@ pub fn ggml_compute_forward_im2col_back_f32(params: *const ggml.cpu.defs.Compute
 // ggml_compute_forward_im2col_3d
 
 /// Ports `ggml_compute_forward_im2col_3d_f16` and
-/// `ggml_compute_forward_im2col_3d_f32` (ops.cpp:7131, 7221 @171527522).
+/// `ggml_compute_forward_im2col_3d_f32` (ops.cpp:7131, 7221 @1579b0254).
 ///
 /// src0: kernel [OC*IC, KD, KH, KW]; src1: image [N*IC, ID, IH, IW];
 /// dst: result [N*OD, OH, OW, IC * KD * KH * KW].
@@ -559,7 +559,7 @@ fn im2col3d(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *
     }
 }
 
-/// Ports `ggml_compute_forward_im2col_3d` (ops.cpp:7309 @171527522).
+/// Ports `ggml_compute_forward_im2col_3d` (ops.cpp:7309 @1579b0254).
 pub fn ggml_compute_forward_im2col_3d(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     switch (dst.type) {
         ggml.impl.ggml_c.GGML_TYPE_F16 => im2col3d(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
@@ -571,7 +571,7 @@ pub fn ggml_compute_forward_im2col_3d(params: *const ggml.cpu.defs.ComputeParams
 // -----------------------------------------------------------------------------
 // The matmul the convolutions lower to
 
-/// Ports `ggml_call_mul_mat` (ops.cpp:7328 @171527522).
+/// Ports `ggml_call_mul_mat` (ops.cpp:7328 @1579b0254).
 ///
 /// Builds three contiguous 2-D tensors on the stack around caller-owned
 /// buffers and hands them to `ggml_compute_forward_mul_mat`: `a` is
@@ -617,7 +617,7 @@ fn callMulMat(src0_type: ggml.impl.ggml_c.ggml_type, src1_type: ggml.impl.ggml_c
 // -----------------------------------------------------------------------------
 // ggml_compute_forward_col2im_1d
 
-/// Ports `ggml_compute_forward_col2im_1d_impl` (ops.cpp:7384 @171527522).
+/// Ports `ggml_compute_forward_col2im_1d_impl` (ops.cpp:7384 @1579b0254).
 ///
 /// Scatter-add columns [K*OC, T_in] -> signal [T_out, OC], where
 /// T_out = (T_in - 1)*s + K - 2*p, done as a gather: each output reads
@@ -676,7 +676,7 @@ fn col2im1d(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *
     }
 }
 
-/// Ports `ggml_compute_forward_col2im_1d` (ops.cpp:7437 @171527522).
+/// Ports `ggml_compute_forward_col2im_1d` (ops.cpp:7437 @1579b0254).
 ///
 /// The C's abort message carries the type number through a format string;
 /// `impl.abort` takes a literal, so the number is dropped.
@@ -692,7 +692,7 @@ pub fn ggml_compute_forward_col2im_1d(params: *const ggml.cpu.defs.ComputeParams
 // -----------------------------------------------------------------------------
 // ggml_compute_forward_conv_2d
 
-/// Ports `ggml_compute_forward_conv_2d_impl` (ops.cpp:7451 @171527522).
+/// Ports `ggml_compute_forward_conv_2d_impl` (ops.cpp:7451 @1579b0254).
 ///
 /// kernel [KW, KH, IC, OC], src [W, H, C, N], dst [OW, OH, OC, N]. Patches
 /// are im2col'd into the work buffer in batches sized to fit it, multiplied
@@ -819,7 +819,7 @@ fn conv2dImpl(params: *const ggml.cpu.defs.ComputeParams, kernel: *const ggml.im
     }
 }
 
-/// Ports `ggml_compute_forward_conv_2d` (ops.cpp:7569 @171527522).
+/// Ports `ggml_compute_forward_conv_2d` (ops.cpp:7569 @1579b0254).
 pub fn ggml_compute_forward_conv_2d(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -830,7 +830,7 @@ pub fn ggml_compute_forward_conv_2d(params: *const ggml.cpu.defs.ComputeParams, 
 // -----------------------------------------------------------------------------
 // ggml_compute_forward_conv_3d
 
-/// Ports `ggml_compute_forward_conv_3d_impl` (ops.cpp:7581 @171527522).
+/// Ports `ggml_compute_forward_conv_3d_impl` (ops.cpp:7581 @1579b0254).
 ///
 /// The `conv_2d` scheme with a depth axis. Channels and batch arrive in
 /// `op_params` rather than the shapes, since both are folded into `ne[3]`.
@@ -964,7 +964,7 @@ fn conv3dImpl(params: *const ggml.cpu.defs.ComputeParams, kernel: *const ggml.im
     }
 }
 
-/// Ports `ggml_compute_forward_conv_3d` (ops.cpp:7706 @171527522).
+/// Ports `ggml_compute_forward_conv_3d` (ops.cpp:7706 @1579b0254).
 pub fn ggml_compute_forward_conv_3d(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -974,7 +974,7 @@ pub fn ggml_compute_forward_conv_3d(params: *const ggml.cpu.defs.ComputeParams, 
 // -----------------------------------------------------------------------------
 // ggml_compute_forward_conv_transpose_2d
 
-/// Ports `ggml_compute_forward_conv_transpose_2d_impl` (ops.cpp:7715 @171527522).
+/// Ports `ggml_compute_forward_conv_transpose_2d_impl` (ops.cpp:7715 @1579b0254).
 ///
 /// Batched over `src1`'s `ne[3]`: each image is permuted into its own slice
 /// of the work buffer, and every thread's output channels are computed for
@@ -1100,7 +1100,7 @@ fn convTranspose2d(comptime T: type, params: *const ggml.cpu.defs.ComputeParams,
     }
 }
 
-/// Ports `ggml_compute_forward_conv_transpose_2d` (ops.cpp:7821 @171527522).
+/// Ports `ggml_compute_forward_conv_transpose_2d` (ops.cpp:7821 @1579b0254).
 pub fn ggml_compute_forward_conv_transpose_2d(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -1114,7 +1114,7 @@ pub fn ggml_compute_forward_conv_transpose_2d(params: *const ggml.cpu.defs.Compu
 // -----------------------------------------------------------------------------
 // ggml_compute_forward_conv_2d_dw
 
-/// Ports `struct ggml_conv_2d_dw_params` (ops.cpp:7845 @171527522).
+/// Ports `struct ggml_conv_2d_dw_params` (ops.cpp:7845 @1579b0254).
 ///
 /// The strides, paddings and dilations are `int` in the C; widened here,
 /// since every use multiplies them into an `int64_t` anyway.
@@ -1135,7 +1135,7 @@ const Conv2dDwParams = struct {
     dilation_y: i64,
 };
 
-/// Ports `ggml_conv_2d_dw_knl_f32` (ops.cpp:7862 @171527522): one kernel
+/// Ports `ggml_conv_2d_dw_knl_f32` (ops.cpp:7862 @1579b0254): one kernel
 /// element, widened if the kernel is `f16`.
 inline fn conv2dDwKnlF32(data: [*]const u8, i: i64, @"type": ggml.impl.ggml_c.ggml_type) f32 {
     if (@"type" == ggml.impl.ggml_c.GGML_TYPE_F16) {
@@ -1144,7 +1144,7 @@ inline fn conv2dDwKnlF32(data: [*]const u8, i: i64, @"type": ggml.impl.ggml_c.gg
     return @as([*]const f32, @ptrCast(@alignCast(data)))[uz(i)];
 }
 
-/// Ports `ggml_compute_forward_conv_2d_dw_cwhn` (ops.cpp:7869 @171527522),
+/// Ports `ggml_compute_forward_conv_2d_dw_cwhn` (ops.cpp:7869 @1579b0254),
 /// the `GGML_SIMD` NEON arm.
 ///
 /// Channels-last. With an `f32` kernel the C takes four channels at a time
@@ -1203,7 +1203,7 @@ fn conv2dDwCwhn(params: *const ggml.cpu.defs.ComputeParams, src: *const ggml.imp
     }
 }
 
-/// Ports `ggml_compute_forward_conv_2d_dw_whcn` (ops.cpp:7952 @171527522).
+/// Ports `ggml_compute_forward_conv_2d_dw_whcn` (ops.cpp:7952 @1579b0254).
 ///
 /// Channels-first, scalar. `sum += k * s` is one expression, so it fuses.
 fn conv2dDwWhcn(params: *const ggml.cpu.defs.ComputeParams, src: *const ggml.impl.ggml_c.ggml_tensor, kernel: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, p: Conv2dDwParams) void {
@@ -1253,7 +1253,7 @@ fn conv2dDwWhcn(params: *const ggml.cpu.defs.ComputeParams, src: *const ggml.imp
     }
 }
 
-/// Ports `ggml_compute_forward_conv_2d_dw` (ops.cpp:7995 @171527522).
+/// Ports `ggml_compute_forward_conv_2d_dw` (ops.cpp:7995 @1579b0254).
 pub fn ggml_compute_forward_conv_2d_dw(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const kernel = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

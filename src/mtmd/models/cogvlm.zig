@@ -3,13 +3,13 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/cogvlm.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/cogvlm.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `build` (mtmd/models/cogvlm.cpp:3 @171527522), a member of `mtmd_graph_cogvlm`.
+/// Ports `build` (mtmd/models/cogvlm.cpp:3 @1579b0254), a member of `mtmd_graph_cogvlm`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

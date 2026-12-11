@@ -19,6 +19,7 @@
 #include "server-schema.h"
 #include "server-chat.h"
 #include "server-decision.h"
+#include "../../src/llama-ext.h" // llama_pool_span_type, as server-decision.cpp includes it
 #include "server-slot-sched.h"
 #include "chat.h"
 #include "common.h"
@@ -28,6 +29,7 @@
 #include "mtmd.h"
 #include "mtmd-helper.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
@@ -233,6 +235,10 @@ static json session_json(const common_chat_session & s) {
     for (const auto & p : s.prompt().parts) parts.push_back(json::array({p.text, p.is_input}));
     common_params_sampling sp;
     s.apply_sampling(sp);
+    // a --json-schema grammar already set: kept only when the template does not replace or drop it
+    common_params_sampling sp_schema;
+    sp_schema.grammar = {COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, "root ::= \"x\""};
+    s.apply_sampling(sp_schema);
     json triggers = json::array();
     for (const auto & t : sp.grammar_triggers) triggers.push_back(json::array({(int) t.type, t.value, t.token}));
     return json {
@@ -251,6 +257,7 @@ static json session_json(const common_chat_session & s) {
         {"sp.generation_prompt", sp.generation_prompt},
         {"sp.preserved_tokens", std::vector<int>(sp.preserved_tokens.begin(), sp.preserved_tokens.end())},
         {"sp.grammar_triggers", triggers},
+        {"sp_schema.grammar", json::array({(int) sp_schema.grammar.type, sp_schema.grammar.grammar})},
     };
 }
 
@@ -570,6 +577,7 @@ static server_chat_params make_chat_opt(const json & j) {
     opt.reasoning_budget_message = o.value("reasoning_budget_message", std::string());
     opt.media_path = o.value("media_path", std::string());
     opt.force_pure_content = o.value("force_pure_content", false);
+    opt.json_schema = o.value("json_schema", std::string());
     return opt;
 }
 
@@ -1041,13 +1049,13 @@ static void run(const std::string & op, const std::string & payload) {
             auto show_task = [&](const server_task & t) {
                 std::string s = "task " + std::to_string(t.id) + " labels" + toks_str(t.decision.labels) + " markers" + toks_str(t.decision.markers) +
                                 " column" + std::to_string(t.decision.column) + " pointer" + std::to_string(t.decision.pointer) +
-                                " first" + std::to_string(t.decision.pos_first()) + " order" + toks_str(t.decision.order) +
-                                " n_scores" + std::to_string(t.decision.n_scores) +
+                                " first" + std::to_string(t.decision.pos_first()) + " span" + toks_str(t.decision.span) +
+                                " span_types" + toks_str(t.decision.span_types) +
                                 " embd" + (t.need_embd() ? "1" : "0") + " logits" + (t.need_logits() ? "1" : "0") +
                                 " no_batching" + (t.decision.no_batching ? "1" : "0") + " pooled" + (t.decision.pooled ? "1" : "0") +
                                 // a packed set's outputs: labels per output, where each is read, each token's question
                                 " label_groups" + toks_str(t.decision.label_groups) + " label_pos" + toks_str(t.decision.label_pos) +
-                                " group" + toks_str(t.decision.group);
+                                " attn_scope" + toks_str(t.decision.attn_scope);
                 line(s);
                 show_tokens("prompt", t.tokens);
             };
@@ -1080,10 +1088,11 @@ static void run(const std::string & op, const std::string & payload) {
                     }
                 }
             }
-            // the outputs each task reads: its labels, its markers, or for a joint head one per option
+            // the outputs each task reads: its labels, its markers, or for a joint head one per option span
             std::vector<size_t> n_out;
             for (const auto & t : tasks) {
-                n_out.push_back(!t.decision.labels.empty() ? t.decision.labels.size() : !t.decision.markers.empty() ? t.decision.markers.size() : (size_t) t.decision.n_scores);
+                const size_t n_scores = std::count(t.decision.span_types.begin(), t.decision.span_types.end(), (int32_t) LLAMA_POOL_SPAN_TYPE_DECISION_OPTION);
+                n_out.push_back(!t.decision.labels.empty() ? t.decision.labels.size() : !t.decision.markers.empty() ? t.decision.markers.size() : n_scores);
             }
             const auto pool = j.value("pool", std::vector<float>());
             size_t i_pool = 0;

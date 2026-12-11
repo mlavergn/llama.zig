@@ -3,13 +3,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/softmax.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/softmax.cuh` at v1.1.0 (`171527522`). The
-//! kernels -- `soft_max_f32`, `soft_max_f32_parallelize_cols`,
-//! `soft_max_back_f32` -- stay CUDA.
+//! `llama.cpp/ggml/src/ggml-cuda/softmax.cuh` at v1.1.1 (`1579b0254`). The
+//! kernels -- `soft_max_f32`, `soft_max_f32_short`,
+//! `soft_max_f32_parallelize_cols`, `soft_max_back_f32` -- stay CUDA.
 //!
-//! # Three routes
+//! # Four routes
 //!
-//! A row that fits in shared memory takes `soft_max_f32<true, ncols,
+//! A row of at most eight columns takes `soft_max_f32_short`, one thread
+//! per row (new at v1.1.1). A row that fits in shared memory takes `soft_max_f32<true, ncols,
 //! block>`, specialised on the eight power-of-two widths from 32 to 4096
 //! and generic otherwise. A row that does not fit takes either the
 //! cooperative `soft_max_f32_parallelize_cols`, one grid across every SM
@@ -25,10 +26,10 @@ const std = @import("std");
 const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `CUDA_SOFT_MAX_BLOCK_SIZE` (softmax.cuh:3 @171527522).
+/// Ports `CUDA_SOFT_MAX_BLOCK_SIZE` (softmax.cuh:3 @1579b0254).
 const block_size = 1024;
 
-/// Ports `soft_max_params` (softmax.cu:25 @171527522). Passed to the
+/// Ports `soft_max_params` (softmax.cu:25 @1579b0254). Passed to the
 /// kernels by value, so the layout is the C's.
 const Params = extern struct {
     nheads: i64,
@@ -61,7 +62,7 @@ fn softMaxKernel(comptime use_shared: bool, comptime ncols: comptime_int, compti
     return ggml.cuda.kernels.get("softmax", ggml.cuda.kernels.tmpl("soft_max_f32", &.{ ggml.cuda.kernels.boolean(use_shared), ggml.cuda.kernels.int(ncols), ggml.cuda.kernels.int(block), ggml.cuda.kernels.typeName(T) }));
 }
 
-/// Ports `launch_soft_max_kernels` (softmax.cu:335 @171527522),
+/// Ports `launch_soft_max_kernels` (softmax.cu:393 @1579b0254),
 /// instantiated with `<32, 64, 128, 256, 512, 1024, 2048, 4096>`.
 fn launchSoftMaxKernels(comptime T: type, x: ?*const anyopaque, mask: ?*const anyopaque, sinks: ?*const anyopaque, dst: ?*anyopaque, p: *const Params, stream: ggml.cuda.common.cuda_c.cudaStream_t, block_dims: ggml.cuda.kernels.Dim3, block_nums: ggml.cuda.kernels.Dim3, nbytes_shared: usize) void {
     const id = ggml.cuda.common.getDevice();
@@ -91,10 +92,29 @@ fn parallelizeColsKernel(comptime n_elem_per_thread: comptime_int) ggml.cuda.ker
     return ggml.cuda.kernels.get("softmax", ggml.cuda.kernels.tmpl("soft_max_f32_parallelize_cols", &.{ggml.cuda.kernels.int(n_elem_per_thread)}));
 }
 
-/// Ports `soft_max_f32_cuda` (softmax.cu:385 @171527522).
+/// Ports `CUDA_SOFT_MAX_SHORT_NCOLS` (softmax.cu:145 @1579b0254): rows this
+/// short take one thread each.
+const short_ncols = 8;
+
+/// Ports `soft_max_f32_cuda` (softmax.cu:443 @1579b0254).
 fn softMaxF32Cuda(comptime T: type, x: ?*const anyopaque, mask: ?*const anyopaque, sinks: ?*const anyopaque, dst: ?*anyopaque, params: *const Params, stream: ggml.cuda.common.cuda_c.cudaStream_t, ctx: *ggml.cuda.common.Context) void {
     var nth: c_int = ggml.cuda.common.warp_size;
     const ncols_x = params.ncols;
+
+    if (ncols_x <= short_ncols and params.nrows_x <= std.math.maxInt(c_int)) {
+        const ne01_fdv = ggml.cuda.common.initFastdivValues(@bitCast(params.ne01));
+        const ne02_fdv = ggml.cuda.common.initFastdivValues(@bitCast(params.ne02));
+        const ne12_fdv = ggml.cuda.common.initFastdivValues(@bitCast(params.ne12));
+        const ne13_fdv = ggml.cuda.common.initFastdivValues(@bitCast(params.ne13));
+        const k = comptime ggml.cuda.kernels.get("softmax", ggml.cuda.kernels.tmpl("soft_max_f32_short", &.{ggml.cuda.kernels.typeName(T)}));
+        ggml.cuda.kernels.launch(k, .{
+            .grid = .{ .x = @truncate(@as(u64, @bitCast(@divTrunc(params.nrows_x + 255, 256)))) },
+            .block = .{ .x = 256 },
+            .shmem = 0,
+            .stream = stream,
+        }, .{ x, mask, sinks, dst, params.*, ne01_fdv, ne02_fdv, ne12_fdv, ne13_fdv });
+        return;
+    }
 
     while (nth < ncols_x and nth < block_size) nth *= 2;
     const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = @bitCast(nth) };
@@ -163,7 +183,7 @@ fn softMaxF32Cuda(comptime T: type, x: ?*const anyopaque, mask: ?*const anyopaqu
     }
 }
 
-/// Ports `soft_max_back_f32_cuda` (softmax.cu:452 @171527522).
+/// Ports `soft_max_back_f32_cuda` (softmax.cu:519 @1579b0254).
 fn softMaxBackF32Cuda(grad: ?*const anyopaque, dstf: ?*const anyopaque, dst: ?*anyopaque, ncols: c_int, nrows: c_int, scale: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = ggml.cuda.common.warp_size };
     const block_nums: ggml.cuda.kernels.Dim3 = .{ .x = @bitCast(nrows) };
@@ -176,7 +196,7 @@ fn softMaxBackF32Cuda(grad: ?*const anyopaque, dstf: ?*const anyopaque, dst: ?*a
     }, .{ grad, dstf, dst, ncols, scale });
 }
 
-/// Ports `ggml_cuda_op_soft_max` (softmax.cu:461 @171527522).
+/// Ports `ggml_cuda_op_soft_max` (softmax.cu:528 @1579b0254).
 pub fn opSoftMax(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[1];
@@ -242,7 +262,7 @@ pub fn opSoftMax(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_ten
     }
 }
 
-/// Ports `ggml_cuda_op_soft_max_back` (softmax.cu:532 @171527522).
+/// Ports `ggml_cuda_op_soft_max_back` (softmax.cu:599 @1579b0254).
 pub fn opSoftMaxBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]); // grad
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]); // forward pass output

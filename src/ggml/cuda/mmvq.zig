@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/mmvq.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/mmvq.cuh` at v1.1.0 (`171527522`), the host
+//! `llama.cpp/ggml/src/ggml-cuda/mmvq.cuh` at v1.1.1 (`1579b0254`), the host
 //! half; the `VDR_*_MMVQ` constants are `vecdotq.cuh`'s. The kernels,
 //! `mul_mat_vec_q` and `mul_mat_vec_q_moe`, stay CUDA.
 //!
@@ -14,10 +14,10 @@
 const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `MMVQ_MAX_BATCH_SIZE` (mmvq.cuh:3 @171527522).
+/// Ports `MMVQ_MAX_BATCH_SIZE` (mmvq.cuh:3 @1579b0254).
 pub const max_batch_size = 8;
 
-/// Ports `get_vdr_mmvq` (mmvq.cu:65 @171527522), with the `VDR_*_MMVQ`
+/// Ports `get_vdr_mmvq` (mmvq.cu:65 @1579b0254), with the `VDR_*_MMVQ`
 /// constants of `vecdotq.cuh`.
 fn getVdrMmvq(comptime ty: ggml.impl.ggml_c.enum_ggml_type) comptime_int {
     return switch (ty) {
@@ -46,10 +46,10 @@ fn getVdrMmvq(comptime ty: ggml.impl.ggml_c.enum_ggml_type) comptime_int {
     };
 }
 
-/// Ports `mmvq_parameter_table_id` (mmvq.cu:92 @171527522).
-const TableId = enum(c_int) { generic = 0, turing, gcn, rdna1, rdna2, rdna3_0, rdna4, gb10, orin };
+/// Ports `mmvq_parameter_table_id` (mmvq.cu:92 @1579b0254).
+const TableId = enum(c_int) { generic = 0, pascal_dp4a, turing, gcn, rdna1, rdna2, rdna3_0, rdna4, gb10, orin };
 
-/// Ports the host `get_device_table_id` (mmvq.cu:126 @171527522), NVIDIA
+/// Ports the host `get_device_table_id` (mmvq.cu:129 @1579b0254), NVIDIA
 /// arms (the RDNA, GCN and CDNA arms are AMD). Volta takes the Turing table
 /// too.
 fn getDeviceTableId(x: c_int) TableId {
@@ -57,10 +57,11 @@ fn getDeviceTableId(x: c_int) TableId {
     if (ggml.cuda.common.cc.isNvidia(x) and h >= ggml.cuda.common.cc.volta and h < ggml.cuda.common.cc.ampere) return .turing;
     if (ggml.cuda.common.cc.isNvidia(x) and h == ggml.cuda.common.cc.gb10) return .gb10;
     if (ggml.cuda.common.cc.isNvidia(x) and h == ggml.cuda.common.cc.orin) return .orin;
+    if (ggml.cuda.common.cc.isNvidia(x) and h >= ggml.cuda.common.cc.dp4a and h < ggml.cuda.common.cc.volta) return .pascal_dp4a;
     return .generic;
 }
 
-/// Ports `get_mmvq_mmid_max_batch_pascal_older` (mmvq.cu:158 @171527522).
+/// Ports `get_mmvq_mmid_max_batch_pascal_older` (mmvq.cu:164 @1579b0254).
 fn mmidMaxBatchPascalOlder(ty: ggml.impl.ggml_c.enum_ggml_type) c_int {
     return switch (ty) {
         ggml.impl.ggml_c.GGML_TYPE_IQ1_S => 6,
@@ -88,7 +89,7 @@ fn mmidMaxBatchPascalOlder(ty: ggml.impl.ggml_c.enum_ggml_type) c_int {
     };
 }
 
-/// Ports `get_mmvq_mmid_max_batch_turing_plus` (mmvq.cu:185 @171527522).
+/// Ports `get_mmvq_mmid_max_batch_turing_plus` (mmvq.cu:191 @1579b0254).
 fn mmidMaxBatchTuringPlus(ty: ggml.impl.ggml_c.enum_ggml_type) c_int {
     return switch (ty) {
         ggml.impl.ggml_c.GGML_TYPE_IQ2_S => 7,
@@ -102,7 +103,7 @@ fn mmidMaxBatchTuringPlus(ty: ggml.impl.ggml_c.enum_ggml_type) c_int {
     };
 }
 
-/// Ports `get_mmvq_mmid_max_batch` (mmvq.cu:293 @171527522), NVIDIA arms.
+/// Ports `get_mmvq_mmid_max_batch` (mmvq.cu:299 @1579b0254), NVIDIA arms.
 /// The P100 (`cc == GGML_CUDA_CC_PASCAL`) is in the always-MMVQ
 /// set, as in the device side's `get_mmvq_mmid_max_batch_for_device`.
 /// It decides on the highest compiled architecture,
@@ -118,7 +119,7 @@ pub fn getMmidMaxBatch(ty: ggml.impl.ggml_c.enum_ggml_type, x_in: c_int) c_int {
     return max_batch_size;
 }
 
-/// Ports `ggml_cuda_should_use_mmvq` (mmvq.cu:327 @171527522), NVIDIA arms
+/// Ports `ggml_cuda_should_use_mmvq` (mmvq.cu:333 @1579b0254), NVIDIA arms
 /// (the RDNA3_5, CDNA and VEGA20 tunings are AMD).
 pub fn shouldUseMmvq(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, ne11: i64) bool {
     if (!ggml.types.ggml_is_quantized(ty)) return false;
@@ -165,14 +166,18 @@ pub fn shouldUseMmvq(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, ne11: i64) b
     return ne11 <= max_batch_size;
 }
 
-/// Ports `calc_nwarps` (mmvq.cu:480 @171527522), the NVIDIA tables; the
+/// Ports `calc_nwarps` (mmvq.cu:486 @1579b0254), the NVIDIA tables; the
 /// AMD tables are unreachable from `getDeviceTableId` here.
 fn calcNwarps(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table_id: TableId, small_k: bool, halve_iters: bool) c_int {
     switch (table_id) {
-        .generic => return switch (ncols_dst) {
-            1, 2, 3, 4 => 4,
-            5, 6, 7, 8 => 2,
-            else => 1,
+        .generic, .pascal_dp4a => {
+            // Pascal cc 6.1/6.2 decode is bandwidth-bound on small SMs: 2 warps beat 4 for single-token.
+            if (table_id == .pascal_dp4a and ncols_dst == 1) return 2;
+            return switch (ncols_dst) {
+                1, 2, 3, 4 => 4,
+                5, 6, 7, 8 => 2,
+                else => 1,
+            };
         },
         .turing => {
             if (ncols_dst == 1) {
@@ -213,7 +218,7 @@ fn calcNwarps(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table_id: T
     }
 }
 
-/// Ports `mmvq_two_rows_ncols1` (mmvq.cu:630 @171527522): low bit types load
+/// Ports `mmvq_two_rows_ncols1` (mmvq.cu:640 @1579b0254): low bit types load
 /// few weight bytes per thread, a second row per block shares the q8_1
 /// loads and adds memory parallelism.
 fn twoRowsNcols1(ty: ggml.impl.ggml_c.enum_ggml_type) bool {
@@ -223,15 +228,15 @@ fn twoRowsNcols1(ty: ggml.impl.ggml_c.enum_ggml_type) bool {
     };
 }
 
-/// Ports `calc_rows_per_block` (mmvq.cu:643 @171527522). The kernel computes
+/// Ports `calc_rows_per_block` (mmvq.cu:653 @1579b0254). The kernel computes
 /// the same number on the device, from `get_device_table_id`.
 fn calcRowsPerBlock(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table_id: TableId, small_k: bool, nwarps: c_int) c_int {
-    if (table_id == .generic or table_id == .gcn or table_id == .turing or table_id == .gb10 or table_id == .rdna1) {
+    if (table_id == .generic or table_id == .pascal_dp4a or table_id == .gcn or table_id == .turing or table_id == .gb10 or table_id == .rdna1) {
         return switch (ncols_dst) {
             1 => {
                 if (small_k) return nwarps;
                 if (table_id == .gb10) return if (ty == ggml.impl.ggml_c.GGML_TYPE_IQ2_S or ty == ggml.impl.ggml_c.GGML_TYPE_IQ3_S) 2 else 1;
-                return if ((table_id == .generic or table_id == .rdna1) and twoRowsNcols1(ty)) 2 else 1;
+                return if ((table_id == .generic or table_id == .pascal_dp4a or table_id == .rdna1) and twoRowsNcols1(ty)) 2 else 1;
             },
             2, 3, 4, 5, 6, 7, 8 => 2,
             else => 1,
@@ -265,7 +270,7 @@ fn calcRowsPerBlock(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table
     return 1;
 }
 
-/// Ports `calc_launch_params` (mmvq.cu:1118 @171527522).
+/// Ports `calc_launch_params` (mmvq.cu:1129 @1579b0254).
 fn calcLaunchParams(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, nrows_x: c_int, nchannels_dst: c_int, nsamples_or_ntokens: c_int, warp_size: c_int, table_id: TableId, small_k: bool, halve_iters: bool) [2]ggml.cuda.kernels.Dim3 {
     const nwarps = calcNwarps(ty, ncols_dst, table_id, small_k, halve_iters);
     const rpb = calcRowsPerBlock(ty, ncols_dst, table_id, small_k, nwarps);
@@ -304,7 +309,7 @@ fn mmvqKernel(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime ncols_dst: 
     return ggml.cuda.kernels.get("mmvq", ggml.cuda.kernels.tmpl("mul_mat_vec_q", &.{ ggml.cuda.kernels.ggmlType(ty), ggml.cuda.kernels.int(ncols_dst), ggml.cuda.kernels.boolean(has_fusion), ggml.cuda.kernels.boolean(small_k), ggml.cuda.kernels.boolean(halve_iters) }));
 }
 
-/// Ports `mul_mat_vec_q_switch_fusion` (mmvq.cu:1130 @171527522).
+/// Ports `mul_mat_vec_q_switch_fusion` (mmvq.cu:1141 @1579b0254).
 fn switchFusion(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime ncols_dst: comptime_int, comptime small_k: bool, comptime halve_iters: bool, a: *const Common, dims: [2]ggml.cuda.kernels.Dim3, nbytes_shared: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const f = a.fusion;
     const has_fusion = f.gate != null or f.x_bias != null or f.gate_bias != null or f.x_scale != null or f.gate_scale != null;
@@ -327,7 +332,7 @@ fn switchFusion(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime ncols_dst
     ggml.cuda.kernels.launchPdl(comptime mmvqKernel(ty, ncols_dst, false, small_k, halve_iters), p, args);
 }
 
-/// Ports `mul_mat_vec_q_moe_launch` (mmvq.cu:1162 @171527522). The kernel
+/// Ports `mul_mat_vec_q_moe_launch` (mmvq.cu:1173 @1579b0254). The kernel
 /// takes the fusion arguments by value either way; `has_fusion` picks the
 /// instantiation that reads them. A shared expert is one more
 /// channel of blocks, the last, which the kernel points at its weights.
@@ -366,7 +371,7 @@ fn contains(list: []const ggml.impl.ggml_c.enum_ggml_type, t: ggml.impl.ggml_c.e
     return false;
 }
 
-/// Ports `mul_mat_vec_q_switch_ncols_dst` (mmvq.cu:1195 @171527522).
+/// Ports `mul_mat_vec_q_switch_ncols_dst` (mmvq.cu:1206 @1579b0254).
 fn switchNcolsDst(
     comptime ty: ggml.impl.ggml_c.enum_ggml_type,
     vx: ?*const anyopaque,
@@ -513,7 +518,7 @@ fn switchNcolsDst(
     }
 }
 
-/// Ports `mul_mat_vec_q_switch_type` (mmvq.cu:1386 @171527522).
+/// Ports `mul_mat_vec_q_switch_type` (mmvq.cu:1397 @1579b0254).
 fn switchType(vx: ?*const anyopaque, type_x: ggml.impl.ggml_c.enum_ggml_type, vy: ?*const anyopaque, ids: ?*const i32, fusion: ggml.cuda.common.MmFusionArgsDevice, dst: ?*f32, ncols_x: c_int, nrows_x: c_int, ncols_dst: c_int, stride_row_x: c_int, stride_col_y: c_int, stride_col_dst: c_int, nchannels_x: c_int, nchannels_y: c_int, nchannels_dst: c_int, stride_channel_x: c_int, stride_channel_y: c_int, stride_channel_dst: c_int, nsamples_x: c_int, nsamples_dst: c_int, stride_sample_x: c_int, stride_sample_y: c_int, stride_sample_dst: c_int, ids_stride: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (type_x) {
         inline ggml.impl.ggml_c.GGML_TYPE_Q1_0,
@@ -548,9 +553,9 @@ fn i32Of(x: i64) c_int {
     return @truncate(x);
 }
 
-/// Ports `ggml_cuda_mul_mat_vec_q` (mmvq.cu:1538 @171527522).
+/// Ports `ggml_cuda_mul_mat_vec_q` (mmvq.cu:1549 @1579b0254).
 pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, ids: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, fusion: ?*const ggml.cuda.common.MmFusionArgsHost) void {
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
     ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        dst->type  == GGML_TYPE_F32");
     ggml.impl.assert(ids == null or ids.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!ids || ids->type  == GGML_TYPE_I32");
 
@@ -579,7 +584,6 @@ pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
 
     ggml.impl.assert(ids == null or ne12 <= max_batch_size, "!ids || ne12 <= MMVQ_MAX_BATCH_SIZE");
 
-    const src1_d: ?*const f32 = @ptrCast(@alignCast(src1.data));
     const ids_d: ?*const i32 = if (ids) |i| @ptrCast(@alignCast(i.data)) else null;
     const dst_d: ?*f32 = @ptrCast(@alignCast(dst.data));
 
@@ -661,7 +665,7 @@ pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
         const s11: i64 = @intCast(src1.nb[1] / ts_src1);
         const s12: i64 = @intCast(src1.nb[2] / ts_src1);
         const s13: i64 = @intCast(src1.nb[3] / ts_src1);
-        ggml.cuda.quantize.quantizeRowQ8_1(src1_d, src1_q8_1.get(), ne10, s11, s12, s13, ne10_padded, ne11, ne12, ne13, stream);
+        ggml.cuda.quantize.quantizeRowQ8_1(src1.data, src1.type, src1_q8_1.get(), ne10, s11, s12, s13, ne10_padded, ne11, ne12, ne13, stream);
     }
 
     const s01: i64 = @intCast(src0.nb[1] / ts_src0);

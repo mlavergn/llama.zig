@@ -3,8 +3,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cuda/lightning-indexer.cu` at v1.1.0
-//! (`171527522`), the host half. The kernels,
+//! Ported from `llama.cpp/ggml/src/ggml-cuda/lightning-indexer.cu` at v1.1.1
+//! (`1579b0254`), the host half. The kernels,
 //! `lightning_indexer_kernel_mma` (on
 //! `mma.cuh` with four warps a block), `lightning_indexer_kernel_vec` and
 //! (for four heads) `lightning_indexer_kernel_tile`, stay CUDA. The
@@ -63,11 +63,11 @@ fn shapeCase(comptime n_head: i64, use_mma: bool, k_type: ggml.impl.ggml_c.enum_
     }
 }
 
-/// Ports `LIGHTNING_INDEXER_TILE_TOKENS` (lightning-indexer.cu:8 @171527522):
+/// Ports `LIGHTNING_INDEXER_TILE_TOKENS` (lightning-indexer.cu:8 @1579b0254):
 /// tokens scored per block by the tile kernel.
 const tile_tokens = 8;
 
-/// Ports `ggml_cuda_lightning_indexer` (lightning-indexer.cu:504 @171527522).
+/// Ports `ggml_cuda_lightning_indexer` (lightning-indexer.cu:504 @1579b0254).
 /// It asks `turing_mma_available` alone on NVIDIA (the AMD MFMA and WMMA
 /// arms join it on HIP).
 pub fn opLightningIndexer(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -148,7 +148,7 @@ pub fn opLightningIndexer(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c
     }
 }
 
-/// Ports `ggml_cuda_lightning_indexer_supported` (lightning-indexer.cu:704 @171527522).
+/// Ports `ggml_cuda_lightning_indexer_supported` (lightning-indexer.cu:704 @1579b0254).
 pub fn supported(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
     _ = device;
     const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);

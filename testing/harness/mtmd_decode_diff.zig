@@ -1969,6 +1969,53 @@ fn synthImages(gpa: std.mem.Allocator, list: *std.ArrayList(File), rnd: std.Rand
         b.bytes(&.{ 0, 0, 0, 0x3B });
         add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/gif-zero-{d}x{d}", .{ sz[0], sz[1] }), &b);
     }
+
+    // stb_image 2.33 (v1.1.1): an LZW minimum code size outside [2, 8] is
+    // refused, where 1 and 9 to 12 decoded; streams valid at that size
+    const GifCs = struct { cs: u8, codes: []const u16 };
+    for ([_]GifCs{
+        .{ .cs = 0, .codes = &.{} },
+        .{ .cs = 1, .codes = &.{ 2, 0, 1, 1, 0, 3 } },
+        .{ .cs = 9, .codes = &.{ 512, 1, 2, 3, 0, 513 } },
+        .{ .cs = 12, .codes = &.{} },
+    }) |gc| {
+        var b: Builder = .{ .gpa = gpa };
+        b.bytes("GIF87a");
+        b.le16(5);
+        b.le16(1);
+        b.u8_(0x81);
+        b.u8_(0);
+        b.u8_(0);
+        for (0..4 * 3) |k| b.u8_(@intCast(k * 20));
+        b.u8_(0x2C);
+        b.le16(0);
+        b.le16(0);
+        b.le16(5);
+        b.le16(1);
+        b.u8_(0);
+        gifRawCodes(&b, gc.cs, gc.codes);
+        b.u8_(0x3B);
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/gif-cs{d}", .{gc.cs}), &b);
+    }
+
+    // stb_image 2.33: a JPEG whose frame header is followed by EOI, with no
+    // scan, decodes to nothing; it decoded uninitialized planes before
+    for ([_]bool{ false, true }) |progressive| {
+        var b: Builder = .{ .gpa = gpa };
+        b.bytes(&.{ 0xFF, 0xD8 }); // SOI
+        b.bytes(&.{ 0xFF, 0xDB });
+        b.be16(67); // DQT: table 0, 8-bit
+        b.u8_(0);
+        for (0..64) |k| b.u8_(@intCast(1 + k));
+        b.bytes(&.{ 0xFF, if (progressive) 0xC2 else 0xC0 });
+        b.be16(11); // SOF: 8 bits, 8x8, one component
+        b.u8_(8);
+        b.be16(8);
+        b.be16(8);
+        b.bytes(&.{ 1, 1, 0x11, 0 });
+        b.bytes(&.{ 0xFF, 0xD9 }); // EOI
+        add(gpa, list, try std.fmt.bufPrint(&name_buf, "synth/jpeg-noscan-p{d}", .{@intFromBool(progressive)}), &b);
+    }
 }
 
 /// GIF sub-blocks of `data`, then the block terminator.

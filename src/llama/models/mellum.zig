@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/mellum.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/mellum.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_mellum`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph<iswa>` and `graph_mtp<iswa>`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_mellum`'s `load_arch_hparams` (models/mellum.cpp:3 @171527522).
+/// Ports `llama_model_mellum`'s `load_arch_hparams` (models/mellum.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -48,7 +48,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
 }
 
 /// One decoder block's tensors, the constructor's `load_block` lambda
-/// (models/mellum.cpp:52 @171527522).
+/// (models/mellum.cpp:52 @1579b0254).
 fn loadBlock(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i32, flags: u32, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const hp = &self.hparams;
     const layer = &self.layers[@intCast(i)];
@@ -72,7 +72,7 @@ fn loadBlock(self: *llama.model.Model, l: *const llama.model.Model.Locals, i: i3
     layer.ffn_up_exps = try self.createTensor(.{ .tensor = .ffn_up_exps, .suffix = "weight", .bid = i }, &.{ l.n_embd, n_ff_exp, l.n_expert }, flags, exc);
 }
 
-/// Ports `llama_model_mellum`'s `load_arch_tensors` (models/mellum.cpp:32 @171527522).
+/// Ports `llama_model_mellum`'s `load_arch_tensors` (models/mellum.cpp:32 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
 
@@ -114,7 +114,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_mellum`'s `get_rope_params` (models/mellum.cpp:91
-/// @171527522): the sliding-window layers take plain RoPE, without YaRN.
+/// @1579b0254): the sliding-window layers take plain RoPE, without YaRN.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -135,7 +135,7 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_mellum`'s `build_arch_graph` (models/mellum.cpp:104 @171527522).
+/// Ports `llama_model_mellum`'s `build_arch_graph` (models/mellum.cpp:104 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     const iswa = @as(llama.hparams.SwaType, @fromBackingInt(@intCast(model.hparams.swa_type))) == .standard;
 
@@ -153,7 +153,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// Ports the constructor of `llama_model_mellum`'s `graph<iswa>`
-/// (models/mellum.cpp:121 @171527522).
+/// (models/mellum.cpp:121 @1579b0254).
 fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -201,7 +201,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
             b.cb(Kcur, "Kcur", il);
             b.cb(Vcur, "Vcur", il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         }
         if (il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids)) {
             cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
@@ -254,14 +254,14 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
 /// Ports the constructor of `llama_model_mellum`'s `graph_mtp<iswa>`
-/// (models/mellum.cpp:240 @171527522): the NextN draft head.
+/// (models/mellum.cpp:240 @1579b0254): the NextN draft head.
 fn buildGraphMtp(comptime iswa: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -310,7 +310,7 @@ fn buildGraphMtp(comptime iswa: bool, model: *const llama.model.Model, b: *const
     const concat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0);
     b.cb(concat, "mtp_concat", il);
 
-    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat, layer.nextn.eh_proj_s);
+    var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat);
     b.cb(cur, "mtp_eh_proj", il);
 
     const inpSA = cur;
@@ -338,7 +338,7 @@ fn buildGraphMtp(comptime iswa: bool, model: *const llama.model.Model, b: *const
         b.cb(Kcur, "mtp_Kcur", il);
         b.cb(Vcur, "mtp_Vcur", il);
 
-        cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+        cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         b.cb(cur, "mtp_attn_out", il);
     }
 
@@ -373,7 +373,7 @@ fn buildGraphMtp(comptime iswa: bool, model: *const llama.model.Model, b: *const
     cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
     b.cb(cur, "mtp_shared_head_norm", -1);
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

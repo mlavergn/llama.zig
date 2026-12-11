@@ -4,15 +4,15 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/im2col.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/im2col.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/im2col.cuh` at v1.1.1 (`1579b0254`). The
 //! kernels, `im2col_kernel` and `im2col_3d_kernel`, stay CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_IM2COL_BLOCK_SIZE` (im2col.cuh:3 @171527522).
+/// Ports `CUDA_IM2COL_BLOCK_SIZE` (im2col.cuh:3 @1579b0254).
 const block_size = 256;
-/// Ports `MAX_GRIDDIM_Y` (im2col.cu:3 @171527522).
+/// Ports `MAX_GRIDDIM_Y` (im2col.cu:3 @1579b0254).
 const max_griddim_y = 65535;
-/// Ports `MAX_GRIDDIM_Z` (im2col.cu:4 @171527522).
+/// Ports `MAX_GRIDDIM_Z` (im2col.cu:4 @1579b0254).
 const max_griddim_z = 65535;
 
 /// An `int64_t` into a `dim3` member, which is `unsigned int`.
@@ -20,8 +20,8 @@ fn dim(x: i64) u32 {
     return @truncate(@as(u64, @bitCast(x)));
 }
 
-/// Ports `im2col_cuda` (im2col.cu:49 @171527522), reached through
-/// `im2col_cuda_f16` and `im2col_cuda_f32` (im2col.cu:65, 73 @171527522).
+/// Ports `im2col_cuda` (im2col.cu:49 @1579b0254), reached through
+/// `im2col_cuda_f16` and `im2col_cuda_f32` (im2col.cu:65, 73 @1579b0254).
 /// One block per output position (`x` the column, `y` the batch and row),
 /// its threads striding over the `IC*KH*KW` channels.
 fn im2colCuda(
@@ -60,7 +60,7 @@ fn im2colCuda(
     }, .{ x, dst, IC, IW, IH, OH, OW, KW, KH, N, IC_IH_IW, IH_IW, N_OH, KH_KW, IC_KH_KW, s0, s1, p0, p1, d0, d1 });
 }
 
-/// Ports `ggml_cuda_op_im2col` (im2col.cu:81 @171527522).
+/// Ports `ggml_cuda_op_im2col` (im2col.cu:81 @1579b0254).
 pub fn opIm2col(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -101,9 +101,9 @@ pub fn opIm2col(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
     }
 }
 
-/// Ports `im2col_3d_cuda` (im2col.cu:168 @171527522), reached through
+/// Ports `im2col_3d_cuda` (im2col.cu:168 @1579b0254), reached through
 /// `im2col_3d_cuda_f16` and `im2col_3d_cuda_f32` (im2col.cu:196, 207
-/// @171527522).
+/// @1579b0254).
 fn im2col3dCuda(
     comptime T: type,
     src: ?*const anyopaque,
@@ -164,7 +164,7 @@ fn im2col3dCuda(
     });
 }
 
-/// Ports `ggml_cuda_op_im2col_3d` (im2col.cu:218 @171527522).
+/// Ports `ggml_cuda_op_im2col_3d` (im2col.cu:218 @1579b0254).
 pub fn opIm2col3d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);

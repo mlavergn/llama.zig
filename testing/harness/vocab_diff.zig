@@ -25,7 +25,7 @@
 //! The vocabulary types no real file covers -- RWKV, PLaMo-2, PLaMo-3,
 //! `hybriddna`, `test`, `whitespace`, `none` -- the pre-tokenizers and
 //! normalizer options no real file sets (K2 Horizon, Unigram NFC, Flint,
-//! Domyn Small, Nemotron 3.5 Embed, Soprano, the Metaspace prepend scheme,
+//! Domyn Small, Nemotron 3.5 Embed, Qwen4, Soprano, the Metaspace prepend scheme,
 //! `clean_spaces` as a key, tail="pad_n" and `dna_auto_tags`), and the
 //! load-time error paths are synthesized from upstream's files with the gguf
 //! writer, into the directory given.
@@ -1241,6 +1241,7 @@ pub fn main(init: std.process.Init) !void {
         .{ .name = "synthetic-pre-minimax-m2", .path = derive(dir, gpt2, "pre-minimax-m2", edits.pre("minimax-m2")) },
         .{ .name = "synthetic-pre-llama3", .path = derive(dir, gpt2, "pre-llama3", edits.pre("llama3")) },
         .{ .name = "synthetic-pre-lfm2", .path = derive(dir, gpt2, "pre-lfm2", edits.preWhole("lfm2")) },
+        .{ .name = "synthetic-pre-qwen4", .path = derive(dir, gpt2, "pre-qwen4", edits.preWhole("qwen4")) },
         .{ .name = "synthetic-pre-minicpm5", .path = derive(dir, gpt2, "pre-minicpm5", edits.pre("minicpm5")) },
         .{ .name = "synthetic-pre-gemma4-name", .path = derive(dir, gpt2, "pre-gemma4-name", edits.pre("gemma4")) },
         .{ .name = "synthetic-pre-granite-311m", .path = derive(dir, gpt2, "pre-granite-311m", edits.pre("granite-embed-multi-311m")) },

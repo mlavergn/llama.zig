@@ -3,21 +3,33 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/sumrows.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/sumrows.cuh` at v1.1.0 (`171527522`). The
-//! kernels, `reduce_rows_f32<false>` and `reduce_rows_f32_strided<false>`
-//! from `reduce_rows.cuh`, stay CUDA.
+//! `llama.cpp/ggml/src/ggml-cuda/sumrows.cuh` at v1.1.1 (`1579b0254`). The
+//! kernels, `reduce_rows_f32<false>`, `reduce_rows_f32_strided<false>` and
+//! `reduce_rows_f32_short<false>` from `reduce_rows.cuh`, stay CUDA.
 //!
-//! The block size depends on the device's SM count: 512 threads when there
+//! Rows of at most eight columns take one thread each. Otherwise the block
+//! size depends on the device's SM count: 512 threads when there
 //! are fewer than two rows per SM, else 32 or 128 by row length.
 
 const ggml = @import("../module.zig");
 const kernel = ggml.cuda.kernels.get("sumrows", "reduce_rows_f32<(bool)0>");
 const kernel_strided = ggml.cuda.kernels.get("sumrows", "reduce_rows_f32_strided<(bool)0>");
+const kernel_short = ggml.cuda.kernels.get("sumrows", "reduce_rows_f32_short<(bool)0>");
 
-/// Ports `sum_rows_f32_cuda` (sumrows.cu:4 @171527522).
+/// Ports `CUDA_REDUCE_ROWS_SHORT_NCOLS` (reduce_rows.cuh:36 @1579b0254):
+/// rows this short take one thread each.
+const reduce_rows_short_ncols = 8;
+
+/// Ports `sum_rows_f32_cuda` (sumrows.cu:4 @1579b0254).
 pub fn sumRowsF32Cuda(x: ?*const anyopaque, dst: ?*anyopaque, ncols: c_int, nrows: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const id = ggml.cuda.common.getDevice();
     const nsm = ggml.cuda.common.info().devices[@intCast(id)].nsm;
+    if (ncols <= reduce_rows_short_ncols) {
+        const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = 256 };
+        const block_nums: ggml.cuda.kernels.Dim3 = .{ .x = @bitCast(@divTrunc(nrows +% 255, 256)) };
+        ggml.cuda.kernels.launchPdl(kernel_short, .{ .grid = block_nums, .block = block_dims, .stream = stream }, .{ x, dst, ncols, @as(i64, nrows) });
+        return;
+    }
     const block_nums: ggml.cuda.kernels.Dim3 = .{ .x = @bitCast(nrows) };
     if (@divTrunc(nrows, nsm) < 2) {
         const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = 512 };
@@ -28,7 +40,7 @@ pub fn sumRowsF32Cuda(x: ?*const anyopaque, dst: ?*anyopaque, ncols: c_int, nrow
     }
 }
 
-/// Ports `ggml_cuda_op_sum_rows` (sumrows.cu:19 @171527522). A source with
+/// Ports `ggml_cuda_op_sum_rows` (sumrows.cu:26 @1579b0254). A source with
 /// contiguous rows but gaps between them takes the strided kernel, which
 /// reads each row through `nb[1..3]`.
 pub fn opSumRows(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {

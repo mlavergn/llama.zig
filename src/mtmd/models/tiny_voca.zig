@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/tiny-voca.cpp` at v1.1.0 (`171527522`),
+//! Ports `llama.cpp/tools/mtmd/models/tiny-voca.cpp` at v1.1.1 (`1579b0254`),
 //! `mtmd_graph_tiny_voca` of `llama.cpp/tools/mtmd/models/models.h` and the
 //! `PROJECTOR_TYPE_TINY_VOCA` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it
@@ -25,7 +25,7 @@ const T = mtmd.graph.T;
 const m_pi: f64 = 3.14159265358979323846;
 
 /// The constants of mtmd_graph_tiny_voca, from `n_prosody_layer`
-/// (mtmd/models/models.h:915 @171527522) through n_g2p_symbol.
+/// (mtmd/models/models.h:915 @1579b0254) through n_g2p_symbol.
 pub const n_prosody_layer: c_int = 2;
 pub const n_acoustic_layer: c_int = 5;
 pub const n_max_frames: c_int = 3000;
@@ -51,7 +51,7 @@ pub const n_g2p_slot: c_int = 2; // positions per letter
 pub const n_g2p_letter: c_int = 27;
 pub const n_g2p_symbol: c_int = 69;
 
-/// Ports `conv3` (mtmd/models/tiny-voca.cpp:11 @171527522), a member of
+/// Ports `conv3` (mtmd/models/tiny-voca.cpp:11 @1579b0254), a member of
 /// `mtmd_graph_tiny_voca`: same-length conv with 3 taps; `x: [T, IC]`, `w:
 /// [3, IC, OC]`, returns `[T, OC]`.
 fn conv3(g: *const mtmd.graph.Graph, x: T, w: T, b: T) T {
@@ -61,10 +61,10 @@ fn conv3(g: *const mtmd.graph.Graph, x: T, w: T, b: T) T {
     return llama.impl.llama_c.ggml_add(ctx0, y, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
 }
 
-/// Ports `build` (mtmd/models/tiny-voca.cpp:19 @171527522), a member of
+/// Ports `build` (mtmd/models/tiny-voca.cpp:19 @1579b0254), a member of
 /// `mtmd_graph_tiny_voca`, with `gen_process` and `n_rows` derived as
 /// mtmd_get_graph_builder's `PROJECTOR_TYPE_TINY_VOCA` arm does
-/// (mtmd-graph.cpp:1151 @171527522).
+/// (mtmd-graph.cpp:1151 @1579b0254).
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     const ctx0 = g.ctx0;
     const tv = &g.model.tiny_voca;
@@ -107,7 +107,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 // -----------------------------------------------------------------------------
 // host: harmonic plus noise synthesis, see SourceFilter in the reference (model.py)
 
-/// Ports `tiny_voca_pulse_train` (mtmd/models/tiny-voca.cpp:54 @171527522): a
+/// Ports `tiny_voca_pulse_train` (mtmd/models/tiny-voca.cpp:54 @1579b0254): a
 /// band-limited pulse train with unit power, F0 given per frame and
 /// interpolated in the log domain. `out` is replaced.
 fn pulseTrain(f0: []const f32, out: *std.ArrayList(f32)) mtmd.clip.Error!void {
@@ -146,7 +146,7 @@ inline fn clampF(v: f32, lo: f32, hi: f32) f32 {
     return if (v < lo) lo else if (hi < v) hi else v;
 }
 
-/// Ports `tiny_voca_filter` (mtmd/models/tiny-voca.cpp:82 @171527522): a time-varying
+/// Ports `tiny_voca_filter` (mtmd/models/tiny-voca.cpp:82 @1579b0254): a time-varying
 /// filter, the STFT of the source (center, zero padding) times
 /// `exp(rfft(cepstrum))` of each frame, then the ISTFT. `cep.cep(j, buf)`
 /// writes the `n_fft` cepstrum of STFT frame `j`; the source gets `n_fft / 2`
@@ -241,13 +241,13 @@ fn filter(src: []const f32, n_fft_in: c_int, hop_in: c_int, cep: anytype, out: *
     }
 }
 
-/// The lambda of synth `lifter` (mtmd/models/tiny-voca.cpp:153 @171527522):
+/// The lambda of synth `lifter` (mtmd/models/tiny-voca.cpp:153 @1579b0254):
 /// coefficient `i` scaled by `1 / (1 + i / 4)`, the gain (coefficient 0) by 2.
 inline fn lifter(i: c_int, first: c_int) f32 {
     return if (i == 0 and first == 0) 2.0 else 1.0 / (1.0 + @as(f32, @floatFromInt(i + first)) / 4.0);
 }
 
-/// The lambda of synth `harm_cep` (mtmd/models/tiny-voca.cpp:157 @171527522): the
+/// The lambda of synth `harm_cep` (mtmd/models/tiny-voca.cpp:157 @1579b0254): the
 /// harmonic envelope interpolated between frames, one gain per sub-frame.
 const HarmCep = struct {
     voc: []const f32,
@@ -274,7 +274,7 @@ const HarmCep = struct {
     }
 };
 
-/// The lambda of synth `noise_cep` (mtmd/models/tiny-voca.cpp:170 @171527522): one
+/// The lambda of synth `noise_cep` (mtmd/models/tiny-voca.cpp:170 @1579b0254): one
 /// noise envelope per frame, one gain per sub-frame.
 const NoiseCep = struct {
     voc: []const f32,
@@ -294,7 +294,7 @@ const NoiseCep = struct {
     }
 };
 
-/// Ports `synth` (mtmd/models/tiny-voca.cpp:148 @171527522), a member of
+/// Ports `synth` (mtmd/models/tiny-voca.cpp:148 @1579b0254), a member of
 /// `mtmd_graph_tiny_voca`: frame params `[n_frames, n_voc]` and F0
 /// `[n_frames]` in Hz -> waveform `[n_frames * hop]`.
 ///
@@ -329,10 +329,10 @@ pub fn synth(voc: []const f32, f0: []const f32, rng: *stdlib.libcxx.Mt19937, aud
 // -----------------------------------------------------------------------------
 // host: unknown-word model of the phonemizer, see g2p.py of dizione
 
-/// Ports `tiny_voca_g2p_letters` (mtmd/models/tiny-voca.cpp:198 @171527522).
+/// Ports `tiny_voca_g2p_letters` (mtmd/models/tiny-voca.cpp:198 @1579b0254).
 const g2p_letters = "abcdefghijklmnopqrstuvwxyz'";
 
-/// Ports `tiny_voca_g2p_symbols` (mtmd/models/tiny-voca.cpp:199 @171527522).
+/// Ports `tiny_voca_g2p_symbols` (mtmd/models/tiny-voca.cpp:199 @1579b0254).
 const g2p_symbols = [_][]const u8{
     "AA0", "AA1", "AA2", "AE0", "AE1", "AE2", "AH0", "AH1", "AH2", "AO0", "AO1", "AO2", "AW0", "AW1", "AW2", "AY0", "AY1", "AY2",
     "B",   "CH",  "D",   "DH",  "EH0", "EH1", "EH2", "ER0", "ER1", "ER2", "EY0", "EY1", "EY2", "F",   "G",   "HH",  "IH0", "IH1",
@@ -344,7 +344,7 @@ comptime {
     std.debug.assert(g2p_symbols.len == n_g2p_symbol);
 }
 
-/// Ports `tiny_voca_gru` (mtmd/models/tiny-voca.cpp:209 @171527522): one direction of a
+/// Ports `tiny_voca_gru` (mtmd/models/tiny-voca.cpp:209 @1579b0254): one direction of a
 /// GRU layer over `x [n, n_in]` -> `y [n, n_hidden]`, written at column
 /// `offset` of rows of width `stride`. The products are summed in double and
 /// rounded once.
@@ -385,7 +385,7 @@ fn gru(g: *const mtmd.model.TinyVoca.G2pGru, x: []const f32, n: usize, n_in: usi
     }
 }
 
-/// Ports `g2p` (mtmd/models/tiny-voca.cpp:246 @171527522), a member of
+/// Ports `g2p` (mtmd/models/tiny-voca.cpp:246 @1579b0254), a member of
 /// `mtmd_graph_tiny_voca`: letters (a-z and ') -> CMUdict phonemes separated
 /// by spaces; other characters are skipped.
 ///

@@ -4,14 +4,14 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/gemma4v.cpp` at v1.1.0 (`171527522`).
+//! Ports `llama.cpp/tools/mtmd/models/gemma4v.cpp` at v1.1.1 (`1579b0254`).
 
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// The `add_pos` lambda (gemma4v.cpp:46 @171527522): `build_rope_2d` with
+/// The `add_pos` lambda (gemma4v.cpp:46 @1579b0254): `build_rope_2d` with
 /// NEOX ordering, `pos_x` on the first half of each head and `pos_y` on
 /// the second.
 pub const NeoxRope2d = struct {
@@ -58,7 +58,7 @@ pub fn addPosEmbd(g: *mtmd.graph.Graph, inp_in: mtmd.graph.T, pos_x: mtmd.graph.
     return inp;
 }
 
-/// Ports `build` (gemma4v.cpp:4 @171527522), a member of `mtmd_graph_gemma4v`.
+/// Ports `build` (gemma4v.cpp:4 @1579b0254), a member of `mtmd_graph_gemma4v`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     g.mm_hook = buildMm;
@@ -131,7 +131,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     return g.gf;
 }
 
-/// Ports `build_mm` (gemma4v.cpp:120 @171527522), a member of
+/// Ports `build_mm` (gemma4v.cpp:120 @1579b0254), a member of
 /// `mtmd_graph_gemma4v`: Gemma4ClippableLinear, clamping a weight's input
 /// and output where the model lists bounds for it.
 pub fn buildMm(g: *const mtmd.graph.Graph, w: mtmd.graph.T, x: mtmd.graph.T) mtmd.graph.T {

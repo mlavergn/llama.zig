@@ -12,8 +12,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/music3-gen.cpp` at v1.1.0
-//! (`171527522`), the `mtmd_graph_music3_gen` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/music3-gen.cpp` at v1.1.1
+//! (`1579b0254`), the `mtmd_graph_music3_gen` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`, and the
 //! `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it
@@ -24,34 +24,34 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// `n_latent` (mtmd/models/models.h:818 @171527522): two channels of 64.
+/// `n_latent` (mtmd/models/models.h:818 @1579b0254): two channels of 64.
 pub const n_latent: c_int = 128;
-/// `n_channels` (mtmd/models/models.h:819 @171527522).
+/// `n_channels` (mtmd/models/models.h:819 @1579b0254).
 pub const n_channels: c_int = 2;
-/// `vae_ratio` (mtmd/models/models.h:820 @171527522): output samples per latent frame.
+/// `vae_ratio` (mtmd/models/models.h:820 @1579b0254): output samples per latent frame.
 pub const vae_ratio: c_int = 512;
-/// `dit_d_head` (mtmd/models/models.h:821 @171527522).
+/// `dit_d_head` (mtmd/models/models.h:821 @1579b0254).
 pub const dit_d_head: c_int = 64;
-/// `dit_n_rot` (mtmd/models/models.h:822 @171527522): partial rotary.
+/// `dit_n_rot` (mtmd/models/models.h:822 @1579b0254): partial rotary.
 pub const dit_n_rot: c_int = 32;
-/// `dit_theta` (mtmd/models/models.h:823 @171527522).
+/// `dit_theta` (mtmd/models/models.h:823 @1579b0254).
 pub const dit_theta: f32 = 10000.0;
-/// `dit_eps` (mtmd/models/models.h:824 @171527522).
+/// `dit_eps` (mtmd/models/models.h:824 @1579b0254).
 pub const dit_eps: f32 = 1e-5;
-/// `top_k` (mtmd/models/models.h:825 @171527522).
+/// `top_k` (mtmd/models/models.h:825 @1579b0254).
 pub const top_k: c_int = 50;
-/// `depth_cfg` (mtmd/models/models.h:828 @171527522): sampling and flow
+/// `depth_cfg` (mtmd/models/models.h:828 @1579b0254): sampling and flow
 /// matching of the reference (encoders.py, denoise.py).
 pub const depth_cfg: f32 = 1.5;
-/// `dit_cfg` (mtmd/models/models.h:829 @171527522).
+/// `dit_cfg` (mtmd/models/models.h:829 @1579b0254).
 pub const dit_cfg: f32 = 1.7;
-/// `flow_steps` (mtmd/models/models.h:830 @171527522).
+/// `flow_steps` (mtmd/models/models.h:830 @1579b0254).
 pub const flow_steps: c_int = 30;
-/// `n_overlap` (mtmd/models/models.h:831 @171527522): latent frames shared by
+/// `n_overlap` (mtmd/models/models.h:831 @1579b0254): latent frames shared by
 /// neighboring windows.
 pub const n_overlap: c_int = 172;
 
-/// Ports `latent_frames` (music3-gen.cpp:6 @171527522), a static member of
+/// Ports `latent_frames` (music3-gen.cpp:6 @1579b0254), a static member of
 /// `mtmd_graph_music3_gen`: the latent frames of a window of `n_frames`, see
 /// MiniMaxMusic3ConditionEncoder of the reference.
 ///
@@ -72,7 +72,7 @@ const Builder = struct {
     temp: f32,
 
     /// The `build_depth`'s `project` lambda (music3-gen.cpp:33
-    /// @171527522): [n_embd, 1, B], the codes are the same in all rows.
+    /// @1579b0254): [n_embd, 1, B], the codes are the same in all rows.
     fn project(self: *const Builder, x: mtmd.graph.T) mtmd.graph.T {
         const g = self.g;
         const ctx0 = g.ctx0;
@@ -82,7 +82,7 @@ const Builder = struct {
         return if (mtmd.graph.ne(y, 2) == B) y else llama.impl.llama_c.ggml_repeat_4d(ctx0, y, g.n_embd, 1, B, 1);
     }
 
-    /// Ports `build_depth` (music3-gen.cpp:13 @171527522), a member of
+    /// Ports `build_depth` (music3-gen.cpp:13 @1579b0254), a member of
     /// `mtmd_graph_music3_gen`: one frame of the depth decoder
     /// (RVQDepthDecoder); row 0 is the backbone hidden, row p > 0 the
     /// embedding of code p - 1. Each step reruns the 4 layers over the rows
@@ -176,7 +176,7 @@ const Builder = struct {
         return g.gf;
     }
 
-    /// Ports `build_cond` (music3-gen.cpp:105 @171527522), a member of
+    /// Ports `build_cond` (music3-gen.cpp:105 @1579b0254), a member of
     /// `mtmd_graph_music3_gen`: frame rows [n_embd, n_rows] -> conv k = 3 ->
     /// nearest resampling to n_out latent frames.
     fn buildCond(self: *const Builder) ?*llama.impl.llama_c.ggml_cgraph {
@@ -202,7 +202,7 @@ const Builder = struct {
         return g.gf;
     }
 
-    /// Ports `build_dit` (music3-gen.cpp:128 @171527522), a member of
+    /// Ports `build_dit` (music3-gen.cpp:128 @1579b0254), a member of
     /// `mtmd_graph_music3_gen`: one velocity pass of the DiT over a window,
     /// the cond and uncond (zero condition) inputs as a batch of 2. The input
     /// rows are [latent, zeros, condition], the time embedding is prepended
@@ -276,7 +276,7 @@ const Builder = struct {
         return g.gf;
     }
 
-    /// Ports `build_vocoder` (music3-gen.cpp:195 @171527522), a member of
+    /// Ports `build_vocoder` (music3-gen.cpp:195 @1579b0254), a member of
     /// `mtmd_graph_music3_gen`: the two channels are decoded as two mono
     /// streams of n_latent / 2 channels, then tanh.
     fn buildVocoder(self: *const Builder) ?*llama.impl.llama_c.ggml_cgraph {
@@ -306,10 +306,10 @@ const Builder = struct {
     }
 };
 
-/// Ports `build` (music3-gen.cpp:216 @171527522), a member of
+/// Ports `build` (music3-gen.cpp:216 @1579b0254), a member of
 /// `mtmd_graph_music3_gen`, with the builder's parameters derived as
 /// `mtmd_get_graph_builder`'s `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` arm does
-/// (mtmd-graph.cpp:1096 @171527522).
+/// (mtmd-graph.cpp:1096 @1579b0254).
 ///
 /// Parameters: `g` the graph to build; `params` the encode, null on
 /// reserve (GEN_CODE with one row).

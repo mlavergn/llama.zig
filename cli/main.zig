@@ -56,7 +56,7 @@ pub fn main(init: std.process.Init) !void {
             var settings = parsed_settings;
             // Upstream reads and converts a grammar while it parses the
             // command line, so a bad one fails before anything loads.
-            settings.grammar = resolveGrammar(arena, init.io, settings.grammar_source) catch |e| {
+            settings.grammar = resolveGrammar(arena, init.io, settings.grammar_source, &settings.json_schema) catch |e| {
                 if (e == error.OutOfMemory) return e;
                 try err.print("error while handling argument \"{s}\": {s}\n", .{ settings.grammar_source.flag(), grammar_error.items });
                 try err.flush();
@@ -317,7 +317,7 @@ var grammar_error: std.ArrayList(u8) = .empty;
 
 /// Resolves `--grammar`, `--grammar-file`, `--json-schema` or
 /// `--json-schema-file` to GBNF, as their handlers in upstream's
-/// `common_params_parser_init` (common/arg.cpp:1377 @171527522) do: a schema is parsed
+/// `common_params_parser_init` (common/arg.cpp:1385 @1579b0254) do: a schema is parsed
 /// with `common_json::parse` and converted with `json_schema_to_grammar`,
 /// whose warnings go to stderr.
 ///
@@ -325,17 +325,19 @@ var grammar_error: std.ArrayList(u8) = .empty;
 /// - `gpa`: allocates the result; an arena in practice.
 /// - `io`: for reading the file forms.
 /// - `src`: what the command line gave.
+/// - `json_schema`: set to a schema's text, as the `-j` and `-jf` handlers
+///   set `params.sampling.json_schema`; left alone for a GBNF grammar.
 ///
 /// Return: the grammar, empty for none; on failure an error, with the text
 /// upstream's exception would carry in `grammar_error`.
-fn resolveGrammar(gpa: std.mem.Allocator, io: std.Io, src: mod.args.GrammarSource) ![]const u8 {
+fn resolveGrammar(gpa: std.mem.Allocator, io: std.Io, src: mod.args.GrammarSource, json_schema: *[]const u8) ![]const u8 {
     grammar_error.clearRetainingCapacity();
     const text: []const u8 = switch (src) {
         .none => return "",
         .gbnf => |g| return g,
         .gbnf_file, .schema_file => |path| std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(4 << 20)) catch |e| {
             if (e == error.OutOfMemory) return e;
-            // the message of `read_file` (common/arg.cpp:44 @171527522), newline included
+            // the message of `read_file` (common/arg.cpp:44 @1579b0254), newline included
             try grammar_error.print(gpa, "error: failed to open file '{s}'\n", .{path});
             return error.GrammarSource;
         },
@@ -349,11 +351,13 @@ fn resolveGrammar(gpa: std.mem.Allocator, io: std.Io, src: mod.args.GrammarSourc
         return error.GrammarSource;
     };
     defer value.deinit(gpa);
-    return mod.cli_fit.json.schema_to_grammar.jsonSchemaToGrammar(gpa, &value, false) catch |e| {
+    const grammar = mod.cli_fit.json.schema_to_grammar.jsonSchemaToGrammar(gpa, &value, false) catch |e| {
         if (e == error.OutOfMemory) return error.OutOfMemory;
         try grammar_error.appendSlice(gpa, mod.cli_fit.json.schema.what());
         return error.GrammarSource;
     };
+    json_schema.* = text;
+    return grammar;
 }
 
 /// Swallows libllama's INFO and DEBUG chatter, passing warnings and errors on.

@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/minicpm.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/minicpm.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_minicpm`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, which builds `llama_model_granite`'s `graph`
 //! (`granite.zig`).
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_minicpm`'s `load_arch_hparams` (models/minicpm.cpp:3 @171527522).
+/// Ports `llama_model_minicpm`'s `load_arch_hparams` (models/minicpm.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -40,7 +40,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_minicpm`'s `load_arch_tensors` (models/minicpm.cpp:26 @171527522).
+/// Ports `llama_model_minicpm`'s `load_arch_tensors` (models/minicpm.cpp:26 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -106,7 +106,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 }
 
 /// Ports `llama_model_minicpm`'s `build_arch_graph` (models/minicpm.cpp:86
-/// @171527522): Granite's `graph`.
+/// @1579b0254): Granite's `graph`.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     llama.models.granite.buildGraph(model, b);
 }

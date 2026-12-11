@@ -8,7 +8,7 @@
 //!   structs, `llama_swa_type` and `is_masked_swa`
 //! - `llama.cpp/src/llama-hparams.cpp` -- every member function
 //!
-//! Both at v1.1.0 (`171527522`).
+//! Both at v1.1.1 (`1579b0254`).
 //!
 //! # The layout is upstream's
 //!
@@ -30,12 +30,12 @@
 const std = @import("std");
 const mod = @import("module.zig");
 
-/// Mirrors `LLAMA_MAX_LAYERS` (llama-hparams.h:11 @171527522).
+/// Mirrors `LLAMA_MAX_LAYERS` (llama-hparams.h:11 @1579b0254).
 pub const max_layers = 512;
-/// Mirrors `LLAMA_MAX_EXPERTS` (llama-hparams.h:12 @171527522).
+/// Mirrors `LLAMA_MAX_EXPERTS` (llama-hparams.h:12 @1579b0254).
 pub const max_experts = 1024;
 
-/// Mirrors `llama_expert_gating_func_type` (llama-hparams.h:16 @171527522).
+/// Mirrors `llama_expert_gating_func_type` (llama-hparams.h:16 @1579b0254).
 pub const ExpertGatingFunc = enum(u32) {
     none = 0,
     softmax = 1,
@@ -45,7 +45,7 @@ pub const ExpertGatingFunc = enum(u32) {
     _,
 };
 
-/// Mirrors `llama_swa_type` (llama-hparams.h:24 @171527522).
+/// Mirrors `llama_swa_type` (llama-hparams.h:24 @1579b0254).
 pub const SwaType = enum(c_int) {
     none = 0,
     standard = 1,
@@ -54,7 +54,7 @@ pub const SwaType = enum(c_int) {
     _,
 };
 
-/// Mirrors `llama_rope_section_order` (llama-hparams.h:41 @171527522):
+/// Mirrors `llama_rope_section_order` (llama-hparams.h:41 @1579b0254):
 /// M-RoPE, which input position slot feeds each RoPE section.
 pub const RopeSectionOrder = struct {
     pub const unspecified: c_int = -1;
@@ -64,24 +64,24 @@ pub const RopeSectionOrder = struct {
     pub const zyxt: c_int = 1;
 };
 
-/// Mirrors `llama_hparams_posnet` (llama-hparams.h:50 @171527522).
+/// Mirrors `llama_hparams_posnet` (llama-hparams.h:50 @1579b0254).
 pub const Posnet = extern struct {
     n_embd: u32 = 0,
     n_layer: u32 = 0,
 };
 
-/// Mirrors `llama_hparams_convnext` (llama-hparams.h:55 @171527522).
+/// Mirrors `llama_hparams_convnext` (llama-hparams.h:55 @1579b0254).
 pub const Convnext = extern struct {
     n_embd: u32 = 0,
     n_layer: u32 = 0,
 };
 
 /// `LLAMA_NON_CAUSAL_TYPE_DENSE_ONLY` of `llama_non_causal_type`
-/// (llama-hparams.h:33 @171527522): dense layers non-causal, SWA layers stay
+/// (llama-hparams.h:33 @1579b0254): dense layers non-causal, SWA layers stay
 /// causal (lfm3 d1).
 pub const non_causal_type_dense_only: c_int = 3;
 
-/// Mirrors `llama_hparams` (llama-hparams.h:60 @171527522).
+/// Mirrors `llama_hparams` (llama-hparams.h:60 @1579b0254).
 ///
 /// Defaults are the member initializers, and zero where the C++ has none,
 /// as `llama_hparams hparams = {}` value-initializes the rest.
@@ -236,11 +236,13 @@ pub const Hparams = extern struct {
     n_embd_inp_impl: u32 = 0,
     n_embd_inp_enc_impl: u32 = 0,
     n_embd_out_impl: u32 = 0,
+    n_vocab_out_impl: u32 = 0,
     dflash_block_size: u32 = 0,
     dflash_conv_kernel_size: u32 = 0,
     dflash_conv_group_size: u32 = 0,
     dflash_selector_rank: u32 = 0,
     dflash_selector_top_k: u32 = 0,
+    dflash_softcap_post: bool = false,
     dspark_f_rnn: bool = false,
     lilicorr_hidden_size: u32 = 0,
     lilicorr_candidate_topk: u32 = 0,
@@ -330,12 +332,12 @@ pub const Hparams = extern struct {
         mod.impl.llama_c.ggml_abort("llama-hparams.cpp", line, "%s: il (%u) out of bounds (" ++ what ++ ": %u)\n", func.ptr, il, n);
     }
 
-    /// Ports `llama_hparams`'s `set_swa_pattern` (llama-hparams.cpp:8 @171527522).
+    /// Ports `llama_hparams`'s `set_swa_pattern` (llama-hparams.cpp:8 @1579b0254).
     pub fn setSwaPattern(self: *Self, n_pattern: u32, dense_first: bool) void {
         setPattern(&self.is_swa_impl, self.nLayer(), self.n_layer_all, n_pattern, dense_first);
     }
 
-    /// Ports `llama_hparams`'s `set_recr_pattern` (llama-hparams.cpp:24 @171527522).
+    /// Ports `llama_hparams`'s `set_recr_pattern` (llama-hparams.cpp:24 @1579b0254).
     pub fn setRecrPattern(self: *Self, n_pattern: u32, dense_first: bool) void {
         setPattern(&self.is_recr_impl, self.nLayer(), self.n_layer_all, n_pattern, dense_first);
     }
@@ -353,45 +355,45 @@ pub const Hparams = extern struct {
         while (il < n_layer_all) : (il += 1) arr[il] = 0;
     }
 
-    /// Ports `llama_hparams`'s `is_swa_any` (llama-hparams.cpp:40 @171527522).
+    /// Ports `llama_hparams`'s `is_swa_any` (llama-hparams.cpp:40 @1579b0254).
     pub fn isSwaAny(self: *const Self) bool {
         for (self.is_swa_impl[0..self.n_layer_all]) |v| if (v != 0) return true;
         return false;
     }
 
-    /// Ports `llama_hparams`'s `n_head` (llama-hparams.cpp:50 @171527522).
+    /// Ports `llama_hparams`'s `n_head` (llama-hparams.cpp:50 @1579b0254).
     pub fn nHead(self: *const Self, il: u32) u32 {
         if (il < self.n_layer_all) return self.n_head_arr[il];
         mod.impl.abort("llama-hparams.cpp", 55, "fatal error");
     }
 
-    /// Ports `llama_hparams`'s `n_head_kv` (llama-hparams.cpp:58 @171527522).
+    /// Ports `llama_hparams`'s `n_head_kv` (llama-hparams.cpp:58 @1579b0254).
     pub fn nHeadKv(self: *const Self, il: u32) u32 {
         if (il < self.n_layer_all) return self.n_head_kv_arr[il];
         mod.impl.abort("llama-hparams.cpp", 63, "fatal error");
     }
 
-    /// Ports `llama_hparams`'s `n_ff` (llama-hparams.cpp:66 @171527522).
+    /// Ports `llama_hparams`'s `n_ff` (llama-hparams.cpp:66 @1579b0254).
     pub fn nFf(self: *const Self, il: u32) u32 {
         if (il < self.n_layer_all) return self.n_ff_arr[il];
         mod.impl.abort("llama-hparams.cpp", 71, "fatal error");
     }
 
-    /// Ports `llama_hparams`'s `n_ff_exp` (llama-hparams.cpp:74 @171527522):
+    /// Ports `llama_hparams`'s `n_ff_exp` (llama-hparams.cpp:74 @1579b0254):
     /// the expert feed-forward size, per layer.
     pub fn nFfExp(self: *const Self, il: u32) u32 {
         if (il < self.n_layer_all) return self.n_ff_exp_arr[il];
         mod.impl.abort("llama-hparams.cpp", 79, "fatal error");
     }
 
-    /// Ports `llama_hparams`'s `n_expert_used` (llama-hparams.cpp:82 @171527522):
+    /// Ports `llama_hparams`'s `n_expert_used` (llama-hparams.cpp:82 @1579b0254):
     /// the top-k routing count, per layer.
     pub fn nExpertUsed(self: *const Self, il: u32) u32 {
         if (il < self.n_layer_all) return self.n_expert_used_arr[il];
         mod.impl.abort("llama-hparams.cpp", 87, "fatal error");
     }
 
-    /// Ports `llama_hparams`'s `n_expert_used_max` (llama-hparams.cpp:90 @171527522).
+    /// Ports `llama_hparams`'s `n_expert_used_max` (llama-hparams.cpp:90 @1579b0254).
     pub fn nExpertUsedMax(self: *const Self) u32 {
         var val: u32 = 0;
         var il: u32 = 0;
@@ -401,7 +403,7 @@ pub const Hparams = extern struct {
         return val;
     }
 
-    /// Ports `llama_hparams`'s `n_gqa` (llama-hparams.cpp:99 @171527522).
+    /// Ports `llama_hparams`'s `n_gqa` (llama-hparams.cpp:99 @1579b0254).
     pub fn nGqa(self: *const Self, il: u32) u32 {
         const n_head = self.nHead(il);
         const n_head_kv = self.nHeadKv(il);
@@ -409,13 +411,13 @@ pub const Hparams = extern struct {
         return n_head / n_head_kv;
     }
 
-    /// Ports `llama_hparams`'s `n_rot` (llama-hparams.cpp:110 @171527522).
+    /// Ports `llama_hparams`'s `n_rot` (llama-hparams.cpp:110 @1579b0254).
     pub fn nRot(self: *const Self, il: u32) u32 {
         if (il < self.n_layer_all) return if (self.isSwa(il)) self.n_rot_swa else self.n_rot_full;
         mod.impl.abort("llama-hparams.cpp", 115, "fatal error");
     }
 
-    /// Ports `llama_hparams`'s `n_embd_inp` (llama-hparams.cpp:118 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_inp` (llama-hparams.cpp:118 @1579b0254).
     pub fn nEmbdInp(self: *const Self) u32 {
         if (self.n_embd_inp_impl > 0) return self.n_embd_inp_impl;
         var n = self.n_embd;
@@ -423,41 +425,41 @@ pub const Hparams = extern struct {
         return n;
     }
 
-    /// Ports `llama_hparams`'s `n_embd_inp_enc` (llama-hparams.cpp:132 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_inp_enc` (llama-hparams.cpp:132 @1579b0254).
     pub fn nEmbdInpEnc(self: *const Self) u32 {
         return if (self.n_embd_inp_enc_impl > 0) self.n_embd_inp_enc_impl else self.nEmbdInp();
     }
 
-    /// Ports `llama_hparams`'s `n_embd_out` (llama-hparams.cpp:136 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_out` (llama-hparams.cpp:136 @1579b0254).
     pub fn nEmbdOut(self: *const Self) u32 {
         return if (self.n_embd_out_impl > 0) self.n_embd_out_impl else self.n_embd;
     }
 
-    /// Ports `llama_hparams`'s `n_embd_head_k` (llama-hparams.cpp:140 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_head_k` (llama-hparams.cpp:140 @1579b0254).
     pub fn nEmbdHeadK(self: *const Self, il: u32) u32 {
         if (il < self.n_layer_all) return if (self.isSwa(il)) self.n_embd_head_k_swa else self.n_embd_head_k_full;
         mod.impl.abort("llama-hparams.cpp", 145, "fatal error");
     }
 
-    /// Ports `llama_hparams`'s `n_embd_head_v` (llama-hparams.cpp:148 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_head_v` (llama-hparams.cpp:148 @1579b0254).
     pub fn nEmbdHeadV(self: *const Self, il: u32) u32 {
         if (il < self.n_layer_all) return if (self.isSwa(il)) self.n_embd_head_v_swa else self.n_embd_head_v_full;
         mod.impl.abort("llama-hparams.cpp", 153, "fatal error");
     }
 
-    /// Ports `llama_hparams`'s `n_embd_k_gqa` (llama-hparams.cpp:156 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_k_gqa` (llama-hparams.cpp:156 @1579b0254).
     pub fn nEmbdKGqa(self: *const Self, il: u32) u32 {
         const n_head_kv = self.nHeadKv(il);
         return self.nEmbdHeadK(il) *% n_head_kv;
     }
 
-    /// Ports `llama_hparams`'s `n_embd_v_gqa` (llama-hparams.cpp:162 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_v_gqa` (llama-hparams.cpp:162 @1579b0254).
     pub fn nEmbdVGqa(self: *const Self, il: u32) u32 {
         const n_head_kv = self.nHeadKv(il);
         return self.nEmbdHeadV(il) *% n_head_kv;
     }
 
-    /// Ports `llama_hparams`'s `is_n_embd_k_gqa_variable` (llama-hparams.cpp:168 @171527522).
+    /// Ports `llama_hparams`'s `is_n_embd_k_gqa_variable` (llama-hparams.cpp:168 @1579b0254).
     pub fn isNEmbdKGqaVariable(self: *const Self) bool {
         const val = self.nEmbdKGqa(0);
         var il: u32 = 0;
@@ -465,7 +467,7 @@ pub const Hparams = extern struct {
         return false;
     }
 
-    /// Ports `llama_hparams`'s `is_n_embd_v_gqa_variable` (llama-hparams.cpp:179 @171527522).
+    /// Ports `llama_hparams`'s `is_n_embd_v_gqa_variable` (llama-hparams.cpp:179 @1579b0254).
     pub fn isNEmbdVGqaVariable(self: *const Self) bool {
         const val = self.nEmbdVGqa(0);
         var il: u32 = 0;
@@ -473,7 +475,7 @@ pub const Hparams = extern struct {
         return false;
     }
 
-    /// Ports `llama_hparams`'s `n_embd_k_gqa_max` (llama-hparams.cpp:190 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_k_gqa_max` (llama-hparams.cpp:190 @1579b0254).
     pub fn nEmbdKGqaMax(self: *const Self) u32 {
         var val = self.nEmbdKGqa(0);
         var il: u32 = 0;
@@ -481,7 +483,7 @@ pub const Hparams = extern struct {
         return val;
     }
 
-    /// Ports `llama_hparams`'s `n_embd_v_gqa_max` (llama-hparams.cpp:199 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_v_gqa_max` (llama-hparams.cpp:199 @1579b0254).
     pub fn nEmbdVGqaMax(self: *const Self) u32 {
         var val = self.nEmbdVGqa(0);
         var il: u32 = 0;
@@ -489,7 +491,7 @@ pub const Hparams = extern struct {
         return val;
     }
 
-    /// Ports `llama_hparams`'s `n_embd_r` (llama-hparams.cpp:208 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_r` (llama-hparams.cpp:208 @1579b0254).
     ///
     /// A PLE module's conv history is not counted here: it lives in its own
     /// row, `cache_ple_r_l` (see `pleConvState`).
@@ -509,7 +511,7 @@ pub const Hparams = extern struct {
             (self.ssm_d_inner +% 2 *% self.ssm_n_group *% self.ssm_d_state);
     }
 
-    /// Ports `llama_hparams`'s `n_embd_s` (llama-hparams.cpp:246 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_s` (llama-hparams.cpp:246 @1579b0254).
     pub fn nEmbdS(self: *const Self) u32 {
         if (self.wkv_head_size != 0) return self.n_embd *% self.wkv_head_size;
         // ZAYA CCA layers: the delayed value of the previous token
@@ -519,13 +521,13 @@ pub const Hparams = extern struct {
         return self.ssm_d_state *% self.ssm_d_inner;
     }
 
-    /// Ports `llama_hparams`'s `is_recr` (llama-hparams.cpp:275 @171527522).
+    /// Ports `llama_hparams`'s `is_recr` (llama-hparams.cpp:275 @1579b0254).
     pub fn isRecr(self: *const Self, il: u32) bool {
         if (il < self.n_layer_all) return self.is_recr_impl[il] != 0;
         outOfBounds(280, "is_recr", il, self.n_layer_all, "n_layer_all");
     }
 
-    /// Ports `llama_hparams`'s `ple_conv_state` (llama-hparams.cpp:283 @171527522):
+    /// Ports `llama_hparams`'s `ple_conv_state` (llama-hparams.cpp:283 @1579b0254):
     /// the PLE conv history's rows, `(kernel - 1) * ngram_size`, mirrored over
     /// the hyper-connection streams; 0 without a PLE module. The dilation
     /// equals the n-gram size, matching the reference module.
@@ -534,7 +536,7 @@ pub const Hparams = extern struct {
         return (self.ple_conv_kernel -% 1) *% self.ple_ngram_size *% self.dsv4_hc_mult *% self.n_embd;
     }
 
-    /// Ports `llama_hparams`'s `is_ple` (llama-hparams.cpp:292 @171527522):
+    /// Ports `llama_hparams`'s `is_ple` (llama-hparams.cpp:292 @1579b0254):
     /// bit `il` of the `std::bitset` the loader fills from the file's PLE
     /// layer list.
     pub fn isPle(self: *const Self, il: u32) bool {
@@ -542,44 +544,44 @@ pub const Hparams = extern struct {
         outOfBounds(297, "is_ple", il, self.n_layer_all, "n_layer_all");
     }
 
-    /// Ports `llama_hparams`'s `n_pos_per_embd` (llama-hparams.cpp:300 @171527522).
+    /// Ports `llama_hparams`'s `n_pos_per_embd` (llama-hparams.cpp:300 @1579b0254).
     pub fn nPosPerEmbd(self: *const Self) u32 {
         return if (self.rope_type == mod.impl.llama_c.LLAMA_ROPE_TYPE_MROPE or self.rope_type == mod.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE) 4 else 1;
     }
 
-    /// Ports `llama_hparams`'s `is_swa` (llama-hparams.cpp:305 @171527522).
+    /// Ports `llama_hparams`'s `is_swa` (llama-hparams.cpp:305 @1579b0254).
     pub fn isSwa(self: *const Self, il: u32) bool {
         if (il < self.n_layer_all) return self.is_swa_impl[il] != 0;
         outOfBounds(310, "is_swa", il, self.n_layer_all, "n_layer_all");
     }
 
-    /// Ports `llama_hparams`'s `is_mla` (llama-hparams.cpp:313 @171527522).
+    /// Ports `llama_hparams`'s `is_mla` (llama-hparams.cpp:313 @1579b0254).
     pub fn isMla(self: *const Self) bool {
         return self.n_embd_head_k_mla_impl != 0 and self.n_embd_head_v_mla_impl != 0;
     }
 
-    /// Ports `llama_hparams`'s `is_indexer_full` (llama-hparams.cpp:320 @171527522).
+    /// Ports `llama_hparams`'s `is_indexer_full` (llama-hparams.cpp:320 @1579b0254).
     pub fn isIndexerFull(self: *const Self, il: u32) bool {
         if (il < self.nLayer()) return self.is_indexer_full_impl[il] != 0;
         outOfBounds(325, "is_indexer_full", il, self.nLayer(), "n_layer");
     }
 
-    /// Ports `llama_hparams`'s `n_embd_head_k_mla` (llama-hparams.cpp:328 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_head_k_mla` (llama-hparams.cpp:328 @1579b0254).
     pub fn nEmbdHeadKMla(self: *const Self) u32 {
         return if (self.isMla()) self.n_embd_head_k_mla_impl else self.nEmbdHeadK(0);
     }
 
-    /// Ports `llama_hparams`'s `n_embd_head_v_mla` (llama-hparams.cpp:332 @171527522).
+    /// Ports `llama_hparams`'s `n_embd_head_v_mla` (llama-hparams.cpp:332 @1579b0254).
     pub fn nEmbdHeadVMla(self: *const Self) u32 {
         return if (self.isMla()) self.n_embd_head_v_mla_impl else self.nEmbdHeadV(0);
     }
 
-    /// Ports `llama_hparams`'s `has_kv` (llama-hparams.cpp:336 @171527522).
+    /// Ports `llama_hparams`'s `has_kv` (llama-hparams.cpp:336 @1579b0254).
     pub fn hasKv(self: *const Self, il: u32) bool {
         return self.kvSource(il) == il;
     }
 
-    /// Ports `llama_hparams`'s `kv_source` (llama-hparams.cpp:340 @171527522):
+    /// Ports `llama_hparams`'s `kv_source` (llama-hparams.cpp:340 @1579b0254):
     /// the layer whose KV cache layer `il` reads, `il` itself when it has
     /// its own.
     pub fn kvSource(self: *const Self, il: u32) u32 {
@@ -587,24 +589,24 @@ pub const Hparams = extern struct {
         outOfBounds(345, "kv_source", il, self.n_layer_all, "n_layer_all");
     }
 
-    /// Ports `llama_hparams`'s `has_rope` (llama-hparams.cpp:348 @171527522).
+    /// Ports `llama_hparams`'s `has_rope` (llama-hparams.cpp:348 @1579b0254).
     pub fn hasRope(self: *const Self, il: u32) bool {
         if (self.router_layer >= 0 and @as(i32, @bitCast(il)) == self.router_layer) return false;
         if (il < self.n_layer_all) return self.rope_pattern[il] != 0;
         outOfBounds(359, "has_rope", il, self.n_layer_all, "n_layer_all");
     }
 
-    /// Ports `llama_hparams`'s `n_layer` (llama-hparams.cpp:362 @171527522).
+    /// Ports `llama_hparams`'s `n_layer` (llama-hparams.cpp:362 @1579b0254).
     pub fn nLayer(self: *const Self) u32 {
         return self.n_layer_all -% self.n_layer_nextn;
     }
 
-    /// Ports `llama_hparams`'s `use_mrope` (llama-hparams.cpp:366 @171527522).
+    /// Ports `llama_hparams`'s `use_mrope` (llama-hparams.cpp:366 @1579b0254).
     pub fn useMrope(self: *const Self) bool {
         return self.rope_sections[0] > 0 and self.rope_sections[1] > 0;
     }
 
-    /// Ports `llama_hparams`'s `is_masked_swa` (llama-hparams.h:565 @171527522).
+    /// Ports `llama_hparams`'s `is_masked_swa` (llama-hparams.h:569 @1579b0254).
     pub fn isMaskedSwa(n_swa: u32, swa_type: SwaType, p0: i32, p1: i32) bool {
         std.debug.assert(p0 >= 0 and p1 >= 0);
         switch (swa_type) {

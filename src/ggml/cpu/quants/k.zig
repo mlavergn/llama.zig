@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/quants.c` (v1.1.0, `171527522`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/quants.c` (v1.1.1, `1579b0254`),
 //! the `_generic` dot products at lines 565-905. Each function names the C it
 //! replaces and the line it began at.
 //!
@@ -60,7 +60,7 @@ fn unpackScalesMins(packed_scales: *const [12]u8) [4]u32 {
     return utmp;
 }
 
-/// Ports `ggml_vec_dot_q2_K_q8_K_generic` (ggml-cpu/quants.c:613 @171527522).
+/// Ports `ggml_vec_dot_q2_K_q8_K_generic` (ggml-cpu/quants.c:613 @1579b0254).
 ///
 /// Two-bit weights with a four-bit scale and a four-bit minimum per group of
 /// sixteen. The minima are handled in one pass up front against `q8_K`'s
@@ -173,7 +173,7 @@ const Scratch = struct {
     }
 };
 
-/// Ports `ggml_vec_dot_q3_K_q8_K_generic` (ggml-cpu/quants.c:665 @171527522).
+/// Ports `ggml_vec_dot_q3_K_q8_K_generic` (ggml-cpu/quants.c:665 @1579b0254).
 ///
 /// Three-bit weights: two bits in `qs` and an inverted high bit in `hmask`,
 /// so a clear mask bit subtracts 4. Scales are six-bit, biased by 32, packed
@@ -331,7 +331,7 @@ inline fn dotQ4Q5K(
     s[0] = sc.total(sumf);
 }
 
-/// Ports `ggml_vec_dot_q4_K_q8_K_generic` (ggml-cpu/quants.c:744 @171527522).
+/// Ports `ggml_vec_dot_q4_K_q8_K_generic` (ggml-cpu/quants.c:744 @1579b0254).
 pub fn ggml_vec_dot_q4_K_q8_K_generic(
     n: c_int,
     s: [*c]f32,
@@ -349,7 +349,7 @@ pub fn ggml_vec_dot_q4_K_q8_K_generic(
     dotQ4Q5K(ggml.quants.blocks.Q4_K, n, s, vx, vy);
 }
 
-/// Ports `ggml_vec_dot_q5_K_q8_K_generic` (ggml-cpu/quants.c:819 @171527522).
+/// Ports `ggml_vec_dot_q5_K_q8_K_generic` (ggml-cpu/quants.c:819 @1579b0254).
 pub fn ggml_vec_dot_q5_K_q8_K_generic(
     n: c_int,
     s: [*c]f32,
@@ -367,7 +367,7 @@ pub fn ggml_vec_dot_q5_K_q8_K_generic(
     dotQ4Q5K(ggml.quants.blocks.Q5_K, n, s, vx, vy);
 }
 
-/// Ports `ggml_vec_dot_q6_K_q8_K_generic` (ggml-cpu/quants.c:899 @171527522).
+/// Ports `ggml_vec_dot_q6_K_q8_K_generic` (ggml-cpu/quants.c:899 @1579b0254).
 ///
 /// Six-bit weights biased by 32: four bits in `ql` and two in `qh`. The scales
 /// are already signed bytes, so there is no unpacking and no minimum.

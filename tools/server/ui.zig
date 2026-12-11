@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/ui/apps/chat/ui.cpp.in` and `llama.cpp/ui/apps/chat/ui.h.in`
-//! (v1.1.0, `171527522`) -- the templates upstream's
+//! (v1.1.1, `1579b0254`) -- the templates upstream's
 //! `llama.cpp/scripts/ui-assets.cmake` fills with the built SvelteKit bundle.
 //! The bundle itself is never ported: it is JavaScript, CSS and images the
 //! browser runs, and travels as data, as the Metal kernels do.
@@ -19,11 +19,11 @@
 const std = @import("std");
 const ui_assets = @import("ui_assets");
 
-/// `LLAMA_UI_HAS_ASSETS` (ui/apps/chat/ui.h.in:9 @171527522): defined only when assets
+/// `LLAMA_UI_HAS_ASSETS` (ui/apps/chat/ui.h.in:9 @1579b0254): defined only when assets
 /// were embedded.
 pub const has_assets = ui_assets.assets.len > 0;
 
-/// Ports `llama_ui_find_asset` (ui/apps/chat/ui.cpp.in:12 @171527522): the asset named
+/// Ports `llama_ui_find_asset` (ui/apps/chat/ui.cpp.in:12 @1579b0254): the asset named
 /// `name`, by a linear search as the C's.
 ///
 /// Parameters:
@@ -38,14 +38,14 @@ pub fn findAsset(name: []const u8) ?*const ui_assets.Asset {
     return null;
 }
 
-/// Ports `llama_ui_get_assets` (ui/apps/chat/ui.cpp.in:25 @171527522).
+/// Ports `llama_ui_get_assets` (ui/apps/chat/ui.cpp.in:25 @1579b0254).
 ///
 /// Return: the whole table, static; empty without a UI.
 pub fn getAssets() []const ui_assets.Asset {
     return &ui_assets.assets;
 }
 
-/// Ports `llama_ui_use_gzip` (ui/apps/chat/ui.cpp.in:34 @171527522): whether every
+/// Ports `llama_ui_use_gzip` (ui/apps/chat/ui.cpp.in:34 @1579b0254): whether every
 /// asset is stored gzip-compressed and served with `Content-Encoding: gzip`.
 pub fn useGzip() bool {
     return ui_assets.use_gzip;

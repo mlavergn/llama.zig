@@ -11,8 +11,8 @@
 //! embedding added, each ending in the classifier, so the output is one
 //! score per question type.
 //!
-//! Ported from `llama.cpp/src/models/modern-bert.cpp` at v1.1.0
-//! (`171527522`): `N_DECISION_TYPES`, `llama_model_modern_bert`'s
+//! Ported from `llama.cpp/src/models/modern-bert.cpp` at v1.1.1
+//! (`1579b0254`): `N_DECISION_TYPES`, `llama_model_modern_bert`'s
 //! `load_arch_hparams`, `load_arch_tensors` and `build_arch_graph`, and
 //! its `graph` with `build_decision_head`; and from
 //! `llama.cpp/src/llama-model.cpp`, `llm_ffn_op_type_from_string`, which
@@ -22,11 +22,11 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `N_DECISION_TYPES` (models/modern-bert.cpp:4 @171527522): the
+/// Ports `N_DECISION_TYPES` (models/modern-bert.cpp:4 @1579b0254): the
 /// question types of a decision model -- choice, score and noul.
 const n_decision_types: u32 = 3;
 
-/// Ports `LLM_FFN_OP_TYPES_FROM_STRING` (llama-model.cpp:1285 @171527522):
+/// Ports `LLM_FFN_OP_TYPES_FROM_STRING` (llama-model.cpp:1305 @1579b0254):
 /// the GGUF activation names, mapped to the gated feed-forward op the graph
 /// builders use. `"gelu"` is the exact (erf) variant.
 const ffn_op_types_from_string = [_]struct { []const u8, llama.graph.FfnOp }{
@@ -45,7 +45,7 @@ const ffn_op_types_from_string = [_]struct { []const u8, llama.graph.FfnOp }{
     .{ "reglu", .reglu },
 };
 
-/// Ports `llm_ffn_op_type_from_string` (llama-model.cpp:1308 @171527522).
+/// Ports `llm_ffn_op_type_from_string` (llama-model.cpp:1328 @1579b0254).
 ///
 /// Parameters:
 /// - `name`: the activation's name.
@@ -57,7 +57,7 @@ fn ffnOpTypeFromString(name: []const u8, fallback: llama.graph.FfnOp) llama.grap
     return fallback;
 }
 
-/// Ports `llama_model_modern_bert`'s `load_arch_hparams` (models/modern-bert.cpp:6 @171527522).
+/// Ports `llama_model_modern_bert`'s `load_arch_hparams` (models/modern-bert.cpp:6 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -112,7 +112,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_modern_bert`'s `load_arch_tensors` (models/modern-bert.cpp:61 @171527522).
+/// Ports `llama_model_modern_bert`'s `load_arch_tensors` (models/modern-bert.cpp:61 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -186,13 +186,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_modern_bert`'s `build_arch_graph` (models/modern-bert.cpp:134 @171527522).
+/// Ports `llama_model_modern_bert`'s `build_arch_graph` (models/modern-bert.cpp:134 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_modern_bert`'s `graph`
-/// (models/modern-bert.cpp:138 @171527522).
+/// (models/modern-bert.cpp:138 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -244,7 +244,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(Kcur, "Kcur", il);
         b.cb(Vcur, "Vcur", il);
 
-        cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+        cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         b.cb(cur, "kqv_out", il);
 
         if (il == b.n_layer - 1) {
@@ -260,7 +260,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .norm, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, null, null, null, layer.ffn_down, null, null, null, @fromBackingInt(hp.llm_ffn_op), .seq, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, null, null, layer.ffn_down, null, null, @fromBackingInt(hp.llm_ffn_op), .seq, il);
 
         // The attention output bypasses the feed-forward.
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
@@ -283,7 +283,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 }
 
 /// Ports `llama_model_modern_bert::graph`'s `build_decision_head`
-/// (models/modern-bert.cpp:237 @171527522): one score per question type for
+/// (models/modern-bert.cpp:237 @1579b0254): one score per question type for
 /// each output token, read at the option markers by the caller. The
 /// question type is not a graph input, so the head is evaluated once per
 /// type.
@@ -312,7 +312,7 @@ fn buildDecisionHead(model: *const llama.model.Model, b: *const llama.graph.Buil
             // No positional encoding in the head.
             const qkv = b.buildQkv(layer, cur, n_embd_head, b.n_head, b.n_head_kv, il);
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, qkv.q, qkv.k, qkv.v, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, qkv.q, qkv.k, qkv.v, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
             b.cb(cur, "kqv_out", il);
 
             if (il == n_layer - 1) {
@@ -326,16 +326,16 @@ fn buildDecisionHead(model: *const llama.model.Model, b: *const llama.graph.Buil
             cur = b.buildNorm(ffn_inp, layer.ffn_norm, layer.ffn_norm_b, .norm, il);
             b.cb(cur, "ffn_norm", il);
 
-            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, null, null, layer.ffn_down, layer.ffn_down_b, null, null, .relu, .seq, il);
+            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, layer.ffn_down, layer.ffn_down_b, null, .relu, .seq, il);
 
             inpL = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
         }
 
         // The scorer.
         var cur = b.buildNorm(inpL, model.cls_norm, model.cls_norm_b, .norm, -1);
-        cur = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.cls.?, cur, null), model.cls_b);
+        cur = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.cls.?, cur), model.cls_b);
         cur = llama.impl.llama_c.ggml_gelu_erf(ctx, cur);
-        cur = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.cls_out.?, cur, null), model.cls_out_b);
+        cur = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.cls_out.?, cur), model.cls_out_b);
 
         scores = if (scores) |s| llama.impl.llama_c.ggml_concat(ctx, s, cur, 0) else cur;
     }

@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ports two switches at v1.1.0 (`171527522`): the one that sets each
+//! Ports two switches at v1.1.1 (`1579b0254`): the one that sets each
 //! projector's graph inputs in `mtmd_subcontext::encode`, of
 //! `llama.cpp/tools/mtmd/mtmd-subcontext.cpp`, and
 //! `mtmd_model::n_output_tokens`'s token counts, of
@@ -59,13 +59,13 @@ pub const NormalF32 = struct {
     }
 };
 
-/// `MTMD_ALIGN` (mtmd-impl.h:537 @171527522), over `int`.
+/// `MTMD_ALIGN` (mtmd-impl.h:537 @1579b0254), over `int`.
 fn clipAlign(x: c_int, n: c_int) c_int {
     return @divTrunc(x + n - 1, n) * n;
 }
 
 /// The `PROJECTOR_TYPE_VOXCPM2_GEN` input arm's `set_positions` lambda
-/// (mtmd-subcontext.cpp:1609 @171527522): `0, 1, ...` over the input.
+/// (mtmd-subcontext.cpp:1609 @1579b0254): `0, 1, ...` over the input.
 fn voxcpm2SetPositions(st: *const mod.clip.EncodeState, name: [*:0]const u8) mod.clip.Error!void {
     const pos = try allocI32(usz(llama.impl.llama_c.ggml_nelements(st.getInpTensor(name))), 0);
     defer std.heap.c_allocator.free(pos);
@@ -92,7 +92,7 @@ fn usz(x: anytype) usize {
 const lowest = -std.math.floatMax(f32);
 
 /// Ports `encode`'s `PROJECTOR_TYPE_ZONOS3_GEN` arm
-/// (mtmd-subcontext.cpp:1889 @171527522): GEN_WAV takes frame-major codes
+/// (mtmd-subcontext.cpp:1889 @1579b0254): GEN_WAV takes frame-major codes
 /// to codebook-major rows (a residual code of -1 is missing and left out);
 /// GEN_CODE takes the codes of a frame, or none for the logits only.
 ///
@@ -153,7 +153,7 @@ fn zonos3GenInputs(st: *mod.clip.EncodeState, params: *const mod.clip.EncodePara
 }
 
 /// Ports the per-projector input switch of `encode` (mtmd-subcontext.cpp:609
-/// @171527522), a member of `mtmd_subcontext`, entered at line 860.
+/// @1579b0254), a member of `mtmd_subcontext`, entered at line 860.
 ///
 /// Return: false where the C++ `return false`s out of `encode` (a qwen3tts
 /// or drama3 code out of range), having logged why.
@@ -215,7 +215,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             @memcpy(tail[0..@min(tail.len, es.stem_tail.items.len)], es.stem_tail.items[0..@min(tail.len, es.stem_tail.items.len)]);
             st.setInputF32("inp_stem_tail", tail);
         },
-        // `PROJECTOR_TYPE_INKLING2V` (mtmd-subcontext.cpp:899 @171527522)
+        // `PROJECTOR_TYPE_INKLING2V` (mtmd-subcontext.cpp:899 @1579b0254)
         .inkling2v => {
             // CLS is at position 0, the patches are 1-indexed
             const n = 1 + usz(pos_h) * usz(pos_w);
@@ -891,7 +891,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
         .pockettts_spkenc => {
             try st.setMimiTfmInputs(@as(i64, mod.model.Hparams.pockettts_max_spk_seconds) * hparams.audio_sample_rate);
         },
-        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-subcontext.cpp:1879 @171527522)
+        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-subcontext.cpp:1879 @1579b0254)
         .chatterbox_spkenc => {
             // the ceil-mode seg pooling divides by the full segment length, rescale the last partial segment
             const T1 = @divTrunc(imgs.entries.items[0].nx() - 1, 2) + 1;
@@ -902,7 +902,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             segfix[usz(S) - 1] = 100.0 / @as(f32, @floatFromInt(last));
             st.setInputF32("inp_segfix", segfix);
         },
-        // `PROJECTOR_TYPE_CHATTERBOX` (mtmd-subcontext.cpp:1771 @171527522)
+        // `PROJECTOR_TYPE_CHATTERBOX` (mtmd-subcontext.cpp:1771 @1579b0254)
         .chatterbox => if (!try mod.models.chatterbox_gen.setInputs(st)) return false,
         .pockettts_gen => {
             if (params.gen_process == .gen_wav) {
@@ -922,7 +922,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 st.setInputF32("inp_noise", noise);
             }
         },
-        // `PROJECTOR_TYPE_VOXCPM2_GEN` (mtmd-subcontext.cpp:1607 @171527522)
+        // `PROJECTOR_TYPE_VOXCPM2_GEN` (mtmd-subcontext.cpp:1607 @1579b0254)
         .voxcpm2_gen => {
             if (params.gen_process == .gen_code) {
                 // feats: the patch of the previous frame
@@ -952,16 +952,16 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 try st.setGenStateIn();
             }
         },
-        // `PROJECTOR_TYPE_VOXCPM2_SPKENC` (mtmd-subcontext.cpp:1875 @171527522)
+        // `PROJECTOR_TYPE_VOXCPM2_SPKENC` (mtmd-subcontext.cpp:1875 @1579b0254)
         .voxcpm2_spkenc => {
             // do nothing
         },
-        // `PROJECTOR_TYPE_MOSHI` (mtmd-subcontext.cpp:2334 @171527522)
+        // `PROJECTOR_TYPE_MOSHI` (mtmd-subcontext.cpp:2334 @1579b0254)
         .moshi => {
             // positions and masks are derived in-graph from the "pos" slot
             _ = try st.setEncStateIn();
         },
-        // `PROJECTOR_TYPE_MOSHI_GEN` (mtmd-subcontext.cpp:2339 @171527522)
+        // `PROJECTOR_TYPE_MOSHI_GEN` (mtmd-subcontext.cpp:2339 @1579b0254)
         .moshi_gen => {
             const n_q: i64 = mod.graph.ne(model.gen_code_head_w, 2);
             if (params.gen_process == .gen_wav) {
@@ -1012,13 +1012,13 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             }
         },
         .soprano => st.setInputF32("inp_feats", params.feats.?.items),
-        // `PROJECTOR_TYPE_TINY_VOCA` (mtmd-subcontext.cpp:1603 @171527522)
+        // `PROJECTOR_TYPE_TINY_VOCA` (mtmd-subcontext.cpp:1603 @1579b0254)
         .tiny_voca => st.setInputF32("inp_feats", params.feats.?.items),
-        // `PROJECTOR_TYPE_KOKORO` (mtmd-subcontext.cpp:1645 @171527522)
+        // `PROJECTOR_TYPE_KOKORO` (mtmd-subcontext.cpp:1645 @1579b0254)
         .kokoro => mod.models.kokoro.setInputs(st),
-        // `PROJECTOR_TYPE_YUE2_GEN` (mtmd-subcontext.cpp:1602 @171527522)
+        // `PROJECTOR_TYPE_YUE2_GEN` (mtmd-subcontext.cpp:1602 @1579b0254)
         .yue2_gen => st.setInputF32("inp_feats", params.feats.?.items),
-        // `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-subcontext.cpp:1668 @171527522)
+        // `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-subcontext.cpp:1668 @1579b0254)
         .minimax_music3_gen => {
             st.setInputF32("inp_feats", params.feats.?.items);
             if (params.gen_process == .gen_code) {
@@ -1112,7 +1112,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
         .gemma3, .gemma3nv, .idefics3, .cohere2v, .internvl, .nemotron_v2_vl, .nemotron_omni, .qwen2a, .higgs_audio, .qwen3a, .glma, .ultravox, .lfm2, .d1omni_v, .voxtral, .meralion, .music_flamingo, .janus_pro, .phi4, .cogvlm, .yasa2, .gemma4ua, .muse_spark_audio, .qwen3tts_spkenc, .zonos3_spkenc, .fish_s2_spkenc => {
             // do nothing
         },
-        // `PROJECTOR_TYPE_ZONOS3_GEN` (mtmd-subcontext.cpp:1889 @171527522)
+        // `PROJECTOR_TYPE_ZONOS3_GEN` (mtmd-subcontext.cpp:1889 @1579b0254)
         .zonos3_gen => if (!try zonos3GenInputs(st, params)) return false,
         .lfm3a_gen => {
             const n_cb = mod.graph.ne(model.gen_code_embd_w, 2);
@@ -1160,7 +1160,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "inp_mask") != null) st.setInputF32("inp_mask", mask);
             }
         },
-        // `PROJECTOR_TYPE_DRAMA3_GEN`, `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-subcontext.cpp:1984, 1985 @171527522)
+        // `PROJECTOR_TYPE_DRAMA3_GEN`, `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-subcontext.cpp:1984, 1985 @1579b0254)
         .drama3_gen, .fish_s2_gen => {
             const n_cb: i64 = mod.graph.ne(model.gen_code_embd_w, 2);
             const n_vocab: i64 = mod.graph.ne(model.gen_code_embd_w, 1);
@@ -1386,7 +1386,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             for (positions, 0..) |*p, i| p.* = @intCast(i);
             st.setInputI32("positions", positions);
         },
-        // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd-subcontext.cpp:2203 @171527522)
+        // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd-subcontext.cpp:2203 @1579b0254)
         .vibevoice_asr => {
             _ = try st.setEncStateIn();
         },
@@ -1750,7 +1750,7 @@ fn minicpmvPositions(pos_h: c_int, pos_w: c_int) mod.clip.Error![]i32 {
 }
 
 /// The `make_ds_idx` lambda of the MiniCPM-V 4.6 arm (mtmd-subcontext.cpp:1048
-/// @171527522). The caller frees the slice.
+/// @1579b0254). The caller frees the slice.
 fn makeDsIdx(off_r: c_int, off_c: c_int, ds_h: c_int, ds_w: c_int, stride_w: c_int) mod.clip.Error![]i32 {
     const idx = try allocI32(usz(@max(ds_h * ds_w, 0)), 0);
     var i: c_int = 0;
@@ -1762,7 +1762,7 @@ fn makeDsIdx(off_r: c_int, off_c: c_int, ds_h: c_int, ds_w: c_int, stride_w: c_i
 }
 
 /// The `make_win_idx` lambda of the Granite4 Vision arm (mtmd-subcontext.cpp:2542
-/// @171527522): raster to window order, `dst[w*win*win + p]` the source
+/// @1579b0254): raster to window order, `dst[w*win*win + p]` the source
 /// index. The caller frees the slice.
 fn makeWinIdx(side: c_int, win: c_int) mod.clip.Error![]i32 {
     const nn = @divTrunc(side, win);
@@ -1787,7 +1787,7 @@ fn makeWinIdx(side: c_int, win: c_int) mod.clip.Error![]i32 {
     return idx;
 }
 
-/// The `make_unwin_idx` lambda (mtmd-subcontext.cpp:2561 @171527522).
+/// The `make_unwin_idx` lambda (mtmd-subcontext.cpp:2561 @1579b0254).
 fn makeUnwinIdx(side: c_int, win: c_int) mod.clip.Error![]i32 {
     const fwd = try makeWinIdx(side, win);
     defer std.heap.c_allocator.free(fwd);
@@ -1796,7 +1796,7 @@ fn makeUnwinIdx(side: c_int, win: c_int) mod.clip.Error![]i32 {
     return inv;
 }
 
-/// The `make_spatial_idx` lambda (mtmd-subcontext.cpp:2570 @171527522).
+/// The `make_spatial_idx` lambda (mtmd-subcontext.cpp:2570 @1579b0254).
 fn makeSpatialIdx(side: c_int, offset: i32) mod.clip.Error![]i32 {
     const off_y = (offset >> 1) & 1;
     const off_x = offset & 1;
@@ -1816,7 +1816,7 @@ fn g4vName(buf: *[96]u8, bid: usize, comptime suffix: [*:0]const u8) [*:0]const 
     return @ptrCast(buf);
 }
 
-/// The `upload` lambda (mtmd-subcontext.cpp:2584 @171527522): the same permutation
+/// The `upload` lambda (mtmd-subcontext.cpp:2584 @1579b0254): the same permutation
 /// for every tile of the stacked image.
 fn upload(gf: ?*llama.impl.llama_c.ggml_cgraph, name: [*:0]const u8, idx: []const i32) void {
     const t = llama.impl.llama_c.ggml_graph_get_tensor(gf, name);
@@ -1829,7 +1829,7 @@ fn upload(gf: ?*llama.impl.llama_c.ggml_cgraph, name: [*:0]const u8, idx: []cons
     llama.impl.llama_c.ggml_backend_tensor_set(t, buf.ptr, 0, llama.impl.llama_c.ggml_nbytes(t));
 }
 
-/// Ports `n_output_tokens` (mtmd-model.cpp:4784 @171527522), a member of `mtmd_model`: the number of
+/// Ports `n_output_tokens` (mtmd-model.cpp:4784 @1579b0254), a member of `mtmd_model`: the number of
 /// embeddings the projector produces for `img`.
 pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF32) c_int {
     const params = &model.hparams;
@@ -2050,7 +2050,7 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
             // one hidden-state vector fed back to the talker per call
             n_patches = 1;
         },
-        // `PROJECTOR_TYPE_FISH_S2_SPKENC` (mtmd-model.cpp:5114 @171527522)
+        // `PROJECTOR_TYPE_FISH_S2_SPKENC` (mtmd-model.cpp:5114 @1579b0254)
         .fish_s2_spkenc => {
             // one backbone row per codec frame, the preprocessor pads to whole frames
             n_patches = @divTrunc(img.nx(), model.hparams.audioSamplesPerToken());
@@ -2064,28 +2064,28 @@ pub fn nOutputTokens(model: *const mod.model.Model, img: *const mod.impl.ImageF3
             // one latent per call for GEN_CODE, GEN_WAV sizes its input from the caller
             n_patches = 1;
         },
-        // `PROJECTOR_TYPE_YUE2_GEN`, `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-model.cpp:5106, 5107 @171527522)
+        // `PROJECTOR_TYPE_YUE2_GEN`, `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-model.cpp:5106, 5107 @1579b0254)
         .yue2_gen, .minimax_music3_gen => {
             // one hidden-state vector fed back to the talker per call
             n_patches = 1;
         },
-        // `PROJECTOR_TYPE_VOXCPM2_GEN` (mtmd-model.cpp:5109 @171527522)
+        // `PROJECTOR_TYPE_VOXCPM2_GEN` (mtmd-model.cpp:5109 @1579b0254)
         .voxcpm2_gen => {
             // one hidden-state vector fed back to the talker per call
             n_patches = 1;
         },
-        // `PROJECTOR_TYPE_VOXCPM2_SPKENC` (mtmd-model.cpp:5115 @171527522)
+        // `PROJECTOR_TYPE_VOXCPM2_SPKENC` (mtmd-model.cpp:5115 @1579b0254)
         .voxcpm2_spkenc => {
             // one backbone row per codec frame, the preprocessor pads to whole frames
             n_patches = @divTrunc(img.nx(), model.hparams.audioSamplesPerToken());
         },
-        // `PROJECTOR_TYPE_MOSHI` (mtmd-model.cpp:5131 @171527522)
+        // `PROJECTOR_TYPE_MOSHI` (mtmd-model.cpp:5131 @1579b0254)
         .moshi => {
             // one row per codebook and frame, then the rows of the initial codes, see mtmd_graph_moshi
             const n_q: c_int = @intCast(model.mm_a_code_embd.?.ne[2]);
             n_patches = n_q * (@divTrunc(img.nx(), mod.models.moshi.n_samples_per_frame) + 1);
         },
-        // `PROJECTOR_TYPE_MOSHI_GEN` (mtmd-model.cpp:5137 @171527522)
+        // `PROJECTOR_TYPE_MOSHI_GEN` (mtmd-model.cpp:5137 @1579b0254)
         .moshi_gen => {
             n_patches = 1;
         },

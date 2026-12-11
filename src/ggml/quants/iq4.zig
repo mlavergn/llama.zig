@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0, `171527522`), lines
+//! Ported from `llama.cpp/ggml/src/ggml-quants.c` (v1.1.1, `1579b0254`), lines
 //! 28-34 and 4953-5160. Each function names the C function it replaces and the line it
 //! began at.
 //!
@@ -20,7 +20,7 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `best_index_iq4nl` (ggml-quants.c:30 @171527522).
+/// Ports `best_index_iq4nl` (ggml-quants.c:30 @1579b0254).
 ///
 /// The nearest `kvalues_iq4nl` level, counted down from 15 by every midpoint
 /// `x` lies below; `mid[k]` is `(values[k] + values[k+1]) / 2`. For this table
@@ -32,7 +32,7 @@ fn bestIndexIq4nl(mid: *const [15]f32, x: f32) usize {
     return l;
 }
 
-/// Ports `quantize_row_iq4_nl_impl` (ggml-quants.c:5050 @171527522).
+/// Ports `quantize_row_iq4_nl_impl` (ggml-quants.c:5050 @1579b0254).
 ///
 /// One routine for both formats: `iq4_nl` calls it with
 /// `super_block_size == block_size == 32` and no sub-block scales, `iq4_xs`
@@ -185,7 +185,7 @@ pub fn quantizeRowIq4NlImpl(
     }
 }
 
-/// Ports `quantize_row_iq4_nl_ref` (ggml-quants.c:5185 @171527522).
+/// Ports `quantize_row_iq4_nl_ref` (ggml-quants.c:5185 @1579b0254).
 ///
 /// Note `ntry = -1`: no search, and the initial scale keeps the sign of `max`
 /// rather than flipping it. The chunk entry point uses `7` instead.
@@ -227,7 +227,7 @@ pub fn quantize_row_iq4_nl_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.IQ4_N
     }
 }
 
-/// Ports `quantize_iq4_nl` (ggml-quants.c:5162 @171527522).
+/// Ports `quantize_iq4_nl` (ggml-quants.c:5162 @1579b0254).
 pub fn quantize_iq4_nl(
     src: [*c]const f32,
     dst: ?*anyopaque,
@@ -273,7 +273,7 @@ pub fn quantize_iq4_nl(
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ4_NL);
 }
 
-/// Ports `quantize_iq4_xs` (ggml-quants.c:5200 @171527522).
+/// Ports `quantize_iq4_xs` (ggml-quants.c:5200 @1579b0254).
 pub fn quantize_iq4_xs(
     src: [*c]const f32,
     dst: ?*anyopaque,
@@ -317,7 +317,7 @@ pub fn quantize_iq4_xs(
     return @as(usize, @intCast(nrow)) * nblock * @sizeOf(ggml.quants.blocks.IQ4_XS);
 }
 
-/// Ports `quantize_row_iq4_xs_ref` (ggml-quants.c:5220 @171527522).
+/// Ports `quantize_row_iq4_xs_ref` (ggml-quants.c:5220 @1579b0254).
 pub fn quantize_row_iq4_xs_ref(x: [*c]const f32, y: [*c]ggml.quants.blocks.IQ4_XS, k: i64) callconv(.c) void {
     std.debug.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0);
     _ = quantize_iq4_xs(x, @ptrCast(y), 1, k, null);

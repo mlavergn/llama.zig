@@ -72,8 +72,15 @@ build() {
 echo "building against the ported libraries..."
 build "$tmp/port" "${PORT_LIBS[@]}"
 
+# Upstream v1.1.1 aborts on itself here: Metal's supports_op accepts the
+# FLASH_ATTN_EXT row lists of kv=257 that its encoder then asserts against
+# (GGML_ASSERT(!has_rows || ne11_attn % OP_FLASH_ATTN_EXT_NCPSG == 0),
+# ggml-metal-ops.cpp:3723 @1579b0254), in the stock CMake build too. Both
+# runs leave those configurations out, so the rest still compares.
+UPSTREAM_ABORTS='^(?!.*n_cells=1000,kv=257,).*'
+
 echo "running (~21k op configurations, a few minutes)..."
-"$tmp/port" test > "$tmp/port.log" 2>&1
+"$tmp/port" test -p "$UPSTREAM_ABORTS" > "$tmp/port.log" 2>&1
 rc=$?
 
 cases=$(grep -cE '^  [A-Z_0-9]+\(' "$tmp/port.log")
@@ -99,7 +106,7 @@ done
 echo "building against the C reference..."
 build "$tmp/ref" "${REF_LIBS[@]}"
 echo "running the reference..."
-"$tmp/ref" test > "$tmp/ref.log" 2>&1 || { echo "FAIL: reference run exited non-zero" >&2; exit 1; }
+"$tmp/ref" test -p "$UPSTREAM_ABORTS" > "$tmp/ref.log" 2>&1 || { echo "FAIL: reference run exited non-zero" >&2; exit 1; }
 
 # Shader-compile timings, throughput figures and pointers vary run to run and
 # say nothing about the port.

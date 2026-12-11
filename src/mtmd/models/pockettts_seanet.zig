@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/pockettts-seanet.cpp` at v1.1.0
-//! (`171527522`), and the `mtmd_graph_pockettts_seanet` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/pockettts-seanet.cpp` at v1.1.1
+//! (`1579b0254`), and the `mtmd_graph_pockettts_seanet` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`. Each declaration names what it
 //! ports and the line it began at.
 //!
@@ -25,13 +25,13 @@ const mtmd = @import("../module.zig");
 /// One `state_out` entry: a slot name and the tensor holding its new state.
 pub const StateOut = struct { name: [:0]const u8, t: mtmd.graph.T };
 
-/// Ports `div_ceil` (pockettts-seanet.cpp:8 @171527522).
+/// Ports `div_ceil` (pockettts-seanet.cpp:8 @1579b0254).
 fn divCeil(a: i64, b: i64) i64 {
     return @divTrunc(a, b) + @as(i64, if (@rem(a, b) != 0) 1 else 0);
 }
 
 /// Ports `mtmd_graph_pockettts_seanet` (mtmd/models/models.h:547
-/// @171527522): stateless
+/// @1579b0254): stateless
 /// unless `state_in` is populated, when the convs carry left context instead
 /// of padding.
 pub const Seanet = struct {
@@ -48,7 +48,7 @@ pub const Seanet = struct {
     pad_replicate_end: bool = false,
 
     /// Ports the constructor `mtmd_graph_pockettts_seanet`
-    /// (mtmd/models/models.h:548 @171527522): shares the parent's context and graph.
+    /// (mtmd/models/models.h:548 @1579b0254): shares the parent's context and graph.
     ///
     /// Parameters:
     ///   - `parent`: the graph builder whose context this one shares.
@@ -91,7 +91,7 @@ pub const Seanet = struct {
         self.state_out.append(self.arena, .{ .name = owned, .t = t }) catch oom();
     }
 
-    /// Ports `conv1d` (pockettts-seanet.cpp:14 @171527522), a member of
+    /// Ports `conv1d` (pockettts-seanet.cpp:14 @1579b0254), a member of
     /// `mtmd_graph_pockettts_seanet`: x `[T, IC]`, w `[K, IC, OC]` to
     /// `[T / stride, OC]`. The convs are causal, so the whole `K - stride`
     /// padding goes on the left.
@@ -150,7 +150,7 @@ pub const Seanet = struct {
         return y;
     }
 
-    /// Ports `conv_transpose1d` (pockettts-seanet.cpp:65 @171527522), a
+    /// Ports `conv_transpose1d` (pockettts-seanet.cpp:65 @1579b0254), a
     /// member of `mtmd_graph_pockettts_seanet`: x `[T, IC]`, w `[K, OC/groups,
     /// IC]` to `[T * stride, OC]`. The `K - stride` overlap tail belongs to
     /// the next call: added to its head when streaming, else dropped.
@@ -209,7 +209,7 @@ pub const Seanet = struct {
         return out;
     }
 
-    /// Ports `res_unit` (pockettts-seanet.cpp:116 @171527522), a member of
+    /// Ports `res_unit` (pockettts-seanet.cpp:116 @1579b0254), a member of
     /// `mtmd_graph_pockettts_seanet`.
     ///
     /// Parameters:
@@ -229,7 +229,7 @@ pub const Seanet = struct {
         return llama.impl.llama_c.ggml_add(ctx0, x, h);
     }
 
-    /// Ports `encode` (pockettts-seanet.cpp:126 @171527522), a member of
+    /// Ports `encode` (pockettts-seanet.cpp:126 @1579b0254), a member of
     /// `mtmd_graph_pockettts_seanet`: x `[T, C]` to `[T / hop, dim]`,
     /// streaming when `state_in` is populated.
     ///
@@ -264,7 +264,7 @@ pub const Seanet = struct {
         return cur;
     }
 
-    /// Ports `decode` (pockettts-seanet.cpp:154 @171527522), a member of
+    /// Ports `decode` (pockettts-seanet.cpp:154 @1579b0254), a member of
     /// `mtmd_graph_pockettts_seanet`: x `[T, dim]` to `[T * hop, 1]`,
     /// streaming when `state_in` is populated.
     ///
@@ -302,7 +302,7 @@ pub const Seanet = struct {
         return cur;
     }
 
-    /// Ports `transformer` (pockettts-seanet.cpp:186 @171527522), a member of
+    /// Ports `transformer` (pockettts-seanet.cpp:186 @1579b0254), a member of
     /// `mtmd_graph_pockettts_seanet`: pre-norm blocks with layer scale on
     /// both residual paths (see mimi_transformer.py), causal over a window of
     /// `mimi_tfm_context` frames, streaming through the slots `pos`,
@@ -386,7 +386,7 @@ pub const Seanet = struct {
         return cur;
     }
 
-    /// Ports `mimi_decode` (pockettts-seanet.cpp:261 @171527522), a member of
+    /// Ports `mimi_decode` (pockettts-seanet.cpp:261 @1579b0254), a member of
     /// `mtmd_graph_pockettts_seanet`: upsample, transformer, SEANet decoder.
     ///
     /// Parameters:
@@ -410,7 +410,7 @@ pub const Seanet = struct {
         return self.decode(cur);
     }
 
-    /// Ports `state_inputs` (pockettts-seanet.cpp:275 @171527522), a member
+    /// Ports `state_inputs` (pockettts-seanet.cpp:275 @1579b0254), a member
     /// of `mtmd_graph_pockettts_seanet`: the `state_in_<slot>` inputs.
     ///
     /// Parameters:
@@ -426,7 +426,7 @@ pub const Seanet = struct {
         }
     }
 
-    /// Ports `state_outputs` (pockettts-seanet.cpp:284 @171527522), a member
+    /// Ports `state_outputs` (pockettts-seanet.cpp:284 @1579b0254), a member
     /// of `mtmd_graph_pockettts_seanet`: the `state_out_<slot>` outputs
     /// written by the graph, expanded into `graph`.
     ///

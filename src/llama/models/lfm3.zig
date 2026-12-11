@@ -9,7 +9,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/lfm3.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/lfm3.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_lfm3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph<decision>` with the lambda inside it.
 
@@ -17,7 +17,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_lfm3`'s `load_arch_hparams` (models/lfm3.cpp:4 @171527522).
+/// Ports `llama_model_lfm3`'s `load_arch_hparams` (models/lfm3.cpp:4 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -52,7 +52,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_lfm3`'s `load_arch_tensors` (models/lfm3.cpp:33 @171527522).
+/// Ports `llama_model_lfm3`'s `load_arch_tensors` (models/lfm3.cpp:33 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -116,7 +116,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_lfm3`'s `build_arch_graph` (models/lfm3.cpp:91 @171527522).
+/// Ports `llama_model_lfm3`'s `build_arch_graph` (models/lfm3.cpp:91 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     if (!model.hparams.causal_attn) {
         return buildGraph(true, model, b);
@@ -125,7 +125,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 }
 
 /// The constructor's `build_attn_block` lambda (models/lfm3.cpp:101
-/// @171527522): Q/K norms, RoPE on the full layers through `rope_freqs`,
+/// @1579b0254): Q/K norms, RoPE on the full layers through `rope_freqs`,
 /// attention, and a per-head sigmoid gate before the output projection.
 fn buildAttnBlock(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_in: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, inp_attn: anytype, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -150,10 +150,10 @@ fn buildAttnBlock(model: *const llama.model.Model, b: *const llama.graph.Builder
     q = b.buildRope(q, inp_pos, il);
     k = b.buildRope(k, inp_pos, il);
 
-    var attn_out = b.buildAttn(inp_attn, null, null, null, q, k, v, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+    var attn_out = b.buildAttn(inp_attn, null, null, q, k, v, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
     b.cb(attn_out, "attn_out", il);
 
-    var gate = b.buildLoraMm(layer.wqkv_gate.?, cur_in, layer.wqkv_gate_s);
+    var gate = b.buildLoraMm(layer.wqkv_gate.?, cur_in);
     gate = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
     b.cb(gate, "model.layers.{}.self_attn.gate", il);
 
@@ -162,14 +162,14 @@ fn buildAttnBlock(model: *const llama.model.Model, b: *const llama.graph.Builder
     attn_3d = llama.impl.llama_c.ggml_mul(ctx, attn_3d, gate_3d);
     attn_out = llama.impl.llama_c.ggml_reshape_2d(ctx, attn_3d, n_embd_head * n_head_il, b.n_tokens);
 
-    const out = b.buildLoraMm(layer.wo.?, attn_out, layer.wo_s);
+    const out = b.buildLoraMm(layer.wo.?, attn_out);
     b.cb(out, "model.layers.{}.self_attn.out_proj", il);
 
     return out;
 }
 
 /// Ports the constructor of `llama_model_lfm3`'s `graph<decision>`
-/// (models/lfm3.cpp:99 @171527522).
+/// (models/lfm3.cpp:99 @1579b0254).
 fn buildGraph(comptime decision: bool, model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -241,7 +241,7 @@ fn buildGraph(comptime decision: bool, model: *const llama.model.Model, b: *cons
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;

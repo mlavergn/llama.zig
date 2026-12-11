@@ -3,14 +3,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/pool1d.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/pool1d.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/pool1d.cuh` at v1.1.1 (`1579b0254`). The
 //! kernel, `pool1d_nchw_kernel`, stays CUDA.
 
 const std = @import("std");
 const ggml = @import("../module.zig");
-/// Ports `CUDA_POOL1D_BLOCK_SIZE` (pool1d.cuh:3 @171527522).
+/// Ports `CUDA_POOL1D_BLOCK_SIZE` (pool1d.cuh:3 @1579b0254).
 const block_size = 256;
-/// Ports `CUDA_POOL1D_ROW_MIN_IW` (pool1d.cuh:4 @171527522).
+/// Ports `CUDA_POOL1D_ROW_MIN_IW` (pool1d.cuh:4 @1579b0254).
 const row_min_iw = 256;
 
 /// An `int64_t` into an `int` parameter.
@@ -18,7 +18,7 @@ fn int(x: i64) c_int {
     return @truncate(x);
 }
 
-/// Ports `pool1d_row_f32_cuda` (pool1d.cu:72 @171527522): a window covering
+/// Ports `pool1d_row_f32_cuda` (pool1d.cu:72 @1579b0254): a window covering
 /// the whole row gives one output per row, reduced by a block instead of
 /// one thread.
 fn pool1dRowF32Cuda(iw: c_int, nr: i64, src: ?*const anyopaque, dst: ?*anyopaque, op: ggml.impl.ggml_c.enum_ggml_op_pool, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
@@ -32,7 +32,7 @@ fn pool1dRowF32Cuda(iw: c_int, nr: i64, src: ?*const anyopaque, dst: ?*anyopaque
     }
 }
 
-/// Ports `pool1d_nchw_kernel_f32_f32_cuda` (pool1d.cu:82 @171527522).
+/// Ports `pool1d_nchw_kernel_f32_f32_cuda` (pool1d.cu:82 @1579b0254).
 fn pool1dNchwKernelF32F32Cuda(iw: c_int, ow: c_int, kw: c_int, sw: c_int, pw: c_int, parallel_elements: c_int, src: ?*const anyopaque, dst: ?*anyopaque, op: ggml.impl.ggml_c.enum_ggml_op_pool, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const num_blocks: c_int = @divTrunc(parallel_elements +% (block_size - 1), block_size);
     ggml.cuda.kernels.launch(ggml.cuda.kernels.get("pool1d", "pool1d_nchw_kernel"), .{
@@ -43,7 +43,7 @@ fn pool1dNchwKernelF32F32Cuda(iw: c_int, ow: c_int, kw: c_int, sw: c_int, pw: c_
     }, .{ iw, ow, kw, sw, pw, parallel_elements, src, dst, op });
 }
 
-/// Ports `ggml_cuda_op_pool1d` (pool1d.cu:93 @171527522).
+/// Ports `ggml_cuda_op_pool1d` (pool1d.cu:93 @1579b0254).
 pub fn opPool1d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_d: ?*const anyopaque = src0.data;

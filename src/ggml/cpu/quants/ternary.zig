@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/quants.c` (v1.1.0, `171527522`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/quants.c` (v1.1.1, `1579b0254`),
 //! the `_generic` dot products at lines 481 and 533. Each function names the C
 //! it replaces and the line it began at.
 //!
@@ -39,11 +39,11 @@ inline fn as(comptime Block: type, p: ?*const anyopaque) [*]const Block {
     return @ptrCast(@alignCast(p.?));
 }
 
-/// Ports `pow3` (ggml-cpu/quants.c:541 @171527522).
+/// Ports `pow3` (ggml-cpu/quants.c:541 @1579b0254).
 const pow3 = [6]u8{ 1, 3, 9, 27, 81, 243 };
 
 /// One base-three digit, as `ggml_vec_dot_tq1_0_q8_K_generic` extracts it
-/// (ggml-cpu/quants.c:529 @171527522).
+/// (ggml-cpu/quants.c:529 @1579b0254).
 ///
 /// Parameters:
 /// - `byte`: the packed byte, holding five digits as a base-3 fraction of 256.
@@ -59,7 +59,7 @@ inline fn digit(byte: u8, l: usize) u16 {
     return (@as(u16, q) * 3) >> 8;
 }
 
-/// Ports `ggml_vec_dot_tq1_0_q8_K_generic` (ggml-cpu/quants.c:529 @171527522).
+/// Ports `ggml_vec_dot_tq1_0_q8_K_generic` (ggml-cpu/quants.c:529 @1579b0254).
 ///
 /// The 256 weights of a super-block are stored as 5 digits per byte across
 /// `qs`, plus a 4-digit tail in `qh`. `qs` is 48 bytes, so the first loop
@@ -128,7 +128,7 @@ pub fn ggml_vec_dot_tq1_0_q8_K_generic(
     s[0] = sumf;
 }
 
-/// Ports `ggml_vec_dot_tq2_0_q8_K_generic` (ggml-cpu/quants.c:581 @171527522).
+/// Ports `ggml_vec_dot_tq2_0_q8_K_generic` (ggml-cpu/quants.c:581 @1579b0254).
 ///
 /// Four two-bit digits per byte, mapped `{0,1,2} -> {-1,0,1}` by subtracting
 /// one. Simpler than `tq1_0` because two bits waste a quarter of the range in
@@ -184,7 +184,7 @@ test {
 }
 
 /// Packs five ternary digits exactly as `quantize_row_tq1_0_ref` does
-/// (ggml-quants.c:2332 @171527522), for the round trip below.
+/// (ggml-quants.c:2332 @1579b0254), for the round trip below.
 fn pack5(digits: [5]u8) u8 {
     var q: u16 = 0;
     for (digits) |d| {

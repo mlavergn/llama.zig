@@ -7,8 +7,8 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/tools/mtmd/models/vibevoice-asr.cpp` and its
-//! `mtmd_graph_vibevoice_asr` declaration in `models/models.h`, at v1.1.0
-//! (`171527522`).
+//! `mtmd_graph_vibevoice_asr` declaration in `models/models.h`, at v1.1.1
+//! (`1579b0254`).
 //!
 //! The encoder streams: every causal conv's left context comes from a named
 //! state input and its tail goes out as a state output. `state_in` is a
@@ -19,12 +19,12 @@ const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `cnx_slot` (vibevoice-asr.cpp:9 @171527522): `e<e>_<kind>_<i>`.
+/// Ports `cnx_slot` (vibevoice-asr.cpp:9 @1579b0254): `e<e>_<kind>_<i>`.
 fn cnxSlot(gpa: std.mem.Allocator, e: c_int, kind: [*:0]const u8, i: c_int) mtmd.clip.Error![:0]u8 {
     return mtmd.impl.stringFormat(gpa, "e%d_%s_%d", .{ e, kind, i });
 }
 
-/// Ports `list_vibevoice_asr_state_slots` (vibevoice-asr.cpp:13 @171527522):
+/// Ports `list_vibevoice_asr_state_slots` (vibevoice-asr.cpp:13 @1579b0254):
 /// the left contexts of the causal convs of both encoders.
 ///
 /// Parameters: `hparams` and `model` of the audio tower, borrowed.
@@ -59,7 +59,7 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
 const StateOut = struct { name: [:0]const u8, t: mtmd.graph.T };
 
 /// The members `mtmd_graph_vibevoice_asr` adds to `mtmd_graph`
-/// (mtmd/models/models.h:312 @171527522): the state tensors.
+/// (mtmd/models/models.h:312 @1579b0254): the state tensors.
 const Builder = struct {
     g: *mtmd.graph.Graph,
     arena: std.mem.Allocator,
@@ -71,7 +71,7 @@ const Builder = struct {
         return self.state_in.get(name) orelse mtmd.impl.abortUncaught("std::out_of_range", "map::at:  key not found");
     }
 
-    /// Ports `with_left_ctx` (vibevoice-asr.cpp:32 @171527522), a member of
+    /// Ports `with_left_ctx` (vibevoice-asr.cpp:32 @1579b0254), a member of
     /// `mtmd_graph_vibevoice_asr`: `x: [T, C] -> [left + T, C]`, the left
     /// context from the state, its new value the tail.
     fn withLeftCtx(self: *Builder, x_in: mtmd.graph.T, name: [:0]const u8) mtmd.clip.Error!mtmd.graph.T {
@@ -83,7 +83,7 @@ const Builder = struct {
         return x;
     }
 
-    /// Ports `causal_conv` (vibevoice-asr.cpp:40 @171527522), a member of
+    /// Ports `causal_conv` (vibevoice-asr.cpp:40 @1579b0254), a member of
     /// `mtmd_graph_vibevoice_asr`: `x: [T, IC], w: [K, IC, OC] -> [T / stride, OC]`.
     fn causalConv(self: *Builder, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, stride: c_int, name: [:0]const u8) mtmd.clip.Error!mtmd.graph.T {
         const ctx0 = self.g.ctx0;
@@ -93,7 +93,7 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_add(ctx0, y, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
     }
 
-    /// Ports `encode` (vibevoice-asr.cpp:48 @171527522), a member of
+    /// Ports `encode` (vibevoice-asr.cpp:48 @1579b0254), a member of
     /// `mtmd_graph_vibevoice_asr`: `x: [T, 1] -> [C_latent, T / hop]`.
     fn encode(self: *Builder, e: c_int, x: mtmd.graph.T) mtmd.clip.Error!mtmd.graph.T {
         const g = self.g;
@@ -144,13 +144,13 @@ const Builder = struct {
     }
 };
 
-/// The `drop_ctx` lambda (vibevoice-asr.cpp:108 @171527522) of `build`: the
+/// The `drop_ctx` lambda (vibevoice-asr.cpp:108 @1579b0254) of `build`: the
 /// leading context frames only warm up the causal convs.
 fn dropCtx(ctx0: ?*llama.impl.llama_c.ggml_context, t: mtmd.graph.T, n_frames: i64, n_ctx: i64) mtmd.graph.T {
     return llama.impl.llama_c.ggml_view_2d(ctx0, t, mtmd.graph.ne(t, 0), n_frames - n_ctx, mtmd.graph.nb(t, 1), @as(usize, @intCast(n_ctx)) * mtmd.graph.nb(t, 1));
 }
 
-/// Ports `build` (vibevoice-asr.cpp:90 @171527522), a member of
+/// Ports `build` (vibevoice-asr.cpp:90 @1579b0254), a member of
 /// `mtmd_graph_vibevoice_asr`.
 ///
 /// Parameters: `g` the graph builder over one chunk of raw samples; `params` unused.

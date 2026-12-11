@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # Accumulator types are not uniform, and each is reproduced
@@ -29,7 +29,7 @@ const std = @import("std");
 const ggml = @import("../../module.zig");
 const stdlib = @import("stdlib");
 
-/// Mirrors `ggml_float` (vec.h:15 @171527522).
+/// Mirrors `ggml_float` (vec.h:15 @1579b0254).
 const GgmlFloat = f64;
 
 const Stride = isize;
@@ -38,7 +38,7 @@ extern fn vDSP_vsadd(a: [*]const f32, ia: Stride, b: *const f32, cc: [*]f32, ic:
 extern fn vDSP_measqv(a: [*]const f32, ia: Stride, cc: *f32, n: Length) void;
 
 /// Byte offset `i*nb`; see `common.byteOff`.
-/// Ports `ggml_compute_forward_norm_f32` (ops.cpp:4133 @171527522), both arms
+/// Ports `ggml_compute_forward_norm_f32` (ops.cpp:4133 @1579b0254), both arms
 /// of its contiguous path: vDSP under `GGML_USE_ACCELERATE`, otherwise
 /// `ggml_vec_cvar_f32`, which centres `y` and returns the variance.
 fn normF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -117,7 +117,7 @@ fn normF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
     }
 }
 
-/// Ports `ggml_compute_forward_norm` (ops.cpp:4202 @171527522).
+/// Ports `ggml_compute_forward_norm` (ops.cpp:4202 @1579b0254).
 pub fn ggml_compute_forward_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -127,11 +127,11 @@ pub fn ggml_compute_forward_norm(params: *const ggml.cpu.defs.ComputeParams, dst
     }
 }
 
-/// Ports `ggml_rms_norm_fuse_op` (ops.cpp:4224 @171527522): the fusions that
+/// Ports `ggml_rms_norm_fuse_op` (ops.cpp:4224 @1579b0254): the fusions that
 /// can ride along with the `rms_norm` pass.
 const RmsNormFuseOp = enum { none, mul };
 
-/// Ports `ggml_compute_forward_rms_norm_f32` (ops.cpp:4230 @171527522), the
+/// Ports `ggml_compute_forward_rms_norm_f32` (ops.cpp:4230 @1579b0254), the
 /// `template <ggml_rms_norm_fuse_op FUSE_OP>` form.
 ///
 /// With `.mul`, `src1` is whichever operand of `dst_fused` is not the
@@ -213,7 +213,7 @@ fn rmsNormF32(comptime fuse_op: RmsNormFuseOp, params: *const ggml.cpu.defs.Comp
     }
 }
 
-/// Ports `ggml_compute_forward_rms_norm_bf16` (ops.cpp:4295 @171527522).
+/// Ports `ggml_compute_forward_rms_norm_bf16` (ops.cpp:4295 @1579b0254).
 ///
 /// As the f32 kernel's unfused arm, widening each element through
 /// `GGML_BF16_TO_FP32`: the square is taken in `float` and summed in
@@ -264,7 +264,7 @@ fn rmsNormBf16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
     }
 }
 
-/// Ports `ggml_compute_forward_rms_norm` (ops.cpp:4339 @171527522).
+/// Ports `ggml_compute_forward_rms_norm` (ops.cpp:4339 @1579b0254).
 pub fn ggml_compute_forward_rms_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -275,7 +275,7 @@ pub fn ggml_compute_forward_rms_norm(params: *const ggml.cpu.defs.ComputeParams,
     }
 }
 
-/// Ports `ggml_compute_forward_rms_norm_mul_fused` (ops.cpp:4363 @171527522):
+/// Ports `ggml_compute_forward_rms_norm_mul_fused` (ops.cpp:4363 @1579b0254):
 /// `dst_mul = rms_norm(src0) * src1` in one pass, without materialising the
 /// `rms_norm` result.
 pub fn ggml_compute_forward_rms_norm_mul_fused(params: *const ggml.cpu.defs.ComputeParams, dst_rms_norm: *ggml.impl.ggml_c.ggml_tensor, dst_mul: ?*ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
@@ -291,7 +291,7 @@ pub fn ggml_compute_forward_rms_norm_mul_fused(params: *const ggml.cpu.defs.Comp
     }
 }
 
-/// Ports `ggml_compute_forward_rms_norm_back_f32` (ops.cpp:4385 @171527522).
+/// Ports `ggml_compute_forward_rms_norm_back_f32` (ops.cpp:4385 @1579b0254).
 ///
 /// The C's long derivation comment ends at
 /// `dx = (dz + x*(-sum_xdz/sum_eps)) * rrms`; see ggml-org/ggml#1491 for why
@@ -363,7 +363,7 @@ fn rmsNormBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.gg
     }
 }
 
-/// Ports `ggml_compute_forward_rms_norm_back` (ops.cpp:4542 @171527522).
+/// Ports `ggml_compute_forward_rms_norm_back` (ops.cpp:4542 @1579b0254).
 pub fn ggml_compute_forward_rms_norm_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -373,7 +373,7 @@ pub fn ggml_compute_forward_rms_norm_back(params: *const ggml.cpu.defs.ComputePa
     }
 }
 
-/// Ports `ggml_compute_forward_group_norm_f32` (ops.cpp:4562 @171527522).
+/// Ports `ggml_compute_forward_group_norm_f32` (ops.cpp:4562 @1579b0254).
 ///
 /// Threads split over groups, not rows. The mean and variance are divided in
 /// `double` and only then narrowed, as the C's `float = double / int64_t` is.
@@ -463,7 +463,7 @@ fn groupNormF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
     }
 }
 
-/// Ports `ggml_compute_forward_group_norm` (ops.cpp:4637 @171527522).
+/// Ports `ggml_compute_forward_group_norm` (ops.cpp:4637 @1579b0254).
 pub fn ggml_compute_forward_group_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -473,7 +473,7 @@ pub fn ggml_compute_forward_group_norm(params: *const ggml.cpu.defs.ComputeParam
     }
 }
 
-/// Ports `ggml_compute_forward_l2_norm_f32` (ops.cpp:4657 @171527522).
+/// Ports `ggml_compute_forward_l2_norm_f32` (ops.cpp:4657 @1579b0254).
 ///
 /// `sqrtf(sum)` takes a `float`, so the `double` sum is narrowed **before**
 /// the square root, not after.
@@ -531,7 +531,7 @@ fn l2NormF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
     }
 }
 
-/// Ports `ggml_compute_forward_l2_norm` (ops.cpp:4705 @171527522).
+/// Ports `ggml_compute_forward_l2_norm` (ops.cpp:4705 @1579b0254).
 pub fn ggml_compute_forward_l2_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

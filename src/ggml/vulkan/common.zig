@@ -6,7 +6,7 @@
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp`,
 //! `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-types.h` and
-//! `llama.cpp/ggml/include/ggml-vulkan.h` at v1.1.0 (`171527522`). The C++
+//! `llama.cpp/ggml/include/ggml-vulkan.h` at v1.1.1 (`1579b0254`). The C++
 //! is written against `vulkan.hpp`, a header-only C++ wrapper over the C API
 //! in `vulkan_core.h`; what it adds that changes behaviour is reproduced here
 //! -- the dispatcher, exceptions on a failed `VkResult`, and the
@@ -22,16 +22,16 @@ const builtin = @import("builtin");
 /// `dispatch`, as `vulkan.hpp`'s dynamic dispatcher reaches it.
 pub const vulkan_c = @import("vulkan_c");
 
-/// Ports `GGML_VK_NAME` (ggml-vulkan.h:10 @171527522).
+/// Ports `GGML_VK_NAME` (ggml-vulkan.h:10 @1579b0254).
 pub const name = "Vulkan";
 
-/// Ports `GGML_VK_MAX_DEVICES` (ggml-vulkan.h:11 @171527522).
+/// Ports `GGML_VK_MAX_DEVICES` (ggml-vulkan.h:11 @1579b0254).
 pub const max_devices = 16;
 
 /// The PCI vendor ids the C++ defines for itself. Ports `VK_VENDOR_ID_AMD`,
 /// `VK_VENDOR_ID_APPLE`, `VK_VENDOR_ID_INTEL`, `VK_VENDOR_ID_NVIDIA`,
 /// `VK_VENDOR_ID_QUALCOMM` and `VK_VENDOR_ID_SAMSUNG`
-/// (ggml-vulkan-types.h:196, 198, 200, 202, 204, 206 @171527522).
+/// (ggml-vulkan-types.h:196, 198, 200, 202, 204, 206 @1579b0254).
 pub const vendor_id = struct {
     pub const amd = 0x1002;
     pub const apple = 0x106b;
@@ -41,7 +41,7 @@ pub const vendor_id = struct {
     pub const samsung = 0x144d;
 };
 
-/// Ports `ggml_vk_external_memory_host_usable` (ggml-vulkan.cpp:4545 @171527522).
+/// Ports `ggml_vk_external_memory_host_usable` (ggml-vulkan.cpp:4831 @1579b0254).
 pub fn externalMemoryHostUsable(driver_id: vulkan_c.VkDriverId) bool {
     // Disable external_memory_host until
     // https://github.com/KhronosGroup/MoltenVK/pull/2622 is available in the
@@ -49,13 +49,13 @@ pub fn externalMemoryHostUsable(driver_id: vulkan_c.VkDriverId) bool {
     return driver_id != vulkan_c.VK_DRIVER_ID_MOLTENVK;
 }
 
-/// Ports `ggml_vk_host_buffer_import_usable` (ggml-vulkan.cpp:4551 @171527522).
+/// Ports `ggml_vk_host_buffer_import_usable` (ggml-vulkan.cpp:4837 @1579b0254).
 pub fn hostBufferImportUsable(vendor: u32) bool {
     // amdgpu re-faults all pages of every imported host allocation on each submission
     return vendor != vendor_id.amd;
 }
 
-/// Ports `ggml_vk_has_rebar` (ggml-vulkan.cpp:4556 @171527522): whether a
+/// Ports `ggml_vk_has_rebar` (ggml-vulkan.cpp:4842 @1579b0254): whether a
 /// memory type that is device-local, host-visible and host-coherent lives on
 /// the heap of the first device-local type, i.e. the whole of VRAM is
 /// mappable (resizable BAR).
@@ -94,7 +94,7 @@ const global_commands = [_][:0]const u8{
 };
 
 /// Ports `vulkan.hpp`'s `DispatchLoaderDynamic`, the C++'s
-/// `ggml_vk_default_dispatcher_instance` (ggml-vulkan.cpp:5893 @171527522):
+/// `ggml_vk_default_dispatcher_instance` (ggml-vulkan.cpp:6204 @1579b0254):
 /// one function pointer per command the host layer calls, each field named
 /// after its command and typed by its `PFN_`.
 ///
@@ -384,7 +384,7 @@ pub fn structure(comptime T: type, s_type: vulkan_c.VkStructureType) T {
     return s;
 }
 
-/// Ports `VK_EXT_cooperative_matrix_maintenance1` (ggml-vulkan-types.h:40 @171527522),
+/// Ports `VK_EXT_cooperative_matrix_maintenance1` (ggml-vulkan-types.h:40 @1579b0254),
 /// the fallback definitions: the header's own when it has them, else the
 /// C++'s copies, for Vulkan headers older than the extension.
 pub const coopmat_maintenance1 = if (@hasDecl(vulkan_c, "VK_EXT_cooperative_matrix_maintenance1")) struct {
@@ -405,7 +405,7 @@ pub const coopmat_maintenance1 = if (@hasDecl(vulkan_c, "VK_EXT_cooperative_matr
     };
 };
 
-/// Ports `YIELD` (ggml-vulkan-types.h:97 @171527522), the clang arm on ARM,
+/// Ports `YIELD` (ggml-vulkan-types.h:97 @1579b0254), the clang arm on ARM,
 /// `__yield()`; on x86 the clang arm is `_mm_pause()` -- `zig c++` is clang
 /// on Windows too, so `YieldProcessor()` is never compiled -- and elsewhere
 /// it is empty.

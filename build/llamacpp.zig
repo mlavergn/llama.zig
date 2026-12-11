@@ -546,7 +546,7 @@ const cuda_defines = [_][]const u8{
 
 /// Whether a tile or MMA FlashAttention instance file is compiled: only for
 /// a selected combination, as `ggml_cuda_fattn_instances`
-/// (ggml/cmake/common.cmake:60 @171527522) globs
+/// (ggml/cmake/common.cmake:60 @1579b0254) globs
 /// `fattn-{tile,mma-f16}-instance-<combination>-*.cu`. Null for any other
 /// file.
 fn cudaFaInstance(name: []const u8, combinations: []const []const u8) ?bool {
@@ -563,7 +563,7 @@ fn cudaFaInstance(name: []const u8, combinations: []const []const u8) ?bool {
 
 /// The K and V types a FlashAttention kernel can be instantiated for, in
 /// the order `ggml_cuda_fattn_instances` (ggml/cmake/common.cmake:60
-/// @171527522) iterates them: its `FA_TYPES`.
+/// @1579b0254) iterates them: its `FA_TYPES`.
 /// `f8_e4m3` is CUDA's OCP FP8 support.
 const cuda_fa_types = [_][]const u8{ "q4_0", "q4_1", "q5_0", "q5_1", "q8_0", "bf16", "f16", "f8_e4m3" };
 
@@ -577,7 +577,7 @@ const CudaFa = struct {
 };
 
 /// Mirrors `ggml_cuda_fattn_instances` (ggml/cmake/common.cmake:60
-/// @171527522): the K-V type combinations whose FlashAttention kernel
+/// @1579b0254): the K-V type combinations whose FlashAttention kernel
 /// instances `GGML_CUDA_FA_QUANTS` selects. `"all"` is every pair,
 /// V outermost; otherwise `f16-f16` and each listed combination, separated
 /// by `;` or `,`, duplicates dropped. A malformed list fails the build, as

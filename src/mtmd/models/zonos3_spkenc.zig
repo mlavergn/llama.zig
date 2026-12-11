@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/zonos3-spkenc.cpp` at v1.1.0
-//! (`171527522`) and the `mtmd_graph_zonos3_spkenc` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/zonos3-spkenc.cpp` at v1.1.1
+//! (`1579b0254`) and the `mtmd_graph_zonos3_spkenc` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`. Each declaration names what it
 //! ports and the line it began at. Upstream ports it from the reference
 //! ggml runtime (spk-encoder.cpp).
@@ -15,22 +15,22 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// `kHidden` (zonos3-spkenc.cpp:8 @171527522).
+/// `kHidden` (zonos3-spkenc.cpp:8 @1579b0254).
 const k_hidden: i64 = 64;
-/// `kFeat` (zonos3-spkenc.cpp:9 @171527522).
+/// `kFeat` (zonos3-spkenc.cpp:9 @1579b0254).
 const k_feat: i64 = 2560;
-/// `kHeads` (zonos3-spkenc.cpp:10 @171527522).
+/// `kHeads` (zonos3-spkenc.cpp:10 @1579b0254).
 const k_heads: i64 = 4;
-/// `kExperts` (zonos3-spkenc.cpp:11 @171527522).
+/// `kExperts` (zonos3-spkenc.cpp:11 @1579b0254).
 const k_experts: c_int = 4;
-/// `kPosK` (zonos3-spkenc.cpp:12 @171527522).
+/// `kPosK` (zonos3-spkenc.cpp:12 @1579b0254).
 const k_pos_k: c_int = 113;
 
-/// Ports `mect_block` (zonos3-spkenc.cpp:15 @171527522): per block, cnn
+/// Ports `mect_block` (zonos3-spkenc.cpp:15 @1579b0254): per block, cnn
 /// depth, stride f, stride t.
 const MectBlock = struct { cnn: c_int, s_f: c_int, s_t: c_int };
 
-/// Ports `mect_b2` (zonos3-spkenc.cpp:16 @171527522).
+/// Ports `mect_b2` (zonos3-spkenc.cpp:16 @1579b0254).
 const mect_b2 = [_][]const MectBlock{
     &.{ .{ .cnn = 3, .s_f = 1, .s_t = 1 }, .{ .cnn = 3, .s_f = 1, .s_t = 1 } },
     &.{ .{ .cnn = 3, .s_f = 2, .s_t = 1 }, .{ .cnn = 3, .s_f = 1, .s_t = 2 }, .{ .cnn = 3, .s_f = 1, .s_t = 2 }, .{ .cnn = 3, .s_f = 1, .s_t = 2 } },
@@ -38,7 +38,7 @@ const mect_b2 = [_][]const MectBlock{
     &.{ .{ .cnn = 3, .s_f = 2, .s_t = 1 }, .{ .cnn = 2, .s_f = 1, .s_t = 2 }, .{ .cnn = 2, .s_f = 1, .s_t = 2 } },
 };
 
-/// Ports `mtmd_graph_zonos3_spkenc` (mtmd/models/models.h:407 @171527522):
+/// Ports `mtmd_graph_zonos3_spkenc` (mtmd/models/models.h:407 @1579b0254):
 /// the graph and the arena its tensor names are built in.
 const Builder = struct {
     g: *mtmd.graph.Graph,
@@ -48,39 +48,39 @@ const Builder = struct {
         return std.fmt.allocPrint(self.arena, "a.spk." ++ fmt, args);
     }
 
-    /// Ports `W` (zonos3-spkenc.cpp:28 @171527522), a member of
+    /// Ports `W` (zonos3-spkenc.cpp:28 @1579b0254), a member of
     /// `mtmd_graph_zonos3_spkenc`: `zonos3_spk.at()`.
     fn w(self: *const Builder, comptime fmt: []const u8, args: anytype) mtmd.clip.Error!mtmd.graph.T {
         const k = try self.key(fmt, args);
         return self.g.model.zonos3_spk.get(k) orelse mtmd.impl.abortUncaught("std::out_of_range", "map::at:  key not found");
     }
 
-    /// Ports `has` (zonos3-spkenc.cpp:32 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `has` (zonos3-spkenc.cpp:32 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn has(self: *const Builder, comptime fmt: []const u8, args: anytype) mtmd.clip.Error!bool {
         return self.g.model.zonos3_spk.contains(try self.key(fmt, args));
     }
 
-    /// Ports `chan` (zonos3-spkenc.cpp:37 @171527522), a member of
+    /// Ports `chan` (zonos3-spkenc.cpp:37 @1579b0254), a member of
     /// `mtmd_graph_zonos3_spkenc`: `[C]` as a per-channel broadcast over a
     /// `[T, F, C]` activation.
     fn chan(self: *const Builder, v: mtmd.graph.T) mtmd.graph.T {
         return llama.impl.llama_c.ggml_reshape_4d(self.g.ctx0, v, 1, 1, mtmd.graph.ne(v, 0), 1);
     }
 
-    /// Ports `bn` (zonos3-spkenc.cpp:41 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `bn` (zonos3-spkenc.cpp:41 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn bn(self: *const Builder, x: mtmd.graph.T, p: []const u8) mtmd.clip.Error!mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         return llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul(ctx0, x, self.chan(try self.w("{s}.scale", .{p}))), self.chan(try self.w("{s}.shift", .{p})));
     }
 
-    /// Ports `conv` (zonos3-spkenc.cpp:45 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `conv` (zonos3-spkenc.cpp:45 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn conv(self: *const Builder, x: mtmd.graph.T, p: []const u8, s_t: c_int, s_f: c_int, bias: bool, pad: c_int) mtmd.clip.Error!mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const y = llama.impl.llama_c.ggml_conv_2d_direct(ctx0, try self.w("{s}.weight", .{p}), x, s_t, s_f, pad, pad, 1, 1);
         return if (bias) llama.impl.llama_c.ggml_add(ctx0, y, self.chan(try self.w("{s}.bias", .{p}))) else y;
     }
 
-    /// Ports `grouped3x3` (zonos3-spkenc.cpp:51 @171527522), a member of
+    /// Ports `grouped3x3` (zonos3-spkenc.cpp:51 @1579b0254), a member of
     /// `mtmd_graph_zonos3_spkenc`: a grouped 3x3 conv as one depthwise conv
     /// per input slot of a group.
     fn grouped3x3(self: *const Builder, x: mtmd.graph.T, p: []const u8, s_t: c_int, s_f: c_int) mtmd.clip.Error!mtmd.graph.T {
@@ -110,7 +110,7 @@ const Builder = struct {
         return y;
     }
 
-    /// Ports `res_block` (zonos3-spkenc.cpp:76 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `res_block` (zonos3-spkenc.cpp:76 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn resBlock(self: *const Builder, x: mtmd.graph.T, q: []const u8, s_f: c_int, s_t: c_int) mtmd.clip.Error!mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const a = self.arena;
@@ -125,19 +125,19 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_add(ctx0, t, sc);
     }
 
-    /// Ports `linear` (zonos3-spkenc.cpp:88 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `linear` (zonos3-spkenc.cpp:88 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn linear(self: *const Builder, x: mtmd.graph.T, p: []const u8) mtmd.clip.Error!mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         return llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul_mat(ctx0, try self.w("{s}.weight", .{p}), x), try self.w("{s}.bias", .{p}));
     }
 
-    /// Ports `layer_norm` (zonos3-spkenc.cpp:92 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `layer_norm` (zonos3-spkenc.cpp:92 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn layerNorm(self: *const Builder, x: mtmd.graph.T, p: []const u8) mtmd.clip.Error!mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         return llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul(ctx0, llama.impl.llama_c.ggml_norm(ctx0, x, 1e-6), try self.w("{s}.weight", .{p})), try self.w("{s}.bias", .{p}));
     }
 
-    /// Ports `flatten` (zonos3-spkenc.cpp:97 @171527522), a member of
+    /// Ports `flatten` (zonos3-spkenc.cpp:97 @1579b0254), a member of
     /// `mtmd_graph_zonos3_spkenc`: `[T, F, C]` -> `[F*C, T]`, `k = f*C + c`.
     fn flatten(self: *const Builder, x: mtmd.graph.T) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
@@ -147,7 +147,7 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_reshape_2d(ctx0, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_permute(ctx0, x, 2, 1, 0, 3)), F * C, Tn);
     }
 
-    /// Ports `unflatten` (zonos3-spkenc.cpp:102 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `unflatten` (zonos3-spkenc.cpp:102 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn unflatten(self: *const Builder, x: mtmd.graph.T, F: i64, C: i64) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         return llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_permute(ctx0, llama.impl.llama_c.ggml_reshape_3d(ctx0, x, C, F, mtmd.graph.ne(x, 1)), 2, 1, 0, 3));
@@ -159,7 +159,7 @@ const Builder = struct {
         return llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_permute(ctx0, llama.impl.llama_c.ggml_reshape_3d(ctx0, z, hd, k_heads, Tn), 0, 2, 1, 3));
     }
 
-    /// Ports `attention` (zonos3-spkenc.cpp:106 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `attention` (zonos3-spkenc.cpp:106 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn attention(self: *const Builder, h: mtmd.graph.T, p: []const u8) mtmd.clip.Error!mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const a = self.arena;
@@ -185,7 +185,7 @@ const Builder = struct {
         return self.linear(o, try std.fmt.allocPrint(a, "{s}attn.o", .{p}));
     }
 
-    /// Ports `moe_ffn` (zonos3-spkenc.cpp:132 @171527522), a member of
+    /// Ports `moe_ffn` (zonos3-spkenc.cpp:132 @1579b0254), a member of
     /// `mtmd_graph_zonos3_spkenc`: soft MoE, all experts run, weighted by
     /// the router.
     fn moeFfn(self: *const Builder, h: mtmd.graph.T, p: []const u8) mtmd.clip.Error!mtmd.graph.T {
@@ -203,7 +203,7 @@ const Builder = struct {
         return self.linear(llama.impl.llama_c.ggml_gelu(ctx0, mix), try std.fmt.allocPrint(self.arena, "{s}ffn_out", .{p}));
     }
 
-    /// Ports `pos_conv` (zonos3-spkenc.cpp:145 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `pos_conv` (zonos3-spkenc.cpp:145 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn posConv(self: *const Builder, h: mtmd.graph.T, p: []const u8) mtmd.clip.Error!mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         const Tn = mtmd.graph.ne(h, 1);
@@ -216,7 +216,7 @@ const Builder = struct {
         return self.linear(acc, try std.fmt.allocPrint(self.arena, "{s}pos.pw", .{p}));
     }
 
-    /// Ports `build` (zonos3-spkenc.cpp:156 @171527522), a member of `mtmd_graph_zonos3_spkenc`.
+    /// Ports `build` (zonos3-spkenc.cpp:156 @1579b0254), a member of `mtmd_graph_zonos3_spkenc`.
     fn build(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
         const g = self.g;
         const ctx0 = g.ctx0;
@@ -288,9 +288,9 @@ const Builder = struct {
     }
 };
 
-/// Ports `build` (zonos3-spkenc.cpp:156 @171527522), a member of
+/// Ports `build` (zonos3-spkenc.cpp:156 @1579b0254), a member of
 /// `mtmd_graph_zonos3_spkenc`, for `mtmd_get_graph_builder`'s
-/// `PROJECTOR_TYPE_ZONOS3_SPKENC` arm (mtmd-graph.cpp:972 @171527522).
+/// `PROJECTOR_TYPE_ZONOS3_SPKENC` arm (mtmd-graph.cpp:972 @1579b0254).
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     var arena_state: std.heap.ArenaAllocator = .init(std.heap.c_allocator);

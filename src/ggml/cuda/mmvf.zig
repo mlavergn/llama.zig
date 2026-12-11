@@ -4,14 +4,16 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/mmvf.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/mmvf.cuh` at v1.1.0 (`171527522`), the host
-//! half. The kernel, `mul_mat_vec_f`, stays CUDA.
+//! `llama.cpp/ggml/src/ggml-cuda/mmvf.cuh` at v1.1.1 (`1579b0254`), the host
+//! half. The kernel, `mul_mat_vec_f`, stays CUDA. Its last template
+//! argument, `T_y`, is `src1`'s element type: `float`, or `nv_bfloat16`
+//! for BF16 and FP8 weights; every launcher here takes it as `Y`.
 //!
 //! `ggml_cuda_op_mul_mat_vec_f`, the row-split entry point, is not ported:
 //! nothing in this version of upstream calls it.
 
 const ggml = @import("../module.zig");
-/// Ports `MMVF_MAX_BATCH_SIZE` (mmvf.cuh:3 @171527522).
+/// Ports `MMVF_MAX_BATCH_SIZE` (mmvf.cuh:3 @1579b0254).
 pub const max_batch_size = 8;
 
 fn i32Of(x: i64) c_int {
@@ -27,7 +29,7 @@ fn u32Of(x: i64) u32 {
 /// the kernel narrows them to `int`.
 const Args = struct {
     x: ?*const anyopaque,
-    y: ?*const f32,
+    y: ?*const anyopaque,
     ids: ?*const i32,
     fusion: ggml.cuda.common.MmFusionArgsDevice,
     dst: ?*f32,
@@ -47,12 +49,12 @@ const Args = struct {
     ids_stride: c_int,
 };
 
-fn mmvfKernel(comptime T: type, comptime A: type, comptime ncols_dst: comptime_int, comptime block_size: comptime_int, comptime has_fusion: bool, comptime is_multi_token_id: bool) ggml.cuda.kernels.Kernel {
-    return ggml.cuda.kernels.get("mmvf", ggml.cuda.kernels.tmpl("mul_mat_vec_f", &.{ ggml.cuda.kernels.typeName(T), ggml.cuda.kernels.typeName(A), ggml.cuda.kernels.int(ncols_dst), ggml.cuda.kernels.int(block_size), ggml.cuda.kernels.boolean(has_fusion), ggml.cuda.kernels.boolean(is_multi_token_id) }));
+fn mmvfKernel(comptime T: type, comptime A: type, comptime ncols_dst: comptime_int, comptime block_size: comptime_int, comptime has_fusion: bool, comptime is_multi_token_id: bool, comptime Y: type) ggml.cuda.kernels.Kernel {
+    return ggml.cuda.kernels.get("mmvf", ggml.cuda.kernels.tmpl("mul_mat_vec_f", &.{ ggml.cuda.kernels.typeName(T), ggml.cuda.kernels.typeName(A), ggml.cuda.kernels.int(ncols_dst), ggml.cuda.kernels.int(block_size), ggml.cuda.kernels.boolean(has_fusion), ggml.cuda.kernels.boolean(is_multi_token_id), ggml.cuda.kernels.typeName(Y) }));
 }
 
-/// Ports `mul_mat_vec_f_switch_fusion` (mmvf.cu:443 @171527522). The FP8 weight scales count as a fusion too.
-fn switchFusion(comptime T: type, comptime A: type, comptime ncols_dst: comptime_int, comptime block_size: comptime_int, comptime is_multi_token_id: bool, a: *const Args, block_dims: ggml.cuda.kernels.Dim3, block_nums: ggml.cuda.kernels.Dim3, nbytes_shared: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+/// Ports `mul_mat_vec_f_switch_fusion` (mmvf.cu:451 @1579b0254). The FP8 weight scales count as a fusion too.
+fn switchFusion(comptime T: type, comptime A: type, comptime Y: type, comptime ncols_dst: comptime_int, comptime block_size: comptime_int, comptime is_multi_token_id: bool, a: *const Args, block_dims: ggml.cuda.kernels.Dim3, block_nums: ggml.cuda.kernels.Dim3, nbytes_shared: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const p: ggml.cuda.kernels.LaunchParams = .{ .grid = block_nums, .block = block_dims, .shmem = @intCast(nbytes_shared), .stream = stream };
 
     const f = a.fusion;
@@ -66,24 +68,25 @@ fn switchFusion(comptime T: type, comptime A: type, comptime ncols_dst: comptime
     };
     if (ncols_dst == 1) {
         if (has_fusion) {
-            ggml.cuda.kernels.launchPdl(comptime mmvfKernel(T, A, ncols_dst, block_size, true, is_multi_token_id), p, args);
+            ggml.cuda.kernels.launchPdl(comptime mmvfKernel(T, A, ncols_dst, block_size, true, is_multi_token_id, Y), p, args);
             return;
         }
     }
 
     ggml.impl.assert(!has_fusion, "!has_fusion && \"fusion only supported for ncols_dst=1\"");
 
-    ggml.cuda.kernels.launchPdl(comptime mmvfKernel(T, A, ncols_dst, block_size, false, is_multi_token_id), p, args);
+    ggml.cuda.kernels.launchPdl(comptime mmvfKernel(T, A, ncols_dst, block_size, false, is_multi_token_id, Y), p, args);
 }
 
-/// Ports `launch_mul_mat_vec_f_cuda` (mmvf.cu:475 @171527522).
+/// Ports `launch_mul_mat_vec_f_cuda` (mmvf.cu:483 @1579b0254).
 fn launchMulMatVecF(
     comptime T: type,
     comptime A: type,
     comptime ncols_dst: comptime_int,
     comptime is_multi_token_id: bool,
+    comptime Y: type,
     x: ?*const anyopaque,
-    y: ?*const f32,
+    y: ?*const anyopaque,
     ids: ?*const i32,
     fusion: ggml.cuda.common.MmFusionArgsDevice,
     dst: ?*f32,
@@ -165,48 +168,50 @@ fn launchMulMatVecF(
     };
 
     switch (block_size_best) {
-        inline 32, 64, 96, 128, 160, 192, 224, 256 => |bs| switchFusion(T, A, ncols_dst, bs, is_multi_token_id, &a, block_dims, block_nums, nbytes_shared, stream),
+        inline 32, 64, 96, 128, 160, 192, 224, 256 => |bs| switchFusion(T, A, Y, ncols_dst, bs, is_multi_token_id, &a, block_dims, block_nums, nbytes_shared, stream),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
-/// Ports `mul_mat_vec_f_cuda_switch_ncols_dst` (mmvf.cu:569 @171527522).
-fn switchNcolsDst(comptime T: type, comptime A: type, x: ?*const anyopaque, y: ?*const f32, ids: ?*const i32, fusion: ggml.cuda.common.MmFusionArgsDevice, dst: ?*f32, ncols: i64, nrows: i64, ncols_dst: i64, stride_row: i64, stride_col_y: i64, stride_col_dst: i64, nchannels_x: i64, nchannels_y: i64, nchannels_dst: i64, stride_channel_x: i64, stride_channel_y: i64, stride_channel_dst: i64, nsamples_x: i64, nsamples_dst: i64, stride_sample_x: i64, stride_sample_y: i64, stride_sample_dst: i64, ids_stride: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+/// Ports `mul_mat_vec_f_cuda_switch_ncols_dst` (mmvf.cu:577 @1579b0254).
+fn switchNcolsDst(comptime T: type, comptime A: type, comptime Y: type, x: ?*const anyopaque, y: ?*const anyopaque, ids: ?*const i32, fusion: ggml.cuda.common.MmFusionArgsDevice, dst: ?*f32, ncols: i64, nrows: i64, ncols_dst: i64, stride_row: i64, stride_col_y: i64, stride_col_dst: i64, nchannels_x: i64, nchannels_y: i64, nchannels_dst: i64, stride_channel_x: i64, stride_channel_y: i64, stride_channel_dst: i64, nsamples_x: i64, nsamples_dst: i64, stride_sample_x: i64, stride_sample_y: i64, stride_sample_dst: i64, ids_stride: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const has_ids = ids != null;
 
     if (has_ids and ncols_dst > 1) {
         // Multi-token MUL_MAT_ID path only
-        launchMulMatVecF(T, A, 1, true, x, y, ids, fusion, dst, ncols, nrows, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ncols_dst, ids_stride, stream);
+        launchMulMatVecF(T, A, 1, true, Y, x, y, ids, fusion, dst, ncols, nrows, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ncols_dst, ids_stride, stream);
         return;
     }
 
     if (has_ids) {
         // Single-token MUL_MAT_ID path
-        launchMulMatVecF(T, A, 1, false, x, y, ids, fusion, dst, ncols, nrows, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ncols_dst, ids_stride, stream);
+        launchMulMatVecF(T, A, 1, false, Y, x, y, ids, fusion, dst, ncols, nrows, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ncols_dst, ids_stride, stream);
         return;
     }
 
     switch (ncols_dst) {
-        inline 1, 2, 3, 4, 5, 6, 7, 8 => |n| launchMulMatVecF(T, A, n, false, x, y, ids, fusion, dst, ncols, nrows, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, nsamples_dst, ids_stride, stream),
+        inline 1, 2, 3, 4, 5, 6, 7, 8 => |n| launchMulMatVecF(T, A, n, false, Y, x, y, ids, fusion, dst, ncols, nrows, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, nsamples_dst, ids_stride, stream),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
-/// Ports `mul_mat_vec_f_cuda` (mmvf.cu:665 @171527522). Note its
+/// Ports `mul_mat_vec_f_cuda` (mmvf.cu:673 @1579b0254). Note its
 /// `stride_col_dst` parameter is `int`, unlike its neighbours.
-fn mulMatVecFCuda(comptime T: type, x: ?*const anyopaque, y: ?*const f32, ids: ?*const i32, fusion: ggml.cuda.common.MmFusionArgsDevice, dst: ?*f32, ncols: i64, nrows: i64, ncols_dst: i64, stride_row: i64, stride_col_y: i64, stride_col_dst: c_int, nchannels_x: i64, nchannels_y: i64, nchannels_dst: i64, stride_channel_x: i64, stride_channel_y: i64, stride_channel_dst: i64, nsamples_x: i64, nsamples_dst: i64, stride_sample_x: i64, stride_sample_y: i64, stride_sample_dst: i64, ids_stride: i64, prec: ggml.impl.ggml_c.enum_ggml_prec, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn mulMatVecFCuda(comptime T: type, comptime Y: type, x: ?*const anyopaque, y: ?*const anyopaque, ids: ?*const i32, fusion: ggml.cuda.common.MmFusionArgsDevice, dst: ?*f32, ncols: i64, nrows: i64, ncols_dst: i64, stride_row: i64, stride_col_y: i64, stride_col_dst: c_int, nchannels_x: i64, nchannels_y: i64, nchannels_dst: i64, stride_channel_x: i64, stride_channel_y: i64, stride_channel_dst: i64, nsamples_x: i64, nsamples_dst: i64, stride_sample_x: i64, stride_sample_y: i64, stride_sample_dst: i64, ids_stride: i64, prec: ggml.impl.ggml_c.enum_ggml_prec, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (T == ggml.cuda.kernels.half) {
         if (prec == ggml.impl.ggml_c.GGML_PREC_UNDEFINED) {
-            switchNcolsDst(T, ggml.cuda.kernels.half, x, y, ids, fusion, dst, ncols, nrows, ncols_dst, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride, stream);
+            switchNcolsDst(T, ggml.cuda.kernels.half, Y, x, y, ids, fusion, dst, ncols, nrows, ncols_dst, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride, stream);
             return;
         }
     }
-    switchNcolsDst(T, f32, x, y, ids, fusion, dst, ncols, nrows, ncols_dst, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride, stream);
+    switchNcolsDst(T, f32, Y, x, y, ids, fusion, dst, ncols, nrows, ncols_dst, stride_row, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride, stream);
 }
 
-/// Ports `ggml_cuda_mul_mat_vec_f` (mmvf.cu:689 @171527522).
+/// Ports `ggml_cuda_mul_mat_vec_f` (mmvf.cu:697 @1579b0254).
 pub fn mulMatVecF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, ids: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, fusion: ?*const ggml.cuda.common.MmFusionArgsHost) void {
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        src1->type == GGML_TYPE_F32");
+    // a BF16 src1 only for BF16 and FP8 weights
+    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or
+        (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16 and (src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3)), "        src1->type == GGML_TYPE_F32 || (src1->type == GGML_TYPE_BF16 && (src0->type == GGML_TYPE_BF16 || src0->type == GGML_TYPE_F8_E4M3))");
     ggml.impl.assert(ids == null or ids.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!ids ||  ids->type == GGML_TYPE_I32");
     ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "         dst->type == GGML_TYPE_F32");
 
@@ -239,7 +244,7 @@ pub fn mulMatVecF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
     const fused_gate = if (fusion) |f| f.gate != null else false;
     const prec: ggml.impl.ggml_c.enum_ggml_prec = if (ggml.cuda.common.fastFp16Available(x) and !fused_gate) ggml.ops.ggml_prec_get_acc(dst) else ggml.impl.ggml_c.GGML_PREC_F32;
 
-    const src1_d: ?*const f32 = @ptrCast(@alignCast(src1.data));
+    const src1_d: ?*const anyopaque = src1.data;
     const ids_d: ?*const i32 = if (ids) |i| @ptrCast(@alignCast(i.data)) else null;
     const dst_d: ?*f32 = @ptrCast(@alignCast(dst.data));
 
@@ -307,10 +312,16 @@ pub fn mulMatVecF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
 
     const stream = ctx.stream();
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => mulMatVecFCuda(f32, src0.data, src1_d, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => mulMatVecFCuda(ggml.cuda.kernels.half, src0.data, src1_d, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => mulMatVecFCuda(ggml.cuda.kernels.bf16, src0.data, src1_d, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream),
-        ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 => mulMatVecFCuda(ggml.cuda.kernels.fp8_e4m3, src0.data, src1_d, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream),
+        ggml.impl.ggml_c.GGML_TYPE_F32 => mulMatVecFCuda(f32, f32, src0.data, src1_d, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream),
+        ggml.impl.ggml_c.GGML_TYPE_F16 => mulMatVecFCuda(ggml.cuda.kernels.half, f32, src0.data, src1_d, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream),
+        ggml.impl.ggml_c.GGML_TYPE_BF16 => if (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16)
+            mulMatVecFCuda(ggml.cuda.kernels.bf16, ggml.cuda.kernels.bf16, src0.data, src1.data, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream)
+        else
+            mulMatVecFCuda(ggml.cuda.kernels.bf16, f32, src0.data, src1_d, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream),
+        ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 => if (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16)
+            mulMatVecFCuda(ggml.cuda.kernels.fp8_e4m3, ggml.cuda.kernels.bf16, src0.data, src1.data, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream)
+        else
+            mulMatVecFCuda(ggml.cuda.kernels.fp8_e4m3, f32, src0.data, src1_d, ids_d, fusion_local, dst_d, ne00, ne01, ncols_dst, s01, stride_col_y, i32Of(stride_col_dst), ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst, ne03, ne3, s03, s13, s3, ids_stride, prec, stream),
         else => {
             ggml.impl.logError("unsupported type: %s\n", .{ggml.types.ggml_type_name(src0.type)});
             ggml.impl.abort("unsupported type");
@@ -318,13 +329,22 @@ pub fn mulMatVecF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
     }
 }
 
-/// Ports `ggml_cuda_should_use_mmvf` (mmvf.cu:869 @171527522), NVIDIA arms;
+/// Ports `ggml_cuda_should_use_mmvf` (mmvf.cu:891 @1579b0254), NVIDIA arms;
 /// every other vendor's arm ends in `ne11 <= MMVF_MAX_BATCH_SIZE`. It takes
 /// the warp size to ask `mmf.zig` whether MMF can take a small F16 or BF16
 /// matrix: MMF needs whole row tiles, and where it cannot, MMVF still beats
 /// cuBLAS at a small batch. It takes the tensor, and asks
 /// `ggml_cuda_is_aligned` about its data pointer as well as its strides.
-pub fn shouldUseMmvf(src0: *const ggml.impl.ggml_c.ggml_tensor, x: c_int, warp_size: c_int, ne11: i64) bool {
+///
+/// Parameters:
+///   src0: the weights, borrowed.
+///   type_src1: `src1`'s type; a BF16 `src1` only for BF16 and FP8 weights.
+///   x, warp_size: the device's compute capability and warp size.
+///   ne11: `src1` columns (`MUL_MAT_ID`: tokens).
+///   mul_mat_id: answer for `MUL_MAT_ID`, which has its own rule.
+///
+/// Return: whether MMVF takes the product.
+pub fn shouldUseMmvf(src0: *const ggml.impl.ggml_c.ggml_tensor, type_src1: ggml.impl.ggml_c.enum_ggml_type, x: c_int, warp_size: c_int, ne11: i64, mul_mat_id: bool) bool {
     const ty = src0.type;
     const src0_ne = &src0.ne;
     const src0_nb = &src0.nb;
@@ -335,6 +355,22 @@ pub fn shouldUseMmvf(src0: *const ggml.impl.ggml_c.ggml_tensor, x: c_int, warp_s
     if (src0_nb[0] != ts) return false;
 
     if (!ggml.cuda.common.isAligned(src0, 2 * ts)) return false;
+
+    // MMVF reads a BF16 src1 only for BF16 and FP8 weights
+    if (type_src1 == ggml.impl.ggml_c.GGML_TYPE_BF16 and ty != ggml.impl.ggml_c.GGML_TYPE_BF16 and ty != ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) return false;
+
+    if (mul_mat_id) {
+        // FP8 experts on all GPUs, F32/F16/BF16 experts on AMD, and BF16 experts with a BF16 src1, which MMF can not read
+        // (with an F32 src1 NVIDIA takes MMF where it supports the experts, otherwise the sorted fallback)
+        return switch (ty) {
+            ggml.impl.ggml_c.GGML_TYPE_F32,
+            ggml.impl.ggml_c.GGML_TYPE_F16,
+            ggml.impl.ggml_c.GGML_TYPE_BF16,
+            => ne11 <= max_batch_size and (ggml.cuda.common.cc.isAmd(x) or type_src1 == ggml.impl.ggml_c.GGML_TYPE_BF16),
+            ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 => ne11 <= max_batch_size,
+            else => false,
+        };
+    }
 
     switch (ty) {
         ggml.impl.ggml_c.GGML_TYPE_F32 => {

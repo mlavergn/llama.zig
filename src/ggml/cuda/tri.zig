@@ -4,11 +4,11 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/tri.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/tri.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/tri.cuh` at v1.1.1 (`1579b0254`). The
 //! kernel, `tri_kernel<T, prefix_keep, add_to_split>`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_TRI_BLOCK_SIZE` (tri.cuh:3 @171527522).
+/// Ports `CUDA_TRI_BLOCK_SIZE` (tri.cuh:3 @1579b0254).
 const block_size = 256;
 
 fn triKernel(comptime T: type, comptime prefix_keep: bool, comptime add_to_split: comptime_int) ggml.cuda.kernels.Kernel {
@@ -25,7 +25,7 @@ fn div(x: i64, d: usize) i64 {
     return @bitCast(@as(u64, @bitCast(x)) / d);
 }
 
-/// Ports `tri_cuda` (tri.cu:44 @171527522), which launches with `<<<>>>`.
+/// Ports `tri_cuda` (tri.cu:44 @1579b0254), which launches with `<<<>>>`.
 fn triCuda(
     comptime T: type,
     src: ?*const anyopaque,
@@ -78,7 +78,7 @@ fn triCuda(
     }
 }
 
-/// Ports `ggml_cuda_op_tri` (tri.cu:94 @171527522).
+/// Ports `ggml_cuda_op_tri` (tri.cu:94 @1579b0254).
 pub fn opTri(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const stream = ctx.stream();

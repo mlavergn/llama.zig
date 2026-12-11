@@ -3,15 +3,15 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/falcon-h1.cpp` at v1.1.0
-//! (`171527522`): `llama_model_falcon_h1`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/falcon-h1.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_falcon_h1`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_falcon_h1`'s `load_arch_hparams` (models/falcon-h1.cpp:3 @171527522).
+/// Ports `llama_model_falcon_h1`'s `load_arch_hparams` (models/falcon-h1.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -40,7 +40,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_falcon_h1`'s `load_arch_tensors` (models/falcon-h1.cpp:34 @171527522).
+/// Ports `llama_model_falcon_h1`'s `load_arch_tensors` (models/falcon-h1.cpp:34 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -116,7 +116,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_falcon_h1`'s `get_rope_params` (models/falcon-h1.cpp:108 @171527522):
+/// Ports `llama_model_falcon_h1`'s `get_rope_params` (models/falcon-h1.cpp:108 @1579b0254):
 /// the RoPE of a layer, for the graph and the K-shift alike.
 ///
 /// Parameters:
@@ -134,13 +134,13 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_falcon_h1`'s `build_arch_graph` (models/falcon-h1.cpp:116 @171527522).
+/// Ports `llama_model_falcon_h1`'s `build_arch_graph` (models/falcon-h1.cpp:116 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_falcon_h1`'s `graph`
-/// (models/falcon-h1.cpp:120 @171527522).
+/// (models/falcon-h1.cpp:120 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -181,7 +181,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(Kcur, "Kcur-post-rope", il);
         b.cb(Vcur, "Vcur-post-rope", il);
 
-        const attn_out = b.buildAttn(inp.getAttn(), layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+        const attn_out = b.buildAttn(inp.getAttn(), layer.wo, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
         b.cb(attn_out, "attn_out", il);
 
         cur = b.buildNorm(inpL, layer.attn_norm, null, .rms, il);
@@ -207,7 +207,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, layer.ffn_gate, layer.ffn_gate_b, null, layer.ffn_down, layer.ffn_down_b, null, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_down, layer.ffn_down_b, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
@@ -226,7 +226,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

@@ -5,7 +5,7 @@
 //!
 //! Ports `llama.cpp/common/reasoning-budget.cpp` and
 //! `llama.cpp/common/reasoning-budget.h`, with `common_utf8_is_complete` from
-//! `llama.cpp/common/unicode.cpp` (v1.1.0, `171527522`). Each declaration
+//! `llama.cpp/common/unicode.cpp` (v1.1.1, `1579b0254`). Each declaration
 //! names what it ports and the line it began at.
 //!
 //! # The sampler
@@ -29,7 +29,7 @@ fn oom() noreturn {
     mod.ggml.oom("reasoning-budget.cpp");
 }
 
-/// Ports `common_reasoning_budget_state` (reasoning-budget.h:10 @171527522).
+/// Ports `common_reasoning_budget_state` (reasoning-budget.h:10 @1579b0254).
 pub const State = enum(c_int) {
     idle, // waiting for start sequence
     counting, // counting down tokens
@@ -43,7 +43,7 @@ fn comTrc(comptime func: [*:0]const u8, comptime fmt: []const u8, args: anytype)
     mod.log.trc("cmn  %12.*s: " ++ fmt, .{ @as(c_int, 12), func } ++ args);
 }
 
-/// Ports `common_utf8_is_complete` (common/unicode.cpp:77 @171527522): whether `s`
+/// Ports `common_utf8_is_complete` (common/unicode.cpp:77 @1579b0254): whether `s`
 /// does not end inside a UTF-8 sequence.
 pub fn utf8IsComplete(s: []const u8) bool {
     if (s.len == 0) return true;
@@ -58,14 +58,14 @@ pub fn utf8IsComplete(s: []const u8) bool {
     return false;
 }
 
-/// Ports `token_matcher` (reasoning-budget.cpp:14 @171527522): every
+/// Ports `token_matcher` (reasoning-budget.cpp:14 @1579b0254): every
 /// sequence at once, through one automaton.
 const TokenMatcher = struct {
     seqs: [][]llama.impl.llama_c.llama_token,
     ac: cli_fit.json.trie.AhoCorasick,
     state: usize = 0,
 
-    /// Ports `token_matcher` (reasoning-budget.cpp:19 @171527522), the
+    /// Ports `token_matcher` (reasoning-budget.cpp:19 @1579b0254), the
     /// constructor: `collect` then `build_trie`.
     fn init(seqs_in: []const []const llama.impl.llama_c.llama_token) !TokenMatcher {
         const seqs = try collect(seqs_in);
@@ -85,7 +85,7 @@ const TokenMatcher = struct {
         self.ac.deinit();
     }
 
-    /// Ports `collect` (reasoning-budget.cpp:21 @171527522): the non-empty
+    /// Ports `collect` (reasoning-budget.cpp:21 @1579b0254): the non-empty
     /// sequences, first occurrence of each.
     fn collect(seqs: []const []const llama.impl.llama_c.llama_token) ![][]llama.impl.llama_c.llama_token {
         var res: std.ArrayList([]llama.impl.llama_c.llama_token) = .empty;
@@ -99,7 +99,7 @@ const TokenMatcher = struct {
         return res.toOwnedSlice(std.heap.c_allocator);
     }
 
-    /// Ports `advance` (reasoning-budget.cpp:44 @171527522).
+    /// Ports `advance` (reasoning-budget.cpp:44 @1579b0254).
     ///
     /// Return: the index into `seqs` of the longest sequence ending at this
     /// token, or -1.
@@ -110,13 +110,13 @@ const TokenMatcher = struct {
         return p;
     }
 
-    /// Ports `reset` (reasoning-budget.cpp:53 @171527522).
+    /// Ports `reset` (reasoning-budget.cpp:53 @1579b0254).
     fn reset(self: *TokenMatcher) void {
         self.state = 0;
     }
 };
 
-/// Ports `common_reasoning_budget_ctx` (reasoning-budget.cpp:56 @171527522).
+/// Ports `common_reasoning_budget_ctx` (reasoning-budget.cpp:56 @1579b0254).
 const Ctx = struct {
     vocab: ?*const llama.impl.llama_c.llama_vocab,
 
@@ -146,12 +146,12 @@ fn ctxOf(smpl: ?*const llama.impl.llama_c.llama_sampler) *Ctx {
     return @ptrCast(@alignCast(smpl.?.ctx.?));
 }
 
-/// Ports `common_reasoning_budget_name` (reasoning-budget.cpp:74 @171527522).
+/// Ports `common_reasoning_budget_name` (reasoning-budget.cpp:74 @1579b0254).
 fn name(_: ?*const llama.impl.llama_c.llama_sampler) callconv(.c) [*c]const u8 {
     return "reasoning-budget";
 }
 
-/// Ports `common_reasoning_budget_accept` (reasoning-budget.cpp:78 @171527522).
+/// Ports `common_reasoning_budget_accept` (reasoning-budget.cpp:78 @1579b0254).
 fn accept(smpl: ?*llama.impl.llama_c.llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
     const ctx = ctxOf(smpl);
     const func = "common_reasoning_budget_accept";
@@ -240,7 +240,7 @@ fn accept(smpl: ?*llama.impl.llama_c.llama_sampler, token: llama.impl.llama_c.ll
     }
 }
 
-/// Ports `common_reasoning_budget_apply` (reasoning-budget.cpp:171 @171527522):
+/// Ports `common_reasoning_budget_apply` (reasoning-budget.cpp:171 @1579b0254):
 /// while forcing, every logit but the forced token's goes to -inf.
 fn apply(smpl: ?*llama.impl.llama_c.llama_sampler, cur_p: ?*llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
     const ctx = ctxOf(smpl);
@@ -261,7 +261,7 @@ fn apply(smpl: ?*llama.impl.llama_c.llama_sampler, cur_p: ?*llama.impl.llama_c.l
     }
 }
 
-/// Ports `common_reasoning_budget_reset` (reasoning-budget.cpp:193 @171527522).
+/// Ports `common_reasoning_budget_reset` (reasoning-budget.cpp:193 @1579b0254).
 fn reset(smpl: ?*llama.impl.llama_c.llama_sampler) callconv(.c) void {
     const ctx = ctxOf(smpl);
     ctx.state = .idle;
@@ -272,12 +272,12 @@ fn reset(smpl: ?*llama.impl.llama_c.llama_sampler) callconv(.c) void {
     ctx.end_match = -1;
 }
 
-/// Ports `common_reasoning_budget_free` (reasoning-budget.cpp:210 @171527522).
+/// Ports `common_reasoning_budget_free` (reasoning-budget.cpp:210 @1579b0254).
 fn free(smpl: ?*llama.impl.llama_c.llama_sampler) callconv(.c) void {
     ctxOf(smpl).destroy();
 }
 
-/// Ports `common_reasoning_budget_i` (reasoning-budget.cpp:214 @171527522).
+/// Ports `common_reasoning_budget_i` (reasoning-budget.cpp:214 @1579b0254).
 var iface: llama.impl.llama_c.struct_llama_sampler_i = blk: {
     var i = std.mem.zeroes(llama.impl.llama_c.struct_llama_sampler_i);
     i.name = name;
@@ -289,7 +289,7 @@ var iface: llama.impl.llama_c.struct_llama_sampler_i = blk: {
     break :blk i;
 };
 
-/// Ports `common_reasoning_budget_clone` (reasoning-budget.cpp:229 @171527522):
+/// Ports `common_reasoning_budget_clone` (reasoning-budget.cpp:229 @1579b0254):
 /// a copy of the context. The matchers are rebuilt from their sequences,
 /// which `collect` already left unique and non-empty, so the automaton is
 /// the same one; the walk state is copied.
@@ -306,7 +306,7 @@ fn clone(smpl: ?*const llama.impl.llama_c.llama_sampler) callconv(.c) ?*llama.im
     return res;
 }
 
-/// Ports `common_reasoning_budget_init_state` (reasoning-budget.cpp:238 @171527522).
+/// Ports `common_reasoning_budget_init_state` (reasoning-budget.cpp:238 @1579b0254).
 fn initState(
     vocab: ?*const llama.impl.llama_c.llama_vocab,
     start_seqs: []const []const llama.impl.llama_c.llama_token,
@@ -334,7 +334,7 @@ fn initState(
     return llama.sampler.core.llama_sampler_init(&iface, ctx).?;
 }
 
-/// Ports `common_reasoning_budget_init` (reasoning-budget.cpp:266 @171527522).
+/// Ports `common_reasoning_budget_init` (reasoning-budget.cpp:266 @1579b0254).
 ///
 /// Parameters:
 /// - `vocab`: for UTF-8 boundary detection; can be null.
@@ -356,13 +356,13 @@ pub fn init(
     return initState(vocab, start_seqs, end_seqs, forced_tokens, budget, initial_state);
 }
 
-/// Ports `common_reasoning_budget_get_state` (reasoning-budget.cpp:276 @171527522).
+/// Ports `common_reasoning_budget_get_state` (reasoning-budget.cpp:276 @1579b0254).
 pub fn getState(smpl: ?*const llama.impl.llama_c.llama_sampler) State {
     if (smpl == null) return .idle;
     return ctxOf(smpl).state;
 }
 
-/// Ports `common_reasoning_budget_get_end_match` (reasoning-budget.cpp:283 @171527522).
+/// Ports `common_reasoning_budget_get_end_match` (reasoning-budget.cpp:283 @1579b0254).
 ///
 /// Return: the end sequence that moved the sampler to DONE, or null if none
 /// was recorded; borrowed from the sampler.
@@ -373,7 +373,7 @@ pub fn getEndMatch(smpl: ?*const llama.impl.llama_c.llama_sampler) ?[]const llam
     return ctx.end_matcher.seqs[@intCast(ctx.end_match)];
 }
 
-/// Ports `common_reasoning_budget_force` (reasoning-budget.cpp:296 @171527522):
+/// Ports `common_reasoning_budget_force` (reasoning-budget.cpp:296 @1579b0254):
 /// moves a counting sampler into FORCING.
 ///
 /// Return: whether the transition happened.

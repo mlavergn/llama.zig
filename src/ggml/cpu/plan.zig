@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.1, `1579b0254`),
 //! `ggml_get_n_tasks` at line 2267 and `ggml_graph_plan` at line 2830. Each
 //! function names the C it replaces and the line it began at.
 //!
@@ -25,26 +25,26 @@ const stdlib = @import("stdlib");
 ///
 /// Fills `size` and returns true when an extra-buffer accelerator owns this
 /// op, in which case its answer replaces the whole switch below.
-/// Ports `GGML_IM2COL_WORK_SIZE` (ops.h:23 @171527522).
+/// Ports `GGML_IM2COL_WORK_SIZE` (ops.h:23 @1579b0254).
 const im2col_work_size: usize = 16 * 1024 * 1024;
 
-/// Ports `GGML_FA_TILE_Q` and `GGML_FA_TILE_KV` (ggml-cpu/common.h:10 @171527522).
+/// Ports `GGML_FA_TILE_Q` and `GGML_FA_TILE_KV` (ggml-cpu/common.h:10 @1579b0254).
 const fa_tile_q: i64 = 64;
 const fa_tile_kv: i64 = 64;
 
-/// Ports `GGML_SOFT_MAX_UNROLL` (vec.h:48 @171527522).
+/// Ports `GGML_SOFT_MAX_UNROLL` (vec.h:48 @1579b0254).
 const soft_max_unroll: i64 = 4;
 
-/// Ports `GGML_N_TASKS_MAX` (ggml.h:2569 @171527522).
+/// Ports `GGML_N_TASKS_MAX` (ggml.h:2606 @1579b0254).
 const n_tasks_max: c_int = -1;
 
-/// Ports `ggml_up` (ggml-impl.h:68 @171527522).
+/// Ports `ggml_up` (ggml-impl.h:68 @1579b0254).
 inline fn up(n: i64, m: i64) i64 {
     ggml.impl.assert(m & (m - 1) == 0, "(m & (m - 1)) == 0");
     return (n + m - 1) & ~(m - 1);
 }
 
-/// Ports `ggml_get_n_tasks` (ggml-cpu.c:2295 @171527522).
+/// Ports `ggml_get_n_tasks` (ggml-cpu.c:2407 @1579b0254).
 ///
 /// Parameters:
 /// - `node`: the graph node to plan for.
@@ -152,7 +152,7 @@ pub fn getNTasks(node: *ggml.impl.ggml_c.ggml_tensor, n_threads: c_int) c_int {
     return n_tasks;
 }
 
-/// Ports `ggml_graph_plan` (ggml-cpu.c:2855 @171527522).
+/// Ports `ggml_graph_plan` (ggml-cpu.c:2967 @1579b0254).
 ///
 /// Parameters:
 /// - `cgraph`: the graph to plan.
@@ -246,7 +246,7 @@ fn nodeWorkSize(node: *const ggml.impl.ggml_c.ggml_tensor, n_tasks: i64) usize {
 
         ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ADD_ID => {
             const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, node.src[0]);
-            if (ggml.types.ggml_is_quantized(src0.type) or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) {
+            if (ggml.types.ggml_is_quantized(src0.type) or ggml.types.ggml_needs_scale(src0.type)) {
                 return f32_size * @as(usize, @intCast(src0.ne[0] * n_tasks));
             }
             return 0;
@@ -310,7 +310,7 @@ fn nodeWorkSize(node: *const ggml.impl.ggml_c.ggml_tensor, n_tasks: i64) usize {
 
         ggml.impl.ggml_c.GGML_OP_OUT_PROD => {
             const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, node.src[0]);
-            if (ggml.types.ggml_is_quantized(src0.type) or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 or
+            if (ggml.types.ggml_is_quantized(src0.type) or ggml.types.ggml_needs_scale(src0.type) or
                 src0.type == ggml.impl.ggml_c.GGML_TYPE_F16)
             {
                 return f32_size * @as(usize, @intCast(src0.ne[0] * n_tasks));

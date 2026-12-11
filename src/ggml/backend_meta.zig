@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-backend-meta.cpp` (v1.1.0,
-//! `171527522`), with the declarations it implements from
+//! Ported from `llama.cpp/ggml/src/ggml-backend-meta.cpp` (v1.1.1,
+//! `1579b0254`), with the declarations it implements from
 //! `llama.cpp/ggml/include/ggml-backend.h` (the split axis, the split state and
 //! `ggml_backend_meta_device`) and `llama.cpp/ggml/src/ggml-backend-impl.h`
 //! (the `is_meta` predicates and the three backend accessors). Each
@@ -71,7 +71,7 @@ fn oom() noreturn {
     mod.impl.abort("ggml-backend-meta: out of memory");
 }
 
-/// Ports `GGML_ABORT` with format arguments (ggml.h:114 @171527522).
+/// Ports `GGML_ABORT` with format arguments (ggml.h:114 @1579b0254).
 ///
 /// `impl.abort` takes only a literal; the meta backend's aborts name tensors.
 ///
@@ -94,7 +94,7 @@ const axis_unknown: mod.impl.ggml_c.enum_ggml_backend_meta_split_axis = mod.impl
 
 const max_dims: usize = mod.impl.ggml_c.GGML_MAX_DIMS;
 const max_src: usize = mod.impl.ggml_c.GGML_MAX_SRC;
-/// Ports `GGML_BACKEND_META_MAX_DEVICES` (ggml-backend.h:402 @171527522).
+/// Ports `GGML_BACKEND_META_MAX_DEVICES` (ggml-backend.h:404 @1579b0254).
 const max_devices: usize = mod.impl.ggml_c.GGML_BACKEND_META_MAX_DEVICES;
 
 /// True for an axis that names a tensor dimension — the C's recurring
@@ -155,7 +155,7 @@ fn metaName(names: []const [*c]const u8) [:0]u8 {
     return out.toOwnedSliceSentinel(std.heap.c_allocator, 0) catch oom();
 }
 
-/// Ports `ggml_backend_meta_split_axis_name` (ggml-backend-meta.cpp:27 @171527522).
+/// Ports `ggml_backend_meta_split_axis_name` (ggml-backend-meta.cpp:27 @1579b0254).
 ///
 /// Return: a static string; aborts on a value outside the enum.
 pub fn ggml_backend_meta_split_axis_name(split_axis: mod.impl.ggml_c.enum_ggml_backend_meta_split_axis) callconv(.c) [*c]const u8 {
@@ -175,7 +175,7 @@ pub fn ggml_backend_meta_split_axis_name(split_axis: mod.impl.ggml_c.enum_ggml_b
 // -----------------------------------------------------------------------------
 // Meta backend device
 
-/// Ports `struct ggml_backend_meta_device_context` (ggml-backend-meta.cpp:54 @171527522).
+/// Ports `struct ggml_backend_meta_device_context` (ggml-backend-meta.cpp:54 @1579b0254).
 const DeviceContext = struct {
     simple_devs: []mod.impl.ggml_c.ggml_backend_dev_t,
     get_split_state: mod.impl.ggml_c.ggml_backend_meta_get_split_state_t,
@@ -184,7 +184,7 @@ const DeviceContext = struct {
     name: [:0]u8,
     description: [:0]u8,
 
-    /// Ports the `ggml_backend_meta_device_context` constructor (ggml-backend-meta.cpp:62 @171527522).
+    /// Ports the `ggml_backend_meta_device_context` constructor (ggml-backend-meta.cpp:62 @1579b0254).
     ///
     /// **The name loop runs zero times.** The C++ initialises the member
     /// `simple_devs` by moving from the parameter of the same name, and the
@@ -214,7 +214,7 @@ const DeviceContext = struct {
     }
 
     /// Equivalence under the operator< of `ggml_backend_meta_device_context`
-    /// (ggml-backend-meta.cpp:79 @171527522), which compares the tuple
+    /// (ggml-backend-meta.cpp:79 @1579b0254), which compares the tuple
     /// `(simple_devs, get_split_state, get_split_state_ud)`.
     fn eql(self: *const DeviceContext, other: *const DeviceContext) bool {
         if (self.simple_devs.len != other.simple_devs.len) return false;
@@ -229,19 +229,19 @@ inline fn deviceCtx(dev: mod.impl.ggml_c.ggml_backend_dev_t) *DeviceContext {
     return @ptrCast(@alignCast(dev.*.context));
 }
 
-/// Ports `ggml_backend_meta_device_get_name` (ggml-backend-meta.cpp:87 @171527522).
+/// Ports `ggml_backend_meta_device_get_name` (ggml-backend-meta.cpp:87 @1579b0254).
 fn deviceGetName(dev: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     mod.impl.assert(devIsMeta(dev), "ggml_backend_dev_is_meta(dev)");
     return deviceCtx(dev).name.ptr;
 }
 
-/// Ports `ggml_backend_meta_device_get_description` (ggml-backend-meta.cpp:93 @171527522).
+/// Ports `ggml_backend_meta_device_get_description` (ggml-backend-meta.cpp:93 @1579b0254).
 fn deviceGetDescription(dev: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     mod.impl.assert(devIsMeta(dev), "ggml_backend_dev_is_meta(dev)");
     return deviceCtx(dev).description.ptr;
 }
 
-/// Ports `ggml_backend_meta_device_get_memory` (ggml-backend-meta.cpp:99 @171527522).
+/// Ports `ggml_backend_meta_device_get_memory` (ggml-backend-meta.cpp:99 @1579b0254).
 ///
 /// The sum over the simple devices — of the same physical device, when one is
 /// listed twice, which counts its memory twice. The C++ does the same.
@@ -259,13 +259,13 @@ fn deviceGetMemory(dev: mod.impl.ggml_c.ggml_backend_dev_t, free: [*c]usize, tot
     }
 }
 
-/// Ports `ggml_backend_meta_device_get_type` (ggml-backend-meta.cpp:112 @171527522).
+/// Ports `ggml_backend_meta_device_get_type` (ggml-backend-meta.cpp:112 @1579b0254).
 fn deviceGetType(dev: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) mod.impl.ggml_c.enum_ggml_backend_dev_type {
     _ = dev;
     return mod.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_META;
 }
 
-/// Ports `ggml_backend_meta_device_get_props` (ggml-backend-meta.cpp:118 @171527522).
+/// Ports `ggml_backend_meta_device_get_props` (ggml-backend-meta.cpp:118 @1579b0254).
 ///
 /// The capabilities start from the C++'s placeholders — async and mmap on,
 /// host buffers, host pointers and events off ("Not implemented") — and are
@@ -302,12 +302,12 @@ fn deviceGetProps(dev: mod.impl.ggml_c.ggml_backend_dev_t, props_: [*c]mod.impl.
     }
 }
 
-/// Ports `ggml_backend_meta_device_supports_op` (ggml-backend-meta.cpp:155 @171527522).
+/// Ports `ggml_backend_meta_device_supports_op` (ggml-backend-meta.cpp:155 @1579b0254).
 ///
 /// Return: true when every simple device supports `op` (short-circuiting, as
-/// `std::all_of` does); never for a flash attention with an indexed bias.
+/// `std::all_of` does); never for a flash attention with a bias.
 fn deviceSupportsOp(dev: mod.impl.ggml_c.ggml_backend_dev_t, op: [*c]const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
-    if (mod.ops.ggml_flash_attn_ext_has_indexed_bias(op)) {
+    if (mod.impl.flashAttnExtHasBias(op)) {
         return false;
     }
 
@@ -318,7 +318,7 @@ fn deviceSupportsOp(dev: mod.impl.ggml_c.ggml_backend_dev_t, op: [*c]const mod.i
     return true;
 }
 
-/// Ports `ggml_backend_meta_device_supports_buft` (ggml-backend-meta.cpp:166 @171527522).
+/// Ports `ggml_backend_meta_device_supports_buft` (ggml-backend-meta.cpp:166 @1579b0254).
 ///
 /// Return: true only for a meta buffer type over the same simple devices, in
 /// the same order.
@@ -339,7 +339,7 @@ fn deviceSupportsBuft(dev: mod.impl.ggml_c.ggml_backend_dev_t, buft: mod.impl.gg
     return true;
 }
 
-/// Ports `ggml_backend_meta_device_iface` (ggml-backend-meta.cpp:185 @171527522).
+/// Ports `ggml_backend_meta_device_iface` (ggml-backend-meta.cpp:185 @1579b0254).
 const device_iface: mod.impl.ggml_c.struct_ggml_backend_device_i = .{
     .get_name = &deviceGetName,
     .get_description = &deviceGetDescription,
@@ -358,7 +358,7 @@ const device_iface: mod.impl.ggml_c.struct_ggml_backend_device_i = .{
     .event_synchronize = null,
 };
 
-/// Ports `ggml_backend_dev_is_meta` (ggml-backend-meta.cpp:203 @171527522).
+/// Ports `ggml_backend_dev_is_meta` (ggml-backend-meta.cpp:203 @1579b0254).
 ///
 /// Identity is the `get_name` function's address, so a device made by another
 /// implementation of this file (the reference, in `testing/scripts/meta-diff`) is not
@@ -367,13 +367,13 @@ fn devIsMeta(dev: mod.impl.ggml_c.ggml_backend_dev_t) bool {
     return dev != null and dev.*.iface.get_name == device_iface.get_name;
 }
 
-/// Ports `ggml_backend_meta_dev_n_devs` (ggml-backend-meta.cpp:207 @171527522).
+/// Ports `ggml_backend_meta_dev_n_devs` (ggml-backend-meta.cpp:207 @1579b0254).
 fn devNDevs(meta_dev: mod.impl.ggml_c.ggml_backend_dev_t) usize {
     mod.impl.assert(devIsMeta(meta_dev), "ggml_backend_dev_is_meta(meta_dev)");
     return deviceCtx(meta_dev).simple_devs.len;
 }
 
-/// Ports `ggml_backend_meta_dev_simple_dev` (ggml-backend-meta.cpp:213 @171527522).
+/// Ports `ggml_backend_meta_dev_simple_dev` (ggml-backend-meta.cpp:213 @1579b0254).
 fn devSimpleDev(meta_dev: mod.impl.ggml_c.ggml_backend_dev_t, index: usize) mod.impl.ggml_c.ggml_backend_dev_t {
     mod.impl.assert(devIsMeta(meta_dev), "ggml_backend_dev_is_meta(meta_dev)");
     const meta_dev_ctx = deviceCtx(meta_dev);
@@ -394,7 +394,7 @@ const DeviceEntry = struct {
 /// in for the `std::map`.
 var meta_devs: std.ArrayList(*DeviceEntry) = .empty;
 
-/// Ports `ggml_backend_meta_device` (ggml-backend-meta.cpp:220 @171527522).
+/// Ports `ggml_backend_meta_device` (ggml-backend-meta.cpp:220 @1579b0254).
 ///
 /// Interned: the same devices, callback and user data give back the same
 /// device pointer, for the life of the process.
@@ -441,13 +441,13 @@ pub fn ggml_backend_meta_device(
 // -----------------------------------------------------------------------------
 // Meta backend buffer type
 
-/// Ports `struct ggml_backend_meta_buffer_type_context` (ggml-backend-meta.cpp:256 @171527522).
+/// Ports `struct ggml_backend_meta_buffer_type_context` (ggml-backend-meta.cpp:256 @1579b0254).
 const BufferTypeContext = struct {
     simple_bufts: []mod.impl.ggml_c.ggml_backend_buffer_type_t,
 
     name: [:0]u8,
 
-    /// Ports the `ggml_backend_meta_buffer_type_context` constructor (ggml-backend-meta.cpp:261 @171527522).
+    /// Ports the `ggml_backend_meta_buffer_type_context` constructor (ggml-backend-meta.cpp:261 @1579b0254).
     ///
     /// The same shadowed-parameter quirk as `DeviceContext.init`: the loop
     /// reads the moved-from argument, so the name is `Meta()`.
@@ -461,19 +461,19 @@ inline fn buftCtx(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) *BufferTypeC
     return @ptrCast(@alignCast(buft.*.context));
 }
 
-/// Ports `ggml_backend_meta_buft_n_bufts` (ggml-backend-meta.cpp:277 @171527522).
+/// Ports `ggml_backend_meta_buft_n_bufts` (ggml-backend-meta.cpp:277 @1579b0254).
 fn buftNBufts(meta_buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) usize {
     mod.impl.assert(ggml_backend_buft_is_meta(meta_buft), "ggml_backend_buft_is_meta(meta_buft)");
     return buftCtx(meta_buft).simple_bufts.len;
 }
 
-/// Ports `ggml_backend_meta_buffer_type_get_name` (ggml-backend-meta.cpp:283 @171527522).
+/// Ports `ggml_backend_meta_buffer_type_get_name` (ggml-backend-meta.cpp:283 @1579b0254).
 fn buftGetName(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
     mod.impl.assert(ggml_backend_buft_is_meta(buft), "ggml_backend_buft_is_meta(buft)");
     return buftCtx(buft).name.ptr;
 }
 
-/// Ports `ggml_backend_meta_buft_simple_buft` (ggml-backend-meta.cpp:289 @171527522).
+/// Ports `ggml_backend_meta_buft_simple_buft` (ggml-backend-meta.cpp:289 @1579b0254).
 fn buftSimpleBuft(meta_buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, index: usize) mod.impl.ggml_c.ggml_backend_buffer_type_t {
     mod.impl.assert(ggml_backend_buft_is_meta(meta_buft), "ggml_backend_buft_is_meta(meta_buft)");
     const meta_buft_ctx = buftCtx(meta_buft);
@@ -481,7 +481,7 @@ fn buftSimpleBuft(meta_buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, index: 
     return meta_buft_ctx.simple_bufts[index];
 }
 
-/// Ports `ggml_backend_meta_buffer_type_get_alignment` (ggml-backend-meta.cpp:300 @171527522).
+/// Ports `ggml_backend_meta_buffer_type_get_alignment` (ggml-backend-meta.cpp:300 @1579b0254).
 ///
 /// Return: the largest simple alignment, which must be a multiple of every
 /// other one.
@@ -496,7 +496,7 @@ fn buftGetAlignment(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.
     return max_alignment;
 }
 
-/// Ports `ggml_backend_meta_buffer_type_get_max_size` (ggml-backend-meta.cpp:311 @171527522).
+/// Ports `ggml_backend_meta_buffer_type_get_max_size` (ggml-backend-meta.cpp:311 @1579b0254).
 fn buftGetMaxSize(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
     const n_simple_bufts = buftNBufts(buft);
     var max_size: usize = std.math.maxInt(usize);
@@ -506,7 +506,7 @@ fn buftGetMaxSize(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c)
     return max_size;
 }
 
-/// Ports `ggml_backend_meta_buffer_type_get_alloc_size` (ggml-backend-meta.cpp:320 @171527522).
+/// Ports `ggml_backend_meta_buffer_type_get_alloc_size` (ggml-backend-meta.cpp:320 @1579b0254).
 ///
 /// Asks each simple buffer type about the *whole* meta tensor and takes the
 /// largest answer — an over-estimate of what a slice needs, as in the C++.
@@ -520,7 +520,7 @@ fn buftGetAllocSize(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensor: [*
     return max_alloc_size;
 }
 
-/// Ports `ggml_backend_meta_buffer_type_is_host` (ggml-backend-meta.cpp:330 @171527522).
+/// Ports `ggml_backend_meta_buffer_type_is_host` (ggml-backend-meta.cpp:330 @1579b0254).
 fn buftIsHost(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
     const n_simple_bufts = buftNBufts(buft);
     for (0..n_simple_bufts) |i| {
@@ -531,7 +531,7 @@ fn buftIsHost(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) boo
     return true;
 }
 
-/// Ports `ggml_backend_meta_buffer_type_iface` (ggml-backend-meta.cpp:340 @171527522).
+/// Ports `ggml_backend_meta_buffer_type_iface` (ggml-backend-meta.cpp:340 @1579b0254).
 ///
 /// The one buffer type with its own `alloc_buffer_n`; `get_alloc_size_n`
 /// takes the default.
@@ -546,7 +546,7 @@ const buffer_type_iface: mod.impl.ggml_c.struct_ggml_backend_buffer_type_i = .{
     .is_host = &buftIsHost,
 };
 
-/// Ports `ggml_backend_buft_is_meta` (ggml-backend-meta.cpp:351 @171527522).
+/// Ports `ggml_backend_buft_is_meta` (ggml-backend-meta.cpp:351 @1579b0254).
 pub fn ggml_backend_buft_is_meta(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
     return buft != null and buft.*.iface.get_name == buffer_type_iface.get_name;
 }
@@ -560,7 +560,7 @@ const BuftEntry = struct {
 /// The C++'s function-local `std::map<dev, buffer_type>`; only searched by key.
 var meta_bufts: std.ArrayList(*BuftEntry) = .empty;
 
-/// Ports `ggml_backend_meta_device_get_buffer_type` (ggml-backend-meta.cpp:355 @171527522).
+/// Ports `ggml_backend_meta_device_get_buffer_type` (ggml-backend-meta.cpp:355 @1579b0254).
 ///
 /// Return: the device's meta buffer type, created on first request and kept
 /// for the process.
@@ -591,7 +591,7 @@ fn deviceGetBufferType(dev: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) mod
     return &entry.buft;
 }
 
-/// Ports `ggml_backend_meta_device_get_host_buffer_type` (ggml-backend-meta.cpp:382 @171527522).
+/// Ports `ggml_backend_meta_device_get_host_buffer_type` (ggml-backend-meta.cpp:382 @1579b0254).
 ///
 /// Return: the simple devices' shared host buffer type, or null when any of
 /// them has none or they disagree.
@@ -627,7 +627,7 @@ fn deviceGetHostBufferType(dev: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c)
 /// array does.
 const SimpleTensors = [max_devices]?*mod.impl.ggml_c.ggml_tensor;
 
-/// Ports `struct ggml_backend_meta_simple_tensor_container` (ggml-backend-meta.cpp:408 @171527522).
+/// Ports `struct ggml_backend_meta_simple_tensor_container` (ggml-backend-meta.cpp:408 @1579b0254).
 ///
 /// The `std::map` is only ever looked up, assigned and cleared — never
 /// iterated — so a hash map stands in for it.
@@ -635,7 +635,7 @@ const SimpleTensorContainer = struct {
     ctxs: std.ArrayList(?*mod.impl.ggml_c.ggml_context) = .empty,
     simple_tensors: std.AutoHashMapUnmanaged(*const mod.impl.ggml_c.ggml_tensor, SimpleTensors) = .empty,
 
-    /// Ports the sized `ggml_backend_meta_simple_tensor_container` constructor (ggml-backend-meta.cpp:412 @171527522): one
+    /// Ports the sized `ggml_backend_meta_simple_tensor_container` constructor (ggml-backend-meta.cpp:412 @1579b0254): one
     /// context per simple buffer. The default constructor (line 409), which
     /// makes none, is `.{}`.
     fn initCtxs(params: mod.impl.ggml_c.struct_ggml_init_params, n_simple: usize) SimpleTensorContainer {
@@ -660,7 +660,7 @@ const SimpleTensorContainer = struct {
     }
 };
 
-/// In `ggml_backend_meta_buffer_context`, ports `nbtc` (ggml-backend-meta.cpp:438 @171527522):
+/// In `ggml_backend_meta_buffer_context`, ports `nbtc` (ggml-backend-meta.cpp:438 @1579b0254):
 /// the bytes of a tensor the split-state cache compares, everything but the
 /// trailing padding.
 const nbtc = @sizeOf(mod.impl.ggml_c.ggml_tensor) - @sizeOf(@FieldType(mod.impl.ggml_c.ggml_tensor, "padding"));
@@ -675,7 +675,7 @@ const CacheEntry = struct {
     bytes: [nbtc]u8,
 };
 
-/// Ports `struct ggml_backend_meta_buffer_context` (ggml-backend-meta.cpp:421 @171527522).
+/// Ports `struct ggml_backend_meta_buffer_context` (ggml-backend-meta.cpp:421 @1579b0254).
 const BufferContext = struct {
     // FIXME
     // Most tensors can simply be stored statically in their own buffer.
@@ -698,7 +698,7 @@ const BufferContext = struct {
 
     debug: c_int,
 
-    /// Ports the `ggml_backend_meta_buffer_context` constructor (ggml-backend-meta.cpp:443 @171527522).
+    /// Ports the `ggml_backend_meta_buffer_context` constructor (ggml-backend-meta.cpp:443 @1579b0254).
     ///
     /// Parameters:
     /// - the three containers, moved into the result.
@@ -740,7 +740,7 @@ const BufferContext = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `get_simple_tensor_container` (ggml-backend-meta.cpp:457 @171527522).
+    /// Ports `get_simple_tensor_container` (ggml-backend-meta.cpp:457 @1579b0254).
     fn getSimpleTensorContainer(self: *BufferContext, tensor: *const mod.impl.ggml_c.ggml_tensor) *SimpleTensorContainer {
         if (self.stc_static.simple_tensors.contains(tensor)) {
             return &self.stc_static;
@@ -767,19 +767,19 @@ inline fn tensorBytes(tensor: *const mod.impl.ggml_c.ggml_tensor) *const [nbtc]u
     return @ptrCast(tensor);
 }
 
-/// Ports `ggml_backend_meta_buffer_free_buffer` (ggml-backend-meta.cpp:465 @171527522).
+/// Ports `ggml_backend_meta_buffer_free_buffer` (ggml-backend-meta.cpp:465 @1579b0254).
 fn bufferFreeBuffer(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
     mod.impl.assert(ggml_backend_buffer_is_meta(buffer), "ggml_backend_buffer_is_meta(buffer)");
     bufferCtx(buffer).destroy();
 }
 
-/// Ports `ggml_backend_meta_buffer_n_bufs` (ggml-backend-meta.cpp:471 @171527522).
+/// Ports `ggml_backend_meta_buffer_n_bufs` (ggml-backend-meta.cpp:471 @1579b0254).
 fn bufferNBufs(meta_buf: mod.impl.ggml_c.ggml_backend_buffer_t) usize {
     mod.impl.assert(ggml_backend_buffer_is_meta(meta_buf), "ggml_backend_buffer_is_meta(meta_buf)");
     return bufferCtx(meta_buf).bufs.items.len;
 }
 
-/// Ports `ggml_backend_meta_buffer_simple_buffer` (ggml-backend-meta.cpp:477 @171527522).
+/// Ports `ggml_backend_meta_buffer_simple_buffer` (ggml-backend-meta.cpp:477 @1579b0254).
 fn bufferSimpleBuffer(meta_buf: mod.impl.ggml_c.ggml_backend_buffer_t, index: usize) mod.impl.ggml_c.ggml_backend_buffer_t {
     mod.impl.assert(ggml_backend_buffer_is_meta(meta_buf), "ggml_backend_buffer_is_meta(meta_buf)");
     const buf_ctx = bufferCtx(meta_buf);
@@ -787,7 +787,7 @@ fn bufferSimpleBuffer(meta_buf: mod.impl.ggml_c.ggml_backend_buffer_t, index: us
     return buf_ctx.bufs.items[index];
 }
 
-/// Ports `ggml_backend_meta_buffer_simple_tensor` (ggml-backend-meta.cpp:484 @171527522).
+/// Ports `ggml_backend_meta_buffer_simple_tensor` (ggml-backend-meta.cpp:484 @1579b0254).
 ///
 /// Return: the slice of `tensor` on device `index`, or null when the tensor
 /// has not been initialised in this buffer's current container.
@@ -801,7 +801,7 @@ fn bufferSimpleTensor(tensor: *const mod.impl.ggml_c.ggml_tensor, index: usize) 
     return simple[index];
 }
 
-/// Ports `ggml_backend_meta_inner_extent` (ggml-backend-meta.cpp:498 @171527522):
+/// Ports `ggml_backend_meta_inner_extent` (ggml-backend-meta.cpp:498 @1579b0254):
 /// the bytes spanned by every dimension of `tensor` but `skip_dim`.
 fn innerExtent(tensor: *const mod.impl.ggml_c.ggml_tensor, skip_dim: usize) usize {
     var extent: usize = 0;
@@ -813,7 +813,7 @@ fn innerExtent(tensor: *const mod.impl.ggml_c.ggml_tensor, skip_dim: usize) usiz
     return extent;
 }
 
-/// Ports `ggml_backend_meta_view_slab_dim` (ggml-backend-meta.cpp:510 @171527522):
+/// Ports `ggml_backend_meta_view_slab_dim` (ggml-backend-meta.cpp:510 @1579b0254):
 /// the dimension of `view` that holds `src`'s split axis `axis`, or -1. Every
 /// other dimension of `src` and of `view` must stay inside one slab of it.
 fn viewSlabDim(view: *const mod.impl.ggml_c.ggml_tensor, src: *const mod.impl.ggml_c.ggml_tensor, axis: usize) c_int {
@@ -829,7 +829,7 @@ fn viewSlabDim(view: *const mod.impl.ggml_c.ggml_tensor, src: *const mod.impl.gg
     return -1;
 }
 
-/// The lambdas of `ggml_backend_meta_get_split_state` (ggml-backend-meta.cpp:525 @171527522),
+/// The lambdas of `ggml_backend_meta_get_split_state` (ggml-backend-meta.cpp:525 @1579b0254),
 /// which all capture the same four values.
 const Propagate = struct {
     stc: *SimpleTensorContainer,
@@ -837,11 +837,20 @@ const Propagate = struct {
     n_bufs: usize,
     assume_sync: bool,
 
-    /// Ports the `split_states_equal` lambda (ggml-backend-meta.cpp:533 @171527522):
-    /// same axis and the same total per device, segments and repeats folded.
+    /// Ports the `split_states_equal` lambda (ggml-backend-meta.cpp:533 @1579b0254):
+    /// same axis and the same total per device, segments and repeats folded;
+    /// for `NONE`, the same device holding the data.
     fn equal(p: *const Propagate, a: *const mod.impl.ggml_c.struct_ggml_backend_meta_split_state, b: *const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) bool {
         if (a.axis != b.axis) {
             return false;
+        }
+        if (a.axis == axis_none) {
+            for (0..p.n_bufs) |j| {
+                if ((a.ne[j] == 0) != (b.ne[j] == 0)) {
+                    return false;
+                }
+            }
+            return true;
         }
         for (0..p.n_bufs) |j| {
             var sum_a: i64 = 0;
@@ -859,25 +868,26 @@ const Propagate = struct {
         return true;
     }
 
-    /// Ports the `handle_generic` lambda (ggml-backend-meta.cpp:553 @171527522):
+    /// Ports the `handle_generic` lambda (ggml-backend-meta.cpp:561 @1579b0254):
     /// every source must agree, and a `scalar_only` op cannot take a dimension
     /// split.
     fn generic(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state, scalar_only: bool) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         const tensor = p.tensor;
-        var ret = ssMake(axis_none);
+        var ret = ssMake(axis_unknown);
         for (0..max_src) |i| {
             if (srcAbsentOrSelf(tensor, i)) {
                 continue;
             }
-            if (ret.axis == axis_none) {
+            // The first valid source sets the split state from the UNKNOWN default:
+            if (ret.axis == axis_unknown) {
                 ret = src_ss[i];
-            } else if (!p.equal(&src_ss[i], &ret)) {
+                continue;
+            }
+            // If after the first source there is an inconsistency, restore the UNKNOWN default and terminate the loop:
+            if (!p.equal(&src_ss[i], &ret)) {
                 ret = ssMake(axis_unknown);
                 break;
             }
-        }
-        if (ret.axis == axis_none) {
-            ret = ssMake(axis_unknown);
         }
         if (scalar_only and isDim(ret.axis)) {
             ret = ssMake(axis_unknown);
@@ -886,14 +896,14 @@ const Propagate = struct {
         return ret;
     }
 
-    /// Ports the `handle_per_row` lambda (ggml-backend-meta.cpp:577 @171527522).
+    /// Ports the `handle_per_row` lambda (ggml-backend-meta.cpp:586 @1579b0254).
     fn perRow(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         _ = p;
         mod.impl.assert(src_ss[0].axis != axis_0, "src_ss[0].axis != GGML_BACKEND_SPLIT_AXIS_0");
         return src_ss[0];
     }
 
-    /// Ports the `handle_bin_bcast` lambda (ggml-backend-meta.cpp:583 @171527522).
+    /// Ports the `handle_bin_bcast` lambda (ggml-backend-meta.cpp:592 @1579b0254).
     fn binBcast(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         const tensor = p.tensor;
         if (isDim(src_ss[0].axis) and
@@ -910,7 +920,7 @@ const Propagate = struct {
         return p.generic(src_ss, false);
     }
 
-    /// Ports the `handle_concat` lambda (ggml-backend-meta.cpp:596 @171527522).
+    /// Ports the `handle_concat` lambda (ggml-backend-meta.cpp:605 @1579b0254).
     fn concat(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         const concat_axis: mod.impl.ggml_c.enum_ggml_backend_meta_split_axis = @bitCast(mod.impl.getOpParamsI32(p.tensor, 0));
         if (src_ss[0].axis == axis_mirrored and isDim(src_ss[1].axis)) {
@@ -927,7 +937,7 @@ const Propagate = struct {
         return p.generic(src_ss, true);
     }
 
-    /// Ports the `handle_mul_mat` lambda (ggml-backend-meta.cpp:612 @171527522).
+    /// Ports the `handle_mul_mat` lambda (ggml-backend-meta.cpp:621 @1579b0254).
     ///
     /// A weight split along its rows (axis 1) against a mirrored activation
     /// gives an output split along axis 0; split along its columns (axis 0)
@@ -960,7 +970,7 @@ const Propagate = struct {
         if (src_ss[0].axis >= axis_2 and isDim(src_ss[0].axis) and src_ss[1].axis == axis_mirrored) {
             return src_ss[0];
         }
-        abortFmt(640, "unsupported mul_mat split states: node=%s src0=%s axis=%d src1=%s axis=%d", .{
+        abortFmt(649, "unsupported mul_mat split states: node=%s src0=%s axis=%d src1=%s axis=%d", .{
             @as([*c]const u8, &tensor.name),
             @as([*c]const u8, &srcOf(tensor, 0).name),
             axisInt(src_ss[0].axis),
@@ -969,7 +979,7 @@ const Propagate = struct {
         });
     }
 
-    /// Ports the `handle_reshape` lambda (ggml-backend-meta.cpp:645 @171527522).
+    /// Ports the `handle_reshape` lambda (ggml-backend-meta.cpp:654 @1579b0254).
     ///
     /// A dimension split becomes a split along the first output dimension
     /// whose running element count is a multiple of the input's count up to
@@ -1020,7 +1030,7 @@ const Propagate = struct {
                         return ssMake(@intCast(d));
                     }
                 }
-                abortFmt(686, "shape mismatch for %s", .{mod.impl.ggml_c.ggml_op_name(tensor.op)});
+                abortFmt(695, "shape mismatch for %s", .{mod.impl.ggml_c.ggml_op_name(tensor.op)});
             },
             axis_mirrored, axis_partial => {
                 return src_ss[0];
@@ -1031,7 +1041,7 @@ const Propagate = struct {
         }
     }
 
-    /// Ports the `handle_cpy` lambda (ggml-backend-meta.cpp:699 @171527522).
+    /// Ports the `handle_cpy` lambda (ggml-backend-meta.cpp:708 @1579b0254).
     fn cpy(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         if (isDim(src_ss[0].axis)) {
             return p.reshape(src_ss);
@@ -1039,15 +1049,13 @@ const Propagate = struct {
         return p.generic(src_ss, false);
     }
 
-    /// Ports the `handle_view` lambda (ggml-backend-meta.cpp:706 @171527522).
+    /// Ports the `handle_view` lambda (ggml-backend-meta.cpp:715 @1579b0254).
     fn view(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         const tensor = p.tensor;
         const src0 = srcOf(tensor, 0);
-        if (mod.impl.ggml_c.ggml_is_contiguous(tensor) and mod.impl.ggml_c.ggml_is_contiguous(src0)) {
-            return p.reshape(src_ss);
-        }
         const axis: c_int = axisInt(src_ss[0].axis);
         {
+            // Keep the split axis when strides match; reshape is ambiguous across singleton dimensions.
             var all_strides_the_same = true;
             for (0..max_dims) |dim| {
                 if (tensor.ne[dim] == 1 and src0.ne[dim] == 1) {
@@ -1061,6 +1069,9 @@ const Propagate = struct {
             if (all_strides_the_same) {
                 return src_ss[0];
             }
+        }
+        if (mod.impl.ggml_c.ggml_is_contiguous(tensor) and mod.impl.ggml_c.ggml_is_contiguous(src0)) {
+            return p.reshape(src_ss);
         }
         if (!mod.impl.ggml_c.ggml_is_permuted(tensor) and !mod.impl.ggml_c.ggml_is_permuted(src0) and axis >= 0 and axis < max_dims - 1) {
             for (0..max_dims - 1) |dim| {
@@ -1108,7 +1119,7 @@ const Propagate = struct {
         mod.impl.abort("view of permuted tensor not implemented");
     }
 
-    /// Ports the `handle_permute` lambda (ggml-backend-meta.cpp:771 @171527522).
+    /// Ports the `handle_permute` lambda (ggml-backend-meta.cpp:781 @1579b0254).
     fn permute(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         switch (src_ss[0].axis) {
             axis_0, axis_1, axis_2, axis_3 => {
@@ -1126,7 +1137,7 @@ const Propagate = struct {
         }
     }
 
-    /// Ports the `handle_transpose` lambda (ggml-backend-meta.cpp:791 @171527522).
+    /// Ports the `handle_transpose` lambda (ggml-backend-meta.cpp:801 @1579b0254).
     fn transpose(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         _ = p;
         switch (src_ss[0].axis) {
@@ -1145,7 +1156,7 @@ const Propagate = struct {
         }
     }
 
-    /// Ports the `handle_get_rows` lambda (ggml-backend-meta.cpp:811 @171527522).
+    /// Ports the `handle_get_rows` lambda (ggml-backend-meta.cpp:821 @1579b0254).
     fn getRows(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         if (src_ss[0].axis == axis_0 and src_ss[1].axis == axis_mirrored) {
             return src_ss[0];
@@ -1153,7 +1164,7 @@ const Propagate = struct {
         return p.generic(src_ss, true);
     }
 
-    /// Ports the `handle_set_rows` lambda (ggml-backend-meta.cpp:818 @171527522).
+    /// Ports the `handle_set_rows` lambda (ggml-backend-meta.cpp:828 @1579b0254).
     fn setRows(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         mod.impl.assert(src_ss[0].axis != axis_1, "src_ss[0].axis != GGML_BACKEND_SPLIT_AXIS_1");
         mod.impl.assert(src_ss[1].axis == axis_mirrored, "src_ss[1].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED");
@@ -1161,14 +1172,14 @@ const Propagate = struct {
         return src_ss[0];
     }
 
-    /// Ports the `handle_rope` lambda (ggml-backend-meta.cpp:825 @171527522).
+    /// Ports the `handle_rope` lambda (ggml-backend-meta.cpp:835 @1579b0254).
     fn rope(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         _ = p;
         mod.impl.assert(src_ss[1].axis == axis_mirrored, "src_ss[1].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED");
         return src_ss[0];
     }
 
-    /// Ports the `handle_pad` lambda (ggml-backend-meta.cpp:830 @171527522).
+    /// Ports the `handle_pad` lambda (ggml-backend-meta.cpp:840 @1579b0254).
     fn pad(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         if (isDim(src_ss[0].axis)) {
             mod.impl.assert(p.tensor.op_params[2 * src_ss[0].axis + 0] == 0, "tensor->op_params[2*src_ss[0].axis + 0] == 0");
@@ -1177,7 +1188,7 @@ const Propagate = struct {
         return src_ss[0];
     }
 
-    /// Ports the `handle_flash_attn_ext` lambda (ggml-backend-meta.cpp:838 @171527522).
+    /// Ports the `handle_flash_attn_ext` lambda (ggml-backend-meta.cpp:848 @1579b0254).
     fn flashAttnExt(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         const tensor = p.tensor;
         mod.impl.assert(srcOpt(tensor, 3) == null or src_ss[3].axis == axis_mirrored, "tensor->src[3] == nullptr || src_ss[3].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED");
@@ -1197,7 +1208,7 @@ const Propagate = struct {
         return ssMake(axis_1);
     }
 
-    /// Ports the `handle_lightning_indexer` lambda (ggml-backend-meta.cpp:858 @171527522).
+    /// Ports the `handle_lightning_indexer` lambda (ggml-backend-meta.cpp:868 @1579b0254).
     fn lightningIndexer(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         _ = p;
         for (0..4) |i| {
@@ -1206,7 +1217,7 @@ const Propagate = struct {
         return ssMake(axis_mirrored);
     }
 
-    /// Ports the `handle_ssm_conv` lambda (ggml-backend-meta.cpp:866 @171527522).
+    /// Ports the `handle_ssm_conv` lambda (ggml-backend-meta.cpp:876 @1579b0254).
     fn ssmConv(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         if (src_ss[0].axis == src_ss[1].axis) {
             if (src_ss[0].axis == axis_0) {
@@ -1219,7 +1230,7 @@ const Propagate = struct {
         return p.generic(src_ss, false);
     }
 
-    /// Ports the `handle_gated_delta_net` lambda (ggml-backend-meta.cpp:878 @171527522).
+    /// Ports the `handle_gated_delta_net` lambda (ggml-backend-meta.cpp:888 @1579b0254).
     fn gatedDeltaNet(p: *const Propagate, src_ss: []const mod.impl.ggml_c.struct_ggml_backend_meta_split_state) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         // replay (src 6..9): the pending k, v and gates/betas are split by heads like k, v and g, n_rep is per seq
         const replay = srcOpt(p.tensor, 6) != null;
@@ -1250,12 +1261,14 @@ const Propagate = struct {
         return ssMake(axis_0);
     }
 
-    /// Ports the `calculate_split_state` lambda (ggml-backend-meta.cpp:906 @171527522).
+    /// Ports the `calculate_split_state` lambda (ggml-backend-meta.cpp:916 @1579b0254).
     ///
     /// A statically allocated tensor asks the caller's callback and has its
-    /// answer checked; anything else derives its state from its sources' by
-    /// op, then takes over the first dimension-split source's per-device
-    /// ratio, rescaled to its own extent along the split axis.
+    /// answer checked (a dimension split whose data all sits on one device
+    /// becomes `NONE`); anything else derives its state from its sources' --
+    /// a `NONE` source pins the result to that device -- by op, then takes
+    /// over the first dimension-split source's per-device ratio, rescaled to
+    /// its own extent along the split axis.
     fn calculate(p: *const Propagate) mod.impl.ggml_c.struct_ggml_backend_meta_split_state {
         const tensor = p.tensor;
         const n_bufs = p.n_bufs;
@@ -1265,18 +1278,39 @@ const Propagate = struct {
         if (mod.impl.ggml_c.ggml_backend_buffer_get_usage(tensor.buffer) != mod.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_COMPUTE and tensor.view_src == null) {
             const dev = mod.impl.ggml_c.ggml_backend_buft_get_device(mod.impl.ggml_c.ggml_backend_buffer_get_type(tensor.buffer));
             const dev_ctx = deviceCtx(dev);
-            const ret = dev_ctx.get_split_state.?(tensor, dev_ctx.get_split_state_ud);
+            var ret = dev_ctx.get_split_state.?(tensor, dev_ctx.get_split_state_ud);
             if (isDim(ret.axis)) {
                 const granularity: i64 = if (ret.axis == axis_0) mod.impl.ggml_c.ggml_blck_size(tensor.type) else 1;
                 var ne_sum: i64 = 0;
+                var ne_dev: [mod.impl.ggml_c.GGML_BACKEND_META_MAX_DEVICES]i64 = @splat(0);
                 for (0..ret.n_segments) |s| {
                     for (0..n_bufs) |j| {
                         mod.impl.assert(@rem(ret.ne[s * n_bufs + j], granularity) == 0, "ret.ne[s*n_bufs + j] % granularity == 0");
-                        ne_sum += ret.ne[s * n_bufs + j] * @as(i64, ret.nr[s]);
+                        const ne_sj = ret.ne[s * n_bufs + j] * @as(i64, ret.nr[s]);
+                        ne_sum += ne_sj;
+                        ne_dev[j] += ne_sj;
                     }
                 }
-                mod.impl.assert(ne_sum == tensor.ne[ret.axis], "ne_sum == tensor->ne[ret.axis]");
-            } else if (ret.axis == axis_partial) {
+                mod.impl.assert(ne_sum == tensor.ne[@intCast(ret.axis)], "ne_sum == tensor->ne[ret.axis]");
+                // override split state with NONE if all data is on the same device:
+                if (n_bufs > 1) {
+                    var n_active_devs: usize = 0;
+                    var j_single: usize = 0;
+                    for (0..n_bufs) |j| {
+                        if (ne_dev[j] > 0) {
+                            n_active_devs += 1;
+                            j_single = j;
+                        }
+                    }
+                    if (n_active_devs == 1) {
+                        ret.axis = axis_none;
+                        @memset(&ret.ne, 0);
+                        ret.ne[j_single] = 1;
+                        ret.nr[0] = 1;
+                        ret.n_segments = 1;
+                    }
+                }
+            } else if (ret.axis == axis_mirrored or ret.axis == axis_partial or ret.axis == axis_none) {
                 mod.impl.assert(ret.n_segments == 1, "ret.n_segments == 1");
                 mod.impl.assert(ret.nr[0] == 1, "ret.nr[0] == 1");
             }
@@ -1288,14 +1322,52 @@ const Propagate = struct {
         // not survive a deep graph.
         const src_ss = std.heap.c_allocator.alloc(mod.impl.ggml_c.struct_ggml_backend_meta_split_state, max_src) catch oom();
         defer std.heap.c_allocator.free(src_ss);
-        for (src_ss) |*ss| ss.* = ssMake(axis_none);
+        for (src_ss) |*ss| ss.* = ssMake(axis_unknown);
         for (0..max_src) |i| {
             if (srcAbsentOrSelf(tensor, i)) {
-                src_ss[i] = ssMake(axis_unknown);
                 continue;
             }
             src_ss[i] = getSplitState(p.stc, srcOf(tensor, i), true);
             mod.impl.assert(src_ss[i].axis != axis_unknown, "src_ss[i].axis != GGML_BACKEND_SPLIT_AXIS_UNKNOWN");
+        }
+
+        var has_none_axis = false;
+        var all_axes_none_or_mirrored = true;
+        var single_dev_ss = ssMake(axis_unknown);
+        for (0..max_src) |i| {
+            if (srcAbsentOrSelf(tensor, i)) {
+                continue;
+            }
+            if (src_ss[i].axis == axis_none) {
+                if (!has_none_axis) {
+                    single_dev_ss = src_ss[i];
+                    has_none_axis = true;
+                } else if (!p.equal(&src_ss[i], &single_dev_ss)) {
+                    all_axes_none_or_mirrored = false;
+                    break;
+                }
+            } else if (src_ss[i].axis != axis_mirrored) {
+                all_axes_none_or_mirrored = false;
+                break;
+            }
+        }
+        if (has_none_axis) {
+            // if at least one NONE, then all other sources must be NONE with same dev or MIRRORED:
+            mod.impl.assert(all_axes_none_or_mirrored, "all_axes_none_or_mirrored");
+            if (tensor.op == mod.impl.ggml_c.GGML_OP_MUL_MAT or tensor.op == mod.impl.ggml_c.GGML_OP_MUL_MAT_ID) {
+                // the synchronization pattern is to sync and restore MIRRORED after 2 matrix multiplications,
+                //   therefore if src1 is already NONE, then we should transition back to PARTIAL/MIRRORED
+                if (src_ss[0].axis == axis_none and src_ss[1].axis == axis_none) {
+                    return ssMake(if (p.assume_sync) axis_mirrored else axis_partial);
+                }
+            } else if (tensor.op == mod.impl.ggml_c.GGML_OP_CPY) {
+                mod.impl.assert(src_ss[1].axis == axis_none, "src_ss[1].axis == GGML_BACKEND_SPLIT_AXIS_NONE");
+            } else if (tensor.op == mod.impl.ggml_c.GGML_OP_SET_ROWS) {
+                mod.impl.assert(src_ss[2].axis == axis_none, "src_ss[2].axis == GGML_BACKEND_SPLIT_AXIS_NONE");
+            } else if (tensor.op == mod.impl.ggml_c.GGML_OP_SET or tensor.op == mod.impl.ggml_c.GGML_OP_ACC) {
+                mod.impl.assert(src_ss[0].axis == axis_none, "src_ss[0].axis == GGML_BACKEND_SPLIT_AXIS_NONE");
+            }
+            return single_dev_ss;
         }
 
         var split_state: mod.impl.ggml_c.struct_ggml_backend_meta_split_state = switch (tensor.op) {
@@ -1375,7 +1447,7 @@ const Propagate = struct {
             mod.impl.ggml_c.GGML_OP_MAP_CUSTOM1, mod.impl.ggml_c.GGML_OP_MAP_CUSTOM2, mod.impl.ggml_c.GGML_OP_MAP_CUSTOM3, mod.impl.ggml_c.GGML_OP_CUSTOM => p.generic(src_ss, true),
             mod.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS, mod.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS_BACK => p.perRow(src_ss),
             mod.impl.ggml_c.GGML_OP_OPT_STEP_ADAMW, mod.impl.ggml_c.GGML_OP_OPT_STEP_SGD, mod.impl.ggml_c.GGML_OP_GLU => p.generic(src_ss, false),
-            else => abortFmt(1147, "ggml op not implemented: %s", .{mod.impl.ggml_c.ggml_op_name(tensor.op)}),
+            else => abortFmt(1216, "ggml op not implemented: %s", .{mod.impl.ggml_c.ggml_op_name(tensor.op)}),
         };
         if (isDim(split_state.axis)) {
             var first_src_split_by_axis = true;
@@ -1431,7 +1503,7 @@ fn appendNeInfo(out: *std.ArrayList(u8), ss: *const mod.impl.ggml_c.struct_ggml_
     }
 }
 
-/// Ports `ggml_backend_meta_get_split_state` (ggml-backend-meta.cpp:525 @171527522),
+/// Ports `ggml_backend_meta_get_split_state` (ggml-backend-meta.cpp:525 @1579b0254),
 /// the three-argument overload.
 ///
 /// Memoised per `(tensor, assume_sync)` in the tensor's buffer. An entry is
@@ -1515,18 +1587,17 @@ fn getSplitState(stc: *SimpleTensorContainer, tensor: *const mod.impl.ggml_c.ggm
     }
 
     const ret = buf_ctx.cacheIndex(key).ss;
-    mod.impl.assert(ret.axis != axis_none, "ret.axis != GGML_BACKEND_SPLIT_AXIS_NONE");
     // The `#ifndef NDEBUG` re-check of the slice sum that follows in the C++
     // is compiled out: the reference builds with NDEBUG.
     return ret;
 }
 
-/// Ports `ggml_backend_meta_is_host_view` (ggml-backend-meta.cpp:1255 @171527522).
+/// Ports `ggml_backend_meta_is_host_view` (ggml-backend-meta.cpp:1323 @1579b0254).
 fn isHostView(tensor: *const mod.impl.ggml_c.ggml_tensor) bool {
     return mod.impl.ggml_c.ggml_is_view(tensor) and mod.impl.ggml_c.ggml_backend_buffer_is_host(tensor.view_src.*.buffer);
 }
 
-/// Ports `ggml_backend_meta_get_split_state` (ggml-backend-meta.cpp:1259 @171527522),
+/// Ports `ggml_backend_meta_get_split_state` (ggml-backend-meta.cpp:1327 @1579b0254),
 /// the two-argument overload: picks the tensor's own container.
 ///
 /// A tensor outside a meta buffer must be a view of host memory
@@ -1542,14 +1613,14 @@ fn getSplitStateAuto(tensor: *const mod.impl.ggml_c.ggml_tensor, assume_sync: bo
         mod.impl.assert(isHostView(tensor), "ggml_backend_meta_is_host_view(tensor)");
 
         // the view is not allocated in the meta buffer, it is not split across the sub-devices
-        return ssMake(axis_none);
+        return ssMake(axis_unknown);
     }
 
     const buf_ctx = bufferCtx(tensor.buffer);
     return getSplitState(buf_ctx.getSimpleTensorContainer(tensor), tensor, assume_sync);
 }
 
-/// Ports `ggml_backend_meta_buffer_get_base` (ggml-backend-meta.cpp:1275 @171527522).
+/// Ports `ggml_backend_meta_buffer_get_base` (ggml-backend-meta.cpp:1343 @1579b0254).
 ///
 /// A fixed, never-dereferenced address: the allocator only needs offsets from
 /// it, which `bufferInitTensorImpl` carries over to each simple buffer.
@@ -1558,10 +1629,11 @@ fn bufferGetBase(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) ?*a
     return @ptrFromInt(0x1000000000000000); // FIXME
 }
 
-/// Ports `ggml_backend_meta_buffer_init_tensor_impl` (ggml-backend-meta.cpp:1280 @171527522).
+/// Ports `ggml_backend_meta_buffer_init_tensor_impl` (ggml-backend-meta.cpp:1348 @1579b0254).
 ///
 /// Builds the per-device simple tensors for `tensor`: its shape with the
-/// split axis cut to this device's share, strides rescaled to match, sources
+/// split axis cut to this device's share (empty, and not computed, on the
+/// devices a `NONE` split leaves out), strides rescaled to match, sources
 /// and view source swapped for their own slices, and data at the same offset
 /// into the device's buffer. A view of a meta tensor takes its source
 /// slice's concrete buffer, and is initialised by that buffer. A device whose
@@ -1578,17 +1650,18 @@ fn bufferInitTensorImpl(stc: *SimpleTensorContainer, tensor: *mod.impl.ggml_c.gg
     const split_dim: c_int = axisInt(split_state.axis);
     const split_is_dim = split_dim >= 0 and split_dim < max_dims;
     const sd: usize = if (split_is_dim) @intCast(split_dim) else 0;
-    var ne: [max_dims]i64 = undefined;
-    var nb: [max_dims]usize = undefined;
-    for (0..max_dims) |k| {
-        ne[k] = tensor.ne[k];
-        nb[k] = tensor.nb[k];
-    }
 
     var simple_tensors: SimpleTensors = @splat(null);
     for (0..n_simple_bufs) |j| {
         const simple_ctx = stc.ctxs.items[j];
         const simple_buf = buf_ctx.bufs.items[j];
+
+        var ne: [max_dims]i64 = undefined;
+        var nb: [max_dims]usize = undefined;
+        for (0..max_dims) |k| {
+            ne[k] = tensor.ne[k];
+            nb[k] = tensor.nb[k];
+        }
 
         if (split_is_dim) {
             // TODO: the following assert fails for llama-parallel even though the results are correct:
@@ -1602,6 +1675,11 @@ fn bufferInitTensorImpl(stc: *SimpleTensorContainer, tensor: *mod.impl.ggml_c.gg
                     // size_t * int64_t / int64_t: the usual conversions make it unsigned.
                     nb[i] = tensor.nb[i] *% @as(usize, @bitCast(ne[sd])) / @as(usize, @bitCast(tensor.ne[sd]));
                 }
+            }
+        } else if (split_state.axis == axis_none and split_state.ne[j] == 0) {
+            for (0..max_dims) |i| {
+                ne[i] = 0;
+                nb[i] = 0;
             }
         }
 
@@ -1677,6 +1755,14 @@ fn bufferInitTensorImpl(stc: *SimpleTensorContainer, tensor: *mod.impl.ggml_c.gg
         simple_tensors[j] = t_ij;
     }
 
+    if (split_state.axis == axis_none) {
+        for (0..n_simple_bufs) |j| {
+            if (split_state.ne[j] == 0) {
+                simple_tensors[j].?.flags &= ~@as(i32, mod.impl.ggml_c.GGML_TENSOR_FLAG_COMPUTE);
+            }
+        }
+    }
+
     // If one of the sources has a zero-sized slice, disable the computation:
     for (0..max_src) |i| {
         const src = srcOpt(tensor, i) orelse continue;
@@ -1685,6 +1771,14 @@ fn bufferInitTensorImpl(stc: *SimpleTensorContainer, tensor: *mod.impl.ggml_c.gg
         }
 
         const split_state_src = getSplitStateAuto(src, true);
+        if (split_state_src.axis == axis_none) {
+            for (0..n_simple_bufs) |j| {
+                if (split_state_src.ne[j] == 0) {
+                    simple_tensors[j].?.flags &= ~@as(i32, mod.impl.ggml_c.GGML_TENSOR_FLAG_COMPUTE);
+                }
+            }
+            continue;
+        }
         if (!isDim(split_state_src.axis)) {
             continue;
         }
@@ -1704,7 +1798,7 @@ fn bufferInitTensorImpl(stc: *SimpleTensorContainer, tensor: *mod.impl.ggml_c.gg
     return mod.impl.ggml_c.GGML_STATUS_SUCCESS;
 }
 
-/// Ports `ggml_backend_meta_buffer_init_tensor` (ggml-backend-meta.cpp:1413 @171527522).
+/// Ports `ggml_backend_meta_buffer_init_tensor` (ggml-backend-meta.cpp:1503 @1579b0254).
 ///
 /// Makes the next compute container current first: `graph_compute` flips
 /// `stc_compute_index_next` when it rebuilds, and the flip takes effect on
@@ -1759,7 +1853,7 @@ fn checkSegmented(tensor: *const mod.impl.ggml_c.ggml_tensor, split_state: *cons
     mod.impl.assert(tensor.ne[3] == 1, "tensor->ne[3] == 1");
 }
 
-/// Ports `ggml_backend_meta_buffer_memset_tensor` (ggml-backend-meta.cpp:1420 @171527522).
+/// Ports `ggml_backend_meta_buffer_memset_tensor` (ggml-backend-meta.cpp:1510 @1579b0254).
 fn bufferMemsetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor_: [*c]mod.impl.ggml_c.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
     const tensor = mod.impl.one(mod.impl.ggml_c.ggml_tensor, tensor_);
     const n_bufs = bufferNBufs(buffer);
@@ -1838,13 +1932,21 @@ fn bufferMemsetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor_: [*
                 mod.impl.ggml_c.ggml_backend_tensor_memset(simple_tensor, value, offset, size);
             }
         },
+        axis_none => {
+            for (0..n_bufs) |j| {
+                if (split_state.ne[j] != 0) {
+                    const simple_tensor = bufferSimpleTensor(tensor, j).?;
+                    mod.impl.ggml_c.ggml_backend_tensor_memset(simple_tensor, value, offset, size);
+                }
+            }
+        },
         else => {
             mod.impl.abort("fatal error");
         },
     }
 }
 
-/// Ports `ggml_backend_meta_buffer_set_tensor` (ggml-backend-meta.cpp:1522 @171527522).
+/// Ports `ggml_backend_meta_buffer_set_tensor` (ggml-backend-meta.cpp:1620 @1579b0254).
 ///
 /// Scatters host data over the simple tensors. A segmented split walks the
 /// segments and their repeats device by device; a plain dimension split
@@ -1926,6 +2028,14 @@ fn bufferSetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor_: [*c]m
                 mod.impl.ggml_c.ggml_backend_tensor_set(simple_tensor, data, offset, size);
             }
         },
+        axis_none => {
+            for (0..n_bufs) |j| {
+                if (split_state.ne[j] != 0) {
+                    const simple_tensor = bufferSimpleTensor(tensor, j).?;
+                    mod.impl.ggml_c.ggml_backend_tensor_set(simple_tensor, data, offset, size);
+                }
+            }
+        },
         axis_partial => {
             mod.impl.assert(tensor.type == mod.impl.ggml_c.GGML_TYPE_F32, "tensor->type == GGML_TYPE_F32");
             mod.impl.assert(offset % @sizeOf(f32) == 0, "offset % sizeof(float) == 0");
@@ -1963,7 +2073,7 @@ fn bufferSetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor_: [*c]m
     }
 }
 
-/// Ports `ggml_backend_meta_buffer_get_tensor` (ggml-backend-meta.cpp:1650 @171527522).
+/// Ports `ggml_backend_meta_buffer_get_tensor` (ggml-backend-meta.cpp:1756 @1579b0254).
 ///
 /// The gather that mirrors `bufferSetTensor`. A mirrored tensor is read from
 /// device 0; a partial one cannot be read at all and aborts.
@@ -2041,13 +2151,22 @@ fn bufferGetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor_: [*c]c
             const simple_tensor = bufferSimpleTensor(tensor, 0).?;
             mod.impl.ggml_c.ggml_backend_tensor_get(simple_tensor, data, offset, size);
         },
+        axis_none => {
+            for (0..n_bufs) |j| {
+                if (split_state.ne[j] != 0) {
+                    const simple_tensor = bufferSimpleTensor(tensor, j).?;
+                    mod.impl.ggml_c.ggml_backend_tensor_get(simple_tensor, data, offset, size);
+                    break;
+                }
+            }
+        },
         else => {
             mod.impl.abort("fatal error");
         },
     }
 }
 
-/// Ports `ggml_backend_meta_buffer_clear` (ggml-backend-meta.cpp:1750 @171527522).
+/// Ports `ggml_backend_meta_buffer_clear` (ggml-backend-meta.cpp:1865 @1579b0254).
 fn bufferClear(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, value: u8) callconv(.c) void {
     const n_buffers = bufferNBufs(buffer);
     for (0..n_buffers) |i| {
@@ -2055,7 +2174,7 @@ fn bufferClear(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, value: u8) callcon
     }
 }
 
-/// Ports `ggml_backend_meta_buffer_reset` (ggml-backend-meta.cpp:1757 @171527522).
+/// Ports `ggml_backend_meta_buffer_reset` (ggml-backend-meta.cpp:1872 @1579b0254).
 fn bufferReset(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
     mod.impl.assert(ggml_backend_buffer_is_meta(buffer), "ggml_backend_buffer_is_meta(buffer)");
     const buf_ctx = bufferCtx(buffer);
@@ -2064,7 +2183,7 @@ fn bufferReset(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void 
     }
 }
 
-/// Ports `ggml_backend_meta_buffer_iface` (ggml-backend-meta.cpp:1765 @171527522).
+/// Ports `ggml_backend_meta_buffer_iface` (ggml-backend-meta.cpp:1880 @1579b0254).
 ///
 /// The three batched slots (`set_tensor_n`, `get_tensor_n`,
 /// `cpy_tensor_n`) are null here as in the C, and listed explicitly:
@@ -2087,12 +2206,12 @@ const buffer_iface: mod.impl.ggml_c.struct_ggml_backend_buffer_i = .{
     .cpy_tensor_n = null,
 };
 
-/// Ports `ggml_backend_buffer_is_meta` (ggml-backend-meta.cpp:1782 @171527522).
+/// Ports `ggml_backend_buffer_is_meta` (ggml-backend-meta.cpp:1897 @1579b0254).
 pub fn ggml_backend_buffer_is_meta(buf: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) bool {
     return buf != null and buf.*.iface.free_buffer == buffer_iface.free_buffer;
 }
 
-/// Ports `ggml_backend_meta_buffer_set_usage` (ggml-backend-meta.cpp:1786 @171527522).
+/// Ports `ggml_backend_meta_buffer_set_usage` (ggml-backend-meta.cpp:1901 @1579b0254).
 ///
 /// Forwards the usage to every simple buffer the meta buffer owns, as
 /// `ggml_backend_multi_buffer_set_usage` does for a multi-buffer.
@@ -2104,7 +2223,7 @@ pub fn ggml_backend_meta_buffer_set_usage(buffer: mod.impl.ggml_c.ggml_backend_b
     }
 }
 
-/// Ports `ggml_backend_meta_buffer_type_alloc_buffer` (ggml-backend-meta.cpp:1796 @171527522).
+/// Ports `ggml_backend_meta_buffer_type_alloc_buffer` (ggml-backend-meta.cpp:1911 @1579b0254).
 ///
 /// One simple buffer of `size` bytes per device — the full size on each, not
 /// a share — plus two compute containers sized for a million tensors. A
@@ -2135,7 +2254,7 @@ fn buftAllocBuffer(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, size: usize
 }
 
 /// Ports `ggml_backend_meta_buffer_type_alloc_buffer_n`
-/// (ggml-backend-meta.cpp:1821 @171527522), the meta buffer type's
+/// (ggml-backend-meta.cpp:1936 @1579b0254), the meta buffer type's
 /// `alloc_buffer_n`. The allocator's `ggml_backend_buft_alloc_buffer_n`
 /// reaches it through the vtable, with the context's tensors as a list.
 ///
@@ -2219,15 +2338,15 @@ fn replaceBuffer(slot: *mod.impl.ggml_c.ggml_backend_buffer_t, new: mod.impl.ggm
 // -----------------------------------------------------------------------------
 // Meta backend
 
-/// Ports the `guid` in `ggml_backend_meta_guid` (ggml-backend-meta.cpp:1881 @171527522).
+/// Ports the `guid` in `ggml_backend_meta_guid` (ggml-backend-meta.cpp:1996 @1579b0254).
 var meta_guid: mod.impl.ggml_c.ggml_guid = .{ 0xf1, 0x0e, 0x34, 0xcf, 0x9c, 0x6f, 0x43, 0xcb, 0x96, 0x92, 0xbe, 0x8e, 0xbb, 0x71, 0x3f, 0xda };
 
-/// Ports `ggml_backend_meta_guid` (ggml-backend-meta.cpp:1881 @171527522).
+/// Ports `ggml_backend_meta_guid` (ggml-backend-meta.cpp:1996 @1579b0254).
 fn backendGuid() mod.impl.ggml_c.ggml_guid_t {
     return &meta_guid;
 }
 
-/// In `ggml_backend_meta_context`, ports `cgraph_config` (ggml-backend-meta.cpp:1887 @171527522).
+/// In `ggml_backend_meta_context`, ports `cgraph_config` (ggml-backend-meta.cpp:2002 @1579b0254).
 ///
 /// The C++'s per-config `cgraphs_aux` vector is never used; it is dropped.
 const CgraphConfig = struct {
@@ -2235,7 +2354,7 @@ const CgraphConfig = struct {
     offset: c_int = 0, // Node offset vs. original graph
 };
 
-/// In `ggml_backend_meta_context`, ports `backend_config` (ggml-backend-meta.cpp:1893 @171527522).
+/// In `ggml_backend_meta_context`, ports `backend_config` (ggml-backend-meta.cpp:2008 @1579b0254).
 const BackendConfig = struct {
     backend: mod.impl.ggml_c.ggml_backend_t,
 
@@ -2263,7 +2382,7 @@ const BackendConfig = struct {
     }
 };
 
-/// Ports `struct ggml_backend_meta_context` (ggml-backend-meta.cpp:1886 @171527522).
+/// Ports `struct ggml_backend_meta_context` (ggml-backend-meta.cpp:2001 @1579b0254).
 const BackendContext = struct {
     name: [:0]u8,
     backend_configs: std.ArrayList(BackendConfig) = .empty,
@@ -2281,7 +2400,7 @@ const BackendContext = struct {
     comm_ctx: ?*anyopaque = null,
     comm_allreduce: mod.impl.ggml_c.ggml_backend_comm_allreduce_tensor_t = null,
 
-    /// Ports the `ggml_backend_meta_context` constructor (ggml-backend-meta.cpp:1919 @171527522).
+    /// Ports the `ggml_backend_meta_context` constructor (ggml-backend-meta.cpp:2034 @1579b0254).
     ///
     /// Initialises one simple backend per device, and asks the first one's
     /// registry for a communicator. **Ungated on this machine (one GPU)**: no
@@ -2325,7 +2444,7 @@ const BackendContext = struct {
         return self;
     }
 
-    /// Ports the `ggml_backend_meta_context` destructor (ggml-backend-meta.cpp:1952 @171527522).
+    /// Ports the `ggml_backend_meta_context` destructor (ggml-backend-meta.cpp:2067 @1579b0254).
     ///
     /// The body frees the communicator and the simple backends; only then do
     /// the members go, so each config's scratch buffers outlive its backend.
@@ -2362,20 +2481,20 @@ inline fn backendCtx(backend: mod.impl.ggml_c.ggml_backend_t) *BackendContext {
     return @ptrCast(@alignCast(backend.*.context));
 }
 
-/// Ports `ggml_backend_meta_get_name` (ggml-backend-meta.cpp:1965 @171527522).
+/// Ports `ggml_backend_meta_get_name` (ggml-backend-meta.cpp:2080 @1579b0254).
 fn backendGetName(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) [*c]const u8 {
     mod.impl.assert(ggml_backend_is_meta(backend), "ggml_backend_is_meta(backend)");
     return backendCtx(backend).name.ptr;
 }
 
-/// Ports `ggml_backend_meta_free` (ggml-backend-meta.cpp:1971 @171527522).
+/// Ports `ggml_backend_meta_free` (ggml-backend-meta.cpp:2086 @1579b0254).
 fn backendFree(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) void {
     mod.impl.assert(ggml_backend_is_meta(backend), "ggml_backend_is_meta(backend)");
     backendCtx(backend).destroy();
     std.heap.c_allocator.destroy(mod.impl.one(mod.impl.ggml_c.struct_ggml_backend, backend));
 }
 
-/// Ports `ggml_backend_meta_set_tensor_async` (ggml-backend-meta.cpp:1978 @171527522).
+/// Ports `ggml_backend_meta_set_tensor_async` (ggml-backend-meta.cpp:2093 @1579b0254).
 ///
 /// Whole contiguous tensors only (`offset == 0`), one segment. Each device's
 /// copy is written at `offset` — always 0 — rather than at the chunk start
@@ -2413,13 +2532,20 @@ fn backendSetTensorAsync(backend: mod.impl.ggml_c.ggml_backend_t, tensor_: [*c]m
                 mod.impl.ggml_c.ggml_backend_tensor_set_async(ggml_backend_meta_simple_backend(backend, j), bufferSimpleTensor(tensor, j), data, offset, size);
             }
         },
+        axis_none => {
+            for (0..n_backends) |j| {
+                if (split_state.ne[j] != 0) {
+                    mod.impl.ggml_c.ggml_backend_tensor_set_async(ggml_backend_meta_simple_backend(backend, j), bufferSimpleTensor(tensor, j), data, offset, size);
+                }
+            }
+        },
         else => {
             mod.impl.abort("fatal error");
         },
     }
 }
 
-/// Ports `ggml_backend_meta_get_tensor_async` (ggml-backend-meta.cpp:2023 @171527522).
+/// Ports `ggml_backend_meta_get_tensor_async` (ggml-backend-meta.cpp:2146 @1579b0254).
 fn backendGetTensorAsync(backend: mod.impl.ggml_c.ggml_backend_t, tensor_: [*c]const mod.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
     const tensor: *const mod.impl.ggml_c.ggml_tensor = @ptrCast(tensor_);
     const bytes: [*]u8 = @ptrCast(data);
@@ -2454,13 +2580,23 @@ fn backendGetTensorAsync(backend: mod.impl.ggml_c.ggml_backend_t, tensor_: [*c]c
             const simple_tensor = bufferSimpleTensor(tensor, 0);
             mod.impl.ggml_c.ggml_backend_tensor_get_async(simple_backend, simple_tensor, data, offset, size);
         },
+        axis_none => {
+            for (0..n_backends) |j| {
+                if (split_state.ne[j] != 0) {
+                    const simple_backend = ggml_backend_meta_simple_backend(backend, j);
+                    const simple_tensor = bufferSimpleTensor(tensor, j);
+                    mod.impl.ggml_c.ggml_backend_tensor_get_async(simple_backend, simple_tensor, data, offset, size);
+                    break;
+                }
+            }
+        },
         else => {
             mod.impl.abort("fatal error");
         },
     }
 }
 
-/// Ports `ggml_backend_meta_synchronize` (ggml-backend-meta.cpp:2068 @171527522).
+/// Ports `ggml_backend_meta_synchronize` (ggml-backend-meta.cpp:2201 @1579b0254).
 fn backendSynchronize(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) void {
     const n_backends = ggml_backend_meta_n_backends(backend);
     for (0..n_backends) |i| {
@@ -2468,7 +2604,7 @@ fn backendSynchronize(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) void
     }
 }
 
-/// Ports `ggml_node_get_use_count` (ggml-impl.h:708 @171527522).
+/// Ports `ggml_node_get_use_count` (ggml-impl.h:744 @1579b0254).
 fn nodeGetUseCount(cgraph: *const mod.impl.CGraph, node_idx: c_int) i32 {
     const node = cgraph.nodes[@intCast(node_idx)].?;
     const hash_pos = mod.impl.hashFind(&cgraph.visited_hash_set, node);
@@ -2479,8 +2615,8 @@ fn nodeGetUseCount(cgraph: *const mod.impl.CGraph, node_idx: c_int) i32 {
 }
 
 /// The lambdas that decide how far an all-reduce can be put off,
-/// `get_i_delayed_branch` (ggml-backend-meta.cpp:2139 @171527522) and
-/// `get_i_delayed` (ggml-backend-meta.cpp:2246 @171527522), with what they
+/// `get_i_delayed_branch` (ggml-backend-meta.cpp:2272 @1579b0254) and
+/// `get_i_delayed` (ggml-backend-meta.cpp:2379 @1579b0254), with what they
 /// capture.
 const Delay = struct {
     cgraph: *mod.impl.CGraph,
@@ -2491,7 +2627,7 @@ const Delay = struct {
         return d.cgraph.nodes[@intCast(i)].?;
     }
 
-    /// Ports the `get_i_delayed_branch` lambda (ggml-backend-meta.cpp:2139 @171527522).
+    /// Ports the `get_i_delayed_branch` lambda (ggml-backend-meta.cpp:2272 @1579b0254).
     ///
     /// For MoE models it may make sense to delay the AllReduce in order to
     /// reduce I/O: follows a chain of `MUL`s by mirrored scales, an `ADD_ID`
@@ -2617,7 +2753,7 @@ const Delay = struct {
         return idr;
     }
 
-    /// Ports the `get_i_delayed` lambda (ggml-backend-meta.cpp:2246 @171527522).
+    /// Ports the `get_i_delayed` lambda (ggml-backend-meta.cpp:2379 @1579b0254).
     ///
     /// AllReduce(a) + AllReduce(b) == AllReduce(a + b) for independent partial
     /// branches: when the next partial node's branch ends in an `ADD` of the
@@ -2702,7 +2838,7 @@ fn resizeFill(comptime T: type, list: *std.ArrayList(T), n: usize, value: T) voi
 }
 
 /// The per-call state of the helper lambdas `get_node_aux`
-/// (ggml-backend-meta.cpp:2410 @171527522), `set_tmp_data` and
+/// (ggml-backend-meta.cpp:2543 @1579b0254), `set_tmp_data` and
 /// `get_cgraph_aux` in `ggml_backend_meta_graph_compute`: the auxiliary node
 /// and graph cursors.
 const Aux = struct {
@@ -2710,7 +2846,7 @@ const Aux = struct {
     iga: usize = 0, // i graph aux
     ina: usize = 0, // i node aux
 
-    /// Ports the `get_node_aux` lambda (ggml-backend-meta.cpp:2410 @171527522):
+    /// Ports the `get_node_aux` lambda (ggml-backend-meta.cpp:2543 @1579b0254):
     /// the next preallocated scratch tensor, cleared and shaped like `t`.
     fn getNodeAux(a: *Aux, t: *const mod.impl.ggml_c.ggml_tensor) *mod.impl.ggml_c.ggml_tensor {
         const ret = a.backend_ctx.nodes_aux.items[a.ina].?;
@@ -2725,7 +2861,7 @@ const Aux = struct {
         return ret;
     }
 
-    /// Ports the `set_tmp_data` lambda (ggml-backend-meta.cpp:2421 @171527522):
+    /// Ports the `set_tmp_data` lambda (ggml-backend-meta.cpp:2554 @1579b0254):
     /// points `tensor` at device `j`'s scratch buffer for step `i_buf`,
     /// growing it to `max_tmp_size` first if it is missing or too small.
     fn setTmpData(a: *Aux, tensor: *mod.impl.ggml_c.ggml_tensor, j: usize, i_buf: usize) void {
@@ -2739,7 +2875,7 @@ const Aux = struct {
     }
 
     // FIXME usage_counts
-    /// Ports the `get_cgraph_aux` lambda (ggml-backend-meta.cpp:2431 @171527522).
+    /// Ports the `get_cgraph_aux` lambda (ggml-backend-meta.cpp:2564 @1579b0254).
     fn getCgraphAux(a: *Aux) *mod.impl.CGraph {
         const ret = a.backend_ctx.cgraphs_aux.items[a.iga].?;
         a.iga += 1;
@@ -2757,7 +2893,7 @@ inline fn computeAsync(backend: mod.impl.ggml_c.ggml_backend_t, cgraph: *mod.imp
     return mod.impl.ggml_c.ggml_backend_graph_compute_async(backend, @ptrCast(cgraph));
 }
 
-/// Ports the `allreduce_fallback` lambda (ggml-backend-meta.cpp:2437 @171527522).
+/// Ports the `allreduce_fallback` lambda (ggml-backend-meta.cpp:2570 @1579b0254).
 ///
 /// The generic all-reduce of subgraph `i`'s last node, for backends with no
 /// collective of their own: zero the slices of devices whose compute flag
@@ -2803,7 +2939,7 @@ fn allreduceFallback(aux: *Aux, n_backends: usize, i: usize) mod.impl.ggml_c.enu
     @memset(&step_cgraphs, null);
 
     const pushData = struct {
-        /// Ports the `push_data` lambda (ggml-backend-meta.cpp:2467 @171527522):
+        /// Ports the `push_data` lambda (ggml-backend-meta.cpp:2600 @1579b0254):
         /// copy `j_src`'s partial into `j_dst`'s scratch, and queue an `ADD`
         /// of it into `j_dst`'s partial in place.
         fn f(ax: *Aux, steps: *[max_devices]?*mod.impl.CGraph, ii: usize, j_src: usize, j_dst: usize, i_buf: usize) void {
@@ -2894,7 +3030,7 @@ fn allreduceFallback(aux: *Aux, n_backends: usize, i: usize) mod.impl.ggml_c.enu
     return mod.impl.ggml_c.GGML_STATUS_SUCCESS;
 }
 
-/// Ports `ggml_backend_meta_graph_compute` (ggml-backend-meta.cpp:2075 @171527522).
+/// Ports `ggml_backend_meta_graph_compute` (ggml-backend-meta.cpp:2208 @1579b0254).
 ///
 /// Unless the graph's `uid` matches the last one, rebuilds: flips every used
 /// buffer to its other compute container, maps each node to its per-device
@@ -3118,7 +3254,7 @@ fn backendGraphCompute(backend: mod.impl.ggml_c.ggml_backend_t, cgraph_: ?*mod.i
     return mod.impl.ggml_c.GGML_STATUS_SUCCESS;
 }
 
-/// Ports `ggml_backend_meta_i` (ggml-backend-meta.cpp:2588 @171527522).
+/// Ports `ggml_backend_meta_i` (ggml-backend-meta.cpp:2721 @1579b0254).
 const backend_iface: mod.impl.ggml_c.struct_ggml_backend_i = .{
     .get_name = &backendGetName,
     .free = &backendFree,
@@ -3138,12 +3274,12 @@ const backend_iface: mod.impl.ggml_c.struct_ggml_backend_i = .{
     .graph_optimize = null,
 };
 
-/// Ports `ggml_backend_is_meta` (ggml-backend-meta.cpp:2607 @171527522).
+/// Ports `ggml_backend_is_meta` (ggml-backend-meta.cpp:2740 @1579b0254).
 pub fn ggml_backend_is_meta(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) bool {
     return backend != null and backend.*.iface.get_name == backend_iface.get_name;
 }
 
-/// Ports `ggml_backend_meta_device_init_backend` (ggml-backend-meta.cpp:2611 @171527522).
+/// Ports `ggml_backend_meta_device_init_backend` (ggml-backend-meta.cpp:2744 @1579b0254).
 ///
 /// Return: a meta backend owning one simple backend per device, released
 /// with `ggml_backend_free`.
@@ -3158,13 +3294,13 @@ fn deviceInitBackend(dev: mod.impl.ggml_c.ggml_backend_dev_t, params: [*c]const 
     return backend;
 }
 
-/// Ports `ggml_backend_meta_n_backends` (ggml-backend-meta.cpp:2622 @171527522).
+/// Ports `ggml_backend_meta_n_backends` (ggml-backend-meta.cpp:2755 @1579b0254).
 pub fn ggml_backend_meta_n_backends(meta_backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) usize {
     mod.impl.assert(ggml_backend_is_meta(meta_backend), "ggml_backend_is_meta(meta_backend)");
     return backendCtx(meta_backend).backend_configs.items.len;
 }
 
-/// Ports `ggml_backend_meta_simple_backend` (ggml-backend-meta.cpp:2628 @171527522).
+/// Ports `ggml_backend_meta_simple_backend` (ggml-backend-meta.cpp:2761 @1579b0254).
 ///
 /// `index` is unchecked, as `std::vector::operator[]` is.
 pub fn ggml_backend_meta_simple_backend(meta_backend: mod.impl.ggml_c.ggml_backend_t, index: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_t {

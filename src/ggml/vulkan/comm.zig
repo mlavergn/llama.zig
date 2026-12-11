@@ -5,7 +5,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-comm.cpp` at
-//! v1.1.0 (`171527522`); new at v0.9.0. Each declaration below names
+//! v1.1.1 (`1579b0254`); new at v0.9.0. Each declaration below names
 //! the C++ it replaces and the line it began at.
 //!
 //! # The contract
@@ -44,10 +44,10 @@ fn oom() noreturn {
     ggml.impl.abort("ggml_vulkan: out of memory");
 }
 
-/// Ports `ggml_vk_comm_f16_min_size` (ggml-vulkan-comm.cpp:10 @171527522).
+/// Ports `ggml_vk_comm_f16_min_size` (ggml-vulkan-comm.cpp:10 @1579b0254).
 const f16_min_size: usize = 1024 * 1024;
 
-/// Ports `ggml_vk_comm_needs_f32` (ggml-vulkan-comm.cpp:14 @171527522):
+/// Ports `ggml_vk_comm_needs_f32` (ggml-vulkan-comm.cpp:14 @1579b0254):
 /// follows the ops the meta backend may delay a reduction across.
 fn needsF32(tensor: ?*const ggml.impl.ggml_c.ggml_tensor, depth: c_int) bool {
     const t = tensor orelse return false;
@@ -61,7 +61,7 @@ fn needsF32(tensor: ?*const ggml.impl.ggml_c.ggml_tensor, depth: c_int) bool {
     };
 }
 
-/// Ports `vk_comm_sync` (ggml-vulkan-comm.cpp:36 @171527522).
+/// Ports `vk_comm_sync` (ggml-vulkan-comm.cpp:36 @1579b0254).
 const Sync = enum {
     // device i signals done[i], a host thread signals go[i] once all peers of i are done
     host_bridge,
@@ -69,7 +69,7 @@ const Sync = enum {
     sync_fd,
 };
 
-/// Ports `vk_comm_device` (ggml-vulkan-comm.cpp:41 @171527522).
+/// Ports `vk_comm_device` (ggml-vulkan-comm.cpp:41 @1579b0254).
 const CommDevice = struct {
     backend: ggml.impl.ggml_c.ggml_backend_t = null,
     ctx: *ggml.vulkan.context.BackendCtx = undefined,
@@ -89,7 +89,7 @@ const CommDevice = struct {
     } = .{},
 };
 
-/// Ports `ggml_backend_vk_comm_context` (ggml-vulkan-comm.cpp:60 @171527522).
+/// Ports `ggml_backend_vk_comm_context` (ggml-vulkan-comm.cpp:60 @1579b0254).
 const CommCtx = struct {
     devs: []CommDevice = &.{},
     mode: Sync = .host_bridge,
@@ -110,7 +110,7 @@ const CommCtx = struct {
     cv: stdlib.sync.Condition = .{},
 };
 
-/// Ports `ggml_vk_comm_free_buffers` (ggml-vulkan-comm.cpp:80 @171527522).
+/// Ports `ggml_vk_comm_free_buffers` (ggml-vulkan-comm.cpp:80 @1579b0254).
 fn freeBuffers(comm: *CommCtx) void {
     for (comm.devs) |*dv| {
         for (dv.host_buf) |*buf| {
@@ -123,7 +123,7 @@ fn freeBuffers(comm: *CommCtx) void {
     comm.cap = 0;
 }
 
-/// Ports `ggml_backend_vk_comm_ensure` (ggml-vulkan-comm.cpp:92 @171527522).
+/// Ports `ggml_backend_vk_comm_ensure` (ggml-vulkan-comm.cpp:92 @1579b0254).
 fn ensure(comm: *CommCtx, nbytes: usize) bool {
     if (comm.disabled) return false;
     if (nbytes <= comm.cap) return true;
@@ -154,7 +154,7 @@ fn ensure(comm: *CommCtx, nbytes: usize) bool {
     return true;
 }
 
-/// Ports `ggml_vk_comm_set_slot` (ggml-vulkan-comm.cpp:129 @171527522).
+/// Ports `ggml_vk_comm_set_slot` (ggml-vulkan-comm.cpp:129 @1579b0254).
 fn setSlot(slot: *ggml.impl.ggml_c.ggml_tensor, src: *const ggml.impl.ggml_c.ggml_tensor, ty: ggml.impl.ggml_c.ggml_type, buf: ggml.impl.ggml_c.ggml_backend_buffer_t, offs: usize) void {
     slot.type = ty;
     slot.nb[0] = ggml.types.ggml_type_size(ty);
@@ -166,7 +166,7 @@ fn setSlot(slot: *ggml.impl.ggml_c.ggml_tensor, src: *const ggml.impl.ggml_c.ggm
     slot.data = @as([*]u8, @ptrCast(ggml.backend.ggml_backend_buffer_get_base(buf))) + offs;
 }
 
-/// Ports `ggml_vk_comm_submit` (ggml-vulkan-comm.cpp:142 @171527522).
+/// Ports `ggml_vk_comm_submit` (ggml-vulkan-comm.cpp:142 @1579b0254).
 fn submit(ctx: *ggml.vulkan.context.BackendCtx, cx: *ggml.vulkan.submit.Context, signal: ggml.vulkan.common.vulkan_c.VkSemaphore, value: u64) void {
     ggml.vulkan.submit.ctxEnd(cx);
     ggml.vulkan.submit.runMemcpys(cx.in_memcpys.items);
@@ -182,7 +182,7 @@ fn submit(ctx: *ggml.vulkan.context.BackendCtx, cx: *ggml.vulkan.submit.Context,
     ctx.compute_ctx = null;
 }
 
-/// Ports `ggml_vk_comm_notify_submitted` (ggml-vulkan-comm.cpp:160 @171527522).
+/// Ports `ggml_vk_comm_notify_submitted` (ggml-vulkan-comm.cpp:160 @1579b0254).
 fn notifySubmitted(comm: *CommCtx, round: u64) void {
     comm.submitted.store(round, .seq_cst);
     if (comm.sleeping.load(.seq_cst)) {
@@ -192,7 +192,7 @@ fn notifySubmitted(comm: *CommCtx, round: u64) void {
     }
 }
 
-/// Ports `ggml_vk_comm_wait_submitted` (ggml-vulkan-comm.cpp:169 @171527522).
+/// Ports `ggml_vk_comm_wait_submitted` (ggml-vulkan-comm.cpp:169 @1579b0254).
 ///
 /// Return: false on stop.
 fn waitSubmitted(comm: *CommCtx, r: u64) bool {
@@ -231,7 +231,7 @@ fn signalSemaphore(device: ggml.vulkan.common.vulkan_c.VkDevice, sem: ggml.vulka
     try ggml.vulkan.common.check(ggml.vulkan.common.dispatch.vkSignalSemaphore.?(device, &si), "vk::Device::signalSemaphore");
 }
 
-/// Ports `ggml_vk_comm_bridge_release` (ggml-vulkan-comm.cpp:190 @171527522):
+/// Ports `ggml_vk_comm_bridge_release` (ggml-vulkan-comm.cpp:190 @1579b0254):
 /// signals go[i] once all peers of i are done.
 ///
 /// Return: false on stop; an error where a `vk::SystemError` is thrown.
@@ -281,7 +281,7 @@ fn bridgeRelease(comm: *CommCtx, r: u64, seen: []u64, sent: []bool) ggml.vulkan.
     }
 }
 
-/// Ports `ggml_vk_comm_bridge_thread` (ggml-vulkan-comm.cpp:234 @171527522).
+/// Ports `ggml_vk_comm_bridge_thread` (ggml-vulkan-comm.cpp:234 @1579b0254).
 fn bridgeThread(comm: *CommCtx) void {
     if (builtin.os.tag == .linux) _ = std.c.pthread_setname_np(std.c.pthread_self(), "ggml-vk-comm");
     const seen = std.heap.c_allocator.alloc(u64, comm.devs.len) catch oom();
@@ -318,7 +318,7 @@ fn spawnThread(comm: *CommCtx, comptime f: fn (*CommCtx) void) void {
     comm.thread = std.Thread.spawn(.{}, f, .{comm}) catch ggml.impl.abort("ggml_vulkan: std::thread failed");
 }
 
-/// Ports `ggml_vk_comm_bridge_init` (ggml-vulkan-comm.cpp:251 @171527522).
+/// Ports `ggml_vk_comm_bridge_init` (ggml-vulkan-comm.cpp:251 @1579b0254).
 fn bridgeInit(comm: *CommCtx) ggml.vulkan.common.VkError!void {
     for (comm.devs) |*dv| {
         dv.bridge.done = try createTimelineSemaphore(dv.ctx.device.device);
@@ -327,13 +327,13 @@ fn bridgeInit(comm: *CommCtx) ggml.vulkan.common.VkError!void {
     spawnThread(comm, bridgeThread);
 }
 
-/// Ports `ggml_vk_comm_bridge_free` (ggml-vulkan-comm.cpp:262 @171527522).
+/// Ports `ggml_vk_comm_bridge_free` (ggml-vulkan-comm.cpp:262 @1579b0254).
 fn bridgeFree(dv: *CommDevice) void {
     if (dv.bridge.done != null) ggml.vulkan.common.dispatch.vkDestroySemaphore.?(dv.ctx.device.device, dv.bridge.done, null);
     if (dv.bridge.go != null) ggml.vulkan.common.dispatch.vkDestroySemaphore.?(dv.ctx.device.device, dv.bridge.go, null);
 }
 
-/// Ports `ggml_vk_comm_barrier_to_host` (ggml-vulkan-comm.cpp:271 @171527522).
+/// Ports `ggml_vk_comm_barrier_to_host` (ggml-vulkan-comm.cpp:271 @1579b0254).
 fn barrierToHost(cx: *ggml.vulkan.submit.Context) void {
     var to_host = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkMemoryBarrier, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_MEMORY_BARRIER);
     to_host.srcAccessMask = ggml.vulkan.common.vulkan_c.VK_ACCESS_TRANSFER_WRITE_BIT | ggml.vulkan.common.vulkan_c.VK_ACCESS_SHADER_WRITE_BIT;
@@ -341,7 +341,7 @@ fn barrierToHost(cx: *ggml.vulkan.submit.Context) void {
     ggml.vulkan.common.dispatch.vkCmdPipelineBarrier.?(cx.cmd(), cx.p.?.q.?.stage_flags, ggml.vulkan.common.vulkan_c.VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &to_host, 0, null, 0, null);
 }
 
-/// Ports `ggml_vk_comm_barrier_from_host` (ggml-vulkan-comm.cpp:277 @171527522):
+/// Ports `ggml_vk_comm_barrier_from_host` (ggml-vulkan-comm.cpp:277 @1579b0254):
 /// the peers' slots were made available to the host before the wait
 /// resolved, and the submit predates that.
 fn barrierFromHost(cx: *ggml.vulkan.submit.Context) void {
@@ -351,20 +351,20 @@ fn barrierFromHost(cx: *ggml.vulkan.submit.Context) void {
     ggml.vulkan.common.dispatch.vkCmdPipelineBarrier.?(cx.cmd(), ggml.vulkan.common.vulkan_c.VK_PIPELINE_STAGE_HOST_BIT, cx.p.?.q.?.stage_flags, 0, 1, &from_host, 0, null, 0, null);
 }
 
-/// Ports `ggml_vk_comm_bridge_signal` (ggml-vulkan-comm.cpp:282 @171527522).
+/// Ports `ggml_vk_comm_bridge_signal` (ggml-vulkan-comm.cpp:282 @1579b0254).
 fn bridgeSignal(comm: *CommCtx, i: usize, cx: *ggml.vulkan.submit.Context, round: u64) void {
     const dv = &comm.devs[i];
     barrierToHost(cx);
     submit(dv.ctx, cx, dv.bridge.done, round);
 }
 
-/// Ports `ggml_vk_comm_bridge_wait` (ggml-vulkan-comm.cpp:288 @171527522).
+/// Ports `ggml_vk_comm_bridge_wait` (ggml-vulkan-comm.cpp:288 @1579b0254).
 fn bridgeWait(comm: *CommCtx, i: usize, cx: *ggml.vulkan.submit.Context, round: u64) void {
     cx.s().wait_semaphores.append(std.heap.c_allocator, .{ .s = comm.devs[i].bridge.go, .value = round }) catch oom();
     barrierFromHost(cx);
 }
 
-/// Ports `ggml_vk_comm_sfd_supported` (ggml-vulkan-comm.cpp:293 @171527522).
+/// Ports `ggml_vk_comm_sfd_supported` (ggml-vulkan-comm.cpp:293 @1579b0254).
 fn sfdSupported(dv: *CommDevice) bool {
     const dev = dv.ctx.device;
     const mesa = dev.driver_id == ggml.vulkan.common.vulkan_c.VK_DRIVER_ID_MESA_RADV or
@@ -383,7 +383,7 @@ fn sfdSupported(dv: *CommDevice) bool {
         (esp.compatibleHandleTypes & ggml.vulkan.common.vulkan_c.VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT) != 0;
 }
 
-/// Ports `ggml_vk_comm_sfd_enable_submit_thread` (ggml-vulkan-comm.cpp:315 @171527522):
+/// Ports `ggml_vk_comm_sfd_enable_submit_thread` (ggml-vulkan-comm.cpp:315 @1579b0254):
 /// Mesa moves a queue to its submit thread on the first wait-before-signal,
 /// taking the CS ioctls off this thread.
 fn sfdEnableSubmitThread(dev: *ggml.vulkan.device.Device) ggml.vulkan.common.VkError!void {
@@ -408,7 +408,7 @@ fn sfdEnableSubmitThread(dev: *ggml.vulkan.device.Device) ggml.vulkan.common.VkE
     ggml.vulkan.common.dispatch.vkDestroySemaphore.?(dev.device, sem, null);
 }
 
-/// Ports `ggml_vk_comm_sfd_export` (ggml-vulkan-comm.cpp:334 @171527522).
+/// Ports `ggml_vk_comm_sfd_export` (ggml-vulkan-comm.cpp:334 @1579b0254).
 /// Requires a submitted signal on sem; the export resets it.
 fn sfdExport(dv: *CommDevice) c_int {
     var fd: c_int = -1;
@@ -423,7 +423,7 @@ fn sfdExport(dv: *CommDevice) c_int {
     return fd;
 }
 
-/// Ports `ggml_vk_comm_sfd_import` (ggml-vulkan-comm.cpp:348 @171527522).
+/// Ports `ggml_vk_comm_sfd_import` (ggml-vulkan-comm.cpp:348 @1579b0254).
 /// An fd of -1 imports an already signalled payload.
 fn sfdImport(dv: *CommDevice, sem: ggml.vulkan.common.vulkan_c.VkSemaphore, fd: c_int) void {
     var isi = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkImportSemaphoreFdInfoKHR, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR);
@@ -438,7 +438,7 @@ fn sfdImport(dv: *CommDevice, sem: ggml.vulkan.common.vulkan_c.VkSemaphore, fd: 
     }
 }
 
-/// Ports `ggml_vk_comm_sfd_exchange` (ggml-vulkan-comm.cpp:361 @171527522).
+/// Ports `ggml_vk_comm_sfd_exchange` (ggml-vulkan-comm.cpp:361 @1579b0254).
 fn sfdExchange(comm: *CommCtx, r: u64) void {
     const n = comm.devs.len;
     for (0..n) |j| {
@@ -454,14 +454,14 @@ fn sfdExchange(comm: *CommCtx, r: u64) void {
     comm.imported.store(r, .release);
 }
 
-/// Ports `ggml_vk_comm_sfd_thread` (ggml-vulkan-comm.cpp:378 @171527522).
+/// Ports `ggml_vk_comm_sfd_thread` (ggml-vulkan-comm.cpp:378 @1579b0254).
 fn sfdThread(comm: *CommCtx) void {
     if (builtin.os.tag == .linux) _ = std.c.pthread_setname_np(std.c.pthread_self(), "ggml-vk-comm");
     var r: u64 = 1;
     while (waitSubmitted(comm, r)) : (r += 1) sfdExchange(comm, r);
 }
 
-/// Ports `ggml_vk_comm_sfd_init` (ggml-vulkan-comm.cpp:387 @171527522).
+/// Ports `ggml_vk_comm_sfd_init` (ggml-vulkan-comm.cpp:387 @1579b0254).
 fn sfdInit(comm: *CommCtx) ggml.vulkan.common.VkError!void {
     var esci = ggml.vulkan.common.structure(ggml.vulkan.common.vulkan_c.VkExportSemaphoreCreateInfo, ggml.vulkan.common.vulkan_c.VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO);
     esci.handleTypes = ggml.vulkan.common.vulkan_c.VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
@@ -476,12 +476,12 @@ fn sfdInit(comm: *CommCtx) ggml.vulkan.common.VkError!void {
     spawnThread(comm, sfdThread);
 }
 
-/// Ports `ggml_vk_comm_sfd_free` (ggml-vulkan-comm.cpp:399 @171527522).
+/// Ports `ggml_vk_comm_sfd_free` (ggml-vulkan-comm.cpp:399 @1579b0254).
 fn sfdFree(dv: *CommDevice) void {
     if (dv.sfd.sem != null) ggml.vulkan.common.dispatch.vkDestroySemaphore.?(dv.ctx.device.device, dv.sfd.sem, null);
 }
 
-/// Ports `ggml_vk_comm_sfd_signal` (ggml-vulkan-comm.cpp:405 @171527522).
+/// Ports `ggml_vk_comm_sfd_signal` (ggml-vulkan-comm.cpp:405 @1579b0254).
 fn sfdSignal(comm: *CommCtx, i: usize, cx: *ggml.vulkan.submit.Context) void {
     const dv = &comm.devs[i];
     barrierToHost(cx);
@@ -491,7 +491,7 @@ fn sfdSignal(comm: *CommCtx, i: usize, cx: *ggml.vulkan.submit.Context) void {
     }
 }
 
-/// Ports `ggml_vk_comm_sfd_wait` (ggml-vulkan-comm.cpp:414 @171527522).
+/// Ports `ggml_vk_comm_sfd_wait` (ggml-vulkan-comm.cpp:414 @1579b0254).
 fn sfdWait(comm: *CommCtx, i: usize, cx: *ggml.vulkan.submit.Context, round: u64) void {
     for (0..comm.devs.len) |j| {
         if (j != i) cx.s().wait_semaphores.append(std.heap.c_allocator, .{ .s = comm.devs[i].sfd.imp[j], .value = 0 }) catch oom();
@@ -501,7 +501,7 @@ fn sfdWait(comm: *CommCtx, i: usize, cx: *ggml.vulkan.submit.Context, round: u64
     barrierFromHost(cx);
 }
 
-/// Ports `ggml_backend_vk_comm_free` (ggml-vulkan-comm.cpp:425 @171527522).
+/// Ports `ggml_backend_vk_comm_free` (ggml-vulkan-comm.cpp:425 @1579b0254).
 pub fn commFree(comm_ctx: ?*anyopaque) callconv(.c) void {
     const comm: *CommCtx = @ptrCast(@alignCast(comm_ctx.?));
     // pending reductions need the thread
@@ -530,7 +530,7 @@ pub fn commFree(comm_ctx: ?*anyopaque) callconv(.c) void {
     std.heap.c_allocator.destroy(comm);
 }
 
-/// Ports `ggml_backend_vk_comm_init` (ggml-vulkan-comm.cpp:450 @171527522).
+/// Ports `ggml_backend_vk_comm_init` (ggml-vulkan-comm.cpp:450 @1579b0254).
 pub fn commInit(backends: [*c]ggml.impl.ggml_c.ggml_backend_t, n_backends: usize) callconv(.c) ?*anyopaque {
     if (ggml.vulkan.instance.instance.allreduce_disabled or n_backends < 2) return null;
     for (0..n_backends) |i| {
@@ -586,7 +586,7 @@ pub fn commInit(backends: [*c]ggml.impl.ggml_c.ggml_backend_t, n_backends: usize
     return comm;
 }
 
-/// Ports `ggml_backend_vk_comm_allreduce_tensor` (ggml-vulkan-comm.cpp:510 @171527522).
+/// Ports `ggml_backend_vk_comm_allreduce_tensor` (ggml-vulkan-comm.cpp:510 @1579b0254).
 ///
 /// A: partial to own host slot (round & 1), signal; B: wait on peers' A,
 /// add their slots; all A precede any B. Slot reuse: A(k) follows own

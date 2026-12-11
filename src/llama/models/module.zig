@@ -3,8 +3,8 @@
 //!
 //! **Not a port.** Upstream gives each architecture a class deriving from
 //! `llama_model_base` and overriding three virtuals -- `load_arch_hparams`,
-//! `load_arch_tensors` and `build_arch_graph` (llama-model.h:1111, 1112, 1113
-//! @171527522) -- and `llama_model_mapping` (llama-model.cpp:44 @171527522) picks the
+//! `load_arch_tensors` and `build_arch_graph` (llama-model.h:1078, 1079, 1080
+//! @1579b0254) -- and `llama_model_mapping` (llama-model.cpp:44 @1579b0254) picks the
 //! class. Here a class is a file exporting those three functions, and
 //! `dispatch.zig`'s `forArch` is the mapping. An architecture with no entry is one the port
 //! has not reached: loading it stops at `error.Unported`, which
@@ -28,6 +28,7 @@ pub const bloom = @import("bloom.zig");
 pub const chameleon = @import("chameleon.zig");
 pub const chatglm = @import("chatglm.zig");
 pub const clef = @import("clef.zig");
+pub const clef_omni = @import("clef_omni.zig");
 pub const clip = @import("clip.zig");
 pub const clover_moe = @import("clover_moe.zig");
 pub const codeshell = @import("codeshell.zig");
@@ -53,6 +54,7 @@ pub const dots3note = @import("dots3note.zig");
 pub const dream = @import("dream.zig");
 pub const dspark = @import("dspark.zig");
 pub const eagle3 = @import("eagle3.zig");
+pub const ergo = @import("ergo.zig");
 pub const ernie4_5 = @import("ernie4_5.zig");
 pub const ernie4_5_moe = @import("ernie4_5_moe.zig");
 pub const eurobert = @import("eurobert.zig");
@@ -126,6 +128,7 @@ pub const metis16 = @import("metis16.zig");
 pub const mimo2 = @import("mimo2.zig");
 pub const minicpm = @import("minicpm.zig");
 pub const minicpm3 = @import("minicpm3.zig");
+pub const minicpm5_moe = @import("minicpm5_moe.zig");
 pub const minimax_01 = @import("minimax_01.zig");
 pub const minimax_m2 = @import("minimax_m2.zig");
 pub const minimax_m3 = @import("minimax_m3.zig");

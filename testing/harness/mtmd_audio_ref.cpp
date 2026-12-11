@@ -202,4 +202,12 @@ size_t ref_istft_flush(void * s, float * out) {
     return v.size();
 }
 
+// `embd` holds n_tokens * n_embd_out floats, the first n_tokens * n_embd_row
+// of them the rows; padded in place.
+void ref_audio_embd_pad_rows(float * embd, size_t n_tokens, size_t n_embd_row, size_t n_embd_out) {
+    std::vector<float> v(embd, embd + n_tokens * n_embd_row);
+    mtmd_audio_embd_pad_rows(v, n_tokens, n_embd_row, n_embd_out);
+    memcpy(embd, v.data(), v.size() * sizeof(float));
+}
+
 } // extern "C"

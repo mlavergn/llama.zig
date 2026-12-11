@@ -9,7 +9,7 @@
 //!   `llama_prefetch_rows`
 //! - `llama.cpp/ggml/include/ggml.h` — `GGML_ASSERT` and `GGML_ABORT`
 //!
-//! All at v1.1.0 (`171527522`). Each declaration below names the source file
+//! All at v1.1.1 (`1579b0254`). Each declaration below names the source file
 //! and line it came from.
 //!
 //! # The C ABI import
@@ -78,7 +78,7 @@ pub fn writeStderr(parts: []const []const u8) void {
 // -----------------------------------------------------------------------------
 // Logging
 
-/// Ports `llama_prefetch_rows` (llama-impl.cpp:22 @171527522): prefetch the
+/// Ports `llama_prefetch_rows` (llama-impl.cpp:22 @1579b0254): prefetch the
 /// host pages a gather of these rows of `tensor` will read. A no-op for a
 /// tensor that is not in host memory, or for no rows.
 ///
@@ -109,7 +109,7 @@ pub fn prefetchRows(tensor: ?*const llama_c.ggml_tensor, rows: [*c]const i32, n_
     mod.mmap.prefetchRanges(mr);
 }
 
-/// Ports `LLAMA_LOG_WARN` (llama-impl.h:29 @171527522).
+/// Ports `LLAMA_LOG_WARN` (llama-impl.h:29 @1579b0254).
 ///
 /// Parameters:
 /// - `format`: a printf format string.
@@ -120,7 +120,7 @@ pub fn logWarn(comptime format: [:0]const u8, args: anytype) void {
     mod.log.logInternal(llama_c.GGML_LOG_LEVEL_WARN, format, args);
 }
 
-/// Ports `LLAMA_LOG_ERROR` (llama-impl.h:30 @171527522).
+/// Ports `LLAMA_LOG_ERROR` (llama-impl.h:30 @1579b0254).
 ///
 /// Parameters:
 /// - `format`: a printf format string.
@@ -131,7 +131,7 @@ pub fn logError(comptime format: [:0]const u8, args: anytype) void {
     mod.log.logInternal(llama_c.GGML_LOG_LEVEL_ERROR, format, args);
 }
 
-/// Ports `LLAMA_LOG_INFO` (llama-impl.h:28 @171527522).
+/// Ports `LLAMA_LOG_INFO` (llama-impl.h:28 @1579b0254).
 ///
 /// Parameters:
 /// - `format`: a printf format string.
@@ -142,7 +142,7 @@ pub fn logInfo(comptime format: [:0]const u8, args: anytype) void {
     mod.log.logInternal(llama_c.GGML_LOG_LEVEL_INFO, format, args);
 }
 
-/// Ports `LLAMA_LOG_DEBUG` (llama-impl.h:31 @171527522).
+/// Ports `LLAMA_LOG_DEBUG` (llama-impl.h:31 @1579b0254).
 ///
 /// Parameters:
 /// - `format`: a printf format string.
@@ -153,7 +153,7 @@ pub fn logDebug(comptime format: [:0]const u8, args: anytype) void {
     mod.log.logInternal(llama_c.GGML_LOG_LEVEL_DEBUG, format, args);
 }
 
-/// Ports `LLAMA_LOG_CONT` (llama-impl.h:32 @171527522): continues the
+/// Ports `LLAMA_LOG_CONT` (llama-impl.h:32 @1579b0254): continues the
 /// previous line.
 ///
 /// Parameters:
@@ -168,7 +168,7 @@ pub fn logCont(comptime format: [:0]const u8, args: anytype) void {
 // -----------------------------------------------------------------------------
 // Assertions
 
-/// Ports `replace_all` (llama-impl.cpp:91 @171527522).
+/// Ports `replace_all` (llama-impl.cpp:91 @1579b0254).
 ///
 /// Parameters:
 /// - `s`: the string, rewritten in place.
@@ -191,7 +191,7 @@ pub fn replaceAll(s: *std.ArrayList(u8), search: []const u8, replace: []const u8
     s.* = builder;
 }
 
-/// Mirrors `GGML_ABORT` (ggml.h:114 @171527522), through ggml's own
+/// Mirrors `GGML_ABORT` (ggml.h:114 @1579b0254), through ggml's own
 /// `ggml_abort`, so the message and backtrace are the C++'s.
 ///
 /// Parameters:
@@ -204,7 +204,7 @@ pub fn abort(comptime file: [:0]const u8, comptime line: c_int, comptime msg: [:
     llama_c.ggml_abort(file.ptr, line, "%s", msg.ptr);
 }
 
-/// Mirrors `GGML_ASSERT` (ggml.h:115 @171527522).
+/// Mirrors `GGML_ASSERT` (ggml.h:115 @1579b0254).
 ///
 /// Parameters:
 /// - `ok`: the condition.
@@ -319,7 +319,7 @@ pub const Exception = struct {
 // -----------------------------------------------------------------------------
 // Timing
 
-/// Ports `time_meas` (llama-impl.h:80 @171527522).
+/// Ports `time_meas` (llama-impl.h:80 @1579b0254).
 ///
 /// The C++ adds the elapsed time to its accumulator in the destructor; here
 /// `deinit` does, called through `defer`.
@@ -327,7 +327,7 @@ pub const TimeMeas = struct {
     t_start_us: i64,
     t_acc: *i64,
 
-    /// Ports the constructor of `time_meas` (llama-impl.cpp:42 @171527522).
+    /// Ports the constructor of `time_meas` (llama-impl.cpp:42 @1579b0254).
     ///
     /// Parameters:
     /// - `t_acc`: the accumulator; borrowed until `deinit`.
@@ -338,7 +338,7 @@ pub const TimeMeas = struct {
         return .{ .t_start_us = if (disable) -1 else llama_c.ggml_time_us(), .t_acc = t_acc };
     }
 
-    /// Ports the destructor of `time_meas` (llama-impl.cpp:44 @171527522).
+    /// Ports the destructor of `time_meas` (llama-impl.cpp:44 @1579b0254).
     ///
     /// Return: nothing.
     pub fn deinit(self: TimeMeas) void {

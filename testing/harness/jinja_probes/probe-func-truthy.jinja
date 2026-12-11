@@ -1,0 +1,5 @@
+{#- a function is truthy and has no attributes; a dict without the key falls back to its method. -#}
+{%- set p = {'type': 'array'} -%}
+{{ 'yes' if p['items'] else 'no' }}|{% if p['items'] %}{{ p['items']['type'] is defined }}{% endif %}|{{ p.items is defined }}|{{ p['keys'] is defined }}|{{ (not p['values']) }}|{{ p['get'] and 1 }}|{{ 'y' if 'abc'.upper else 'n' }}|{{ 'abc'.upper.foo is defined }}
+{%- for m in messages %}{{ 'f' if m['items'] else 'n' }}{{ m['items']['x'] is undefined }}{% endfor %}
+{%- macro mm() %}m{% endmacro %}{{ 'y' if mm else 'n' }}{{ mm is defined }}{{ 'y' if range else 'n' }}{{ range.foo is defined }}{{ range['foo'] is defined }}{{ 'y' if raise_exception else 'n' }}

@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/fish-s2-gen.cpp` at v1.1.0
-//! (`171527522`), the `mtmd_graph_fish_s2_gen` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/fish-s2-gen.cpp` at v1.1.1
+//! (`1579b0254`), the `mtmd_graph_fish_s2_gen` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h` (a `mtmd_graph_drama3_gen`), and
 //! the `PROJECTOR_TYPE_FISH_S2_GEN` case of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it
@@ -17,7 +17,7 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `build_fast_ar` (fish-s2-gen.cpp:8 @171527522), a member of
+/// Ports `build_fast_ar` (fish-s2-gen.cpp:8 @1579b0254), a member of
 /// `mtmd_graph_fish_s2_gen`: one frame, backbone hidden + semantic code to
 /// the codes of this frame + the next backbone input. Fast AR row 0 is the
 /// backbone hidden, row `p > 0` the embedding of code `p - 1`, picking code
@@ -93,10 +93,10 @@ fn buildFastAr(b: *const mtmd.models.drama3_gen.Builder) mtmd.clip.Error!?*llama
     return g.gf;
 }
 
-/// Ports `build` (fish-s2-gen.cpp:72 @171527522), a member of
+/// Ports `build` (fish-s2-gen.cpp:72 @1579b0254), a member of
 /// `mtmd_graph_fish_s2_gen`, with the parameters `mtmd_get_graph_builder`'s
 /// shared `PROJECTOR_TYPE_DRAMA3_GEN` / `PROJECTOR_TYPE_FISH_S2_GEN` case
-/// derives (mtmd-graph.cpp:1118 @171527522).
+/// derives (mtmd-graph.cpp:1118 @1579b0254).
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     const gen_process: mtmd.impl.GenProcessType = if (params) |p| p.gen_process else .gen_code;
     const n_cb = mtmd.graph.ne(g.model.gen_code_embd_w, 2);

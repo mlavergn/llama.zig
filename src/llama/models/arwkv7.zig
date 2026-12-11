@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/arwkv7.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/arwkv7.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_arwkv7`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`. The time mix is in
 //! `rwkv7_base.zig`.
@@ -13,12 +13,12 @@ const std = @import("std");
 const llama = @import("../module.zig");
 
 /// Ports `llama_model_arwkv7`'s `load_arch_hparams` (models/arwkv7.cpp:3
-/// @171527522): the same keys and size table as RWKV-7.
+/// @1579b0254): the same keys and size table as RWKV-7.
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     try llama.models.rwkv7.loadHparams(self, ml, exc);
 }
 
-/// Ports `llama_model_arwkv7`'s `load_arch_tensors` (models/arwkv7.cpp:46 @171527522).
+/// Ports `llama_model_arwkv7`'s `load_arch_tensors` (models/arwkv7.cpp:46 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -68,13 +68,13 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_arwkv7`'s `build_arch_graph` (models/arwkv7.cpp:116 @171527522).
+/// Ports `llama_model_arwkv7`'s `build_arch_graph` (models/arwkv7.cpp:116 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
 /// Ports the constructor of `llama_model_arwkv7`'s `graph`
-/// (models/arwkv7.cpp:120 @171527522): one token shift, before the time
+/// (models/arwkv7.cpp:120 @1579b0254): one token shift, before the time
 /// mix only.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
@@ -127,7 +127,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
@@ -144,7 +144,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

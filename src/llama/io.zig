@@ -7,7 +7,7 @@
 //! - `llama.cpp/src/llama-io.h` -- `llama_io_write_i` and `llama_io_read_i`
 //! - `llama.cpp/src/llama-io.cpp` -- `write_string` and `read_string`
 //!
-//! All at v1.1.0 (`171527522`).
+//! All at v1.1.1 (`1579b0254`).
 //!
 //! # Exceptions
 //!
@@ -20,7 +20,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 
-/// Ports `llama_io_write_i` (llama-io.h:9 @171527522): a sink for state.
+/// Ports `llama_io_write_i` (llama-io.h:9 @1579b0254): a sink for state.
 pub const Writer = struct {
     ptr: *anyopaque,
     vtable: *const VTable,
@@ -55,7 +55,7 @@ pub const Writer = struct {
         return self.write(std.mem.asBytes(&value), exc);
     }
 
-    /// Ports `llama_io_write_i`'s `write_string` (llama-io.cpp:5 @171527522):
+    /// Ports `llama_io_write_i`'s `write_string` (llama-io.cpp:5 @1579b0254):
     /// a `uint32_t` length, then the bytes.
     ///
     /// Return: nothing, or `error.Thrown`.
@@ -66,7 +66,7 @@ pub const Writer = struct {
     }
 };
 
-/// Ports `llama_io_read_i` (llama-io.h:23 @171527522): a source of state.
+/// Ports `llama_io_read_i` (llama-io.h:23 @1579b0254): a source of state.
 pub const Reader = struct {
     ptr: *anyopaque,
     vtable: *const VTable,
@@ -112,7 +112,7 @@ pub const Reader = struct {
         return v;
     }
 
-    /// Ports `llama_io_read_i`'s `read_string` (llama-io.cpp:12 @171527522).
+    /// Ports `llama_io_read_i`'s `read_string` (llama-io.cpp:12 @1579b0254).
     ///
     /// Parameters:
     /// - `out`: receives the string, replacing what it held.

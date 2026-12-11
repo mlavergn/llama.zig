@@ -9,7 +9,7 @@
 //!   its `mem_cell`, and `llama_memory_recurrent_context`
 //! - `llama.cpp/src/llama-memory-recurrent.cpp` -- their bodies
 //!
-//! All at v1.1.0 (`171527522`).
+//! All at v1.1.1 (`1579b0254`).
 //!
 //! # A cell's sequences
 //!
@@ -32,7 +32,7 @@ fn oom() noreturn {
 
 const SeqSet = std.bit_set.StaticBitSet(mod.cparams.max_seq);
 
-/// Mirrors `llama_memory_recurrent`'s `mem_cell` (llama-memory-recurrent.h:93 @171527522).
+/// Mirrors `llama_memory_recurrent`'s `mem_cell` (llama-memory-recurrent.h:93 @1579b0254).
 pub const MemCell = struct {
     pos: i32 = -1,
     /// Where the state is copied from.
@@ -59,7 +59,7 @@ pub const MemCell = struct {
     }
 };
 
-/// Ports `llama_memory_recurrent` (llama-memory-recurrent.h:17 @171527522).
+/// Ports `llama_memory_recurrent` (llama-memory-recurrent.h:17 @1579b0254).
 pub const MemoryRecurrent = struct {
     /// Where the batch will be placed in the cache.
     head: u32 = 0,
@@ -92,7 +92,7 @@ pub const MemoryRecurrent = struct {
     ctxs_bufs: mod.memory.Bufs,
 
     /// Ports the constructor of `llama_memory_recurrent`
-    /// (llama-memory-recurrent.cpp:20 @171527522). An empty memory -- a
+    /// (llama-memory-recurrent.cpp:20 @1579b0254). An empty memory -- a
     /// filter that kept no layer -- disables rollback snapshots; the C++
     /// does so by assigning its `n_rs_seq` and `rs_replay` parameters,
     /// which shadow the members, so only the size line below shows it and
@@ -277,7 +277,7 @@ pub const MemoryRecurrent = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_memory_recurrent`'s `clear` (llama-memory-recurrent.cpp:179 @171527522).
+    /// Ports `llama_memory_recurrent`'s `clear` (llama-memory-recurrent.cpp:179 @1579b0254).
     pub fn clear(self: *MemoryRecurrent, data: bool) void {
         for (self.cells.items[0..self.size]) |*cell| {
             cell.pos = -1;
@@ -296,7 +296,7 @@ pub const MemoryRecurrent = struct {
         @memset(self.rs_idx.items, 0);
     }
 
-    /// Ports `llama_memory_recurrent`'s `seq_rm` (llama-memory-recurrent.cpp:202 @171527522).
+    /// Ports `llama_memory_recurrent`'s `seq_rm` (llama-memory-recurrent.cpp:202 @1579b0254).
     pub fn seqRm(self: *MemoryRecurrent, seq_id: i32, p0_: i32, p1_: i32) bool {
         var new_head = self.size;
         const p0 = if (p0_ < 0) 0 else p0_;
@@ -378,7 +378,7 @@ pub const MemoryRecurrent = struct {
         return true;
     }
 
-    /// Ports `llama_memory_recurrent`'s `seq_cp` (llama-memory-recurrent.cpp:305 @171527522).
+    /// Ports `llama_memory_recurrent`'s `seq_cp` (llama-memory-recurrent.cpp:305 @1579b0254).
     pub fn seqCp(self: *MemoryRecurrent, seq_id_src: i32, seq_id_dst: i32, p0: i32, p1: i32) void {
         _ = p0;
         _ = p1;
@@ -405,7 +405,7 @@ pub const MemoryRecurrent = struct {
         }
     }
 
-    /// Ports `llama_memory_recurrent`'s `seq_keep` (llama-memory-recurrent.cpp:342 @171527522).
+    /// Ports `llama_memory_recurrent`'s `seq_keep` (llama-memory-recurrent.cpp:342 @1579b0254).
     pub fn seqKeep(self: *MemoryRecurrent, seq_id: i32) void {
         var new_head = self.size;
         for (self.cells.items[0..self.size], 0..) |*cell, i| {
@@ -425,7 +425,7 @@ pub const MemoryRecurrent = struct {
     }
 
     /// Ports `llama_memory_recurrent`'s `seq_add` (llama-memory-recurrent.cpp:374
-    /// @171527522): only the position moves.
+    /// @1579b0254): only the position moves.
     pub fn seqAdd(self: *MemoryRecurrent, seq_id: i32, p0_: i32, p1_: i32, shift: i32) void {
         if (shift == 0) return;
         const p0 = if (p0_ < 0) 0 else p0_;
@@ -440,7 +440,7 @@ pub const MemoryRecurrent = struct {
         }
     }
 
-    /// Ports `llama_memory_recurrent`'s `seq_div` (llama-memory-recurrent.cpp:404 @171527522).
+    /// Ports `llama_memory_recurrent`'s `seq_div` (llama-memory-recurrent.cpp:404 @1579b0254).
     pub fn seqDiv(self: *MemoryRecurrent, seq_id: i32, p0_: i32, p1_: i32, d: c_int) void {
         if (d == 1) return;
         const p0 = if (p0_ < 0) 0 else p0_;
@@ -455,7 +455,7 @@ pub const MemoryRecurrent = struct {
         }
     }
 
-    /// Ports `llama_memory_recurrent`'s `seq_pos_min` (llama-memory-recurrent.cpp:434 @171527522).
+    /// Ports `llama_memory_recurrent`'s `seq_pos_min` (llama-memory-recurrent.cpp:434 @1579b0254).
     pub fn seqPosMin(self: *const MemoryRecurrent, seq_id: i32) i32 {
         var result: i32 = std.math.maxInt(i32);
         for (self.cells.items[0..self.size]) |*cell| {
@@ -465,7 +465,7 @@ pub const MemoryRecurrent = struct {
         return result;
     }
 
-    /// Ports `llama_memory_recurrent`'s `seq_pos_max` (llama-memory-recurrent.cpp:450 @171527522).
+    /// Ports `llama_memory_recurrent`'s `seq_pos_max` (llama-memory-recurrent.cpp:450 @1579b0254).
     pub fn seqPosMax(self: *const MemoryRecurrent, seq_id: i32) i32 {
         var result: i32 = -1;
         for (self.cells.items[0..self.size]) |*cell| {
@@ -474,7 +474,7 @@ pub const MemoryRecurrent = struct {
         return result;
     }
 
-    /// Ports `llama_memory_recurrent`'s `set_rs_idx` (llama-memory-recurrent.cpp:462 @171527522).
+    /// Ports `llama_memory_recurrent`'s `set_rs_idx` (llama-memory-recurrent.cpp:462 @1579b0254).
     pub fn setRsIdx(self: *MemoryRecurrent, seq_id: i32, idx: u32) void {
         if (seq_id < 0) {
             @memset(self.rs_idx.items, 0);
@@ -486,12 +486,12 @@ pub const MemoryRecurrent = struct {
         self.rs_idx.items[@intCast(seq_id)] = idx;
     }
 
-    /// Ports `llama_memory_recurrent`'s `memory_breakdown` (llama-memory-recurrent.cpp:476 @171527522).
+    /// Ports `llama_memory_recurrent`'s `memory_breakdown` (llama-memory-recurrent.cpp:476 @1579b0254).
     pub fn memoryBreakdown(self: *const MemoryRecurrent, out: *std.ArrayList(mod.memory.BuftSize)) void {
         self.ctxs_bufs.memoryBreakdown(out);
     }
 
-    /// Ports `llama_memory_recurrent`'s `init_batch` (llama-memory-recurrent.cpp:480 @171527522).
+    /// Ports `llama_memory_recurrent`'s `init_batch` (llama-memory-recurrent.cpp:480 @1579b0254).
     pub fn initBatch(self: *MemoryRecurrent, balloc: *mod.batch.BatchAllocr, n_ubatch: u32, embd_all: bool) *RecurrentContext {
         blk: {
             balloc.splitReset();
@@ -517,13 +517,13 @@ pub const MemoryRecurrent = struct {
         return RecurrentContext.createStatus(.failed_prepare);
     }
 
-    /// Ports `llama_memory_recurrent`'s `init_full` (llama-memory-recurrent.cpp:522 @171527522).
+    /// Ports `llama_memory_recurrent`'s `init_full` (llama-memory-recurrent.cpp:522 @1579b0254).
     pub fn initFull(self: *MemoryRecurrent) *RecurrentContext {
         return RecurrentContext.createFull(self);
     }
 
     /// Ports `llama_memory_recurrent`'s `init_update` (llama-memory-recurrent.cpp:526
-    /// @171527522): a recurrent memory never updates.
+    /// @1579b0254): a recurrent memory never updates.
     pub fn initUpdate(self: *MemoryRecurrent, lctx: *anyopaque, optimize: bool) *RecurrentContext {
         _ = self;
         _ = lctx;
@@ -532,7 +532,7 @@ pub const MemoryRecurrent = struct {
     }
 
     /// Ports `llama_memory_recurrent`'s `prepare` (llama-memory-recurrent.cpp:533
-    /// @171527522): try every ubatch on a copy of the state, then restore it.
+    /// @1579b0254): try every ubatch on a copy of the state, then restore it.
     pub fn prepare(self: *MemoryRecurrent, ubatches: []const mod.batch.Ubatch) bool {
         const org_cells = std.heap.c_allocator.dupe(MemCell, self.cells.items) catch oom();
         defer std.heap.c_allocator.free(org_cells);
@@ -552,7 +552,7 @@ pub const MemoryRecurrent = struct {
     }
 
     /// Ports `llama_memory_recurrent`'s `find_slot` (llama-memory-recurrent.cpp:557
-    /// @171527522): every sequence gets a cell of its own, contiguous for
+    /// @1579b0254): every sequence gets a cell of its own, contiguous for
     /// the ubatch, and each cell records where its state comes from.
     pub fn findSlot(self: *MemoryRecurrent, ubatch: *const mod.batch.Ubatch) bool {
         const n_seq_tokens = ubatch.n_seq_tokens;
@@ -746,25 +746,25 @@ pub const MemoryRecurrent = struct {
     }
 
     /// Ports `llama_memory_recurrent`'s `get_can_shift` (llama-memory-recurrent.cpp:781
-    /// @171527522): shifting a position is trivial here.
+    /// @1579b0254): shifting a position is trivial here.
     pub fn getCanShift(_: *const MemoryRecurrent) bool {
         return true;
     }
 
     /// Ports `llama_memory_recurrent`'s `is_empty` (llama-memory-recurrent.cpp:786
-    /// @171527522): no layers, which a layer filter can leave.
+    /// @1579b0254): no layers, which a layer filter can leave.
     fn isEmpty(self: *const MemoryRecurrent) bool {
         return self.ctxs_bufs.bufs.items.len == 0;
     }
 
-    /// Ports `llama_memory_recurrent`'s `total_size` (llama-memory-recurrent.cpp:792 @171527522).
+    /// Ports `llama_memory_recurrent`'s `total_size` (llama-memory-recurrent.cpp:792 @1579b0254).
     pub fn totalSize(self: *const MemoryRecurrent) usize {
         var size: usize = 0;
         for (self.ctxs_bufs.bufs.items) |e| size += mod.impl.llama_c.ggml_backend_buffer_get_size(e.buf);
         return size;
     }
 
-    /// Ports `llama_memory_recurrent`'s `size_r_bytes` (llama-memory-recurrent.cpp:801 @171527522).
+    /// Ports `llama_memory_recurrent`'s `size_r_bytes` (llama-memory-recurrent.cpp:801 @1579b0254).
     fn sizeRBytes(self: *const MemoryRecurrent) usize {
         var size: usize = 0;
         for (self.r_l.items) |r| if (r) |t| {
@@ -774,7 +774,7 @@ pub const MemoryRecurrent = struct {
     }
 
     /// Ports `llama_memory_recurrent`'s `size_s_bytes` (llama-memory-recurrent.cpp:814
-    /// @171527522): the S rows, and `rs_replay`'s pending rows with them.
+    /// @1579b0254): the S rows, and `rs_replay`'s pending rows with them.
     fn sizeSBytes(self: *const MemoryRecurrent) usize {
         var size: usize = 0;
         for (self.s_l.items) |s| if (s) |t| {
@@ -788,7 +788,7 @@ pub const MemoryRecurrent = struct {
         return size;
     }
 
-    /// Ports `llama_memory_recurrent`'s `size_p_bytes` (llama-memory-recurrent.cpp:834 @171527522).
+    /// Ports `llama_memory_recurrent`'s `size_p_bytes` (llama-memory-recurrent.cpp:834 @1579b0254).
     fn sizePBytes(self: *const MemoryRecurrent) usize {
         var size: usize = 0;
         for (self.p_l.items) |p| if (p) |t| {
@@ -797,7 +797,7 @@ pub const MemoryRecurrent = struct {
         return size;
     }
 
-    /// Ports `llama_memory_recurrent`'s `state_write` (llama-memory-recurrent.cpp:846 @171527522).
+    /// Ports `llama_memory_recurrent`'s `state_write` (llama-memory-recurrent.cpp:846 @1579b0254).
     pub fn stateWrite(self: *const MemoryRecurrent, w: mod.io.Writer, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         var cell_ranges: std.ArrayList([2]u32) = .empty;
         defer cell_ranges.deinit(std.heap.c_allocator);
@@ -866,7 +866,7 @@ pub const MemoryRecurrent = struct {
     }
 
     /// Ports `llama_memory_recurrent`'s `state_read` (llama-memory-recurrent.cpp:927
-    /// @171527522). A failed restore zeroes the rows it may have written,
+    /// @1579b0254). A failed restore zeroes the rows it may have written,
     /// from the head `stateReadMeta` left, valid only when that succeeded.
     pub fn stateRead(self: *MemoryRecurrent, r: mod.io.Reader, seq_id: i32, flags: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         _ = flags;
@@ -887,7 +887,7 @@ pub const MemoryRecurrent = struct {
     }
 
     /// Ports `llama_memory_recurrent`'s `state_clear` (llama-memory-recurrent.cpp:1367
-    /// @171527522): forget the sequence and zero the r, s and p rows a failed
+    /// @1579b0254): forget the sequence and zero the r, s and p rows a failed
     /// restore of `cell_count` cells from `cell_head` wrote, mirroring
     /// `stateReadData`'s writes. The transposed s layout needs nothing:
     /// `stateReadData` refuses it before any write.
@@ -920,7 +920,7 @@ pub const MemoryRecurrent = struct {
         }
     }
 
-    /// Ports `llama_memory_recurrent`'s `state_write_meta` (llama-memory-recurrent.cpp:958 @171527522).
+    /// Ports `llama_memory_recurrent`'s `state_write_meta` (llama-memory-recurrent.cpp:958 @1579b0254).
     fn stateWriteMeta(self: *const MemoryRecurrent, w: mod.io.Writer, cell_ranges: []const [2]u32, seq_id: i32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         for (cell_ranges) |range| {
             var i = range[0];
@@ -939,7 +939,7 @@ pub const MemoryRecurrent = struct {
     }
 
     /// Ports `llama_memory_recurrent`'s `state_write_data` (llama-memory-recurrent.cpp:981
-    /// @171527522). The S tensor is never transposed, so that arm of the
+    /// @1579b0254). The S tensor is never transposed, so that arm of the
     /// C++ is unreachable and not here. A layer's PLE conv history, a
     /// second recurrent row, travels right after its R rows; `rs_replay`'s
     /// pending rows come last.
@@ -997,7 +997,7 @@ pub const MemoryRecurrent = struct {
         }
     }
 
-    /// Ports `llama_memory_recurrent`'s `state_read_meta` (llama-memory-recurrent.cpp:1092 @171527522).
+    /// Ports `llama_memory_recurrent`'s `state_read_meta` (llama-memory-recurrent.cpp:1092 @1579b0254).
     fn stateReadMeta(self: *MemoryRecurrent, r: mod.io.Reader, cell_count: u32, dest_seq_id_: i32, exc: *mod.impl.Exception) mod.impl.Thrown!bool {
         const func = "state_read_meta";
         var dest_seq_id = dest_seq_id_;
@@ -1089,7 +1089,7 @@ pub const MemoryRecurrent = struct {
         return true;
     }
 
-    /// Ports `llama_memory_recurrent`'s `state_read_data` (llama-memory-recurrent.cpp:1208 @171527522).
+    /// Ports `llama_memory_recurrent`'s `state_read_data` (llama-memory-recurrent.cpp:1208 @1579b0254).
     fn stateReadData(self: *MemoryRecurrent, r: mod.io.Reader, cell_count: u32, exc: *mod.impl.Exception) mod.impl.Thrown!bool {
         const func = "state_read_data";
         const s_trans = try r.readValue(u32, exc);
@@ -1264,7 +1264,7 @@ pub const MemoryRecurrent = struct {
     }
 };
 
-/// Ports `llama_memory_recurrent_context` (llama-memory-recurrent.h:161 @171527522).
+/// Ports `llama_memory_recurrent_context` (llama-memory-recurrent.h:161 @1579b0254).
 pub const RecurrentContext = struct {
     status: mod.memory.Status,
     mem: ?*MemoryRecurrent = null,
@@ -1272,21 +1272,21 @@ pub const RecurrentContext = struct {
     ubatches: std.ArrayList(mod.batch.Ubatch) = .empty,
     is_full: bool = false,
 
-    /// Ports the status constructor of `llama_memory_recurrent_context` (llama-memory-recurrent.cpp:1404 @171527522).
+    /// Ports the status constructor of `llama_memory_recurrent_context` (llama-memory-recurrent.cpp:1404 @1579b0254).
     pub fn createStatus(status: mod.memory.Status) *RecurrentContext {
         const self = std.heap.c_allocator.create(RecurrentContext) catch oom();
         self.* = .{ .status = status };
         return self;
     }
 
-    /// Ports the full-memory constructor of `llama_memory_recurrent_context` (llama-memory-recurrent.cpp:1406 @171527522).
+    /// Ports the full-memory constructor of `llama_memory_recurrent_context` (llama-memory-recurrent.cpp:1406 @1579b0254).
     pub fn createFull(mem: *MemoryRecurrent) *RecurrentContext {
         const self = std.heap.c_allocator.create(RecurrentContext) catch oom();
         self.* = .{ .status = .success, .mem = mem, .is_full = true };
         return self;
     }
 
-    /// Ports the batch constructor of `llama_memory_recurrent_context` (llama-memory-recurrent.cpp:1410 @171527522).
+    /// Ports the batch constructor of `llama_memory_recurrent_context` (llama-memory-recurrent.cpp:1410 @1579b0254).
     pub fn createBatch(mem: *MemoryRecurrent, ubatches: std.ArrayList(mod.batch.Ubatch)) *RecurrentContext {
         const self = std.heap.c_allocator.create(RecurrentContext) catch oom();
         self.* = .{ .status = .success, .mem = mem, .ubatches = ubatches };
@@ -1300,14 +1300,14 @@ pub const RecurrentContext = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `next` (llama-memory-recurrent.cpp:1416 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `next` (llama-memory-recurrent.cpp:1416 @1579b0254).
     pub fn next(self: *RecurrentContext) bool {
         std.debug.assert(self.status == .success);
         self.i_next += 1;
         return self.i_next < self.ubatches.items.len;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `apply` (llama-memory-recurrent.cpp:1426 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `apply` (llama-memory-recurrent.cpp:1426 @1579b0254).
     pub fn apply(self: *RecurrentContext) bool {
         std.debug.assert(!mod.memory.statusIsFail(self.status));
         // No ubatches: an update, which a recurrent memory never performs.
@@ -1319,85 +1319,117 @@ pub const RecurrentContext = struct {
         return true;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_status` (llama-memory-recurrent.cpp:1442 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `get_status` (llama-memory-recurrent.cpp:1442 @1579b0254).
     pub fn getStatus(self: *const RecurrentContext) mod.memory.Status {
         return self.status;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_ubatch` (llama-memory-recurrent.cpp:1446 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `get_ubatch` (llama-memory-recurrent.cpp:1446 @1579b0254).
     pub fn getUbatch(self: *const RecurrentContext) *const mod.batch.Ubatch {
         std.debug.assert(self.status == .success);
         return &self.ubatches.items[self.i_next];
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_n_rs` (llama-memory-recurrent.cpp:1452 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `get_n_rs` (llama-memory-recurrent.cpp:1452 @1579b0254).
     pub fn getNRs(self: *const RecurrentContext) u32 {
         return if (self.is_full) self.mem.?.size else self.mem.?.n;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_head` (llama-memory-recurrent.cpp:1456 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `get_head` (llama-memory-recurrent.cpp:1456 @1579b0254).
     pub fn getHead(self: *const RecurrentContext) u32 {
         return if (self.is_full) 0 else self.mem.?.head;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_rs_z` (llama-memory-recurrent.cpp:1460 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `get_rs_z` (llama-memory-recurrent.cpp:1460 @1579b0254).
     pub fn getRsZ(self: *const RecurrentContext) i32 {
         return if (self.is_full) 0 else self.mem.?.rs_z;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_size` (llama-memory-recurrent.cpp:1464 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `get_rs_in_place`
+    /// (llama-memory-recurrent.cpp:1464 @1579b0254): whether every state of
+    /// the ubatch is read from its own cell.
+    pub fn getRsInPlace(self: *const RecurrentContext) bool {
+        const mem = self.mem.?;
+        // rollback snapshots, zeroed states and extra states go through the
+        // gather
+        if (self.is_full or self.getRsSnapshots() or mem.rs_z >= 0 or mem.n != self.getUbatch().n_seqs) {
+            return false;
+        }
+
+        var i: u32 = 0;
+        while (i < mem.n) : (i += 1) {
+            // s_copy() would also reset the rollback idx, which set_input
+            // reads later
+            if (mem.cells.items[mem.head + i].src0 != @as(i32, @bitCast(mem.head + i))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// Ports `llama_memory_recurrent_context`'s `get_size` (llama-memory-recurrent.cpp:1480 @1579b0254).
     pub fn getSize(self: *const RecurrentContext) u32 {
         return self.mem.?.size;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_r_l` (llama-memory-recurrent.cpp:1468 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `get_r_l` (llama-memory-recurrent.cpp:1484 @1579b0254).
     pub fn getRL(self: *const RecurrentContext, il: i32) *mod.impl.llama_c.ggml_tensor {
         return self.mem.?.r_l.items[@intCast(il)].?;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_s_l` (llama-memory-recurrent.cpp:1472 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `get_s_l` (llama-memory-recurrent.cpp:1488 @1579b0254).
     pub fn getSL(self: *const RecurrentContext, il: i32) *mod.impl.llama_c.ggml_tensor {
         return self.mem.?.s_l.items[@intCast(il)].?;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_p_l` (llama-memory-recurrent.cpp:1476
-    /// @171527522): the layer's PLE conv history row, null where it has none.
+    /// Ports `llama_memory_recurrent_context`'s `get_p_l` (llama-memory-recurrent.cpp:1492
+    /// @1579b0254): the layer's PLE conv history row, null where it has none.
     pub fn getPL(self: *const RecurrentContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
         return self.mem.?.p_l.items[@intCast(il)];
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_spk_l` (llama-memory-recurrent.cpp:1480
-    /// @171527522): the layer's pending k rows under `rs_replay`, else null.
+    /// Ports `llama_memory_recurrent_context`'s `get_spk_l` (llama-memory-recurrent.cpp:1496
+    /// @1579b0254): the layer's pending k rows under `rs_replay`, else null.
     pub fn getSpkL(self: *const RecurrentContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
         return self.mem.?.spk_l.items[@intCast(il)];
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_spv_l` (llama-memory-recurrent.cpp:1484
-    /// @171527522): the layer's pending v rows under `rs_replay`, else null.
+    /// Ports `llama_memory_recurrent_context`'s `get_spv_l` (llama-memory-recurrent.cpp:1500
+    /// @1579b0254): the layer's pending v rows under `rs_replay`, else null.
     pub fn getSpvL(self: *const RecurrentContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
         return self.mem.?.spv_l.items[@intCast(il)];
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_spgb_l` (llama-memory-recurrent.cpp:1488
-    /// @171527522): the layer's pending gate and beta rows under
+    /// Ports `llama_memory_recurrent_context`'s `get_spgb_l` (llama-memory-recurrent.cpp:1504
+    /// @1579b0254): the layer's pending gate and beta rows under
     /// `rs_replay`, else null.
     pub fn getSpgbL(self: *const RecurrentContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
         return self.mem.?.spgb_l.items[@intCast(il)];
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_rs_replay` (llama-memory-recurrent.cpp:1492 @171527522).
+    /// Ports `llama_memory_recurrent_context`'s `get_rs_replay` (llama-memory-recurrent.cpp:1508 @1579b0254).
     pub fn getRsReplay(self: *const RecurrentContext) bool {
         return self.mem.?.rs_replay;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `get_rs_rep` (llama-memory-recurrent.cpp:1496
-    /// @171527522): the pending tokens ubatch sequence `i` replays.
+    /// Ports `llama_memory_recurrent_context`'s `get_rs_snapshots`
+    /// (llama-memory-recurrent.cpp:1512 @1579b0254): rollback keeps
+    /// per-sequence snapshots, so the states are never in place; `rs_replay`
+    /// keeps one state plane, so its states can be in place like without
+    /// rollback.
+    pub fn getRsSnapshots(self: *const RecurrentContext) bool {
+        return self.mem.?.n_rs_seq != 0 and !self.mem.?.rs_replay;
+    }
+
+    /// Ports `llama_memory_recurrent_context`'s `get_rs_rep` (llama-memory-recurrent.cpp:1517
+    /// @1579b0254): the pending tokens ubatch sequence `i` replays.
     pub fn getRsRep(self: *const RecurrentContext, i: c_int) u32 {
         return if (self.is_full) 0 else self.mem.?.cells.items[@as(u32, @intCast(i)) + self.mem.?.head].rs_rep;
     }
 
-    /// Ports `llama_memory_recurrent_context`'s `s_copy` (llama-memory-recurrent.cpp:1500
-    /// @171527522): where cell `i` of the range copies its state from. A
+    /// Ports `llama_memory_recurrent_context`'s `s_copy` (llama-memory-recurrent.cpp:1521
+    /// @1579b0254): where cell `i` of the range copies its state from. A
     /// pending rollback is consumed here, so the C++'s `const` method writes.
     pub fn sCopy(self: *const RecurrentContext, i: c_int) i32 {
         const mem = self.mem.?;

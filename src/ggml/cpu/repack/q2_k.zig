@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.0
-//! (`171527522`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/repack.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # Four quants per byte, four scales per step
@@ -37,7 +37,7 @@ const ggml = @import("../../module.zig");
 const QK_K = 256;
 
 /// Ports `ggml_gemv_q2_K_8x8_q8_K_generic`
-/// (ggml-cpu/repack.cpp:1029 @171527522).
+/// (ggml-cpu/repack.cpp:1029 @1579b0254).
 fn gemv(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) void {
     _ = bs;
     _ = nr;
@@ -107,7 +107,7 @@ fn gemv(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaq
 }
 
 /// Ports `ggml_gemm_q2_K_8x8_q8_K_generic`
-/// (ggml-cpu/repack.cpp:2113 @171527522).
+/// (ggml-cpu/repack.cpp:2113 @1579b0254).
 fn gemm(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) void {
     const qk: i32 = QK_K;
     const nb: i32 = @divTrunc(n, qk);

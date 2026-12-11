@@ -4,8 +4,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/translate-gemma.cpp` (llama.cpp v1.1.0,
-//! `171527522`).
+//! Ports `llama.cpp/common/parsers/translate-gemma.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`).
 
 const std = @import("std");
 const common_chat = @import("../module.zig");
@@ -25,7 +25,7 @@ fn obj(a: std.mem.Allocator, members: []const [2][]const u8) common_chat.excepti
 }
 
 /// Ports `common_chat_params_init_translate_gemma` (parsers/translate-gemma.cpp:5
-/// @171527522).
+/// @1579b0254).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {

@@ -7,7 +7,7 @@
 //! - `llama.cpp/src/llama-arch.h` -- the four enums
 //! - `llama.cpp/src/llama-arch.cpp` -- the four `std::map` initializers
 //!
-//! Both at v1.1.0 (`171527522`). **Do not edit**: regenerate after moving the
+//! Both at v1.1.1 (`1579b0254`). **Do not edit**: regenerate after moving the
 //! pin, and `make arch-diff` compares every lookup against the C++.
 //!
 //! Each table is indexed by its enum's ordinal, which is the `std::map`'s
@@ -17,7 +17,7 @@
 
 const mod = @import("module.zig");
 
-/// Mirrors `llm_arch` (llama-arch.h:13 @171527522).
+/// Mirrors `llm_arch` (llama-arch.h:13 @1579b0254).
 pub const Arch = enum(c_int) {
     clip,
     llama,
@@ -56,6 +56,7 @@ pub const Arch = enum(c_int) {
     qwen35,
     qwen35moe,
     clef,
+    clef_omni,
     vllm_decision2,
     clover_moe,
     qwen4exp,
@@ -138,6 +139,7 @@ pub const Arch = enum(c_int) {
     dots3note,
     arcee,
     afmoe,
+    minicpm5_moe,
     laguna,
     ernie4_5,
     ernie4_5_moe,
@@ -195,6 +197,7 @@ pub const Arch = enum(c_int) {
     hrm_text,
     k2_horizon,
     beam,
+    ergo,
     kolibri1,
     limite,
     ricursive,
@@ -204,7 +207,7 @@ pub const Arch = enum(c_int) {
     unknown,
 };
 
-/// Mirrors `llm_kv` (llama-arch.h:199 @171527522).
+/// Mirrors `llm_kv` (llama-arch.h:202 @1579b0254).
 pub const Kv = enum(c_int) {
     general_type,
     general_architecture,
@@ -234,6 +237,7 @@ pub const Kv = enum(c_int) {
     general_tensor_extra_name,
     general_tensor_extra_prec_a4,
     vocab_size,
+    vocab_size_out,
     vocab_size_unpadded,
     context_length,
     embedding_length,
@@ -491,6 +495,7 @@ pub const Kv = enum(c_int) {
     dflash_conv_group_size,
     dflash_selector_rank,
     dflash_selector_top_k,
+    dflash_selector_softcap_after_correction,
     dflash_has_markov_context,
     lilicorr_hidden_size,
     lilicorr_candidate_topk,
@@ -527,7 +532,7 @@ pub const Kv = enum(c_int) {
     dense_3_feat_out,
 };
 
-/// Mirrors `llm_tensor` (llama-arch.h:547 @171527522).
+/// Mirrors `llm_tensor` (llama-arch.h:552 @1579b0254).
 pub const Tensor = enum(c_int) {
     token_embd,
     token_embd_norm,
@@ -650,6 +655,7 @@ pub const Tensor = enum(c_int) {
     ffn_exp_embd,
     ffn_pre_exp_norm,
     ffn_post_exp_norm,
+    ffn_post_shexp_norm,
     ffn_resid_alpha,
     ffn_resid_beta,
     attn_q_norm,
@@ -657,8 +663,6 @@ pub const Tensor = enum(c_int) {
     layer_out_norm,
     layer_out_scale,
     attn_vres_lambda,
-    post_attn_norm,
-    post_mlp_norm,
     per_layer_token_embd,
     per_layer_model_proj,
     per_layer_inp_gate,
@@ -952,22 +956,23 @@ pub const Tensor = enum(c_int) {
     router_out,
     attn_v_gate,
     attn_v_exps,
+    output_lexical,
 };
 
-/// Mirrors `llm_tensor_layer` (llama-arch.h:975 @171527522).
+/// Mirrors `llm_tensor_layer` (llama-arch.h:980 @1579b0254).
 pub const TensorLayer = enum(c_int) {
     input,
     repeating,
     output,
 };
 
-/// Mirrors `llm_tensor_info` (llama-arch.h:1038 @171527522).
+/// Mirrors `llm_tensor_info` (llama-arch.h:1043 @1579b0254).
 pub const TensorInfo = struct {
     layer: TensorLayer,
     op: mod.impl.llama_c.enum_ggml_op,
 };
 
-/// Ports `LLM_ARCH_NAMES` (llama-arch.cpp:9 @171527522), by `Arch` ordinal.
+/// Ports `LLM_ARCH_NAMES` (llama-arch.cpp:9 @1579b0254), by `Arch` ordinal.
 pub const arch_names = [_]?[:0]const u8{
     "clip",
     "llama",
@@ -1006,6 +1011,7 @@ pub const arch_names = [_]?[:0]const u8{
     "qwen35",
     "qwen35moe",
     "clef",
+    "clef-omni",
     "vllm-decision2",
     "clover_moe",
     "qwen4exp",
@@ -1088,6 +1094,7 @@ pub const arch_names = [_]?[:0]const u8{
     "dots3note",
     "arcee",
     "afmoe",
+    "minicpm5_moe",
     "laguna",
     "ernie4_5",
     "ernie4_5-moe",
@@ -1145,6 +1152,7 @@ pub const arch_names = [_]?[:0]const u8{
     "hrm_text",
     "k2-horizon",
     "beam",
+    "ergo",
     "kolibri1",
     "limite",
     "ricursive",
@@ -1154,7 +1162,7 @@ pub const arch_names = [_]?[:0]const u8{
     "(unknown)",
 };
 
-/// Ports `LLM_KV_NAMES` (llama-arch.cpp:195 @171527522), by `Kv` ordinal.
+/// Ports `LLM_KV_NAMES` (llama-arch.cpp:198 @1579b0254), by `Kv` ordinal.
 pub const kv_names = [_]?[:0]const u8{
     "general.type",
     "general.architecture",
@@ -1184,6 +1192,7 @@ pub const kv_names = [_]?[:0]const u8{
     "general.tensor_extra.name",
     "general.tensor_extra.prec_a4",
     "%s.vocab_size",
+    "%s.vocab_size_out",
     "%s.vocab_size_unpadded",
     "%s.context_length",
     "%s.embedding_length",
@@ -1441,6 +1450,7 @@ pub const kv_names = [_]?[:0]const u8{
     "%s.conv_group_size",
     "%s.selector_rank",
     "%s.selector_top_k",
+    "%s.selector_softcap_after_correction",
     "%s.has_markov_context",
     "lilicorr.hidden_size",
     "lilicorr.candidate_topk",
@@ -1477,7 +1487,7 @@ pub const kv_names = [_]?[:0]const u8{
     "%s.dense_3_feat_out",
 };
 
-/// Ports `LLM_TENSOR_NAMES` (llama-arch.cpp:544 @171527522), by `Tensor` ordinal.
+/// Ports `LLM_TENSOR_NAMES` (llama-arch.cpp:549 @1579b0254), by `Tensor` ordinal.
 pub const tensor_names = [_]?[:0]const u8{
     "token_embd",
     "token_embd_norm",
@@ -1600,6 +1610,7 @@ pub const tensor_names = [_]?[:0]const u8{
     "blk.%d.ffn_exp_embd",
     "blk.%d.ffn_pre_exp_norm",
     "blk.%d.ffn_post_exp_norm",
+    "blk.%d.ffn_post_shexp_norm",
     "blk.%d.ffn_resid_alpha",
     "blk.%d.ffn_resid_beta",
     "blk.%d.attn_q_norm",
@@ -1607,8 +1618,6 @@ pub const tensor_names = [_]?[:0]const u8{
     "blk.%d.layer_output_norm",
     "blk.%d.layer_output_scale",
     "blk.%d.attn_vres_lambda",
-    null, // LLM_TENSOR_POST_ATTN_NORM
-    null, // LLM_TENSOR_POST_MLP_NORM
     "per_layer_token_embd",
     "per_layer_model_proj",
     "blk.%d.inp_gate",
@@ -1902,9 +1911,10 @@ pub const tensor_names = [_]?[:0]const u8{
     "blk.%d.ffn_router_out",
     "blk.%d.attn_v_gate",
     "blk.%d.attn_v_exps",
+    "output",
 };
 
-/// Ports `LLM_TENSOR_INFOS` (llama-arch.cpp:979 @171527522), by `Tensor` ordinal.
+/// Ports `LLM_TENSOR_INFOS` (llama-arch.cpp:986 @1579b0254), by `Tensor` ordinal.
 pub const tensor_infos = [_]?TensorInfo{
     .{ .layer = .input, .op = mod.impl.llama_c.GGML_OP_GET_ROWS },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL },
@@ -2034,8 +2044,7 @@ pub const tensor_infos = [_]?TensorInfo{
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL },
-    null, // LLM_TENSOR_POST_ATTN_NORM
-    null, // LLM_TENSOR_POST_MLP_NORM
+    .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL },
     .{ .layer = .input, .op = mod.impl.llama_c.GGML_OP_GET_ROWS },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL_MAT },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL_MAT },
@@ -2166,7 +2175,7 @@ pub const tensor_infos = [_]?TensorInfo{
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL },
-    .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_SSM_CONV },
+    .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL_MAT },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL_MAT },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL_MAT },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_GET_ROWS },
@@ -2329,6 +2338,7 @@ pub const tensor_infos = [_]?TensorInfo{
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL_MAT },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL_MAT },
     .{ .layer = .repeating, .op = mod.impl.llama_c.GGML_OP_MUL_MAT_ID },
+    .{ .layer = .output, .op = mod.impl.llama_c.GGML_OP_GET_ROWS },
 };
 
 comptime {

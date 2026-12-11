@@ -5,7 +5,7 @@
 //!
 //! Ports `string_replace_all`, `string_strip`, `string_remove_suffix` and
 //! both `string_split` overloads from `llama.cpp/common/common.cpp` and
-//! `common/common.h` (v1.1.0, `171527522`), which the CLI, the tools, the
+//! `common/common.h` (v1.1.1, `1579b0254`), which the CLI, the tools, the
 //! server and libmtmd all call. Each declaration names what it ports and the
 //! line it began at. `lessThan` is **not a port**:
 //! libc++'s `operator<` on `std::string`, a byte-wise compare then the
@@ -20,7 +20,7 @@ pub fn lessThan(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.lessThan(u8, a, b);
 }
 
-/// Ports `string_replace_all` (common/common.cpp:528 @171527522): every
+/// Ports `string_replace_all` (common/common.cpp:528 @1579b0254): every
 /// occurrence of `search`, left to right, never rescanning a replacement;
 /// an empty `search` changes nothing.
 ///
@@ -39,14 +39,14 @@ pub fn replaceAll(a: std.mem.Allocator, s: []const u8, search: []const u8, repla
     return out.toOwnedSlice(a);
 }
 
-/// Ports `string_remove_suffix` (common/common.h:897 @171527522), returning the
+/// Ports `string_remove_suffix` (common/common.h:898 @1579b0254), returning the
 /// shortened string where the C shortens in place and returns true.
 pub fn removeSuffix(str: []const u8, suffix: []const u8) ?[]const u8 {
     if (!std.mem.endsWith(u8, str, suffix)) return null;
     return str[0 .. str.len - suffix.len];
 }
 
-/// Ports `string_strip` (common/common.cpp:479 @171527522): `str` without
+/// Ports `string_strip` (common/common.cpp:479 @1579b0254): `str` without
 /// the leading and trailing bytes `std::isspace` accepts in the "C" locale.
 ///
 /// Return: a slice of `str`.
@@ -58,7 +58,7 @@ pub fn strip(str: []const u8) []const u8 {
     return str[start..end];
 }
 
-/// Ports `string_split` (common/common.h:865 @171527522): the parts
+/// Ports `string_split` (common/common.h:866 @1579b0254): the parts
 /// between each `delim`, including empty ones and the last. The parts
 /// borrow `str`; the caller frees the list.
 pub fn split(allocator: std.mem.Allocator, str: []const u8, delim: u8) !std.ArrayList([]const u8) {
@@ -69,7 +69,7 @@ pub fn split(allocator: std.mem.Allocator, str: []const u8, delim: u8) !std.Arra
     return parts;
 }
 
-/// Ports `string_split` (common/common.cpp:561 @171527522), the overload
+/// Ports `string_split` (common/common.cpp:561 @1579b0254), the overload
 /// taking a string delimiter: every piece, empty ones included. The pieces
 /// borrow `s`.
 ///

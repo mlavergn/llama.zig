@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/jamba.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/jamba.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_jamba`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_jamba`'s `load_arch_hparams` (models/jamba.cpp:3 @171527522).
+/// Ports `llama_model_jamba`'s `load_arch_hparams` (models/jamba.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -33,7 +33,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_jamba`'s `load_arch_tensors` (models/jamba.cpp:23 @171527522).
+/// Ports `llama_model_jamba`'s `load_arch_tensors` (models/jamba.cpp:23 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -118,12 +118,12 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_jamba`'s `build_arch_graph` (models/jamba.cpp:104 @171527522).
+/// Ports `llama_model_jamba`'s `build_arch_graph` (models/jamba.cpp:104 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports the constructor of `llama_model_jamba`'s `graph` (models/jamba.cpp:108 @171527522).
+/// Ports the constructor of `llama_model_jamba`'s `graph` (models/jamba.cpp:108 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -152,7 +152,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             const qkv = b.buildQkv(layer, cur, n_embd_head, b.n_head, n_head_kv, il);
 
             // No RoPE :)
-            cur = b.buildAttn(inp_hybrid.getAttn(), layer.wo, null, layer.wo_s, qkv.q, qkv.k, qkv.v, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+            cur = b.buildAttn(inp_hybrid.getAttn(), layer.wo, null, qkv.q, qkv.k, qkv.v, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         }
         if (il == b.n_layer - 1) {
             cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
@@ -168,7 +168,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         // The feed-forward network.
         if (layer.ffn_gate_inp == null) {
             // FFN.
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             // The MoE branch.
@@ -202,7 +202,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

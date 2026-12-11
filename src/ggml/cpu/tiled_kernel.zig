@@ -3,8 +3,8 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cpu/tiled/tiled-kernel.h` and
-//! `llama.cpp/ggml/src/ggml-cpu/tiled/tiled-kernel.cpp` (v1.1.0,
-//! `171527522`). Each declaration
+//! `llama.cpp/ggml/src/ggml-cpu/tiled/tiled-kernel.cpp` (v1.1.1,
+//! `1579b0254`). Each declaration
 //! names the C it replaces and the line it began at; the driver that calls
 //! these is `tiled.zig`.
 //!
@@ -51,26 +51,26 @@ const std = @import("std");
 const ggml = @import("../module.zig");
 const builtin = @import("builtin");
 
-/// Ports `TILED_TILE_K` (tiled-kernel.h:22 @171527522): one `QK_K` block.
+/// Ports `TILED_TILE_K` (tiled-kernel.h:22 @1579b0254): one `QK_K` block.
 pub const tile_k = 256;
 
-/// Ports `TILED_TILE_ROWS` (tiled-kernel.h:23 @171527522): the most rows a
+/// Ports `TILED_TILE_ROWS` (tiled-kernel.h:23 @1579b0254): the most rows a
 /// window holds; ragged at the edges.
 pub const tile_rows = 256;
 
-/// Ports `TILED_MICRO` (tiled-kernel.h:24 @171527522): the microtile edge,
+/// Ports `TILED_MICRO` (tiled-kernel.h:24 @1579b0254): the microtile edge,
 /// and the granularity of `q8_K`'s `bsums`.
 pub const micro = 16;
 
-/// Ports `TILED_WS_SLOT` (tiled-kernel.h:25 @171527522): one thread's
+/// Ports `TILED_WS_SLOT` (tiled-kernel.h:25 @1579b0254): one thread's
 /// workspace, a clean 512 KB.
 pub const ws_slot = 512 * 1024;
 
-/// Ports `NB_MAX` (tiled-kernel.h:31 @171527522): the most subblocks a
+/// Ports `NB_MAX` (tiled-kernel.h:31 @1579b0254): the most subblocks a
 /// 256-element block has (16-wide ones).
 pub const nb_max = tile_k / 16;
 
-/// Ports `struct tiled_tile_src0` (tiled-kernel.h:30 @171527522): the weight
+/// Ports `struct tiled_tile_src0` (tiled-kernel.h:30 @1579b0254): the weight
 /// side of a window, shared by every format.
 ///
 /// `scales` and `mins` are sized for 16-wide subblocks; the 32-wide formats
@@ -89,7 +89,7 @@ pub const TileSrc0 = extern struct {
     mins: [tile_rows * nb_max]i32,
 };
 
-/// Ports `struct tiled_tile_src1` (tiled-kernel.h:41 @171527522): the
+/// Ports `struct tiled_tile_src1` (tiled-kernel.h:41 @1579b0254): the
 /// activation side, built from `q8_K` rows.
 pub const TileSrc1 = extern struct {
     /// `q8` codes, one byte per element; transposed for `vpdpbusd` on VNNI.
@@ -100,7 +100,7 @@ pub const TileSrc1 = extern struct {
     d: [tile_rows]f32,
 };
 
-/// Ports `struct tiled_ws` (tiled-kernel.h:51 @171527522): one thread's
+/// Ports `struct tiled_ws` (tiled-kernel.h:51 @1579b0254): one thread's
 /// workspace, carved out of `wdata`.
 pub const Ws = extern struct {
     src0: TileSrc0,
@@ -234,7 +234,7 @@ inline fn hadd(a: i32x8, b: i32x8) i32x8 {
 }
 
 /// The reduction `tiled_run_microtile_avx2` ends each group on
-/// (tiled-kernel.cpp:227 @171527522): lane `t` is the wrapping sum of
+/// (tiled-kernel.cpp:227 @1579b0254): lane `t` is the wrapping sum of
 /// `acc[t]`'s eight lanes. Two rounds of `hadd` leave four column sums in
 /// each 128-bit half, over input lanes 0..3 and 4..7, and the halves are
 /// `_mm256_permute2x128_si256`'d apart and added.
@@ -260,8 +260,8 @@ inline fn columnSums(acc: *const [8]i32x8) i32x8 {
 // `_mm_packus_epi16` only values in [119, 137], and `sign32`'s `v ^ m - m`
 // is the negation the scalar spells out. One portable body serves both.
 
-/// Ports `tiled_unpk_nib4` (tiled-kernel.h:129 @171527522), the scalar arm,
-/// and so `tiled_unpk_nib4` (tiled-kernel.h:68 @171527522), the `__AVX2__`
+/// Ports `tiled_unpk_nib4` (tiled-kernel.h:129 @1579b0254), the scalar arm,
+/// and so `tiled_unpk_nib4` (tiled-kernel.h:68 @1579b0254), the `__AVX2__`
 /// one: packed 4-bit codes to low and high nibbles.
 pub inline fn unpkNib4(src: [*]const u8, lo: [*]u8, hi: [*]u8) void {
     const v = load(u8x32, src);
@@ -269,30 +269,30 @@ pub inline fn unpkNib4(src: [*]const u8, lo: [*]u8, hi: [*]u8) void {
     store(u8x32, hi, v >> @splat(4));
 }
 
-/// Ports `tiled_unpk_2bit` (tiled-kernel.h:133 @171527522), and its
-/// `__AVX2__` arm `tiled_unpk_2bit` (tiled-kernel.h:75 @171527522): the
+/// Ports `tiled_unpk_2bit` (tiled-kernel.h:133 @1579b0254), and its
+/// `__AVX2__` arm `tiled_unpk_2bit` (tiled-kernel.h:75 @1579b0254): the
 /// 2-bit values at bit offset `S`.
 pub inline fn unpk2bit(comptime S: u3, src: [*]const u8, dst: [*]u8) void {
     store(u8x32, dst, (load(u8x32, src) >> @splat(S)) & @as(u8x32, @splat(3)));
 }
 
-/// Ports `tiled_unpk_or` (tiled-kernel.h:137 @171527522), and its `__AVX2__`
-/// arm `tiled_unpk_or` (tiled-kernel.h:81 @171527522): ORs the `M`-bit
+/// Ports `tiled_unpk_or` (tiled-kernel.h:137 @1579b0254), and its `__AVX2__`
+/// arm `tiled_unpk_or` (tiled-kernel.h:81 @1579b0254): ORs the `M`-bit
 /// value at bit offset `S` of `src` into bit offset `D` of `dst`.
 pub inline fn unpkOr(comptime S: u3, comptime D: u3, comptime M: u8, dst: [*]u8, src: [*]const u8) void {
     const v = ((load(u8x32, src) >> @splat(S)) & @as(u8x32, @splat(M))) << @splat(D);
     store(u8x32, dst, load(u8x32, dst) | v);
 }
 
-/// Ports `tiled_lut8` (tiled-kernel.h:140 @171527522), and its `__AVX2__`
-/// arm `tiled_lut8` (tiled-kernel.h:93 @171527522): `dst[j] = lut[src[j]]`
+/// Ports `tiled_lut8` (tiled-kernel.h:140 @1579b0254), and its `__AVX2__`
+/// arm `tiled_lut8` (tiled-kernel.h:93 @1579b0254): `dst[j] = lut[src[j]]`
 /// for 16 bytes.
 pub inline fn lut8(lut: *const [16]u8, src: [*]const u8, dst: [*]u8) void {
     for (0..16) |j| dst[j] = lut[src[j]];
 }
 
-/// Ports `tiled_unpk_sign32` (tiled-kernel.h:143 @171527522), and its
-/// `__AVX2__` arm `tiled_unpk_sign32` (tiled-kernel.h:101 @171527522): 32
+/// Ports `tiled_unpk_sign32` (tiled-kernel.h:143 @1579b0254), and its
+/// `__AVX2__` arm `tiled_unpk_sign32` (tiled-kernel.h:101 @1579b0254): 32
 /// grid magnitudes and four sign bytes to codes biased by 128.
 pub inline fn unpkSign32(g: [4]u64, signs: [*]const u8, dst32: [*]u8) void {
     for (0..4) |l| {
@@ -304,8 +304,8 @@ pub inline fn unpkSign32(g: [4]u64, signs: [*]const u8, dst32: [*]u8) void {
     }
 }
 
-/// Ports `tiled_unpk_tern8` (tiled-kernel.h:155 @171527522), and its
-/// `__AVX2__` arm `tiled_unpk_tern8` (tiled-kernel.h:119 @171527522): eight
+/// Ports `tiled_unpk_tern8` (tiled-kernel.h:155 @1579b0254), and its
+/// `__AVX2__` arm `tiled_unpk_tern8` (tiled-kernel.h:119 @1579b0254): eight
 /// ternary grid bytes to `128 + delta + 8 * (int8_t) src[j]`.
 pub inline fn unpkTern8(src: *const [8]u8, delta: i8, dst: [*]u8) void {
     for (0..8) |j| {
@@ -344,7 +344,7 @@ const Geometry = struct {
     }
 };
 
-/// Ports `tiled_run_microtile_scalar` (tiled-kernel.cpp:16 @171527522): the
+/// Ports `tiled_run_microtile_scalar` (tiled-kernel.cpp:16 @1579b0254): the
 /// reference, exact integer subdots per subblock, folded into `f32` one
 /// subblock at a time. The `#else` arm of `tiled_run_microtile`, never
 /// reached (see the file header), so plain.
@@ -408,7 +408,7 @@ fn microScalar(
     }
 }
 
-/// Ports `tiled_run_micro_vnni_8x16` (tiled-kernel.cpp:95 @171527522): an
+/// Ports `tiled_run_micro_vnni_8x16` (tiled-kernel.cpp:95 @1579b0254): an
 /// 8x16 band, `s1 += scales * (raw - BIAS * bsums)` and `s2 += mins * bsums`
 /// per subblock in `i32`, then `d*s1 - dmin*s2` per row.
 fn microVnni8x16(
@@ -494,7 +494,7 @@ fn microVnni8x16(
     }
 }
 
-/// Ports `tiled_run_microtile_vnni` (tiled-kernel.cpp:201 @171527522): a
+/// Ports `tiled_run_microtile_vnni` (tiled-kernel.cpp:201 @1579b0254): a
 /// 16x16 microtile as two 8x16 band passes.
 fn microVnni(
     comptime SUBBLK: usize,
@@ -517,7 +517,7 @@ fn microVnni(
     microVnni8x16(SUBBLK, HAS_MIN, BIAS, NK, src0, src1, r + 8, j, num_k, slab, buf, bs);
 }
 
-/// Ports `tiled_run_microtile_avx2` (tiled-kernel.cpp:227 @171527522): the
+/// Ports `tiled_run_microtile_avx2` (tiled-kernel.cpp:227 @1579b0254): the
 /// existing `vec_dot` algorithms over an 8-column group, one row at a time.
 ///
 /// `SUBBLK` 32: one `maddubs` per subblock and column under a broadcast
@@ -664,7 +664,7 @@ fn microAvx2(
     }
 }
 
-/// Ports `tiled_run_microtile` (tiled-kernel.cpp:506 @171527522): one 16x16
+/// Ports `tiled_run_microtile` (tiled-kernel.cpp:506 @1579b0254): one 16x16
 /// microtile over one 256-K slab, accumulated into `buf` (`j`-major, row
 /// width `buf_stride`). `num_k == 1` takes the `NK = 1` instantiation, the
 /// narrow path the runtime-strided `NK = 0` one.
@@ -707,10 +707,10 @@ pub fn runMicrotile(
 // -----------------------------------------------------------------------------
 // The repacks
 
-/// Ports `tiled_repack_src1` (tiled-kernel.cpp:572 @171527522), the
+/// Ports `tiled_repack_src1` (tiled-kernel.cpp:572 @1579b0254), the
 /// `__AVX512VNNI__` arm, `tiled_repack_src1` (tiled-kernel.cpp:641
-/// @171527522), the `__AVX2__` one, and `tiled_repack_src1`
-/// (tiled-kernel.cpp:658 @171527522), the empty `#else`.
+/// @1579b0254), the `__AVX2__` one, and `tiled_repack_src1`
+/// (tiled-kernel.cpp:658 @1579b0254), the empty `#else`.
 ///
 /// VNNI transposes each 16x16 block of `i32` words of a 16-row band in
 /// place, giving the `[kg%16][kg/16][row][4]` layout `vpdpbusd` reads (the C
@@ -752,7 +752,7 @@ pub fn repackSrc1(comptime a: Arm, src1: *TileSrc1, row0: c_int, num_k: c_int, b
 }
 
 /// Ports `tiled_byte_sum_32` and `tiled_byte_sum_16`
-/// (tiled-kernel.cpp:665, 674 @171527522): `n` unsigned bytes summed, which
+/// (tiled-kernel.cpp:665, 674 @1579b0254): `n` unsigned bytes summed, which
 /// `maddubs` by one then `madd` by one computes exactly.
 inline fn byteSum(comptime n: usize, p: [*]const u8) i32 {
     var s: i32 = 0;
@@ -760,7 +760,7 @@ inline fn byteSum(comptime n: usize, p: [*]const u8) i32 {
     return s;
 }
 
-/// Ports `tiled_repack_src0` (tiled-kernel.cpp:687 @171527522): for the
+/// Ports `tiled_repack_src0` (tiled-kernel.cpp:687 @1579b0254): for the
 /// act-bias formats, each row's correction `128 * sum_s scales[s] *
 /// (sum of the debiased weights of subblock s)`, stored in `mins[r][0]`. Only
 /// under `__AVX2__`, which the VNNI arm's targets also define; a no-op

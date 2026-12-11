@@ -553,6 +553,9 @@ def records():
         yield "P", {"v": rng.randrange(len(VOCABS)), "eog": rng.random() < 0.7, "data": rand_params()}
     # the log-gated throws: at a lower verbosity the dumps are not evaluated
     yield "P", {"v": 0, "data": {"json_schema": {"enum": ["\udcff"]}, "chat_format": 9}}
+    # v1.1.1 (c82b79886): repetition_penalty, an alias of repeat_penalty
+    for d in ({"repetition_penalty": 1.3}, {"repeat_penalty": 1.1, "repetition_penalty": 1.3}, {"repetition_penalty": "x"}):
+        yield "P", {"v": 0, "data": d}
     for b in ({"verbosity": 10, "antiprompt": ["###", "User:"], "n_predict": 64, "n_keep": 4, "seed": 7,
                "samplers": "kt", "spec_types": [0, 6], "reasoning_format": 2, "dry_base": 2.5, "temp": 0.2,
                "cache_prompt": False, "sse_ping_interval": 5, "n_cache_reuse": 16},
@@ -754,7 +757,7 @@ def records():
 # (loaded vocab-only, they carry the decision metadata): the working types,
 # then the three whose metadata does not load
 DEC_NAMES = ["OPENJEV", "LEV", "NIMBLE", "KEV", "CLEF", "LAYA", "UNKNOWN", "NOTMPL", "BADTEMP",
-             "GRANITE", "H2OQ", "LFM3D1", "LFM3OMNI", "OCR", "BADOCR", "NOLABELS", "BADLABEL", "DUPLABEL"]
+             "GRANITE", "H2OQ", "LFM3D1", "LFM3OMNI", "OCR", "BADOCR", "NOLABELS", "BADLABEL", "DUPLABEL", "CLEFOMNI"]
 DEC_FIXTURES = []
 
 
@@ -839,6 +842,11 @@ def decision_records():
                     (0, {"state": "s", "questions": one, "images": [3]}),
                     (0, {"state": "s", "questions": one, "images": ["data:image/png;base64," + B64_1] * 9}),
                     (0, {"state": "s", "questions": one, "videos": ["v"]}),
+                    # "audio" is an alias of "files", read after "files" and "images"
+                    (0, {"state": "s", "questions": one, "audio": "x"}),
+                    (0, {"state": "s", "questions": one, "audio": None}),
+                    (0, {"state": "s", "questions": one, "audio": [3]}),
+                    (0, {"state": "s", "questions": one, "images": ["data:image/png;base64," + B64_1], "audio": ["data:image/png;base64," + B64_1] * 8}),
                     (0, {"state": [{"role": "user", "content": [{"type": "image_url", "image_url": "http://x"}]}], "questions": one}),
                     (4, {"state": "s", "questions": {"q": {"type": "choice", "instructions": "x", "criteria": {"": None, "b": None}}}}),
                     (4, {"state": "s", "questions": {"q": {"type": "noul", "instructions": ""}}}),
@@ -1177,6 +1185,7 @@ def chat_step4():
         yield "C", {"v": rng.choice([0, 0, 1]), "tmpl_file": os.path.join(TEMPLATES_DIR, rng.choice(TEMPLATES)),
                     "opt": chat_opt_jinja(), "body": chat_body_jinja()}
     q3 = os.path.join(TEMPLATES_DIR, "Qwen-Qwen3-0.6B.jinja")
+    SCHEMA_A = json.dumps({"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]})
     J = lambda **o: dict({"jinja": True, "prefill_assistant": True}, **o)
     for body, opt in (
         ({"messages": [u], "tools": [TOOL_W], "grammar": "root ::= \"x\""}, J()),
@@ -1194,12 +1203,28 @@ def chat_step4():
         ({"messages": [u]}, J(enable_thinking=False)),
         ({"messages": [u], "tools": [TOOL_W]}, J(force_pure_content=True)),
         ({"messages": [u], "tools": [{"type": "function", "function": {"name": "f", "parameters": {"type": "object", "properties": {"x": {"type": "bogus"}}}}}]}, J()),
+        # --json-schema: the fallback when the request sets none, and every request field that overrides it
+        ({"messages": [u]}, J(json_schema=SCHEMA_A)),
+        ({"messages": [u]}, J(json_schema="{}")),
+        ({"messages": [u]}, J(json_schema="{bad")),
+        ({"messages": [u], "json_schema": {"type": "string"}}, J(json_schema=SCHEMA_A)),
+        ({"messages": [u], "grammar": "root ::= \"x\""}, J(json_schema=SCHEMA_A)),
+        ({"messages": [u], "response_format": {"type": "text"}}, J(json_schema=SCHEMA_A)),
+        ({"messages": [u], "tools": [TOOL_W]}, J(json_schema=SCHEMA_A)),
+        ({"messages": [u], "tools": [TOOL_W], "tool_choice": "none"}, J(json_schema=SCHEMA_A)),
+        ({"messages": [u], "tools": [], "tool_choice": "required"}, J(json_schema=SCHEMA_A)),
+        # a schema with tools is rejected, whichever field carries it
+        ({"messages": [u], "tools": [TOOL_W], "json_schema": {"type": "object"}}, J()),
+        ({"messages": [u], "tools": [TOOL_W], "response_format": {"type": "json_object"}}, J()),
+        ({"messages": [u], "tools": [TOOL_W], "tool_choice": "none", "response_format": {"type": "json_object"}}, J()),
     ):
         yield "C", {"v": 0, "tmpl_file": q3, "opt": opt, "body": body}
     # kwargs a template reads: gpt-oss's reasoning_effort, and one no
     # template knows (it must still reach the context)
     oss = os.path.join(TEMPLATES_DIR, "openai-gpt-oss-120b.jinja")
     for body, opt in (({"messages": [u], "reasoning_effort": "high"}, J()),
+                      ({"messages": [u], "reasoning_effort": "off"}, J()),
+                      ({"messages": [u], "reasoning_effort": "none"}, J()),
                       ({"messages": [u], "chat_template_kwargs": {"reasoning_effort": "low"}}, J()),
                       ({"messages": [u]}, J(kwargs={"reasoning_effort": "\"medium\""})),
                       ({"messages": [u], "chat_template_kwargs": {"builtin_tools": ["browser"]}}, J())):
@@ -1336,6 +1361,8 @@ def chat_step4():
               {"max_tokens": 9}, {"n_predict": 4, "max_tokens": 9}, {"n_predict": -2}, {"repeat_penalty": 1.5},
               {"stream": True}, {"stream": 1}, {"top_k": "x"}, {"top_p": "y"}, {"seed": "z"}, {"n_predict": "w"},
               {"repeat_penalty": None}, {"unknown": 1},
+              # v1.1.1 (c82b79886): repetition_penalty, an alias of repeat_penalty
+              {"repetition_penalty": 1.4}, {"repeat_penalty": 1.5, "repetition_penalty": 1.2}, {"repetition_penalty": "x"},
               # temperature
               {"temperature": 0.7}, {"temperature": 0}, {"temperature": -1}, {"temperature": 1e9}, {"temperature": "x"}):
         yield "TS", b

@@ -11,7 +11,7 @@
 //! - `llama.cpp/src/llama-mmap.h` -- `llama_mmap::ranges`,
 //!   `llama_memory_range` and `LLAMA_DIRECT_IO_BUFFER_SIZE`
 //!
-//! At v1.1.0 (`171527522`).
+//! At v1.1.1 (`1579b0254`).
 //!
 //! # What each target compiles
 //!
@@ -48,7 +48,7 @@ const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 
 /// `errno`'s location: `__error` on Darwin, `__errno_location` on glibc.
-/// Ports `LLAMA_DIRECT_IO_BUFFER_SIZE` (llama-mmap.h:10 @171527522): the
+/// Ports `LLAMA_DIRECT_IO_BUFFER_SIZE` (llama-mmap.h:10 @1579b0254): the
 /// staging buffer for direct I/O reads; 64 MiB works well for NVMe drives.
 pub const direct_io_buffer_size: usize = 64 * 1024 * 1024;
 
@@ -58,7 +58,7 @@ const is_linux = builtin.os.tag == .linux;
 /// `_WIN32`: the arms of `llama-mmap.cpp` only Windows compiles.
 const is_windows = builtin.os.tag == .windows;
 
-/// Ports `llama_format_win_err` (llama-mmap.cpp:51 @171527522): the system's
+/// Ports `llama_format_win_err` (llama-mmap.cpp:51 @1579b0254): the system's
 /// text for a Win32 error code, `"FormatMessageA failed"` when there is none.
 ///
 /// Return: the text, owned by the caller; free with `allocator.free`.
@@ -81,7 +81,7 @@ fn formatWinErr(err: std.os.windows.DWORD) []u8 {
 }
 
 /// Ports `llama_file`'s `impl`'s `GetErrorMessageWin32` (llama-mmap.cpp:72
-/// @171527522). Like `formatWinErr` but with its own fallback, the message
+/// @1579b0254). Like `formatWinErr` but with its own fallback, the message
 /// copied up to its terminator rather than by length, and trailing `\r` and
 /// `\n` trimmed.
 ///
@@ -105,7 +105,7 @@ fn errorMessageWin32(error_code: std.os.windows.DWORD) []u8 {
     return std.heap.c_allocator.dupe(u8, text) catch mod.impl.abort("llama-mmap.cpp", 80, "out of memory");
 }
 
-/// How `fp_win32` (llama-mmap.cpp:172 @171527522) is set: `(HANDLE)
+/// How `fp_win32` (llama-mmap.cpp:172 @1579b0254) is set: `(HANDLE)
 /// _get_osfhandle(_fileno(fp))`.
 fn osHandle(fp: *mod.impl.llama_c.FILE) std.os.windows.HANDLE {
     return @ptrFromInt(@as(usize, @bitCast(stdlib.libc._get_osfhandle(stdlib.libc._fileno(fp)))));
@@ -124,7 +124,7 @@ fn errnoText() []const u8 {
 // -----------------------------------------------------------------------------
 // llama_file
 
-/// Ports `llama_file` and its `impl` (llama-mmap.cpp:66 @171527522): the
+/// Ports `llama_file` and its `impl` (llama-mmap.cpp:66 @1579b0254): the
 /// `_WIN32` arm and the POSIX one.
 ///
 /// A buffered `FILE *` and its size, or, when direct I/O was asked for and
@@ -153,9 +153,9 @@ pub const File = struct {
     fname: [:0]u8,
 
     /// Ports `llama_file`'s `impl`'s path constructors, the Windows one
-    /// (llama-mmap.cpp:91 @171527522) and the POSIX one (llama-mmap.cpp:403
-    /// @171527522), with `init_fp` (llama-mmap.cpp:440 @171527522) and
-    /// `init_buffered_io` (llama-mmap.cpp:167 @171527522): open, then seek
+    /// (llama-mmap.cpp:91 @1579b0254) and the POSIX one (llama-mmap.cpp:403
+    /// @1579b0254), with `init_fp` (llama-mmap.cpp:440 @1579b0254) and
+    /// `init_buffered_io` (llama-mmap.cpp:167 @1579b0254): open, then seek
     /// to the end for the size.
     ///
     /// Parameters:
@@ -201,7 +201,7 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s `init_fd` (llama-mmap.cpp:420
-    /// @171527522): open for direct I/O, and take the size and the read
+    /// @1579b0254): open for direct I/O, and take the size and the read
     /// alignment from `fstat`, which is asked
     /// through `statx` here; see `linux_c`.
     ///
@@ -223,7 +223,7 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `_WIN32` `impl`'s `init_direct_io`
-    /// (llama-mmap.cpp:102 @171527522): reopen the file unbuffered beside
+    /// (llama-mmap.cpp:102 @1579b0254): reopen the file unbuffered beside
     /// the buffered handle and take the alignment from the volume's sector
     /// sizes. MinGW's headers define `NTDDI_VERSION` as Windows 10, so the
     /// `NTDDI_WIN8` arm is the one compiled -- measured, with `zig cc
@@ -291,8 +291,8 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s `init_fp` (llama-mmap.cpp:440
-    /// @171527522) and the `_WIN32` `init_buffered_io` (llama-mmap.cpp:167
-    /// @171527522).
+    /// @1579b0254) and the `_WIN32` `init_buffered_io` (llama-mmap.cpp:167
+    /// @1579b0254).
     ///
     /// Return: nothing, or `error.Thrown`.
     fn initFp(self: *File, mode: [:0]const u8, exc: *mod.impl.Exception) mod.impl.Thrown!void {
@@ -311,8 +311,8 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s `FILE *` constructors, the Windows one
-    /// (llama-mmap.cpp:178 @171527522) and the POSIX one
-    /// (llama-mmap.cpp:450 @171527522): borrowed, measured the same way.
+    /// (llama-mmap.cpp:178 @1579b0254) and the POSIX one
+    /// (llama-mmap.cpp:450 @1579b0254): borrowed, measured the same way.
     ///
     /// Parameters:
     /// - `fp`: the open file; borrowed, never closed here.
@@ -335,8 +335,8 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s destructors, the Windows one
-    /// (llama-mmap.cpp:393 @171527522) and the POSIX one
-    /// (llama-mmap.cpp:620 @171527522).
+    /// (llama-mmap.cpp:393 @1579b0254) and the POSIX one
+    /// (llama-mmap.cpp:620 @1579b0254).
     ///
     /// Return: nothing.
     pub fn close(self: *File) void {
@@ -356,8 +356,8 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s `tell`, the Windows one
-    /// (llama-mmap.cpp:186 @171527522) and the POSIX one
-    /// (llama-mmap.cpp:457 @171527522).
+    /// (llama-mmap.cpp:186 @1579b0254) and the POSIX one
+    /// (llama-mmap.cpp:457 @1579b0254).
     ///
     /// Return: the position, or `error.Thrown`.
     pub fn tell(self: *const File, exc: *mod.impl.Exception) mod.impl.Thrown!usize {
@@ -379,8 +379,8 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s `seek`, the Windows one
-    /// (llama-mmap.cpp:197 @171527522) and the POSIX one
-    /// (llama-mmap.cpp:474 @171527522). On Windows `SEEK_SET`, `SEEK_CUR`
+    /// (llama-mmap.cpp:197 @1579b0254) and the POSIX one
+    /// (llama-mmap.cpp:474 @1579b0254). On Windows `SEEK_SET`, `SEEK_CUR`
     /// and `SEEK_END` are `FILE_BEGIN`, `FILE_CURRENT` and `FILE_END`.
     ///
     /// Return: nothing, or `error.Thrown`.
@@ -401,7 +401,7 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s `read_raw_unsafe` (llama-mmap.cpp:486
-    /// @171527522). Buffered, a read is clamped to what is left of the file,
+    /// @1579b0254). Buffered, a read is clamped to what is left of the file,
     /// so reading past the end succeeds short. Unbuffered, it retries on
     /// `EINTR`, falls back to buffered I/O for the rest of the read on
     /// `EFAULT`, `EINVAL` or `EIO`, and
@@ -453,7 +453,7 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s `read_aligned_chunk` (llama-mmap.cpp:540
-    /// @171527522): read the aligned span around `[offset, offset + len)`
+    /// @1579b0254): read the aligned span around `[offset, offset + len)`
     /// through an aligned staging buffer of at most
     /// `LLAMA_DIRECT_IO_BUFFER_SIZE`, so a large tensor is not held in memory
     /// twice, copy out the part asked for, and leave the position after it.
@@ -506,8 +506,8 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s `read_raw`, the Windows one
-    /// (llama-mmap.cpp:345 @171527522) and the POSIX one
-    /// (llama-mmap.cpp:587 @171527522). Only the `_WIN32` one checks the
+    /// (llama-mmap.cpp:345 @1579b0254) and the POSIX one
+    /// (llama-mmap.cpp:587 @1579b0254). Only the `_WIN32` one checks the
     /// bounds first.
     ///
     /// Return: nothing, or `error.Thrown`.
@@ -523,7 +523,7 @@ pub const File = struct {
         return self.readRawUnsafe(ptr, len, exc);
     }
 
-    /// Ports `llama_file`'s `impl`'s `read_u32` (llama-mmap.cpp:595 @171527522).
+    /// Ports `llama_file`'s `impl`'s `read_u32` (llama-mmap.cpp:595 @1579b0254).
     ///
     /// Return: the value, or `error.Thrown`.
     pub fn readU32(self: *File, exc: *mod.impl.Exception) mod.impl.Thrown!u32 {
@@ -532,7 +532,7 @@ pub const File = struct {
         return v;
     }
 
-    /// Ports `llama_file`'s `impl`'s `write_raw` (llama-mmap.cpp:601 @171527522).
+    /// Ports `llama_file`'s `impl`'s `write_raw` (llama-mmap.cpp:601 @1579b0254).
     ///
     /// Return: nothing, or `error.Thrown`.
     pub fn writeRaw(self: *const File, ptr: *const anyopaque, len: usize, exc: *mod.impl.Exception) mod.impl.Thrown!void {
@@ -542,14 +542,14 @@ pub const File = struct {
         if (stdlib.libc.fwrite(ptr, len, 1, self.fp.?) != 1) return exc.throw(.runtime_error, "write error: {s}", .{errnoText()});
     }
 
-    /// Ports `llama_file`'s `impl`'s `write_u32` (llama-mmap.cpp:612 @171527522).
+    /// Ports `llama_file`'s `impl`'s `write_u32` (llama-mmap.cpp:612 @1579b0254).
     ///
     /// Return: nothing, or `error.Thrown`.
     pub fn writeU32(self: *const File, val: u32, exc: *mod.impl.Exception) mod.impl.Thrown!void {
         return self.writeRaw(&val, @sizeOf(u32), exc);
     }
 
-    /// Ports `llama_file`'s `file_id` (llama-mmap.cpp:655 @171527522).
+    /// Ports `llama_file`'s `file_id` (llama-mmap.cpp:655 @1579b0254).
     ///
     /// Return: the direct-I/O descriptor, or the one behind the `FILE *`.
     pub fn fileId(self: *const File) c_int {
@@ -559,8 +559,8 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `impl`'s `has_direct_io`, the Windows one
-    /// (llama-mmap.cpp:389 @171527522) and the POSIX one
-    /// (llama-mmap.cpp:616 @171527522).
+    /// (llama-mmap.cpp:389 @1579b0254) and the POSIX one
+    /// (llama-mmap.cpp:616 @1579b0254).
     pub fn hasDirectIo(self: *const File) bool {
         if (comptime is_windows) return self.fp_win32_direct != mod.win32.INVALID_HANDLE_VALUE and self.alignment > 1;
         return self.fd != -1 and self.alignment > 1;
@@ -593,7 +593,7 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `_WIN32` `impl`'s `read_raw_unsafe`
-    /// (llama-mmap.cpp:210 @171527522). Buffered: `ReadFile` in chunks of at
+    /// (llama-mmap.cpp:210 @1579b0254). Buffered: `ReadFile` in chunks of at
     /// most `MAXDWORD`, clamped to what is left of the file, any short chunk
     /// an error. Unbuffered: aligned `ReadFile`s on the direct handle from the
     /// buffered handle's position, a short read allowed only at the end of
@@ -673,7 +673,7 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `_WIN32` `impl`'s `read_aligned_chunk`
-    /// (llama-mmap.cpp:295 @171527522): as the POSIX one, with the bounds
+    /// (llama-mmap.cpp:295 @1579b0254): as the POSIX one, with the bounds
     /// checked first, `_aligned_malloc` for the staging buffer, and a skip
     /// that may span more than one staging chunk.
     ///
@@ -728,7 +728,7 @@ pub const File = struct {
     }
 
     /// Ports `llama_file`'s `_WIN32` `impl`'s `write_raw` (llama-mmap.cpp:368
-    /// @171527522): `WriteFile` in chunks of at most
+    /// @1579b0254): `WriteFile` in chunks of at most
     /// `LLAMA_DIRECT_IO_BUFFER_SIZE`.
     ///
     /// Return: nothing, or `error.Thrown`.
@@ -757,7 +757,7 @@ pub const File = struct {
 // -----------------------------------------------------------------------------
 // llama_mmap
 
-/// Mirrors `llama_mmap`'s `ranges` (llama-mmap.h:49 @171527522): `[first, last)`
+/// Mirrors `llama_mmap`'s `ranges` (llama-mmap.h:49 @1579b0254): `[first, last)`
 /// byte ranges within a file.
 pub const Ranges = std.ArrayList([2]usize);
 
@@ -767,7 +767,7 @@ fn rangeLessThan(_: void, a: [2]usize, b: [2]usize) bool {
     return a[1] < b[1];
 }
 
-/// Ports `ranges_complement` (llama-mmap.cpp:683 @171527522): merge `ranges`
+/// Ports `ranges_complement` (llama-mmap.cpp:683 @1579b0254): merge `ranges`
 /// and return their complement within `[0, limit)`.
 ///
 /// Parameters:
@@ -795,7 +795,7 @@ pub fn rangesComplement(ranges: []const [2]usize, limit: usize) Ranges {
     return res;
 }
 
-/// Ports `llama_mmap` and its `impl` (llama-mmap.cpp:704 @171527522): the
+/// Ports `llama_mmap` and its `impl` (llama-mmap.cpp:704 @1579b0254): the
 /// POSIX arm and the `_WIN32` one.
 pub const Mmap = struct {
     addr: *anyopaque,
@@ -805,12 +805,12 @@ pub const Mmap = struct {
     /// `hMapping`: the file-mapping object. Windows only.
     mapping: if (is_windows) ?std.os.windows.HANDLE else void = if (is_windows) null else {},
 
-    /// `llama_mmap`'s `SUPPORTED` (llama-mmap.cpp:915 @171527522):
+    /// `llama_mmap`'s `SUPPORTED` (llama-mmap.cpp:915 @1579b0254):
     /// `_POSIX_MEMLOCK_RANGE` or `_WIN32`, which every target this builds
     /// for defines.
     pub const supported = true;
 
-    /// Ports `llama_mmap`'s `impl`'s constructor (llama-mmap.cpp:708 @171527522).
+    /// Ports `llama_mmap`'s `impl`'s constructor (llama-mmap.cpp:708 @1579b0254).
     ///
     /// Parameters:
     /// - `file`: the file to map, read-only and shared.
@@ -858,7 +858,7 @@ pub const Mmap = struct {
     }
 
     /// The `advise` lambda of `llama_mmap`'s `impl`'s constructor
-    /// (llama-mmap.cpp:708 @171527522): a page-aligned `posix_madvise` over
+    /// (llama-mmap.cpp:708 @1579b0254): a page-aligned `posix_madvise` over
     /// `[beg, end)`, clamped to the file.
     fn advise(addr: *anyopaque, file_size: usize, beg_: usize, end_: usize, advice: c_int, name: [*:0]const u8) void {
         const page_size: usize = @intCast(std.c.sysconf(_SC_PAGESIZE));
@@ -871,7 +871,7 @@ pub const Mmap = struct {
     }
 
     /// Ports `llama_mmap`'s `_WIN32` `impl`'s constructor (llama-mmap.cpp:815
-    /// @171527522). `numa` is unused there.
+    /// @1579b0254). `numa` is unused there.
     fn initWin32(file: *const File, prefetch: usize, lazy_ranges: []const [2]usize, exc: *mod.impl.Exception) mod.impl.Thrown!Mmap {
         const size = file.size;
 
@@ -921,7 +921,7 @@ pub const Mmap = struct {
         return .{ .addr = addr.?, .size = size, .mapping = mapping };
     }
 
-    /// Ports `llama_mmap`'s `impl`'s `align_range` (llama-mmap.cpp:757 @171527522).
+    /// Ports `llama_mmap`'s `impl`'s `align_range` (llama-mmap.cpp:757 @1579b0254).
     fn alignRange(first: *usize, last: *usize, page_size: usize) void {
         const offset_in_page = first.* & (page_size - 1);
         const offset_to_page = if (offset_in_page == 0) 0 else page_size - offset_in_page;
@@ -931,11 +931,11 @@ pub const Mmap = struct {
     }
 
     /// Ports `llama_mmap`'s `impl`'s `unmap_fragment` (llama-mmap.cpp:769
-    /// @171527522): release the whole pages inside `[first, last)`.
+    /// @1579b0254): release the whole pages inside `[first, last)`.
     ///
     /// Return: nothing.
     pub fn unmapFragment(self: *Mmap, first_: usize, last_: usize) void {
-        // `unmap_fragment` (llama-mmap.cpp:864 @171527522) is a no-op on
+        // `unmap_fragment` (llama-mmap.cpp:864 @1579b0254) is a no-op on
         // Windows.
         if (comptime is_windows) return;
         var first = first_;
@@ -979,7 +979,7 @@ pub const Mmap = struct {
         self.fragments = next;
     }
 
-    /// Ports `llama_mmap`'s `impl`'s destructor (llama-mmap.cpp:805 @171527522):
+    /// Ports `llama_mmap`'s `impl`'s destructor (llama-mmap.cpp:805 @1579b0254):
     /// unmap whatever is still mapped.
     ///
     /// Return: nothing.
@@ -994,7 +994,7 @@ pub const Mmap = struct {
     }
 
     /// Ports `llama_mmap`'s `_WIN32` `impl`'s destructor (llama-mmap.cpp:869
-    /// @171527522).
+    /// @1579b0254).
     fn deinitWin32(self: *Mmap) void {
         const mapping = self.mapping orelse return;
         if (mod.win32.UnmapViewOfFile(self.addr) == 0) {
@@ -1019,7 +1019,7 @@ fn warnWin32(comptime fmt: [:0]const u8) void {
 // -----------------------------------------------------------------------------
 // llama_mlock
 
-/// Ports `llama_mlock` and its `impl` (llama-mmap.cpp:922 @171527522): the
+/// Ports `llama_mlock` and its `impl` (llama-mmap.cpp:922 @1579b0254): the
 /// POSIX arm and the `_WIN32` one.
 ///
 /// The C++ gives the `impl` no destructor, so a lock is never released
@@ -1029,13 +1029,13 @@ pub const Mlock = struct {
     size: usize = 0,
     failed_already: bool = false,
 
-    /// `llama_mlock`'s `SUPPORTED` (llama-mmap.cpp:1058 @171527522).
+    /// `llama_mlock`'s `SUPPORTED` (llama-mmap.cpp:1058 @1579b0254).
     pub const supported = true;
 
-    /// Ports `llama_mlock`'s `impl`'s `lock_granularity` (llama-mmap.cpp:924 @171527522).
+    /// Ports `llama_mlock`'s `impl`'s `lock_granularity` (llama-mmap.cpp:924 @1579b0254).
     fn lockGranularity() usize {
         if (comptime is_windows) {
-            // llama-mmap.cpp:969 @171527522.
+            // llama-mmap.cpp:969 @1579b0254.
             var si: mod.win32.SYSTEM_INFO = undefined;
             mod.win32.GetSystemInfo(&si);
             return si.dwPageSize;
@@ -1044,7 +1044,7 @@ pub const Mlock = struct {
     }
 
     /// Ports `llama_mlock`'s `_WIN32` `impl`'s `raw_lock` (llama-mmap.cpp:975
-    /// @171527522): on the first failure, grow the working set by the request
+    /// @1579b0254): on the first failure, grow the working set by the request
     /// plus 1 MiB and try once more.
     fn rawLockWin32(self: *const Mlock, ptr: *anyopaque, len: usize) bool {
         var tries: c_int = 1;
@@ -1075,7 +1075,7 @@ pub const Mlock = struct {
         }
     }
 
-    /// Ports `llama_mlock`'s `impl`'s `raw_lock` (llama-mmap.cpp:928 @171527522).
+    /// Ports `llama_mlock`'s `impl`'s `raw_lock` (llama-mmap.cpp:928 @1579b0254).
     /// The suggestion is never printed on Darwin; see the file header.
     fn rawLock(self: *const Mlock, addr: *const anyopaque, size: usize) bool {
         if (comptime is_windows) return self.rawLockWin32(@constCast(addr), size);
@@ -1097,7 +1097,7 @@ pub const Mlock = struct {
         return false;
     }
 
-    /// Ports the `MLOCK_SUGGESTION` macro (llama-mmap.cpp:934 @171527522): its
+    /// Ports the `MLOCK_SUGGESTION` macro (llama-mmap.cpp:934 @1579b0254): its
     /// `__APPLE__` arm, and the `#else` four lines below it.
     const mlock_suggestion: [*:0]const u8 = if (builtin.os.tag.isDarwin())
         "Try increasing the sysctl values 'vm.user_wire_limit' and 'vm.global_user_wire_limit' and/or " ++
@@ -1105,7 +1105,7 @@ pub const Mlock = struct {
     else
         "Try increasing RLIMIT_MEMLOCK ('ulimit -l' as root).\n";
 
-    /// Ports `llama_mlock`'s `impl`'s `init` (llama-mmap.cpp:1024 @171527522).
+    /// Ports `llama_mlock`'s `impl`'s `init` (llama-mmap.cpp:1024 @1579b0254).
     ///
     /// Return: nothing.
     pub fn init(self: *Mlock, ptr: *anyopaque) void {
@@ -1113,7 +1113,7 @@ pub const Mlock = struct {
         self.addr = ptr;
     }
 
-    /// Ports `llama_mlock`'s `impl`'s `grow_to` (llama-mmap.cpp:1029 @171527522):
+    /// Ports `llama_mlock`'s `impl`'s `grow_to` (llama-mmap.cpp:1029 @1579b0254):
     /// lock up to `target_size` bytes, rounded up to a page, and give up for
     /// good after the first failure.
     ///
@@ -1133,7 +1133,7 @@ pub const Mlock = struct {
     }
 };
 
-/// Ports `llama_memory_range` (llama-mmap.h:82 @171527522).
+/// Ports `llama_memory_range` (llama-mmap.h:82 @1579b0254).
 pub const MemoryRange = struct {
     addr: ?*const anyopaque,
     size: usize,
@@ -1146,7 +1146,7 @@ fn lessAddr(_: void, a: MemoryRange, b: MemoryRange) bool {
     return @intFromPtr(a.addr) < @intFromPtr(b.addr);
 }
 
-/// Ports `llama_prefetch` (llama-mmap.cpp:1063 @171527522): advise the system
+/// Ports `llama_prefetch` (llama-mmap.cpp:1063 @1579b0254): advise the system
 /// that the host pages covering these ranges will be needed. The ranges are
 /// first merged into runs of pages, written back over the front of `mr`,
 /// then prefetched: on Windows in one call, so the reads can be issued

@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/src/llama-vocab.cpp` at v1.1.1 (`1579b0254`).
 //!
 //! Scores are summed in `double`, as there -- "to make tokenization results
 //! exactly the same as in the HF tokenizer". Nothing is multiplied, so no
@@ -18,7 +18,7 @@ fn oom() noreturn {
     llama.impl.abort("llama-vocab.cpp", 0, "out of memory");
 }
 
-/// Ports `llm_tokenizer_ugm` (llama-vocab.cpp:1003 @171527522).
+/// Ports `llm_tokenizer_ugm` (llama-vocab.cpp:1003 @1579b0254).
 pub const Tokenizer = struct {
     /// The replacement strings the XCDA indexes into, borrowed from the
     /// vocabulary's `precompiled_charsmap`.
@@ -82,7 +82,7 @@ pub const Tokenizer = struct {
     }
 };
 
-/// Ports `xcda_array_view` (llama-vocab.cpp:1243 @171527522).
+/// Ports `xcda_array_view` (llama-vocab.cpp:1243 @1579b0254).
 const XcdaView = struct {
     xcda: []const u8,
 
@@ -127,7 +127,7 @@ const NormalizationResult = struct {
 };
 
 /// Ports `llm_tokenizer_ugm_session`'s `tokenize` (llama-vocab.cpp:1080
-/// @171527522).
+/// @1579b0254).
 ///
 /// A vocabulary with `tokenizer.ggml.normalizer.nfc` set has
 /// its text NFC-normalized before the charsmap sees it. The C++ catches
@@ -254,7 +254,7 @@ pub fn tokenize(vocab: *const llama.vocab.Vocab, tokenizer: *const Tokenizer, te
 }
 
 /// Ports `llm_tokenizer_ugm_session`'s `normalize` (llama-vocab.cpp:1188
-/// @171527522).
+/// @1579b0254).
 fn normalize(vocab: *const llama.vocab.Vocab, tokenizer: *const Tokenizer, input: []const u8, normalized: *std.ArrayList(u8), exc: *llama.impl.Exception) llama.impl.Thrown!void {
     normalized.clearRetainingCapacity();
     normalized.ensureTotalCapacity(std.heap.c_allocator, input.len * 3) catch oom();
@@ -293,7 +293,7 @@ fn normalize(vocab: *const llama.vocab.Vocab, tokenizer: *const Tokenizer, input
 }
 
 /// Ports `llm_tokenizer_ugm_session`'s `normalize_prefix` (llama-vocab.cpp:1281
-/// @171527522): a user-defined token passes through whole; else the
+/// @1579b0254): a user-defined token passes through whole; else the
 /// longest XCDA match is replaced; else one code point passes through, or
 /// an invalid byte becomes U+FFFD.
 fn normalizePrefix(tokenizer: *const Tokenizer, input: []const u8, input_offset: usize, exc: *llama.impl.Exception) llama.impl.Thrown!NormalizationResult {

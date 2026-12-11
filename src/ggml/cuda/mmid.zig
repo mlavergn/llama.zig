@@ -4,12 +4,12 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/mmid.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/mmid.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/mmid.cuh` at v1.1.1 (`1579b0254`). The
 //! kernel, `mm_ids_helper`, stays CUDA. It writes one
 //! `ggml_cuda_mm_id_tile_spec` per column tile of `tile_width` instead of each expert's bounds.
 
 const ggml = @import("../module.zig");
-/// Ports `ggml_cuda_mm_id_tile_spec` (mmid.cuh:3 @171527522): the expert and
+/// Ports `ggml_cuda_mm_id_tile_spec` (mmid.cuh:3 @1579b0254): the expert and
 /// the column range of one tile. The host only allocates them.
 pub const TileSpec = extern struct {
     expert: i32,
@@ -22,11 +22,11 @@ pub const TileSpec = extern struct {
     }
 };
 
-/// Ports `n_unroll` (mmid.cu:69 @171527522): loop iterations the kernel
+/// Ports `n_unroll` (mmid.cu:69 @1579b0254): loop iterations the kernel
 /// unrolls by hand, which the shared-memory store is padded for.
 const n_unroll = 4;
 
-/// Ports `launch_mm_ids_helper` (mmid.cu:240 @171527522). The store is at
+/// Ports `launch_mm_ids_helper` (mmid.cu:240 @1579b0254). The store is at
 /// most what `smpbo` holds; the kernel dumps it whenever it fills.
 fn launchMmIdsHelper(
     comptime n_expert_used_template: comptime_int,
@@ -68,7 +68,7 @@ fn launchMmIdsHelper(
     }, .{ ids, ids_src1, ids_dst, tile_spec, n_tokens, n_expert_used_var, nchannels_y, tile_width_fd, si1, sis1, write_inverse, @as(c_int, @intCast(ne_store)) });
 }
 
-/// Ports `ggml_cuda_launch_mm_ids_helper` (mmid.cu:265 @171527522).
+/// Ports `ggml_cuda_launch_mm_ids_helper` (mmid.cu:265 @1579b0254).
 pub fn launchMmIdsHelperDispatch(
     ids: ?*const i32,
     ids_src1: ?*i32,

@@ -5,14 +5,14 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/limite.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/limite.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_limite`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, and its `graph`.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 
-/// Ports `llama_model_limite`'s `load_arch_hparams` (models/limite.cpp:7 @171527522).
+/// Ports `llama_model_limite`'s `load_arch_hparams` (models/limite.cpp:7 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -44,7 +44,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_limite`'s `load_arch_tensors` (models/limite.cpp:37 @171527522).
+/// Ports `llama_model_limite`'s `load_arch_tensors` (models/limite.cpp:37 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     _ = ml;
     const hp = &self.hparams;
@@ -102,7 +102,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 // The graph
 
 /// Ports `llama_model_limite`'s `get_rope_params` (models/limite.cpp:78
-/// @171527522): the SWA layers use the global base and scale.
+/// @1579b0254): the SWA layers use the global base and scale.
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -119,14 +119,14 @@ pub fn getRopeParams(model: *const llama.model.Model, cparams: *const llama.cpar
     return res;
 }
 
-/// Ports `llama_model_limite`'s `build_arch_graph` (models/limite.cpp:88 @171527522).
+/// Ports `llama_model_limite`'s `build_arch_graph` (models/limite.cpp:88 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
     buildGraph(model, b);
 }
 
 /// `mix`, a lambda of the `graph` constructor (models/limite.cpp:92
-/// @171527522): the taps weighted by one half of the MUDD weights, the
+/// @1579b0254): the taps weighted by one half of the MUDD weights, the
 /// fused hyper-connection kernel when there are exactly four.
 fn mix(b: *const llama.graph.Builder, stack: *llama.impl.llama_c.ggml_tensor, w: *llama.impl.llama_c.ggml_tensor, n_taps: i64, offset: usize) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -138,7 +138,7 @@ fn mix(b: *const llama.graph.Builder, stack: *llama.impl.llama_c.ggml_tensor, w:
     return llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_sum_rows(ctx, m), b.n_embd, b.n_tokens);
 }
 
-/// Ports the constructor of `llama_model_limite`'s `graph` (models/limite.cpp:92 @171527522).
+/// Ports the constructor of `llama_model_limite`'s `graph` (models/limite.cpp:92 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -183,8 +183,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             const taps = hp.mudd_tap_idx[@as(usize, @intCast(il)) * @as(usize, @intCast(n_taps)) ..];
 
             var w = b.buildNorm(inpL, null, null, .rms, il);
-            w = llama.impl.llama_c.ggml_gelu_erf(ctx, b.buildLoraMm(layer.mudd_down.?, w, null));
-            w = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(layer.mudd_up.?, w, null), layer.mudd_up_b);
+            w = llama.impl.llama_c.ggml_gelu_erf(ctx, b.buildLoraMm(layer.mudd_down.?, w));
+            w = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(layer.mudd_up.?, w), layer.mudd_up_b);
             b.cb(w, "mudd_w", il);
 
             var stack: ?*llama.impl.llama_c.ggml_tensor = null;
@@ -214,7 +214,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             var Vcur = qkv.v;
 
             if (layer.attn_ve_gate) |ve_gate| {
-                var gate = llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(ve_gate, attn_in, null));
+                var gate = llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(ve_gate, attn_in));
                 gate = llama.impl.llama_c.ggml_reshape_3d(ctx, gate, 1, n_head_kv, n_tokens);
 
                 Vcur = llama.impl.llama_c.ggml_add(ctx, Vcur, llama.impl.llama_c.ggml_mul(ctx, inp_ve, gate));
@@ -232,7 +232,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(Qcur, "Qcur", il);
             b.cb(Kcur, "Kcur", il);
 
-            cur = b.buildAttn(inp_attn, null, null, null, Qcur, Kcur, Vcur, null, null, null, hp.f_attention_scale, il);
+            cur = b.buildAttn(inp_attn, null, null, Qcur, Kcur, Vcur, null, null, null, hp.f_attention_scale, il);
             b.cb(cur, "attn_raw", il);
 
             if (layer.attn_xsa_alpha) |xsa_alpha| {
@@ -254,13 +254,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             cur = llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd_head, n_head, n_tokens);
 
             if (layer.wqkv_gate) |wqkv_gate| {
-                const gate = llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(wqkv_gate, attn_in, null));
+                const gate = llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(wqkv_gate, attn_in));
                 cur = llama.impl.llama_c.ggml_mul(ctx, cur, llama.impl.llama_c.ggml_reshape_3d(ctx, gate, 1, n_head, n_tokens));
                 b.cb(cur, "attn_gated", il);
             }
 
             cur = llama.impl.llama_c.ggml_reshape_2d(ctx, cur, n_embd_head * n_head, n_tokens);
-            cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+            cur = b.buildLoraMm(layer.wo.?, cur);
             b.cb(cur, "attn_out", il);
         }
 
@@ -277,7 +277,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(cur, null, null, .rms, il);
         b.cb(cur, "ffn_norm", il);
 
-        cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+        cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
         cur = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, ffn_inp, layer.ffn_resid_scale), cur);
@@ -293,7 +293,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     // scale * sigmoid((x + shift) / temperature)
     const cap = &hp.final_logit_sigmoid_capping;

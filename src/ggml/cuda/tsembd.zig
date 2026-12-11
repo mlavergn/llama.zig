@@ -4,14 +4,14 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/tsembd.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/tsembd.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/tsembd.cuh` at v1.1.1 (`1579b0254`). The
 //! kernel, `timestep_embedding_f32`, stays CUDA.
 
 const ggml = @import("../module.zig");
-/// Ports `CUDA_TIMESTEP_EMBEDDING_BLOCK_SIZE` (tsembd.cuh:3 @171527522).
+/// Ports `CUDA_TIMESTEP_EMBEDDING_BLOCK_SIZE` (tsembd.cuh:3 @1579b0254).
 const block_size = 256;
 
-/// Ports `timestep_embedding_f32_cuda` (tsembd.cu:26 @171527522), which
+/// Ports `timestep_embedding_f32_cuda` (tsembd.cu:26 @1579b0254), which
 /// launches with `<<<>>>`.
 fn timestepEmbeddingF32Cuda(x: ?*const anyopaque, dst: ?*anyopaque, ne00: c_int, nb1: c_int, dim: c_int, max_period: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const half_ceil: c_int = @divTrunc(dim + 1, 2);
@@ -20,7 +20,7 @@ fn timestepEmbeddingF32Cuda(x: ?*const anyopaque, dst: ?*anyopaque, ne00: c_int,
     ggml.cuda.kernels.launch(ggml.cuda.kernels.get("tsembd", "timestep_embedding_f32"), .{ .grid = grid, .block = .{ .x = block_size }, .stream = stream }, .{ x, dst, nb1, dim, max_period });
 }
 
-/// Ports `ggml_cuda_op_timestep_embedding` (tsembd.cu:34 @171527522).
+/// Ports `ggml_cuda_op_timestep_embedding` (tsembd.cu:34 @1579b0254).
 pub fn opTimestepEmbedding(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_d: ?*const anyopaque = src0.data;

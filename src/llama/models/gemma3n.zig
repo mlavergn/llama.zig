@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/gemma3n.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/gemma3n.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_gemma3n`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph` and the graph's helpers.
 
@@ -15,7 +15,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_gemma3n`'s `load_arch_hparams` (models/gemma3n.cpp:3 @171527522).
+/// Ports `llama_model_gemma3n`'s `load_arch_hparams` (models/gemma3n.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -46,7 +46,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_gemma3n`'s `load_arch_tensors` (models/gemma3n.cpp:26 @171527522).
+/// Ports `llama_model_gemma3n`'s `load_arch_tensors` (models/gemma3n.cpp:26 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -106,7 +106,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_gemma3n`'s `build_arch_graph` (models/gemma3n.cpp:83 @171527522).
+/// Ports `llama_model_gemma3n`'s `build_arch_graph` (models/gemma3n.cpp:83 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     const g: Graph = .{
         .model = model,
@@ -119,14 +119,14 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     g.build();
 }
 
-/// Ports `gemma3n_view_2d_slice` (models/gemma3n.cpp:88 @171527522): the 2D
+/// Ports `gemma3n_view_2d_slice` (models/gemma3n.cpp:88 @1579b0254): the 2D
 /// slice of a 3D tensor at `idx` along its third dimension.
 fn view2dSlice(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor, idx: c_int) *llama.impl.llama_c.ggml_tensor {
     llama.impl.assert(idx < @as(c_int, @intCast(x.ne[2])), "models/gemma3n.cpp", 89, "idx < (int) x->ne[2]");
     return llama.impl.llama_c.ggml_view_2d(ctx, x, x.ne[0], x.ne[1], llama.impl.llama_c.ggml_row_size(x.type, x.ne[0]), @intCast(idx * x.ne[0] * x.ne[1] * @as(i64, @intCast(llama.impl.llama_c.ggml_element_size(x)))));
 }
 
-/// Ports `llama_model_gemma3n`'s `graph` (src/models/models.h:965 @171527522): the
+/// Ports `llama_model_gemma3n`'s `graph` (src/models/models.h:967 @1579b0254): the
 /// builder and the constants its helpers share.
 const Graph = struct {
     model: *const llama.model.Model,
@@ -142,7 +142,7 @@ const Graph = struct {
     f_sparsity_std_mul: f32 = 1.6448533535003662,
 
     /// Ports the constructor of `llama_model_gemma3n`'s `graph`
-    /// (models/gemma3n.cpp:94 @171527522).
+    /// (models/gemma3n.cpp:94 @1579b0254).
     fn build(self: *const Graph) void {
         const model = self.model;
         const b = self.b;
@@ -173,7 +173,7 @@ const Graph = struct {
         {
             const target_magnitude = self.calcMagnitude(inpL);
             const inp_repeated: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_repeat_4d(ctx, inpL, n_embd, n_tokens, n_altup - 1, 1);
-            var altup_added: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, model.altup_proj, inp_repeated); // [n_embd, n_tokens, n_altup - 1]
+            var altup_added: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(model.altup_proj.?, inp_repeated); // [n_embd, n_tokens, n_altup - 1]
             const new_magnitude = self.calcMagnitude(altup_added);
             altup_added = llama.impl.llama_c.ggml_div(ctx, llama.impl.llama_c.ggml_mul(ctx, altup_added, target_magnitude), new_magnitude);
             inpL = llama.impl.llama_c.ggml_concat(ctx, inpL, altup_added, 2); // [n_embd, n_tokens, n_altup]
@@ -224,16 +224,16 @@ const Graph = struct {
                 b.cb(Qcur, "Qcur_pos", il);
                 b.cb(Kcur, "Kcur_pos", il);
 
-                cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, hp.f_attention_scale, il);
+                cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, hp.f_attention_scale, il);
             } else {
                 // Reuse the KV cache of earlier layers.
                 var Qcur: *llama.impl.llama_c.ggml_tensor = undefined;
                 if (layer.wqkv) |wqkv| {
-                    const qkv = b.buildLoraMm(wqkv, cur, null);
+                    const qkv = b.buildLoraMm(wqkv, cur);
                     const q_dim = self.n_embd_head * b.n_head;
                     Qcur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, qkv, q_dim, n_tokens, qkv.nb[1], 0));
                 } else {
-                    Qcur = b.buildLoraMm(layer.wq.?, cur, null);
+                    Qcur = b.buildLoraMm(layer.wq.?, cur);
                 }
                 b.cb(Qcur, "Qcur", il);
                 Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, self.n_embd_head, b.n_head, n_tokens);
@@ -244,7 +244,7 @@ const Graph = struct {
                 Qcur = b.buildRope(Qcur, inp_pos, il);
                 b.cb(Qcur, "Qcur_pos", il);
 
-                cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, null, null, null, null, null, hp.f_attention_scale, il);
+                cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, null, null, null, null, null, hp.f_attention_scale, il);
             }
             cur = b.buildNorm(cur, layer.attn_post_norm, null, .rms, il);
             b.cb(cur, "attn_post_norm", il);
@@ -260,8 +260,8 @@ const Graph = struct {
 
             // The feed-forward network.
             {
-                const up_proj = b.buildLoraMm(layer.ffn_up.?, cur, null);
-                var gate_proj = b.buildLoraMm(layer.ffn_gate.?, cur, null);
+                const up_proj = b.buildLoraMm(layer.ffn_up.?, cur);
+                var gate_proj = b.buildLoraMm(layer.ffn_gate.?, cur);
 
                 if (il < self.n_layer_sparsity) {
                     // Apply activation sparsity.
@@ -270,7 +270,7 @@ const Graph = struct {
                 gate_proj = llama.impl.llama_c.ggml_gelu(ctx, gate_proj);
 
                 cur = llama.impl.llama_c.ggml_mul(ctx, up_proj, gate_proj);
-                cur = b.buildLoraMm(layer.ffn_down.?, cur, null);
+                cur = b.buildLoraMm(layer.ffn_down.?, cur);
                 b.cb(cur, "ffn_out", il);
             }
             cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, -1);
@@ -285,7 +285,7 @@ const Graph = struct {
             {
                 first_prediction = view2dSlice(ctx, corrected, self.i_altup_act); // [n_embd, n_tokens]
                 first_prediction = llama.impl.llama_c.ggml_mul(ctx, first_prediction, layer.altup_correct_scale);
-                first_prediction = b.buildLoraMm(layer.per_layer_inp_gate.?, first_prediction, null);
+                first_prediction = b.buildLoraMm(layer.per_layer_inp_gate.?, first_prediction);
                 first_prediction = llama.impl.llama_c.ggml_gelu(ctx, first_prediction); // [n_embd_altup, n_tokens]
                 b.cb(first_prediction, "first_prediction_gated", il);
 
@@ -293,7 +293,7 @@ const Graph = struct {
                 first_prediction = llama.impl.llama_c.ggml_mul(ctx, first_prediction, inp_this_layer); // [n_embd_altup, n_tokens]
                 b.cb(first_prediction, "first_prediction_scaled", il);
 
-                first_prediction = b.buildLoraMm(layer.per_layer_proj.?, first_prediction, null); // [n_embd, n_tokens]
+                first_prediction = b.buildLoraMm(layer.per_layer_proj.?, first_prediction); // [n_embd, n_tokens]
                 first_prediction = b.buildNorm(first_prediction, layer.per_layer_post_norm, null, .rms, il);
                 b.cb(first_prediction, "first_prediction_out", il);
             }
@@ -319,7 +319,7 @@ const Graph = struct {
             const target_magnitude = self.calcMagnitude(view2dSlice(ctx, cur, self.i_altup_act)); // [n_embd, n_tokens]
             // A view that skips the first slice (the active altup).
             const alt_slice: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, cur, n_embd, n_tokens, n_altup - 1, llama.impl.llama_c.ggml_row_size(cur.type, n_embd), llama.impl.llama_c.ggml_row_size(cur.type, n_embd * n_tokens), @intCast(n_embd * n_tokens * @as(i64, @intCast(llama.impl.llama_c.ggml_element_size(cur)))));
-            var altup_unembd: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, model.altup_unembd_proj, alt_slice); // [n_embd, n_tokens, n_altup - 1]
+            var altup_unembd: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(model.altup_unembd_proj.?, alt_slice); // [n_embd, n_tokens, n_altup - 1]
             const new_magnitude = self.calcMagnitude(altup_unembd);
             altup_unembd = llama.impl.llama_c.ggml_div(ctx, llama.impl.llama_c.ggml_mul(ctx, altup_unembd, target_magnitude), new_magnitude);
             b.cb(altup_unembd, "altup_unembd", -1);
@@ -346,7 +346,7 @@ const Graph = struct {
         b.cb(cur, "result_norm", -1);
         b.res.t_embd = cur;
 
-        cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+        cur = b.buildLoraMm(model.output.?, cur);
 
         {
             // Final logit soft-capping.
@@ -359,14 +359,14 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `calc_magnitude`
-    /// (models/gemma3n.cpp:312 @171527522).
+    /// (models/gemma3n.cpp:312 @1579b0254).
     fn calcMagnitude(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
         const ctx = self.b.ctx0;
         return llama.impl.llama_c.ggml_sqrt(ctx, llama.impl.llama_c.ggml_sum_rows(ctx, llama.impl.llama_c.ggml_sqr(ctx, x)));
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `build_inp_per_layer`
-    /// (models/gemma3n.cpp:318 @171527522): equivalent to the Python code's
+    /// (models/gemma3n.cpp:318 @1579b0254): equivalent to the Python code's
     /// `get_per_layer_inputs()`. In a mixed ubatch the embedding rows carry
     /// token id 0, the padding row the multimodal path below reads.
     ///
@@ -408,7 +408,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `project_per_layer_inputs`
-    /// (models/gemma3n.cpp:352 @171527522): equivalent to the Python code's
+    /// (models/gemma3n.cpp:352 @1579b0254): equivalent to the Python code's
     /// `project_per_layer_inputs()`, the per-layer inputs with `n_layer` as
     /// the last dimension.
     ///
@@ -419,7 +419,7 @@ const Graph = struct {
         const per_layer_projection_scale = 1.0 / stdlib.libm.sqrtfInt(b.n_embd);
         const per_layer_input_scale = 1.0 / @sqrt(@as(f32, 2.0));
 
-        var per_layer_proj: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, self.model.per_layer_model_proj, inp_batch);
+        var per_layer_proj: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(self.model.per_layer_model_proj.?, inp_batch);
         per_layer_proj = llama.impl.llama_c.ggml_scale(ctx, per_layer_proj, per_layer_projection_scale);
         per_layer_proj = llama.impl.llama_c.ggml_reshape_3d(ctx, per_layer_proj, self.n_embd_altup, b.n_layer, b.n_tokens);
 
@@ -436,13 +436,13 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `laurel` (models/gemma3n.cpp:375
-    /// @171527522).
+    /// @1579b0254).
     fn laurel(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
         const b = self.b;
         const layer = &self.model.layers[@intCast(il)];
         var tmp = cur;
-        tmp = b.buildLoraMm(layer.laurel_l.?, tmp, null);
-        tmp = b.buildLoraMm(layer.laurel_r.?, tmp, null);
+        tmp = b.buildLoraMm(layer.laurel_l.?, tmp);
+        tmp = b.buildLoraMm(layer.laurel_r.?, tmp);
         tmp = b.buildNorm(tmp, layer.laurel_post_norm, null, .rms, il);
         tmp = llama.impl.llama_c.ggml_add(b.ctx0, tmp, cur);
         b.cb(tmp, "laurel_out", il);
@@ -450,7 +450,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `gaussian_topk`
-    /// (models/gemma3n.cpp:387 @171527522).
+    /// (models/gemma3n.cpp:387 @1579b0254).
     ///
     /// Return: `[n_embd, n_tokens]`, as `x`.
     fn gaussianTopk(self: *const Graph, x: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
@@ -464,7 +464,7 @@ const Graph = struct {
     // AltUp.
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `altup_compute_router_modalities`
-    /// (models/gemma3n.cpp:402 @171527522): equivalent to the Python code's
+    /// (models/gemma3n.cpp:402 @1579b0254): equivalent to the Python code's
     /// `compute_router_modalities()`.
     ///
     /// Return: `[n_altup, n_tokens]`, from `x` `[n_embd, n_tokens]`.
@@ -477,12 +477,12 @@ const Graph = struct {
         // router_input_scale
         router_inputs = llama.impl.llama_c.ggml_scale(ctx, router_inputs, 1.0 / @as(f32, @floatFromInt(b.n_embd)));
 
-        const output: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, layer.altup_router, router_inputs);
+        const output: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.altup_router.?, router_inputs);
         return llama.impl.llama_c.ggml_tanh(ctx, output); // [n_altup, n_tokens]
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `altup_predict`
-    /// (models/gemma3n.cpp:414 @171527522).
+    /// (models/gemma3n.cpp:414 @1579b0254).
     ///
     /// Return: `[n_embd, n_tokens, n_altup]`, as `cur`.
     fn altupPredict(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
@@ -494,7 +494,7 @@ const Graph = struct {
         const modalities = self.altupComputeRouterModalities(activated, il); // [n_altup, n_tokens]
         b.cb(modalities, "modalities", il);
 
-        var all_coefs = b.buildLoraMm(layer.altup_predict_coef.?, modalities, null);
+        var all_coefs = b.buildLoraMm(layer.altup_predict_coef.?, modalities);
         b.cb(all_coefs, "all_coefs", il);
         // The first dimension has n_altup^2 elements; reshape it to 2D, for
         // a 3D tensor.
@@ -513,7 +513,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma3n`'s `graph`'s `altup_correct`
-    /// (models/gemma3n.cpp:439 @171527522).
+    /// (models/gemma3n.cpp:439 @1579b0254).
     ///
     /// Return: `[n_embd, n_tokens, n_altup]`, from `predictions`
     /// `[n_embd, n_tokens, n_altup]` and `activated` `[n_embd, n_tokens]`.
@@ -528,7 +528,7 @@ const Graph = struct {
         var innovation: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_sub(ctx, activated, active_prediction); // [n_embd, n_tokens]
         b.cb(innovation, "innovation", il);
 
-        var all_coefs = b.buildLoraMm(layer.altup_correct_coef.?, modalities, null); // [n_altup, n_tokens]
+        var all_coefs = b.buildLoraMm(layer.altup_correct_coef.?, modalities); // [n_altup, n_tokens]
         all_coefs = llama.impl.llama_c.ggml_scale_bias(ctx, all_coefs, 1.0, 1.0); // + 1.0
         b.cb(all_coefs, "all_coefs", il);
         all_coefs = llama.impl.llama_c.ggml_transpose(ctx, all_coefs); // [n_tokens, n_altup]

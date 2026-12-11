@@ -34,7 +34,7 @@ suggest is under *Provisional*, and none of it is the baseline.
 | | |
 |---|---|
 | llama.cpp.zig | `llama.cpp.zmake`, upstream `c1d0e7a00` (v0.3.0), `zig build lib --release=fast -Dcpu=baseline`, installed to `testing/metrics/build/ref-baseline/` |
-| llamazig 0.0.16 | commit `f3d52b7` (no tag) from `git archive`, `zig build reference --release=fast -Dcpu=baseline`, installed to `testing/metrics/build/port-f3d52b765-baseline/` |
+| llamazig 0.0.16 | commit `aa5177b` (no tag) from `git archive`, `zig build reference --release=fast -Dcpu=baseline`, installed to `testing/metrics/build/port-aa5177b-baseline/` |
 | machine | Apple M5 Max, 18 cores, 128 GiB, macOS 27.0.1 (26A434), AC power, `powermode 0` |
 | model | `Qwen3.5-2B-Q4_K_M.gguf` |
 | prompt | *How was the transistor discovered?*, through the model's chat template (14 tokens) |
@@ -55,8 +55,8 @@ kernels are the same MSL on both sides.
 To take the baseline:
 
 ```sh
-make perf     PORT_REV=f3d52b7   # Metal
-make perf-cpu PORT_REV=f3d52b7   # CPU device alone: the ported CPU kernels
+make perf     PORT_REV=aa5177b   # Metal
+make perf-cpu PORT_REV=aa5177b   # CPU device alone: the ported CPU kernels
 ```
 
 ## Baseline — 0.0.16
@@ -128,7 +128,7 @@ is the first thing to confirm.
 *Confirmed and closed, 2026-10-17.* It was real, and it was one function:
 `neon.dotq_s32`, which every dotprod kernel calls, was a 31-instruction
 portable form of `sdot`. On a quiet machine, `make perf-cpu SUDO=`: at
-`9fc4cf8`, llamazig 0.21× in generation (17.2 against 82.0 tok/s) and 0.12×
+`69e8508`, llamazig 0.21× in generation (17.2 against 82.0 tok/s) and 0.12×
 in prompt processing; with `sdot`, 0.94× (77.5 against 82.2) and 0.93×
 (217.1 against 234.0), the same tokens in every run.
 

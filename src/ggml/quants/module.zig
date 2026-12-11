@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! The files here together replace `llama.cpp/ggml/src/ggml-quants.c` (v1.1.0,
-//! `171527522`), 5,667 lines and 79 exported symbols. Each names the section of
+//! The files here together replace `llama.cpp/ggml/src/ggml-quants.c` (v1.1.1,
+//! `1579b0254`), 5,667 lines and 79 exported symbols. Each names the section of
 //! that file it covers.
 //!
 //! **This file is not a port**: it is a barrel.

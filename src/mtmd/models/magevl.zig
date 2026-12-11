@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/magevl.cpp` at v1.1.0 (`171527522`),
+//! Ports `llama.cpp/tools/mtmd/models/magevl.cpp` at v1.1.1 (`1579b0254`),
 //! new in 9f0e5098a. Each declaration names what it ports and the line it
 //! began at.
 
@@ -20,7 +20,7 @@ const PosCtx = struct {
     n_pair: c_int,
 };
 
-/// The `add_pos` lambda (magevl.cpp:17 @171527522) of `build`: a pair uses
+/// The `add_pos` lambda (magevl.cpp:17 @1579b0254) of `build`: a pair uses
 /// 2 angles, even outputs come from one rope, odd outputs from the other.
 fn addPos(ctx: ?*anyopaque, g: *mtmd.graph.Graph, cur: mtmd.graph.T, layer: *const mtmd.model.Layer) mtmd.graph.T {
     _ = layer;
@@ -41,7 +41,7 @@ fn addPos(ctx: ?*anyopaque, g: *mtmd.graph.Graph, cur: mtmd.graph.T, layer: *con
     return llama.impl.llama_c.ggml_concat(ctx0, even, odd, 0);
 }
 
-/// Ports `build` (magevl.cpp:3 @171527522), a member of `mtmd_graph_magevl`.
+/// Ports `build` (magevl.cpp:3 @1579b0254), a member of `mtmd_graph_magevl`.
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;

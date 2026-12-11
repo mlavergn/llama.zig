@@ -8,7 +8,7 @@
 //! - `llama.cpp/src/unicode.h`
 //! - `llama.cpp/src/unicode-data.h`
 //!
-//! All at v1.1.0 (`171527522`). The tables of `llama.cpp/src/unicode-data.cpp`
+//! All at v1.1.1 (`1579b0254`). The tables of `llama.cpp/src/unicode-data.cpp`
 //! are generated into `unicode_data.zig` by `testing/scripts/gen-unicode-data`.
 //!
 //! # Contract
@@ -39,10 +39,10 @@ fn oom() noreturn {
     mod.impl.abort("unicode", 0, "out of memory");
 }
 
-/// Ports `MAX_CODEPOINTS` (unicode-data.h:19 @171527522).
+/// Ports `MAX_CODEPOINTS` (unicode-data.h:19 @1579b0254).
 pub const max_codepoints: u32 = 0x110000;
 
-/// Ports `unicode_cpt_flags` (src/unicode.h:8 @171527522).
+/// Ports `unicode_cpt_flags` (src/unicode.h:8 @1579b0254).
 ///
 /// The C++ is a bit-field over a `uint16_t`, read and written through a
 /// `reinterpret_cast` on little-endian targets; a packed struct puts its
@@ -71,6 +71,8 @@ pub const CptFlags = packed struct(u16) {
     pub const symbol: u16 = 0x0040;
     pub const control: u16 = 0x0080;
     pub const mask_categories: u16 = 0x00FF;
+    pub const lowercase: u16 = 0x0200; // regex: \p{Ll}
+    pub const uppercase: u16 = 0x0400; // regex: \p{Lu}
 
     /// The constructor from a `uint16_t`.
     pub fn fromUint(v: u16) CptFlags {
@@ -91,7 +93,7 @@ pub const CptFlags = packed struct(u16) {
 // -----------------------------------------------------------------------------
 // UTF-8
 
-/// Ports `unicode_len_utf8` (src/unicode.cpp:16 @171527522): a sequence's length
+/// Ports `unicode_len_utf8` (src/unicode.cpp:17 @1579b0254): a sequence's length
 /// from its lead byte's high nibble. A continuation byte reads as 1.
 ///
 /// Parameters:
@@ -103,7 +105,7 @@ pub fn lenUtf8(src: u8) usize {
     return lookup[src >> 4];
 }
 
-/// Ports `unicode_cpt_from_utf8` (src/unicode.cpp:30 @171527522): decodes one
+/// Ports `unicode_cpt_from_utf8` (src/unicode.cpp:31 @1579b0254): decodes one
 /// sequence and advances `offset` past it.
 ///
 /// An overlong form, and a four-byte form above U+10FFFF, is
@@ -151,7 +153,8 @@ pub fn cptFromUtf8(utf8: []const u8, offset: *usize) error{InvalidCharacter}!u32
     return error.InvalidCharacter;
 }
 
-/// Ports `unicode_cpt_to_utf8` (src/unicode.cpp:1442 @171527522).
+/// Ports `unicode_cpt_to_utf8` (src/unicode.cpp:1444 @1579b0254), inlining
+/// its static `(cpt, out)` overload (src/unicode.cpp:1424 @1579b0254).
 ///
 /// Parameters:
 /// - `cpt`: the code point.
@@ -163,29 +166,28 @@ pub fn cptToUtf8(cpt: u32, buf: *[4]u8) error{InvalidCodepoint}![]const u8 {
     if (cpt <= 0x7f) {
         buf[0] = @intCast(cpt);
         return buf[0..1];
-    }
-    if (0x80 <= cpt and cpt <= 0x7ff) {
+    } else if (cpt <= 0x7ff) {
         buf[0] = @intCast(0xc0 | ((cpt >> 6) & 0x1f));
         buf[1] = @intCast(0x80 | (cpt & 0x3f));
         return buf[0..2];
-    }
-    if (0x800 <= cpt and cpt <= 0xffff) {
+    } else if (cpt <= 0xffff) {
         buf[0] = @intCast(0xe0 | ((cpt >> 12) & 0x0f));
         buf[1] = @intCast(0x80 | ((cpt >> 6) & 0x3f));
         buf[2] = @intCast(0x80 | (cpt & 0x3f));
         return buf[0..3];
-    }
-    if (0x10000 <= cpt and cpt <= 0x10ffff) {
+    } else if (cpt <= 0x10ffff) {
         buf[0] = @intCast(0xf0 | ((cpt >> 18) & 0x07));
         buf[1] = @intCast(0x80 | ((cpt >> 12) & 0x3f));
         buf[2] = @intCast(0x80 | ((cpt >> 6) & 0x3f));
         buf[3] = @intCast(0x80 | (cpt & 0x3f));
         return buf[0..4];
+    } else {
+        return error.InvalidCodepoint;
     }
-    return error.InvalidCodepoint;
 }
 
-/// `unicode_cpt_to_utf8` appended to `out`, the shape every caller uses.
+/// Ports `unicode_cpt_to_utf8` (src/unicode.cpp:1424 @1579b0254), the
+/// static `(cpt, out)` overload: the encoding appended to `out`.
 ///
 /// Return: nothing, or `error.InvalidCodepoint`.
 pub fn appendCptUtf8(out: *std.ArrayList(u8), cpt: u32) error{InvalidCodepoint}!void {
@@ -193,10 +195,10 @@ pub fn appendCptUtf8(out: *std.ArrayList(u8), cpt: u32) error{InvalidCodepoint}!
     out.appendSlice(std.heap.c_allocator, try cptToUtf8(cpt, &buf)) catch oom();
 }
 
-// `unicode_cpts_to_utf8` (src/unicode.cpp:22 @171527522) is a `static`
+// `unicode_cpts_to_utf8` (src/unicode.cpp:23 @1579b0254) is a `static`
 // nothing calls, and is not ported.
 
-/// Ports `unicode_cpts_from_utf8` (src/unicode.cpp:1570 @171527522): every
+/// Ports `unicode_cpts_from_utf8` (src/unicode.cpp:1549 @1579b0254): every
 /// sequence decoded, a malformed byte becoming U+FFFD and decoding resuming
 /// at the next byte.
 ///
@@ -231,9 +233,9 @@ var flags_table: [max_codepoints]CptFlags = undefined;
 var flags_ready: std.atomic.Value(bool) = .init(false);
 var flags_mutex: stdlib.sync.Mutex = .{};
 
-/// Ports `unicode_cpt_flags_array` (src/unicode.cpp:130 @171527522): each
-/// range's flags, then the whitespace bit, then the case and NFD bits on
-/// every code point some mapping *produces*.
+/// Ports `unicode_cpt_flags_array` (src/unicode.cpp:131 @1579b0254): each
+/// range's flags (the case bits among them), then the whitespace bit, then
+/// the NFD bit on every code point some decomposition *produces*.
 fn buildFlagsTable() void {
     @memset(&flags_table, CptFlags.fromUint(CptFlags.undefined_));
     var i: usize = 1;
@@ -246,12 +248,10 @@ fn buildFlagsTable() void {
         }
     }
     for (mod.unicode_data.set_whitespace) |cpt| flags_table[cpt].is_whitespace = true;
-    for (mod.unicode_data.map_lowercase) |p| flags_table[p[1]].is_lowercase = true;
-    for (mod.unicode_data.map_uppercase) |p| flags_table[p[1]].is_uppercase = true;
     for (mod.unicode_data.ranges_nfd) |range| flags_table[range.nfd].is_nfd = true;
 }
 
-/// Ports `unicode_cpt_flags_from_cpt` (src/unicode.cpp:1587 @171527522).
+/// Ports `unicode_cpt_flags_from_cpt` (src/unicode.cpp:1566 @1579b0254).
 ///
 /// Parameters:
 /// - `cpt`: any value.
@@ -269,7 +269,7 @@ pub fn cptFlagsFromCpt(cpt: u32) CptFlags {
     return if (cpt < max_codepoints) flags_table[cpt] else CptFlags.fromUint(CptFlags.undefined_);
 }
 
-/// Ports `unicode_cpt_flags_from_utf8` (src/unicode.cpp:1593 @171527522): the
+/// Ports `unicode_cpt_flags_from_utf8` (src/unicode.cpp:1572 @1579b0254): the
 /// flags of the first code point.
 ///
 /// Return: the flags, `UNDEFINED` for an empty string, or
@@ -280,7 +280,7 @@ pub fn cptFlagsFromUtf8(utf8: []const u8) error{InvalidCharacter}!CptFlags {
     return cptFlagsFromCpt(try cptFromUtf8(utf8, &offset));
 }
 
-/// Ports `unicode_tolower` (src/unicode.cpp:1620 @171527522): a binary search
+/// Ports `unicode_tolower` (src/unicode.cpp:1599 @1579b0254): a binary search
 /// of the lowercase map.
 ///
 /// Return: the mapped code point, or `cpt` when it has none.
@@ -295,7 +295,7 @@ pub fn tolower(cpt: u32) u32 {
     return cpt;
 }
 
-/// Ports `unicode_cpt_is_han` (src/unicode.cpp:1632 @171527522).
+/// Ports `unicode_cpt_is_han` (src/unicode.cpp:1611 @1579b0254).
 pub fn cptIsHan(cpt: u32) bool {
     if (cpt >= 0x4E00 and cpt <= 0x9FFF) return true;
     if (cpt >= 0x3400 and cpt <= 0x4DBF) return true;
@@ -309,7 +309,7 @@ pub fn cptIsHan(cpt: u32) bool {
     return false;
 }
 
-/// Ports `unicode_cpts_normalize_nfd` (src/unicode.cpp:1471 @171527522): each
+/// Ports `unicode_cpts_normalize_nfd` (src/unicode.cpp:1450 @1579b0254): each
 /// code point through the last NFD range starting at or below it.
 ///
 /// Parameters:
@@ -333,7 +333,7 @@ pub fn cptsNormalizeNfd(cpts: []const u32) []u32 {
     return result;
 }
 
-/// Ports `unicode_canonical_class` (src/unicode.cpp:1484 @171527522).
+/// Ports `unicode_canonical_class` (src/unicode.cpp:1463 @1579b0254).
 ///
 /// Return: the canonical combining class, 0 for a code point the table lacks.
 fn canonicalClass(cpt: u32) u8 {
@@ -359,7 +359,7 @@ fn decompositionOf(cpt: u32) ?[2]u32 {
     return null;
 }
 
-/// Ports `unicode_canonical_decompose` (src/unicode.cpp:1489 @171527522): the
+/// Ports `unicode_canonical_decompose` (src/unicode.cpp:1468 @1579b0254): the
 /// full canonical decomposition of `cpt` appended to `result`, through an
 /// explicit stack.
 fn canonicalDecompose(cpt_in: u32, result: *std.ArrayList(u32), pending: *std.ArrayList(u32)) void {
@@ -383,7 +383,7 @@ fn canonicalDecompose(cpt_in: u32, result: *std.ArrayList(u32), pending: *std.Ar
     }
 }
 
-/// Ports `unicode_canonical_compose` (src/unicode.cpp:1516 @171527522).
+/// Ports `unicode_canonical_compose` (src/unicode.cpp:1495 @1579b0254).
 ///
 /// Return: the primary composite of the pair, or 0.
 fn canonicalCompose(first: u32, second: u32) u32 {
@@ -404,7 +404,7 @@ fn canonicalCompose(first: u32, second: u32) u32 {
     return 0;
 }
 
-/// Ports `unicode_cpts_normalize_nfc` (src/unicode.cpp:1527 @171527522):
+/// Ports `unicode_cpts_normalize_nfc` (src/unicode.cpp:1506 @1579b0254):
 /// canonical decomposition, each run of combining marks stably sorted by
 /// class, then canonical composition.
 ///
@@ -497,8 +497,8 @@ const cpt_byte: [256 + 68]?u8 = blk: {
     break :blk t;
 };
 
-/// Ports `unicode_byte_to_utf8` (src/unicode.cpp:1602 @171527522), with
-/// `unicode_byte_to_utf8_map` (src/unicode.cpp:162 @171527522) built at
+/// Ports `unicode_byte_to_utf8` (src/unicode.cpp:1581 @1579b0254), with
+/// `unicode_byte_to_utf8_map` (src/unicode.cpp:155 @1579b0254) built at
 /// compile time.
 ///
 /// Return: the byte's UTF-8 stand-in, static.
@@ -506,8 +506,8 @@ pub fn byteToUtf8(byte: u8) []const u8 {
     return byte_utf8[byte];
 }
 
-/// Ports `unicode_utf8_to_byte` (src/unicode.cpp:1607 @171527522), with
-/// `unicode_utf8_to_byte_map` (src/unicode.cpp:186 @171527522) as the inverse
+/// Ports `unicode_utf8_to_byte` (src/unicode.cpp:1586 @1579b0254), with
+/// `unicode_utf8_to_byte_map` (src/unicode.cpp:176 @1579b0254) as the inverse
 /// of the byte map. The C++'s keys are exactly the 256 canonical encodings
 /// `byteToUtf8` returns, so a string is a key iff it is one of them.
 ///
@@ -525,8 +525,8 @@ pub fn utf8ToByte(utf8: []const u8) error{OutOfRange}!u8 {
     return byte;
 }
 
-/// Ports `unicode_cpt_to_byte` (src/unicode.cpp:1612 @171527522), with
-/// `unicode_cpt_to_byte_map` (src/unicode.cpp:210 @171527522) as `cpt_byte`.
+/// Ports `unicode_cpt_to_byte` (src/unicode.cpp:1591 @1579b0254), with
+/// `unicode_cpt_to_byte_map` (src/unicode.cpp:197 @1579b0254) as `cpt_byte`.
 ///
 /// Return: the byte a code point of the byte map stands for, or
 /// `error.OutOfRange` where the C++ throws `std::out_of_range`.
@@ -577,7 +577,7 @@ fn isContractionOne(a: u32) bool {
     return a == 's' or a == 't' or a == 'm' or a == 'd';
 }
 
-/// Ports `unicode_regex_split_custom_gpt2` (src/unicode.cpp:242 @171527522):
+/// Ports `unicode_regex_split_custom_gpt2` (src/unicode.cpp:224 @1579b0254):
 /// `'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+`.
 fn splitCustomGpt2(cpts: []const u32, offsets: []const usize, out: *std.ArrayList(usize)) void {
     var start: usize = 0;
@@ -664,16 +664,16 @@ fn splitCustomGpt2(cpts: []const u32, offsets: []const usize, out: *std.ArrayLis
 
 /// Which variant of the llama3 family `splitCustomLlama3Like` runs.
 const Llama3Kind = enum {
-    /// `unicode_regex_split_custom_llama3` (src/unicode.cpp:360 @171527522):
+    /// `unicode_regex_split_custom_llama3` (src/unicode.cpp:342 @1579b0254):
     /// `\p{N}{1,3}`.
     llama3,
-    /// `unicode_regex_split_custom_qwen2` (src/unicode.cpp:648 @171527522):
+    /// `unicode_regex_split_custom_qwen2` (src/unicode.cpp:630 @1579b0254):
     /// `\p{N}`.
     qwen2,
-    /// `unicode_regex_split_custom_qwen35` (src/unicode.cpp:784 @171527522):
+    /// `unicode_regex_split_custom_qwen35` (src/unicode.cpp:766 @1579b0254):
     /// `\p{N}`, and letter runs take combining marks.
     qwen35,
-    /// `unicode_regex_split_custom_k2_horizon` (src/unicode.cpp:500 @171527522):
+    /// `unicode_regex_split_custom_k2_horizon` (src/unicode.cpp:482 @1579b0254):
     /// llama3's, with letter runs taking combining marks, U+200C and U+200D
     /// (but punctuation runs not excluding marks), and `'ſ` read as `'s`.
     k2_horizon,
@@ -818,7 +818,7 @@ fn splitCustomLlama3Like(comptime kind: Llama3Kind, cpts: []const u32, offsets: 
     }
 }
 
-/// K2 Horizon's `_is_k2_letter` lambda (src/unicode.cpp:523 @171527522):
+/// K2 Horizon's `_is_k2_letter` lambda (src/unicode.cpp:505 @1579b0254):
 /// a letter, a combining mark, ZWNJ or ZWJ.
 fn isK2Letter(sp: *const Span, pos: usize) bool {
     const c = sp.cpt(pos);
@@ -827,7 +827,7 @@ fn isK2Letter(sp: *const Span, pos: usize) bool {
     return f.is_letter or f.is_accent_mark;
 }
 
-/// Ports `unicode_regex_split_custom_kimi_k2` (src/unicode.cpp:951 @171527522):
+/// Ports `unicode_regex_split_custom_kimi_k2` (src/unicode.cpp:933 @1579b0254):
 /// all of Kimi K2's patterns at once, Han runs first.
 fn splitCustomKimiK2(cpts: []const u32, offsets: []const usize, out: *std.ArrayList(usize)) void {
     var start: usize = 0;
@@ -956,7 +956,7 @@ fn splitCustomKimiK2(cpts: []const u32, offsets: []const usize, out: *std.ArrayL
     }
 }
 
-/// Ports `unicode_regex_split_custom_afmoe` (src/unicode.cpp:1122 @171527522):
+/// Ports `unicode_regex_split_custom_afmoe` (src/unicode.cpp:1104 @1579b0254):
 /// digit runs split into groups of three from the right, everything else
 /// left whole. A digit run's first group also takes any non-digits since
 /// the last token, as there.
@@ -1001,7 +1001,7 @@ fn splitCustomAfmoe(cpts: []const u32, offsets: []const usize, out: *std.ArrayLi
     }
 }
 
-/// Ports `unicode_regex_split_custom_newlines` (src/unicode.cpp:1197 @171527522):
+/// Ports `unicode_regex_split_custom_newlines` (src/unicode.cpp:1179 @1579b0254):
 /// `[^\n]+|[\n]+`.
 fn splitCustomNewlines(cpts: []const u32, offsets: []const usize, out: *std.ArrayList(usize)) void {
     var start: usize = 0;
@@ -1038,7 +1038,7 @@ fn isRaonPunct(sp: *const Span, pos: usize) bool {
     return !f.is_whitespace and !f.is_letter and !f.is_number;
 }
 
-/// Ports `unicode_regex_split_custom_raon` (src/unicode.cpp:1226 @171527522):
+/// Ports `unicode_regex_split_custom_raon` (src/unicode.cpp:1208 @1579b0254):
 /// Raon-1 mini's pattern, ` ?[CJK]+| ?(?:(?:(?![CJK])\p{L})\p{M}*)+(?:
 /// (?:(?:(?![CJK])\p{L})\p{M}*)+)*|\p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))|
 /// ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+`: CJK runs are split
@@ -1163,7 +1163,7 @@ fn splitCustomRaon(cpts: []const u32, offsets: []const usize, out: *std.ArrayLis
     }
 }
 
-/// Ports `unicode_regex_split_custom` (src/unicode.cpp:1396 @171527522): the
+/// Ports `unicode_regex_split_custom` (src/unicode.cpp:1378 @1579b0254): the
 /// hand-written splitter for a pattern, chosen by exact string.
 ///
 /// Return: the offsets, empty when no splitter matches the pattern -- or
@@ -1202,7 +1202,7 @@ fn splitCustom(cpts: []const u32, regex_expr: []const u8, offsets: []const usize
 // -----------------------------------------------------------------------------
 // The std::regex fallback
 
-/// Ports `unicode_regex_split_stl` (src/unicode.cpp:913 @171527522): each span
+/// Ports `unicode_regex_split_stl` (src/unicode.cpp:895 @1579b0254): each span
 /// of `offsets` cut at every match of `pattern`, compiled with
 /// `optimize | nosubs`, the text between matches kept as its own piece.
 /// An empty match yields an empty piece, as there.
@@ -1231,38 +1231,50 @@ fn splitStl(comptime CharT: type, text: []const CharT, pattern: []const CharT, o
     }
 }
 
-/// The `\p{..}` names `unicode_regex_split` collapses, and the category
-/// each stands for: `k_ucat_enum`.
-const ucat_enum = [_]struct { []const u8, u16 }{
-    .{ "\\p{N}", CptFlags.number },
-    .{ "\\p{L}", CptFlags.letter },
-    .{ "\\p{P}", CptFlags.punctuation },
-    .{ "\\p{M}", CptFlags.accent_mark },
-    .{ "\\p{S}", CptFlags.symbol },
-    .{ "\\p{Lu}", CptFlags.letter },
-    .{ "\\p{Ll}", CptFlags.letter },
-    .{ "\\p{Lt}", CptFlags.letter },
-    .{ "\\p{Lm}", CptFlags.letter },
-    .{ "\\p{Lo}", CptFlags.letter },
+/// `UCAT_LU`, `UCAT_LL`, `UCAT_LX`: the collapsed letter categories.
+/// `letter` alone means a letter that is neither Lu nor Ll.
+const ucat_lu: u16 = CptFlags.letter | CptFlags.uppercase;
+const ucat_ll: u16 = CptFlags.letter | CptFlags.lowercase;
+const ucat_lx: u16 = CptFlags.letter;
+
+/// The `\p{..}` names `unicode_regex_split` collapses, and the collapsed
+/// categories each stands for, in order: `k_ucat_enum`. Lt, Lm and Lo share
+/// one collapsed category, so `\p{Lt}` also matches Lm and Lo letters.
+const ucat_enum = [_]struct { []const u8, []const u16 }{
+    .{ "\\p{N}", &.{CptFlags.number} },
+    .{ "\\p{L}", &.{ ucat_lu, ucat_ll, ucat_lx } },
+    .{ "\\p{P}", &.{CptFlags.punctuation} },
+    .{ "\\p{M}", &.{CptFlags.accent_mark} },
+    .{ "\\p{S}", &.{CptFlags.symbol} },
+    .{ "\\p{Lu}", &.{ucat_lu} }, // Uppercase letter
+    .{ "\\p{Ll}", &.{ucat_ll} }, // Lowercase letter
+    .{ "\\p{Lt}", &.{ucat_lx} }, // Titlecase letter
+    .{ "\\p{Lm}", &.{ucat_lx} }, // Modifier letter
+    .{ "\\p{Lo}", &.{ucat_lx} }, // Other letter
 };
 
-/// `k_ucat_cpt`: the byte a category's code points collapse to.
+/// `k_ucat_cpt`: the byte a collapsed category's code points collapse to.
 fn ucatCpt(cat: u16) ?u8 {
     return switch (cat) {
         CptFlags.number => 0xD1,
-        CptFlags.letter => 0xD2,
+        ucat_lx => 0xD2,
         CptFlags.punctuation => 0xD3,
         CptFlags.accent_mark => 0xD4,
         CptFlags.symbol => 0xD5,
+        ucat_lu => 0xD6,
+        ucat_ll => 0xD7,
         else => null,
     };
 }
 
-/// `k_ucat_map`: the ASCII members of each category, as bracket contents.
+/// `k_ucat_map`: the ASCII members of each collapsed category, as bracket
+/// contents.
 fn ucatMap(cat: u16) []const u8 {
     return switch (cat) {
         CptFlags.number => "\x30-\x39", // 0-9
-        CptFlags.letter => "\x41-\x5A\x61-\x7A", // A-Za-z
+        ucat_lx => "", // no sub-128 code points
+        ucat_lu => "\x41-\x5A", // A-Z
+        ucat_ll => "\x61-\x7A", // a-z
         CptFlags.punctuation => "\x21-\x23\x25-\x2A\x2C-\x2F\x3A-\x3B\x3F-\x40\\\x5B-\\\x5D\x5F\\\x7B\\\x7D", // !-#%-*,-/:-;?-@\[-\]_\{\}
         CptFlags.accent_mark => "", // no sub-128 code points
         CptFlags.symbol => "\\\x24\\\x2B\x3C-\x3E\x5E\x60\\\x7C\\\x7E", // $+<=>^`|~
@@ -1270,7 +1282,7 @@ fn ucatMap(cat: u16) []const u8 {
     };
 }
 
-fn ucatLookup(name: []const u8) ?u16 {
+fn ucatLookup(name: []const u8) ?[]const u16 {
     for (ucat_enum) |e| {
         if (std.mem.eql(u8, e[0], name)) return e[1];
     }
@@ -1324,28 +1336,21 @@ pub const SplitError = error{
     InvalidCodepoint,
 };
 
-/// Ports `unicode_byte_encoding_process` (src/unicode.cpp:223 @171527522):
-/// every byte of every piece replaced by its GPT-2 stand-in. The C++ first
-/// re-decodes and re-encodes each piece; the pieces are already the
-/// encoding of their code points, so that round trip is the identity, but
-/// it is kept for an exact port.
+/// Ports `unicode_byte_encoding_process` (src/unicode.cpp:210 @1579b0254):
+/// every byte of every piece replaced by its GPT-2 stand-in.
 fn byteEncodingProcess(words: *const Words) Words {
     var out: Words = .{};
-    var text_utf: std.ArrayList(u8) = .empty;
-    defer text_utf.deinit(std.heap.c_allocator);
+    out.ends.ensureTotalCapacity(std.heap.c_allocator, words.len()) catch oom();
     for (0..words.len()) |i| {
         const word = words.get(i);
-        text_utf.clearRetainingCapacity();
-        const utf_word = cptsFromUtf8(word);
-        defer std.heap.c_allocator.free(utf_word);
-        for (utf_word) |cpt| appendCptUtf8(&text_utf, cpt) catch unreachable; // decoded from valid UTF-8
-        for (text_utf.items) |ch| out.buf.appendSlice(std.heap.c_allocator, byteToUtf8(ch)) catch oom();
+        out.buf.ensureUnusedCapacity(std.heap.c_allocator, word.len * 2) catch oom();
+        for (word) |c| out.buf.appendSlice(std.heap.c_allocator, byteToUtf8(c)) catch oom();
         out.finish();
     }
     return out;
 }
 
-/// Ports `unicode_regex_split` (src/unicode.cpp:1664 @171527522): the text cut
+/// Ports `unicode_regex_split` (src/unicode.cpp:1643 @1579b0254): the text cut
 /// by each pattern in turn, every pattern refining the previous pieces.
 ///
 /// An empty text returns no pieces before any pattern is
@@ -1386,11 +1391,12 @@ pub fn regexSplit(text: []const u8, regex_exprs: []const []const u8, byte_encode
                 continue;
             }
             const flags = cptFlagsFromCpt(cpt);
+            const ucat = flags.asUint() & (CptFlags.mask_categories | CptFlags.uppercase | CptFlags.lowercase);
             if (flags.is_whitespace) {
                 // `std::regex`'s `\s` does not match U+0085, so the
                 // fallback is a vertical tab.
                 tc.* = 0x0B;
-            } else if (ucatCpt(flags.categoryFlag())) |b| {
+            } else if (ucatCpt(ucat)) |b| {
                 tc.* = b;
             } else {
                 tc.* = 0xD0;
@@ -1442,10 +1448,12 @@ pub fn regexSplit(text: []const u8, regex_exprs: []const []const u8, byte_encode
                     if (regex_expr[i] == '\\' and i + 3 < regex_expr.len and regex_expr[i + 1] == 'p' and regex_expr[i + 2] == '{') {
                         if (std.mem.findScalarPos(u8, regex_expr, i + 3, '}')) |closing_brace| {
                             if (closing_brace <= i + 10) {
-                                if (ucatLookup(regex_expr[i .. closing_brace + 1])) |cat| {
+                                if (ucatLookup(regex_expr[i .. closing_brace + 1])) |cats| {
                                     if (!inside) collapsed.append(std.heap.c_allocator, '[') catch oom();
-                                    collapsed.append(std.heap.c_allocator, ucatCpt(cat).?) catch oom();
-                                    collapsed.appendSlice(std.heap.c_allocator, ucatMap(cat)) catch oom();
+                                    for (cats) |cat| {
+                                        collapsed.append(std.heap.c_allocator, ucatCpt(cat).?) catch oom();
+                                        collapsed.appendSlice(std.heap.c_allocator, ucatMap(cat)) catch oom();
+                                    }
                                     if (!inside) collapsed.append(std.heap.c_allocator, ']') catch oom();
                                     i = closing_brace;
                                     continue;

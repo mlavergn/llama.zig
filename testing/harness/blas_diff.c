@@ -203,7 +203,9 @@ static void supports_ops(void) {
                         const int64_t k = ks[ik], m = sizes[i0], n = sizes[i1];
                         struct ggml_tensor * a = ggml_new_tensor_2d(ctx, type, k, m);
                         struct ggml_tensor * b = ggml_new_tensor_2d(ctx, s1 ? GGML_TYPE_F16 : GGML_TYPE_F32, k, n);
-                        struct ggml_tensor * op = ggml_mul_mat(ctx, a, b);
+                        // NVFP4 and F8_E4M3 take a scale of src0, which BLAS refuses (v1.1.1).
+                        struct ggml_tensor * op = ggml_mul_mat_ext(ctx, a, b,
+                            ggml_needs_scale(type) ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1) : NULL, NULL);
                         ask(op, ggml_type_name(type));
                         if (s1 == 0 && ik == 1 && i0 == 1 && i1 == 1) {
                             op->op_params[1] = GGML_HINT_SRC0_IS_HADAMARD;
@@ -264,6 +266,16 @@ static void supports_ops(void) {
         ask(ggml_cont(ctx, ggml_transpose(ctx, x)), "cont");
         ask(ggml_mul_mat_id(ctx, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 64, 64, 4), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 64, 2, 32),
                             ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 2, 32)), "mul_mat_id");
+        // A scale on src0 (ggml_mul_mat_ext) is refused before the op is looked at; one on src1 alone is not.
+        struct ggml_tensor * w = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 64, 64);
+        struct ggml_tensor * b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 64, 64);
+        ask(ggml_mul_mat_ext(ctx, w, b, NULL, NULL), "mul_mat_ext unscaled");
+        ask(ggml_mul_mat_ext(ctx, w, b, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1), NULL), "mul_mat_ext scale_a");
+        ask(ggml_mul_mat_ext(ctx, w, b, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 64), NULL), "mul_mat_ext scale_a per-row");
+        ask(ggml_mul_mat_ext(ctx, w, b, NULL, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1)), "mul_mat_ext scale_b");
+        ask(ggml_mul_mat_ext(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F8_E4M3, 64, 64), b, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1), NULL), "mul_mat_ext f8 scale_a");
+        ask(ggml_mul_mat_id_ext(ctx, ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 64, 64, 4), ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 64, 2, 32),
+                                ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 2, 32), NULL, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1)), "mul_mat_id_ext scale_b");
     }
 
     ggml_free(ctx);
@@ -410,6 +422,8 @@ static void computations(void) {
         const enum ggml_type type = (enum ggml_type) t;
         if (ggml_type_size(type) == 0 || ggml_blck_size(type) == 0) continue;
         if (type != GGML_TYPE_F32 && ggml_get_type_traits(type)->to_float == NULL) continue;
+        // A type that needs a scale reaches a matmul only scaled, which BLAS refuses.
+        if (ggml_needs_scale(type)) continue;
         // Types ggml can quantize to, which is how the inputs are made.
         if (type != GGML_TYPE_F32 && type != GGML_TYPE_F16 && type != GGML_TYPE_BF16 &&
             ggml_get_type_traits(type)->from_float_ref == NULL && !ggml_quantize_requires_imatrix(type)) {

@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/chat-auto-parser-generator.cpp` (llama.cpp
-//! v1.1.0, `171527522`): `peg_generator`'s `generate_parser`,
+//! v1.1.1, `1579b0254`): `peg_generator`'s `generate_parser`,
 //! `autoparser`'s `build_parser` and the three analyzers' `build_parser`
 //! methods with their helpers. Each declaration names what it ports and the
 //! line it began at.
@@ -23,7 +23,7 @@ const json = @import("json");
 const peg = @import("peg");
 
 /// Ports `peg_generator`'s `generate_parser` (chat-auto-parser-generator.cpp:23
-/// @171527522), the overload that analyses the template first.
+/// @1579b0254), the overload that analyses the template first.
 pub fn generateParser(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {
     // Run differential analysis to extract template structure
     var ap: common_chat.autoparser.types.Autoparser = .{};
@@ -32,7 +32,7 @@ pub fn generateParser(a: std.mem.Allocator, tmpl: *const common_chat.template.Te
 }
 
 /// Ports `peg_generator`'s `generate_parser` (chat-auto-parser-generator.cpp:31
-/// @171527522): the prompt, the generation prompt (rebuilt for a continued
+/// @1579b0254): the prompt, the generation prompt (rebuilt for a continued
 /// message), the parser, and -- for tools or a response format -- the
 /// grammar and its lazy trigger.
 pub fn generateParserAnalyzed(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams, ap: *const common_chat.autoparser.types.Autoparser) common_chat.exception.Error!common_chat.params.ChatParams {
@@ -116,8 +116,8 @@ pub fn generateParserAnalyzed(a: std.mem.Allocator, tmpl: *const common_chat.tem
     return data;
 }
 
-/// Ports `parser_build_context` (chat-auto-parser.h:227 @171527522) and its
-/// constructor (chat-auto-parser-generator.cpp:18 @171527522), which builds
+/// Ports `parser_build_context` (chat-auto-parser.h:227 @1579b0254) and its
+/// constructor (chat-auto-parser-generator.cpp:18 @1579b0254), which builds
 /// the `eps` the reasoning parser starts as.
 const Ctx = struct {
     p: *common_chat.chat_peg.ChatBuilder,
@@ -185,7 +185,7 @@ const Root = struct {
 };
 
 /// Ports `autoparser`'s `build_parser` (chat-auto-parser-generator.cpp:112
-/// @171527522).
+/// @1579b0254).
 ///
 /// Return: the arena, its `gpa` `a`; release with `deinit`.
 pub fn buildParser(a: std.mem.Allocator, ap: *const common_chat.autoparser.types.Autoparser, inputs: *const common_chat.template.GenerationParams, generation_prompt: []const u8) common_chat.exception.Error!peg.Arena {
@@ -197,7 +197,7 @@ pub fn buildParser(a: std.mem.Allocator, ap: *const common_chat.autoparser.types
 }
 
 /// Ports `analyze_reasoning`'s `build_parser` (chat-auto-parser-generator.cpp:151
-/// @171527522).
+/// @1579b0254).
 fn reasoningBuildParser(r: *const common_chat.autoparser.types.AnalyzeReasoning, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
@@ -222,7 +222,7 @@ fn reasoningBuildParser(r: *const common_chat.autoparser.types.AnalyzeReasoning,
 }
 
 /// Ports `analyze_content`'s `build_parser` (chat-auto-parser-generator.cpp:172
-/// @171527522).
+/// @1579b0254).
 fn contentBuildParser(c: *const common_chat.autoparser.types.AnalyzeContent, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
@@ -243,7 +243,7 @@ fn contentBuildParser(c: *const common_chat.autoparser.types.AnalyzeContent, ctx
 }
 
 /// Ports `analyze_content`'s `build_optional_wrapped` (chat-auto-parser-generator.cpp:184
-/// @171527522).
+/// @1579b0254).
 fn contentBuildOptionalWrapped(c: *const common_chat.autoparser.types.AnalyzeContent, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
@@ -255,7 +255,7 @@ fn contentBuildOptionalWrapped(c: *const common_chat.autoparser.types.AnalyzeCon
 }
 
 /// Ports `analyze_tools`'s `build_parser` (chat-auto-parser-generator.cpp:193
-/// @171527522).
+/// @1579b0254).
 fn toolsBuildParser(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *Ctx) peg.Error!peg.ParserId {
     switch (t.format.mode) {
         .JSON_NATIVE => return buildToolParserJsonNative(t, ctx),
@@ -271,7 +271,7 @@ fn toolsBuildParser(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *C
 }
 
 /// Ports `analyze_tools`'s `build_tool_parser_json_native` (chat-auto-parser-generator.cpp:209
-/// @171527522).
+/// @1579b0254).
 fn buildToolParserJsonNative(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
     const b = &p.b;
@@ -329,7 +329,7 @@ fn buildToolParserJsonNative(t: *const common_chat.autoparser.types.AnalyzeTools
 }
 
 /// Ports `analyze_tools`'s `build_func_parser` (chat-auto-parser-generator.cpp:253
-/// @171527522): a function's opening with its name, the call id and the
+/// @1579b0254): a function's opening with its name, the call id and the
 /// arguments, then its closing, atomic where a partial match would
 /// mislead.
 fn buildFuncParser(t: *const common_chat.autoparser.types.AnalyzeTools, p: *common_chat.chat_peg.ChatBuilder, name: []const u8, call_id_section: peg.ParserId, have_call_id: bool, args: peg.ParserId, atomic_peek: ?peg.ParserId) peg.Error!peg.ParserId {
@@ -429,7 +429,7 @@ const TagJson = struct {
 };
 
 /// Ports `analyze_tools`'s `build_tool_parser_tag_json` (chat-auto-parser-generator.cpp:301
-/// @171527522): tagged calls with JSON arguments, over the tools
+/// @1579b0254): tagged calls with JSON arguments, over the tools
 /// `tool_choice` allows.
 fn buildToolParserTagJson(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;
@@ -595,7 +595,7 @@ const TagTagged = struct {
 };
 
 /// Ports `analyze_tools`'s `build_tool_parser_tag_tagged` (chat-auto-parser-generator.cpp:372
-/// @171527522): tagged calls with tagged arguments, over the tools
+/// @1579b0254): tagged calls with tagged arguments, over the tools
 /// `tool_choice` allows.
 fn buildToolParserTagTagged(t: *const common_chat.autoparser.types.AnalyzeTools, ctx: *Ctx) peg.Error!peg.ParserId {
     const p = ctx.p;

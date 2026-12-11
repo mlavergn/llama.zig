@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/soprano.cpp` at v1.1.0 (`171527522`),
+//! Ports `llama.cpp/tools/mtmd/models/soprano.cpp` at v1.1.1 (`1579b0254`),
 //! and the `PROJECTOR_TYPE_SOPRANO` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it ports
 //! and the line it began at.
@@ -12,13 +12,13 @@ const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// `upscale` (mtmd/models/models.h:958 @171527522), a member of `mtmd_graph_soprano`:
+/// `upscale` (mtmd/models/models.h:958 @1579b0254), a member of `mtmd_graph_soprano`:
 /// the SopranoDecoder default.
 const upscale: c_int = 4;
 
-/// Ports `build` (soprano.cpp:5 @171527522), a member of `mtmd_graph_soprano`,
+/// Ports `build` (soprano.cpp:5 @1579b0254), a member of `mtmd_graph_soprano`,
 /// with `n_frames` derived as mtmd_get_graph_builder's `PROJECTOR_TYPE_SOPRANO`
-/// arm does (mtmd-graph.cpp:1139 @171527522).
+/// arm does (mtmd-graph.cpp:1139 @1579b0254).
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     const ctx0 = g.ctx0;
     const hparams = g.hparams;
@@ -83,7 +83,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     return g.gf;
 }
 
-/// Ports `decode_spectrum` (soprano.cpp:62 @171527522), a member of
+/// Ports `decode_spectrum` (soprano.cpp:62 @1579b0254), a member of
 /// `mtmd_graph_soprano`: the graph's STFT frames to PCM, on the host.
 pub fn decodeSpectrum(model: *const mtmd.model.Model, spectrum: []const f32, pcm: *std.ArrayList(f32)) mtmd.clip.Error!void {
     const n_frame_vals: usize = @intCast(mtmd.graph.ne(model.vocos.output_w, 1));

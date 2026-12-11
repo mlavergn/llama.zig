@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.0
-//! (`171527522`). Each declaration below names the C++ it replaces and the
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp` at v1.1.1
+//! (`1579b0254`). Each declaration below names the C++ it replaces and the
 //! line it began at.
 //!
 //! # The nibbles are shifted into place, not masked down
@@ -52,7 +52,7 @@ inline fn hi4(v: ggml.cpu.quants.arch.neon.i8x16) ggml.cpu.quants.arch.neon.i8x1
     return @bitCast(u & @as(@Vector(16, u8), @splat(0xf0)));
 }
 
-/// Ports `ggml_gemv_q4_0_4x4_q8_0` (arch/arm/repack.cpp:294 @171527522).
+/// Ports `ggml_gemv_q4_0_4x4_q8_0` (arch/arm/repack.cpp:312 @1579b0254).
 pub fn ggml_gemv_q4_0_4x4_q8_0(n: c_int, s_out: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
     if (comptime !ggml.cpu.quants.arch.neon.has_dotprod) return ggml.cpu.repack.q4_0.ggml_gemv_q4_0_4x4_q8_0_generic(n, s_out, bs, vx, vy, nr, nc);
     const qk: c_int = 32;
@@ -99,7 +99,7 @@ pub fn ggml_gemv_q4_0_4x4_q8_0(n: c_int, s_out: [*]f32, bs: usize, vx: *const an
     }
 }
 
-/// Ports `ggml_gemv_q4_0_4x8_q8_0` (arch/arm/repack.cpp:355 @171527522).
+/// Ports `ggml_gemv_q4_0_4x8_q8_0` (arch/arm/repack.cpp:373 @1579b0254).
 ///
 /// Without dotprod the C compiles its `!__ARM_FEATURE_DOTPROD` arm instead,
 /// `nodot.gemvQ4_0_4x8`.

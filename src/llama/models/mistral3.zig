@@ -5,7 +5,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/mistral3.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/mistral3.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_mistral3`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `input_t_cond`, and its `graph`.
 
@@ -13,7 +13,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_mistral3`'s `load_arch_hparams` (models/mistral3.cpp:3 @171527522).
+/// Ports `llama_model_mistral3`'s `load_arch_hparams` (models/mistral3.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -43,7 +43,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_mistral3`'s `load_arch_tensors` (models/mistral3.cpp:29 @171527522).
+/// Ports `llama_model_mistral3`'s `load_arch_tensors` (models/mistral3.cpp:29 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -118,14 +118,14 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 }
 
 /// Ports `llama_model_mistral3`'s `input_t_cond` (models/mistral3.cpp:97
-/// @171527522): the sinusoidal embedding of the output delay, constant for
+/// @1579b0254): the sinusoidal embedding of the output delay, constant for
 /// the whole session.
 const InputTCond = struct {
     /// F32 `[n_embd]`.
     t_cond: ?*llama.impl.llama_c.ggml_tensor = null,
     data: []f32,
 
-    /// `input_t_cond`'s constructor (models/mistral3.cpp:99 @171527522).
+    /// `input_t_cond`'s constructor (models/mistral3.cpp:99 @1579b0254).
     fn create(n_delay: u32, n_embd: i64) *InputTCond {
         const self = std.heap.c_allocator.create(InputTCond) catch oom();
         const data = std.heap.c_allocator.alloc(f32, @intCast(n_embd)) catch oom();
@@ -147,12 +147,12 @@ const InputTCond = struct {
         std.heap.c_allocator.free(self.data);
     }
 
-    /// `input_t_cond`'s `set_input` (models/mistral3.cpp:108 @171527522).
+    /// `input_t_cond`'s `set_input` (models/mistral3.cpp:108 @1579b0254).
     pub fn setInput(self: *InputTCond, _: ?*const llama.batch.Ubatch) void {
         llama.impl.llama_c.ggml_backend_tensor_set(self.t_cond, self.data.ptr, 0, llama.impl.llama_c.ggml_nbytes(self.t_cond));
     }
 
-    /// `input_t_cond`'s `can_reuse` (models/mistral3.cpp:114 @171527522):
+    /// `input_t_cond`'s `can_reuse` (models/mistral3.cpp:114 @1579b0254):
     /// the input does not depend on the batch.
     pub fn canReuse(_: *InputTCond, _: *const llama.graph.Params) bool {
         return true;
@@ -165,8 +165,8 @@ fn oom() noreturn {
 
 /// Mirrors the `__double2` that `__sincos_stret` returns (math.h).
 /// Ports `llama_model_mistral3`'s `build_arch_graph` (models/mistral3.cpp:124
-/// @171527522) and the constructor of its `graph` (models/mistral3.cpp:128
-/// @171527522).
+/// @1579b0254) and the constructor of its `graph` (models/mistral3.cpp:128
+/// @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -233,7 +233,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
                 b.cb(Qcur, "Qcur_attn_temp_scaled", il);
             }
 
-            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
         }
         if (il == b.n_layer - 1) {
@@ -251,12 +251,12 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             if (t_cond) |tc| {
                 // The adaptive RMS norm: scale the normalized input by
                 // (1 + mlp(t_cond)).
-                const ada = b.buildFfn(tc, layer.ffn_norm_ada_down, null, null, null, null, null, layer.ffn_norm_ada_up, null, null, null, .gelu_erf, .seq, il);
+                const ada = b.buildFfn(tc, layer.ffn_norm_ada_down, null, null, null, layer.ffn_norm_ada_up, null, null, .gelu_erf, .seq, il);
                 cur = llama.impl.llama_c.ggml_add(ctx, cur, llama.impl.llama_c.ggml_mul(ctx, cur, ada));
                 b.cb(cur, "ffn_norm_ada", il);
             }
 
-            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_up_s, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_gate_s, layer.ffn_down, layer.ffn_down_b, layer.ffn_down_s, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, layer.ffn_gate, layer.ffn_gate_b, layer.ffn_down, layer.ffn_down_b, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             // The mixture of experts.
@@ -294,7 +294,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

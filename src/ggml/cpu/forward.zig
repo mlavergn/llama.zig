@@ -2,8 +2,8 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
-//! `ggml_compute_forward` at line 1711.
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.1, `1579b0254`),
+//! `ggml_compute_forward` at line 1893.
 //!
 //! # The kernels
 //!
@@ -26,7 +26,7 @@ const ggml = @import("../module.zig");
 ///
 /// Returns true when the tensor carries an extra-buffer accelerator that has
 /// already computed the result, in which case the switch is skipped entirely.
-/// Ports `ggml_compute_forward` (ggml-cpu.c:1786 @171527522).
+/// Ports `ggml_compute_forward` (ggml-cpu.c:1893 @1579b0254).
 ///
 /// Parameters:
 /// - `params`: this thread's index, count, and slice of the work buffer.
@@ -34,8 +34,16 @@ const ggml = @import("../module.zig");
 pub fn computeForward(params: *const ggml.cpu.defs.ComputeParams, tensor: *ggml.impl.ggml_c.ggml_tensor) void {
     if (tensor.op == ggml.impl.ggml_c.GGML_OP_NONE or ggml.types.ggml_is_empty(tensor)) return;
 
-    // An extra-buffer op, handled by an accelerator rather than by us.
-    if (ggml.cpu.extra.ggml_cpu_extra_compute_forward(@constCast(params), tensor)) return;
+    // An extra-buffer op, handled by an accelerator rather than by us; a
+    // matmul's scale is still ours to apply.
+    if (ggml.cpu.extra.ggml_cpu_extra_compute_forward(@constCast(params), tensor)) {
+        if (tensor.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT) {
+            ggml.cpu.mulmat.mulMatScale(params, tensor);
+        } else if (tensor.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) {
+            ggml.cpu.mulmat.mulMatIdScale(params, tensor);
+        }
+        return;
+    }
 
     switch (tensor.op) {
         ggml.impl.ggml_c.GGML_OP_DUP => ggml.cpu.ops.dup.ggml_compute_forward_dup(params, tensor),

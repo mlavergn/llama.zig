@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/k2-horizon.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/k2-horizon.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_k2_horizon`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph` and `graph::build_routed_value`, and the
 //! file's `k2_horizon_group_rms_norm`. The class is declared in
@@ -17,9 +17,9 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-// Mirrors the declaration of `llama_model_k2_horizon` (src/models/models.h:3556 @171527522).
+// Mirrors the declaration of `llama_model_k2_horizon` (src/models/models.h:3615 @1579b0254).
 
-/// Ports `llama_model_k2_horizon`'s `load_arch_hparams` (models/k2-horizon.cpp:3 @171527522).
+/// Ports `llama_model_k2_horizon`'s `load_arch_hparams` (models/k2-horizon.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -68,7 +68,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_k2_horizon`'s `load_arch_tensors` (models/k2-horizon.cpp:49 @171527522).
+/// Ports `llama_model_k2_horizon`'s `load_arch_tensors` (models/k2-horizon.cpp:49 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -142,12 +142,12 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_k2_horizon`'s `build_arch_graph` (models/k2-horizon.cpp:117 @171527522).
+/// Ports `llama_model_k2_horizon`'s `build_arch_graph` (models/k2-horizon.cpp:117 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports `k2_horizon_group_rms_norm` (models/k2-horizon.cpp:122 @171527522): an RMS
+/// Ports `k2_horizon_group_rms_norm` (models/k2-horizon.cpp:122 @1579b0254): an RMS
 /// norm over `n_groups` equal slices of `ne[0]`, then one full-width weight.
 fn groupRmsNorm(ctx: *llama.impl.llama_c.ggml_context, cur_: *llama.impl.llama_c.ggml_tensor, weight: ?*llama.impl.llama_c.ggml_tensor, n_groups: i64, eps: f32) *llama.impl.llama_c.ggml_tensor {
     llama.impl.assert(n_groups > 0 and @rem(cur_.ne[0], n_groups) == 0, "models/k2-horizon.cpp", 123, "n_groups > 0 && cur->ne[0] % n_groups == 0");
@@ -163,7 +163,7 @@ fn groupRmsNorm(ctx: *llama.impl.llama_c.ggml_context, cur_: *llama.impl.llama_c
 }
 
 /// Ports `llama_model_k2_horizon::graph`'s `build_routed_value`
-/// (models/k2-horizon.cpp:136 @171527522): MoVA, which routes each token to
+/// (models/k2-horizon.cpp:136 @1579b0254): MoVA, which routes each token to
 /// `n_value_expert_used` value experts, V = sum_k w_k * silu(W_k x).
 fn buildRoutedValue(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
     const ctx = b.ctx0;
@@ -174,7 +174,7 @@ fn buildRoutedValue(b: *const llama.graph.Builder, layer: *const llama.model.Lay
     const n_values: i64 = hp.n_value_expert;
     const n_used: i64 = hp.n_value_expert_used;
 
-    const logits = b.buildLoraMm(layer.attn_v_gate.?, cur, null);
+    const logits = b.buildLoraMm(layer.attn_v_gate.?, cur);
     var probs: *llama.impl.llama_c.ggml_tensor = undefined;
 
     const gating: llama.hparams.ExpertGatingFunc = @fromBackingInt(hp.expert_gating_func);
@@ -248,7 +248,7 @@ fn buildRoutedValue(b: *const llama.graph.Builder, layer: *const llama.model.Lay
 }
 
 /// Ports the constructor of `llama_model_k2_horizon`'s `graph`
-/// (models/k2-horizon.cpp:211 @171527522).
+/// (models/k2-horizon.cpp:211 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -286,9 +286,9 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         {
             const attn_inp = cur; // Kept for the output gate.
 
-            var Qcur = b.buildLoraMm(layer.wq.?, cur, layer.wq_s);
-            var Kcur = b.buildLoraMm(layer.wk.?, cur, layer.wk_s);
-            var Vcur = if (is_mova_layer) buildRoutedValue(b, layer, cur, il) else b.buildLoraMm(layer.wv.?, cur, layer.wv_s);
+            var Qcur = b.buildLoraMm(layer.wq.?, cur);
+            var Kcur = b.buildLoraMm(layer.wk.?, cur);
+            var Vcur = if (is_mova_layer) buildRoutedValue(b, layer, cur, il) else b.buildLoraMm(layer.wv.?, cur);
 
             Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
             Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, b.n_tokens);
@@ -312,18 +312,18 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             // With an output gate, o_proj comes after the gating.
             const gated = layer.wqkv_gate != null;
 
-            cur = b.buildAttn(inp_attn, if (gated) null else layer.wo, if (gated) null else layer.wo_b, if (gated) null else layer.wo_s, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, if (gated) null else layer.wo, if (gated) null else layer.wo_b, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
 
             if (gated) {
                 // A softplus with beta = ln(2): log2(1 + 2^x).
                 const ln2: f32 = 0.6931471805599453;
-                var gate = b.buildLoraMm(layer.wqkv_gate.?, attn_inp, layer.wqkv_gate_s);
+                var gate = b.buildLoraMm(layer.wqkv_gate.?, attn_inp);
                 gate = llama.impl.llama_c.ggml_scale(ctx, gate, ln2);
                 gate = llama.impl.llama_c.ggml_softplus(ctx, gate);
                 gate = llama.impl.llama_c.ggml_scale(ctx, gate, 1.4426950408889634); // 1 / ln(2)
 
                 cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
-                cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+                cur = b.buildLoraMm(layer.wo.?, cur);
                 if (layer.wo_b) |wo_b| {
                     cur = llama.impl.llama_c.ggml_add(ctx, cur, wo_b);
                 }
@@ -357,13 +357,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             }, il);
 
             if (layer.ffn_gate_shexp != null) {
-                const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, layer.ffn_gate_shexp, null, null, layer.ffn_down_shexp, null, null, null, .silu, .par, il);
+                const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
                 cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
             } else {
                 cur = moe_out;
             }
         } else {
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         }
         b.cb(cur, "ffn_out", il);
 
@@ -380,7 +380,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }

@@ -297,6 +297,48 @@ static void fusion_probe_graph(const char * name, struct ggml_cgraph * gf) {
     }
 }
 
+/* A graph whose tensors are not allocated, as graph_optimize sees it:
+ * `_max`, `_next` in STRUCTURAL mode alone (FULL asks for Metal buffers),
+ * and the reorder. */
+static int structural_unalloc_hits = 0;
+static void fusion_probe_structural(const char * name, struct ggml_cgraph * gf) {
+    const int n_nodes = ggml_graph_n_nodes(gf);
+    int idxs[256];
+    int n_idxs = 0;
+    for (int i = 0; i < n_nodes && n_idxs < 256; i++) {
+        struct ggml_tensor * t = ggml_graph_node(gf, i);
+        if (!ggml_op_is_empty(t->op) && !ggml_is_empty(t)) idxs[n_idxs++] = i;
+    }
+
+    char lbl[96];
+    for (int i = 0; i < n_nodes; i++) {
+        snprintf(lbl, sizeof lbl, "fusion_max(%s @%d)", name, i);
+        cmp_i(lbl, ggml_metal_fusion_max(gf, i), ref_ggml_metal_fusion_max(gf, i));
+    }
+    for (int i = 0; i < n_idxs; i++) {
+        int na = -7, nb = -7;
+        const ggml_metal_fusion * fa = ggml_metal_fusion_next(gf, idxs, n_idxs, i, GGML_METAL_FUSION_STRUCTURAL, &na);
+        const ggml_metal_fusion * fb = ref_ggml_metal_fusion_next(gf, idxs, n_idxs, i, GGML_METAL_FUSION_STRUCTURAL, &nb);
+        snprintf(lbl, sizeof lbl, "fusion_next(%s @%d struct)", name, i);
+        cmp_i(lbl, table_index(0, fa), table_index(1, fb));
+        snprintf(lbl, sizeof lbl, "fusion_next n_out(%s @%d struct)", name, i);
+        cmp_i(lbl, na, nb);
+        if (fb != NULL && nb > 1) structural_unalloc_hits++;
+    }
+
+    struct ggml_init_params gp = { ggml_graph_overhead_custom(GGML_DEFAULT_GRAPH_SIZE, false) * 2 + 4096, NULL, true };
+    struct ggml_context * gctx = ggml_init(gp);
+    struct ggml_cgraph * ga = ggml_graph_dup(gctx, gf, false);
+    struct ggml_cgraph * gb = ggml_graph_dup(gctx, gf, false);
+    ggml_graph_optimize(ga);
+    ref_ggml_graph_optimize(gb);
+    for (int i = 0; i < n_nodes; i++) {
+        snprintf(lbl, sizeof lbl, "graph_optimize(%s)[%d]", name, i);
+        cmp_i(lbl, (long) (intptr_t) ggml_graph_node(ga, i), (long) (intptr_t) ggml_graph_node(gb, i));
+    }
+    ggml_free(gctx);
+}
+
 static struct ggml_context * fusion_ctx(void) {
     struct ggml_init_params ip = { 4u * 1024u * 1024u, NULL, true };
     return ggml_init(ip);
@@ -442,7 +484,9 @@ static void mma_predicates_diff(void) {
                     } else {
                         b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne00, ne11);
                     }
-                    struct ggml_tensor * mm = ggml_mul_mat(ctx, a, b);
+                    /* NVFP4 and F8_E4M3 need a weight scale (`ggml_needs_scale`) */
+                    struct ggml_tensor * mm = ggml_mul_mat_ext(ctx, a, b,
+                        ggml_needs_scale(type) ? ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1) : NULL, NULL);
 
                     snprintf(lbl, sizeof lbl, "use_mma(%s ne00=%lld ne11=%lld v%d)", ggml_type_name(type), (long long) ne00, (long long) ne11, v);
                     const bool um = ggml_metal_op_mul_mat_use_mma(mm);
@@ -781,9 +825,10 @@ static void fusion_diff(ggml_backend_buffer_type_t buft) {
     }
 
     /* ADD x N, N up to 9 (past the table's 7), with the addends in the
-     * same buffer, in a second buffer (FULL refuses, STRUCTURAL packs),
-     * with one addend of a different layout, with a chain broken by
-     * reading the previous ADD as src1, and (v4) with no rows at all. */
+     * same buffer, in a second buffer (both modes refuse: STRUCTURAL
+     * compares the backend buffers, FULL the Metal ones too), with one
+     * addend of a different layout, with a chain broken by reading the
+     * previous ADD as src1, and (v4) with no rows at all. */
     for (int variant = 0; variant < 5; variant++) {
         for (int len = 1; len <= 9; len++) {
             struct ggml_context * ctx  = fusion_ctx();
@@ -806,6 +851,35 @@ static void fusion_diff(ggml_backend_buffer_type_t buft) {
             fusion_alloc(ctx2, buft);
             char name[32]; snprintf(name, sizeof name, "add v%d x%d", variant, len);
             fusion_probe_graph(name, gf);
+            ggml_free(ctx);
+            ggml_free(ctx2);
+        }
+    }
+
+    /* ADD x N as graph_optimize sees it: nothing allocated, every addend
+     * an intermediate with no buffer yet (and v1 one weight-like addend
+     * allocated, the rest not). STRUCTURAL counts two null buffers as one,
+     * so the chain packs; FULL is never asked before allocation. */
+    for (int variant = 0; variant < 2; variant++) {
+        for (int len = 2; len <= 9; len++) {
+            struct ggml_context * ctx  = fusion_ctx();
+            struct ggml_context * ctx2 = fusion_ctx();
+            struct ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 32, 4);
+            struct ggml_tensor * y = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 32, 4);
+            struct ggml_tensor * yw = ggml_new_tensor_2d(ctx2, GGML_TYPE_F32, 32, 4);
+            /* the addends are expanded first, so the ADDs sit together */
+            struct ggml_cgraph * gf = ggml_new_graph(ctx);
+            struct ggml_tensor * bks[9];
+            for (int k = 0; k < len; k++) {
+                bks[k] = (variant == 1 && k == len / 2) ? yw : ggml_scale(ctx, y, 1.0f + k);
+                ggml_build_forward_expand(gf, bks[k]);
+            }
+            struct ggml_tensor * c = x;
+            for (int k = 0; k < len; k++) c = ggml_add(ctx, c, bks[k]);
+            ggml_build_forward_expand(gf, c);
+            if (variant == 1) fusion_alloc(ctx2, buft);
+            char name[32]; snprintf(name, sizeof name, "add unalloc v%d x%d", variant, len);
+            fusion_probe_structural(name, gf);
             ggml_free(ctx);
             ggml_free(ctx2);
         }
@@ -1111,8 +1185,10 @@ static void fusion_diff(ggml_backend_buffer_type_t buft) {
      *   v19 Q8_0 at 9 rows (two tiles: the generic kernel, not per block)
      *   v20 the sum ending exactly where the residual begins, and v21
      *   starting exactly where it ends: adjacent is not overlapping, so
-     *   FULL must fuse both -- the edges of `ggml_metal_fusion_overlap` */
-    for (int variant = 0; variant < 22; variant++) {
+     *   FULL must fuse both -- the edges of `ggml_metal_fusion_overlap`
+     *   v22 v0 with a weight scale (`ggml_mul_mat_ext`): never fuses, as
+     *   the scale pass runs after the matmul */
+    for (int variant = 0; variant < 23; variant++) {
         struct ggml_context * ctx  = fusion_ctx();
         struct ggml_context * wctx = fusion_ctx();
         const int64_t ne01 = 64;
@@ -1135,7 +1211,8 @@ static void fusion_diff(ggml_backend_buffer_type_t buft) {
                                 : variant == 7  ? ggml_new_tensor_2d(ctx, GGML_TYPE_F16, ne01, ne11)
                                 : variant == 15 ? ggml_transpose(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne11, ne01))
                                 :                 ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne01, ne11);
-        struct ggml_tensor * mm = ggml_mul_mat(ctx, w, x);
+        struct ggml_tensor * mm = variant == 22 ? ggml_mul_mat_ext(ctx, w, x, ggml_new_tensor_1d(wctx, GGML_TYPE_F32, 1), NULL)
+                                                : ggml_mul_mat(ctx, w, x);
         struct ggml_tensor * add = variant == 6 ? ggml_add(ctx, mm, mm)
                                  : variant == 8 ? ggml_add_inplace(ctx, r, mm)
                                  : variant == 9 ? ggml_add(ctx, r, mm)
@@ -1253,6 +1330,11 @@ static void fusion_diff(ggml_backend_buffer_type_t buft) {
     checks++;
     if (fusion_full_refusals == 0) {
         printf("  no probe matched structurally and was refused in full mode\n");
+        fails++;
+    }
+    checks++;
+    if (structural_unalloc_hits == 0) {
+        printf("  no unallocated probe packed an ADD chain\n");
         fails++;
     }
 }

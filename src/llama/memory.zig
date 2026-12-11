@@ -11,7 +11,7 @@
 //!   `llama_memory_status_is_fail`, `llama_memory_bufs`'s bodies,
 //!   `llama_memory_buffers_writer` and `llama_memory_get_buffers`
 //!
-//! All at v1.1.0 (`171527522`).
+//! All at v1.1.1 (`1579b0254`).
 //!
 //! # Interfaces, not classes
 //!
@@ -28,7 +28,7 @@ fn oom() noreturn {
     mod.impl.abort("llama-memory.cpp", 0, "out of memory");
 }
 
-/// Mirrors `llama_memory_params` (llama-memory.h:18 @171527522).
+/// Mirrors `llama_memory_params` (llama-memory.h:18 @1579b0254).
 pub const Params = struct {
     type_k: mod.impl.llama_c.enum_ggml_type,
     type_v: mod.impl.llama_c.enum_ggml_type,
@@ -40,7 +40,7 @@ pub const Params = struct {
     no_alloc: bool,
 };
 
-/// Ports `llama_memory_bufs` (llama-memory.h:36 @171527522): the tensor
+/// Ports `llama_memory_bufs` (llama-memory.h:36 @1579b0254): the tensor
 /// contexts and backend buffers of a memory instance. With `no_alloc`, dummy
 /// buffers are attached instead of allocating the tensor data, so the memory
 /// use can still be measured.
@@ -51,7 +51,7 @@ pub const Bufs = struct {
     no_alloc: bool,
 
     /// Ports `llama_memory_bufs`'s `alloc_buf` (llama-memory.cpp:73
-    /// @171527522): allocate a single context's buffer, for the memory
+    /// @1579b0254): allocate a single context's buffer, for the memory
     /// instances that keep their own buffer layout.
     ///
     /// Parameters:
@@ -75,7 +75,7 @@ pub const Bufs = struct {
     }
 
     /// Ports `llama_memory_bufs`'s `emplace` (llama-memory.cpp:89
-    /// @171527522): allocate the tensors of `ctx` on `buft`, or attach a
+    /// @1579b0254): allocate the tensors of `ctx` on `buft`, or attach a
     /// dummy buffer if `no_alloc` is set. Takes `ctx` on success; on
     /// `error.Thrown` it stays the caller's.
     ///
@@ -92,7 +92,7 @@ pub const Bufs = struct {
     }
 
     /// Ports `llama_memory_bufs`'s `memory_breakdown` (llama-memory.cpp:100
-    /// @171527522): the memory used by the tensors, the buffer sizes or the
+    /// @1579b0254): the memory used by the tensors, the buffer sizes or the
     /// simulated sizes if `no_alloc` is set.
     pub fn memoryBreakdown(self: *const Bufs, out: *std.ArrayList(BuftSize)) void {
         for (self.bufs.items) |e| {
@@ -116,7 +116,7 @@ pub const Bufs = struct {
     }
 };
 
-/// Mirrors `llama_memory_status` (llama-memory.h:61 @171527522).
+/// Mirrors `llama_memory_status` (llama-memory.h:61 @1579b0254).
 pub const Status = enum(c_int) {
     success = 0,
     no_update,
@@ -124,7 +124,7 @@ pub const Status = enum(c_int) {
     failed_compute,
 };
 
-/// Ports `llama_memory_status_combine` (llama-memory.cpp:11 @171527522): a
+/// Ports `llama_memory_status_combine` (llama-memory.cpp:11 @1579b0254): a
 /// failure wins, else an update in either is an update.
 pub fn statusCombine(s0: Status, s1: Status) Status {
     var has_update = false;
@@ -141,7 +141,7 @@ pub fn statusCombine(s0: Status, s1: Status) Status {
     return if (has_update) .success else .no_update;
 }
 
-/// Ports `llama_memory_status_is_fail` (llama-memory.cpp:52 @171527522).
+/// Ports `llama_memory_status_is_fail` (llama-memory.cpp:52 @1579b0254).
 pub fn statusIsFail(status: Status) bool {
     return switch (status) {
         .success, .no_update => false,
@@ -172,7 +172,7 @@ pub fn addBuftSize(list: *std.ArrayList(BuftSize), buft: mod.impl.llama_c.ggml_b
     list.insert(std.heap.c_allocator, pos, .{ .buft = buft, .size = size }) catch mod.impl.abort("llama-memory.h", 151, "out of memory");
 }
 
-/// Mirrors `llama_memory_context_i` (llama-memory.h:82 @171527522): the
+/// Mirrors `llama_memory_context_i` (llama-memory.h:82 @1579b0254): the
 /// memory's view for one batch -- its ubatches, in order, and the state
 /// each needs.
 pub const Context = struct {
@@ -222,7 +222,7 @@ pub const Context = struct {
     }
 };
 
-/// Mirrors `llama_memory_i` (llama-memory.h:104 @171527522).
+/// Mirrors `llama_memory_i` (llama-memory.h:104 @1579b0254).
 pub const Memory = struct {
     ptr: *anyopaque,
     vtable: *const VTable,
@@ -330,7 +330,7 @@ pub const LayerMap = struct {
     }
 };
 
-/// Ports `llama_memory_tensors_writer` (llama-memory.cpp:116 @171527522): a
+/// Ports `llama_memory_tensors_writer` (llama-memory.cpp:116 @1579b0254): a
 /// state sink that keeps no data, only the tensors a state write visits.
 const TensorsWriter = struct {
     /// `std::set<ggml_tensor *>`: kept sorted by address.
@@ -370,7 +370,7 @@ fn insertSorted(comptime T: type, list: *std.ArrayList(T), p: T) void {
     }
 }
 
-/// Ports `llama_memory_get_buffers` (llama-memory.cpp:134 @171527522), from
+/// Ports `llama_memory_get_buffers` (llama-memory.cpp:134 @1579b0254), from
 /// `llama-ext.h`: the backend buffers of the tensors `getTensors` reports;
 /// an empty cache reports none. The null memory the C++ answers with an
 /// empty list is `api/context.zig`'s to answer, `mem` being non-null here.
@@ -393,7 +393,7 @@ pub fn getBuffers(mem: Memory, exc: *mod.impl.Exception) mod.impl.Thrown![]mod.i
     return buffers.toOwnedSlice(std.heap.c_allocator) catch mod.impl.abort("llama-memory.cpp", 0, "out of memory");
 }
 
-/// Ports `llama_memory_get_tensors` (llama-memory.cpp:143 @171527522), from
+/// Ports `llama_memory_get_tensors` (llama-memory.cpp:143 @1579b0254), from
 /// `llama-ext.h`: the tensors a state write of this memory would visit; an
 /// empty cache reports none. The null memory the C++ answers with an empty
 /// list is `api/context.zig`'s to answer, `mem` being non-null here.

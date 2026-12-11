@@ -1,11 +1,11 @@
 // Not a port. Writes fixtures for the five architectures upstream's
 // `test-llama-archs.cpp` cannot: graniteswitch, eagle3, dflash (its DFlash2,
-// LiliCorr and DSpark heads among them), clef and
+// LiliCorr and DSpark heads among them), clef, clef-omni and
 // vllm-decision2 -- and variants of architectures it can: Qwen3.5 with fused
 // QKV and with merged linear-attention weights, a ModernBERT and an LFM2
 // decision model. Clef is built as the qwen35 it
 // extends and written under its own name (`rename_prefix`), its decision
-// head added as extra tensors, because its `load_arch_tensors` sizes the
+// head added as extra tensors (clef-omni likewise over qwen3vlmoe), because its `load_arch_tensors` sizes the
 // head from tensors it finds in the file; vllm-decision2 likewise over
 // qwen3.
 //
@@ -868,15 +868,59 @@ int main(int argc, char ** argv) {
         }, false, nullptr, false, true, dir + "/qwen3-dense.gguf");
     });
 
-    // clef (models/clef.cpp:8, 26 @171527522): a Qwen3.5
-    // backbone with a joint decision head. Upstream's recipe skips it ("TODO
-    // decision head tensors") and the user-data path cannot build it, since
-    // load_arch_tensors sizes the head from tensors it finds in the file. So
-    // the model is built as qwen35 -- whose recipe keys clef reads unchanged
-    // -- and written as clef, the head's tensors added: a width of 64 over
+    // clef's joint decision head (models/clef.cpp:8, 29 @1579b0254),
+    // `llama_clef_head`, shared by clef and clef-omni: a width of 64 over
     // two heads, a 96-wide FFN, one routing block and one joint block.
+    const auto add_clef_head = [&](Extra & x, int64_t n_embd) {
+        const int64_t n_embd_h = 64, n_ff_h = 96;
+        auto norm = [&](const std::string & n, int64_t size) {
+            x.f32((n + ".weight").c_str(), {size}, seed);
+            x.f32((n + ".bias").c_str(),   {size}, seed);
+        };
+        auto attn = [&](const std::string & p) {
+            for (const char * s : {"q", "k", "v", "o"}) {
+                x.f32((p + s + ".weight").c_str(), {n_embd_h, n_embd_h}, seed);
+                x.f32((p + s + ".bias").c_str(),   {n_embd_h},           seed);
+            }
+        };
+        for (int il = 0; il < 2; il++) {
+            const std::string blk = "dec.blk." + std::to_string(il) + ".";
+            if (il < 1) {
+                norm(blk + "cross_attn_norm_kv", n_embd_h);
+            } else {
+                norm(blk + "attn_norm", n_embd_h);
+                attn(blk + "attn_");
+            }
+            norm(blk + "cross_attn_norm", n_embd_h);
+            attn(blk + "cross_attn_");
+            norm(blk + "ffn_norm", n_embd_h);
+            x.f32((blk + "ffn_up.weight").c_str(),   {n_embd_h, n_ff_h}, seed);
+            x.f32((blk + "ffn_up.bias").c_str(),     {n_ff_h},           seed);
+            x.f32((blk + "ffn_down.weight").c_str(), {n_ff_h, n_embd_h}, seed);
+            x.f32((blk + "ffn_down.bias").c_str(),   {n_embd_h},         seed);
+        }
+        norm("decision.hidden_norm",         n_embd);
+        norm("decision.option_summary_norm", n_embd_h);
+        norm("decision.field_norm",          n_embd_h);
+        norm("decision.option_norm",         n_embd_h);
+        for (const char * p : {"memory", "question", "option_question", "global", "option_context", "option_lexical"}) {
+            x.f32((std::string("decision.proj_") + p + ".weight").c_str(), {n_embd, n_embd_h}, seed);
+        }
+        x.f32("decision.scales",            {3},                       seed);
+        x.f32("token_types.weight",         {n_embd_h, 3},             seed);
+        x.f32("decision.scorer.weight",     {4*n_embd_h, n_embd_h},    seed);
+        x.f32("decision.scorer.bias",       {n_embd_h},                seed);
+        x.f32("decision.scorer_out.weight", {n_embd_h, 1},             seed);
+        x.f32("decision.scorer_out.bias",   {1},                       seed);
+    };
+
+    // clef (models/clef.cpp:24, 113 @1579b0254): a Qwen3.5 backbone with
+    // the joint decision head. Upstream's recipe skips it ("TODO decision
+    // head tensors") and the user-data path cannot build it, since the head
+    // is sized from tensors it finds in the file. So the model is built as
+    // qwen35 -- whose recipe keys clef reads unchanged -- and written as
+    // clef, the head's tensors added.
     run([&] {
-        const int64_t n_embd = 256, n_embd_h = 64, n_ff_h = 96;
         return write_fixture(LLM_ARCH_QWEN35, "clef-dense", seed, dir, [&](gguf_context *) {
         }, [&](Extra & x, llama_model * model) {
             // qwen35's optional embeddings projection is n_embd wide in the
@@ -884,51 +928,33 @@ int main(int argc, char ** argv) {
             for (const auto & [tname, t] : llama_internal_get_tensor_map(model)) {
                 if (tname.rfind("cls.", 0) == 0) x.replaces.insert(tname);
             }
-            auto norm = [&](const std::string & n, int64_t size) {
-                x.f32((n + ".weight").c_str(), {size}, seed);
-                x.f32((n + ".bias").c_str(),   {size}, seed);
-            };
-            auto attn = [&](const std::string & p) {
-                for (const char * s : {"q", "k", "v", "o"}) {
-                    x.f32((p + s + ".weight").c_str(), {n_embd_h, n_embd_h}, seed);
-                    x.f32((p + s + ".bias").c_str(),   {n_embd_h},           seed);
-                }
-            };
-            for (int il = 0; il < 2; il++) {
-                const std::string blk = "dec.blk." + std::to_string(il) + ".";
-                if (il < 1) {
-                    norm(blk + "cross_attn_norm_kv", n_embd_h);
-                } else {
-                    norm(blk + "attn_norm", n_embd_h);
-                    attn(blk + "attn_");
-                }
-                norm(blk + "cross_attn_norm", n_embd_h);
-                attn(blk + "cross_attn_");
-                norm(blk + "ffn_norm", n_embd_h);
-                x.f32((blk + "ffn_up.weight").c_str(),   {n_embd_h, n_ff_h}, seed);
-                x.f32((blk + "ffn_up.bias").c_str(),     {n_ff_h},           seed);
-                x.f32((blk + "ffn_down.weight").c_str(), {n_ff_h, n_embd_h}, seed);
-                x.f32((blk + "ffn_down.bias").c_str(),   {n_embd_h},         seed);
-            }
-            norm("decision.hidden_norm",         n_embd);
-            norm("decision.option_summary_norm", n_embd_h);
-            norm("decision.field_norm",          n_embd_h);
-            norm("decision.option_norm",         n_embd_h);
-            for (const char * p : {"memory", "question", "option_question", "global", "option_context", "option_lexical"}) {
-                x.f32((std::string("decision.proj_") + p + ".weight").c_str(), {n_embd, n_embd_h}, seed);
-            }
-            x.f32("decision.scales",            {3},                       seed);
-            x.f32("token_types.weight",         {n_embd_h, 3},             seed);
-            x.f32("decision.scorer.weight",     {4*n_embd_h, n_embd_h},    seed);
-            x.f32("decision.scorer.bias",       {n_embd_h},                seed);
-            x.f32("decision.scorer_out.weight", {n_embd_h, 1},             seed);
-            x.f32("decision.scorer_out.bias",   {1},                       seed);
+            add_clef_head(x, 256);
         }, false, [&](gguf_context * g) {
             rename_prefix(g, "qwen35.", "clef.");
             gguf_set_val_str(g, "general.architecture", "clef");
             gguf_set_val_u32(g, "clef.decision.routing_block_count", 1);
             gguf_set_val_u32(g, "clef.decision.block_count",         1);
             gguf_set_val_u32(g, "clef.decision.head_count",          2);
+        }, true);
+    });
+
+    // clef-omni (models/clef-omni.cpp:3, 8 @1579b0254): the same head on a
+    // Qwen3-Omni thinker (Qwen3-VL-MoE) backbone, which upstream's recipe
+    // skips for the same reason. Built as qwen3vlmoe -- whose recipe keys
+    // clef-omni reads unchanged -- and written as clef-omni; its LM head,
+    // if the recipe has one, is the head's lexical embedding
+    // (`output_lexical`).
+    run([&] {
+        const llm_arch qa = LLM_ARCH_QWEN3VLMOE;
+        return write_fixture(qa, "clef-omni-moe", seed, dir, [&](gguf_context *) {
+        }, [&](Extra & x, llama_model *) {
+            add_clef_head(x, 256);
+        }, true, [&](gguf_context * g) {
+            rename_prefix(g, (std::string(llm_arch_name(qa)) + ".").c_str(), "clef-omni.");
+            gguf_set_val_str(g, "general.architecture", "clef-omni");
+            gguf_set_val_u32(g, "clef-omni.decision.routing_block_count", 1);
+            gguf_set_val_u32(g, "clef-omni.decision.block_count",         1);
+            gguf_set_val_u32(g, "clef-omni.decision.head_count",          2);
         }, true);
     });
 

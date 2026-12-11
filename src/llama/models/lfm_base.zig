@@ -3,7 +3,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/lfm-base.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/lfm-base.cpp` at v1.1.1 (`1579b0254`):
 //! every member of `llm_build_lfm_base`. The C++ makes them members of a
 //! subclass of `llm_graph_context`; here they are functions over the
 //! builder.
@@ -12,7 +12,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 
 /// Ports `llm_build_lfm_base`'s `build_lfm_shortconv` (lfm-base.cpp:7
-/// @171527522), the overload over a recurrent state: a gated depthwise
+/// @1579b0254), the overload over a recurrent state: a gated depthwise
 /// convolution over the last `n_shortconv_l_cache` tokens, whose state is
 /// the recurrent memory.
 ///
@@ -39,7 +39,7 @@ pub fn buildLfmShortconv(model: *const llama.model.Model, b: *const llama.graph.
     const d_conv: u32 = hp.n_shortconv_l_cache - 1;
     const n_embd: i64 = hp.n_embd;
 
-    var bcx = b.buildLoraMm(layer.shortconv.in_proj.?, cur_, null);
+    var bcx = b.buildLoraMm(layer.shortconv.in_proj.?, cur_);
     b.cb(bcx, "model.layers.{}.conv.in_proj", il);
     // {3*n_embd, n_tokens} => {3*n_embd, n_seq_tokens, n_seqs}
     bcx = llama.impl.llama_c.ggml_reshape_3d(ctx, bcx, bcx.ne[0], n_seq_tokens, n_seqs);
@@ -80,14 +80,14 @@ pub fn buildLfmShortconv(model: *const llama.model.Model, b: *const llama.graph.
     var y: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, cv, conv_out);
     // {n_embd, n_seq_tokens, n_seqs} => {n_embd, n_tokens}
     y = llama.impl.llama_c.ggml_reshape_2d(ctx, y, y.ne[0], n_seq_tokens * n_seqs);
-    y = b.buildLoraMm(layer.shortconv.out_proj.?, y, null);
+    y = b.buildLoraMm(layer.shortconv.out_proj.?, y);
     b.cb(y, "model.layers.{}.conv.out_proj", il);
 
     return y;
 }
 
 /// Ports `llm_build_lfm_base`'s `build_lfm_shortconv` (lfm-base.cpp:69
-/// @171527522), the overload with no recurrent state, for the decision
+/// @1579b0254), the overload with no recurrent state, for the decision
 /// graphs: causal over the ubatch from a zero state.
 ///
 /// Parameters:
@@ -102,7 +102,7 @@ pub fn buildLfmShortconvNoState(model: *const llama.model.Model, b: *const llama
     const layer = &model.layers[@intCast(il)];
     const d_conv: i64 = @as(i64, b.hparams.n_shortconv_l_cache) - 1;
 
-    const bcx = b.buildLoraMm(layer.shortconv.in_proj.?, cur, null);
+    const bcx = b.buildLoraMm(layer.shortconv.in_proj.?, cur);
     b.cb(bcx, "model.layers.{}.conv.in_proj", il);
 
     const chunk_size = @divTrunc(bcx.ne[0], 3);
@@ -120,14 +120,14 @@ pub fn buildLfmShortconvNoState(model: *const llama.model.Model, b: *const llama
     b.cb(conv_out, "model.layers.{}.conv.conv", il);
 
     var y: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, cv, llama.impl.llama_c.ggml_reshape_2d(ctx, conv_out, chunk_size, b.n_tokens));
-    y = b.buildLoraMm(layer.shortconv.out_proj.?, y, null);
+    y = b.buildLoraMm(layer.shortconv.out_proj.?, y);
     b.cb(y, "model.layers.{}.conv.out_proj", il);
 
     return y;
 }
 
 /// Ports `llm_build_lfm_base`'s `build_lfm_dense_ffn` (lfm-base.cpp:95
-/// @171527522).
+/// @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model.
@@ -141,11 +141,11 @@ pub fn buildLfmDenseFfn(model: *const llama.model.Model, b: *const llama.graph.B
     llama.impl.assert(layer.ffn_up_b == null, "models/lfm-base.cpp", 97, "!model.layers[il].ffn_up_b");
     llama.impl.assert(layer.ffn_gate_b == null, "models/lfm-base.cpp", 98, "!model.layers[il].ffn_gate_b");
     llama.impl.assert(layer.ffn_down_b == null, "models/lfm-base.cpp", 99, "!model.layers[il].ffn_down_b");
-    return b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .silu, .par, il);
+    return b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
 }
 
 /// Ports `llm_build_lfm_base`'s `build_lfm_moe_ffn` (lfm-base.cpp:107
-/// @171527522).
+/// @1579b0254).
 ///
 /// Parameters:
 /// - `model`: the model.

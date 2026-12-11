@@ -369,6 +369,9 @@ fn configure(name: []const u8, params: *http.Params, ready: *bool) void {
     } else if (std.mem.eql(u8, name, "corslist")) {
         params.cors_origins = "http://good.example:8080, HTTPS://Other.Example ,bad";
         params.cors_credentials = false;
+    } else if (std.mem.eql(u8, name, "v069")) {
+        params.cors_origins = "*";
+        params.cors_credentials = false;
     } else if (std.mem.eql(u8, name, "lan")) {
         // every address, so a request can reach a non-loopback one
         params.hostnames = &.{"0.0.0.0"};

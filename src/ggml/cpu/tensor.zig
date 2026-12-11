@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.0, `171527522`),
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c` (v1.1.1, `1579b0254`),
 //! the section beginning at line 748. Each function names the C it replaces
 //! and the line it began at.
 //!
@@ -46,7 +46,7 @@ inline fn store(comptime T: type, p: [*]u8, v: T) void {
     @as(*align(1) T, @ptrCast(p)).* = v;
 }
 
-/// Ports the `ggml_vec_set_i8` family (vec.h:80 @171527522), all six at once.
+/// Ports the `ggml_vec_set_i8` family (vec.h:80 @1579b0254), all six at once.
 ///
 /// The C has one `inline static` per element type, each a scalar loop. Zig's
 /// `@memset` covers the lot.
@@ -68,7 +68,7 @@ inline fn offsetOf(tensor: *const ggml.impl.ggml_c.ggml_tensor, d0: c_int, d1: c
 // -----------------------------------------------------------------------------
 // Constructors
 
-/// Ports `ggml_new_i32` (ggml-cpu.c:758 @171527522).
+/// Ports `ggml_new_i32` (ggml-cpu.c:758 @1579b0254).
 ///
 /// Parameters:
 /// - `ctx`: context to allocate in; must not be in no-alloc mode, since the
@@ -84,7 +84,7 @@ pub fn ggml_new_i32(ctx: *ggml.context.Context, value: i32) callconv(.c) *ggml.i
     return result;
 }
 
-/// Ports `ggml_new_f32` (ggml-cpu.c:768 @171527522).
+/// Ports `ggml_new_f32` (ggml-cpu.c:768 @1579b0254).
 ///
 /// Parameters:
 /// - `ctx`: context to allocate in; must not be in no-alloc mode.
@@ -102,7 +102,7 @@ pub fn ggml_new_f32(ctx: *ggml.context.Context, value: f32) callconv(.c) *ggml.i
 // -----------------------------------------------------------------------------
 // Filling a whole tensor
 
-/// Ports `ggml_set_i32` (ggml-cpu.c:778 @171527522).
+/// Ports `ggml_set_i32` (ggml-cpu.c:778 @1579b0254).
 ///
 /// Fills every element with `value`, row by row, so a tensor with row padding
 /// keeps its padding untouched.
@@ -155,7 +155,7 @@ pub fn ggml_set_i32(tensor: *ggml.impl.ggml_c.ggml_tensor, value: i32) callconv(
     return tensor;
 }
 
-/// Ports `ggml_set_f32` (ggml-cpu.c:837 @171527522).
+/// Ports `ggml_set_f32` (ggml-cpu.c:837 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: the tensor to fill; must be one of the six scalar types.
@@ -211,7 +211,7 @@ pub fn ggml_set_f32(tensor: *ggml.impl.ggml_c.ggml_tensor, value: f32) callconv(
 // opens by unravelling the index and handing off to the `nd` form when it is
 // not.
 
-/// Ports `ggml_get_i32_1d` (ggml-cpu.c:896 @171527522).
+/// Ports `ggml_get_i32_1d` (ggml-cpu.c:896 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: the tensor to read.
@@ -257,7 +257,7 @@ pub fn ggml_get_i32_1d(tensor: *const ggml.impl.ggml_c.ggml_tensor, i: c_int) ca
     };
 }
 
-/// Ports `ggml_set_i32_1d` (ggml-cpu.c:940 @171527522).
+/// Ports `ggml_set_i32_1d` (ggml-cpu.c:940 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: the tensor to write.
@@ -303,7 +303,7 @@ pub fn ggml_set_i32_1d(tensor: *const ggml.impl.ggml_c.ggml_tensor, i: c_int, va
     }
 }
 
-/// Ports `ggml_get_f32_1d` (ggml-cpu.c:1039 @171527522).
+/// Ports `ggml_get_f32_1d` (ggml-cpu.c:1039 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: the tensor to read.
@@ -332,7 +332,7 @@ pub fn ggml_get_f32_1d(tensor: *const ggml.impl.ggml_c.ggml_tensor, i: c_int) ca
     };
 }
 
-/// Ports `ggml_set_f32_1d` (ggml-cpu.c:1077 @171527522).
+/// Ports `ggml_set_f32_1d` (ggml-cpu.c:1077 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: the tensor to write.
@@ -363,7 +363,7 @@ pub fn ggml_set_f32_1d(tensor: *const ggml.impl.ggml_c.ggml_tensor, i: c_int, va
 // -----------------------------------------------------------------------------
 // Single elements, by coordinate
 
-/// Ports `ggml_get_i32_nd` (ggml-cpu.c:985 @171527522).
+/// Ports `ggml_get_i32_nd` (ggml-cpu.c:985 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: the tensor to read.
@@ -384,7 +384,7 @@ pub fn ggml_get_i32_nd(tensor: *const ggml.impl.ggml_c.ggml_tensor, d0: c_int, d
     };
 }
 
-/// Ports `ggml_set_i32_nd` (ggml-cpu.c:1005 @171527522).
+/// Ports `ggml_set_i32_nd` (ggml-cpu.c:1005 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: the tensor to write.
@@ -404,7 +404,7 @@ pub fn ggml_set_i32_nd(tensor: *const ggml.impl.ggml_c.ggml_tensor, d0: c_int, d
     }
 }
 
-/// Ports `ggml_get_f32_nd` (ggml-cpu.c:1116 @171527522).
+/// Ports `ggml_get_f32_nd` (ggml-cpu.c:1116 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: the tensor to read.
@@ -425,7 +425,7 @@ pub fn ggml_get_f32_nd(tensor: *const ggml.impl.ggml_c.ggml_tensor, d0: c_int, d
     };
 }
 
-/// Ports `ggml_set_f32_nd` (ggml-cpu.c:1136 @171527522).
+/// Ports `ggml_set_f32_nd` (ggml-cpu.c:1136 @1579b0254).
 ///
 /// Parameters:
 /// - `tensor`: the tensor to write.

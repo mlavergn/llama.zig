@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/getrows.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/getrows.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/getrows.cuh` at v1.1.1 (`1579b0254`). The
 //! kernels -- `k_get_rows`, `k_get_rows_kq`, `k_get_rows_float`,
 //! `k_get_rows_float_vec`, `k_get_rows_back_float` -- stay CUDA.
 //!
@@ -17,13 +17,13 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `CUDA_GET_ROWS_BLOCK_SIZE` (getrows.cuh:3 @171527522).
+/// Ports `CUDA_GET_ROWS_BLOCK_SIZE` (getrows.cuh:3 @1579b0254).
 const block_size = 256;
 
-/// Ports `CUDA_GET_ROWS_BACK_BLOCK_SIZE` (getrows.cuh:4 @171527522).
+/// Ports `CUDA_GET_ROWS_BACK_BLOCK_SIZE` (getrows.cuh:4 @1579b0254).
 const back_block_size = 256;
 
-/// `QK_K` (ggml-common.h:89 @171527522).
+/// `QK_K` (ggml-common.h:89 @1579b0254).
 const qk_k = 256;
 
 const u16_max = std.math.maxInt(u16);
@@ -58,7 +58,7 @@ fn ne12Fastdiv(a: *const Args) ggml.cuda.common.cuda_c.uint3 {
     return ggml.cuda.common.initFastdivValues(@bitCast(a.ne12));
 }
 
-/// Ports `get_rows_cuda_q` (getrows.cu:160 @171527522).
+/// Ports `get_rows_cuda_q` (getrows.cu:160 @1579b0254).
 fn getRowsCudaQ(comptime qk: comptime_int, comptime qr: comptime_int, comptime dq: []const u8, comptime D: type, src0_d: ?*const anyopaque, src1_d: ?*const anyopaque, dst_d: ?*anyopaque, a: Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = block_size };
     const block_num_y: c_int = @truncate(@divTrunc(a.ne00 + 2 * block_size - 1, 2 * block_size));
@@ -95,7 +95,7 @@ fn getRowsCudaQ(comptime qk: comptime_int, comptime qr: comptime_int, comptime d
     });
 }
 
-/// Ports `get_rows_cuda_kq` (getrows.cu:197 @171527522).
+/// Ports `get_rows_cuda_kq` (getrows.cu:197 @1579b0254).
 fn getRowsCudaKq(comptime block_dim: comptime_int, comptime D: type, comptime dq: []const u8, src0_d: ?*const anyopaque, src1_d: ?*const anyopaque, dst_d: ?*anyopaque, a: Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     ggml.impl.assert(@rem(a.ne00, qk_k) == 0, "ne00 % QK_K == 0");
     const nsb: i64 = @divTrunc(a.ne00, qk_k);
@@ -133,7 +133,7 @@ fn getRowsCudaKq(comptime block_dim: comptime_int, comptime D: type, comptime dq
     });
 }
 
-/// Ports `get_rows_cuda_float` (getrows.cu:234 @171527522).
+/// Ports `get_rows_cuda_float` (getrows.cu:234 @1579b0254).
 fn getRowsCudaFloat(comptime S: type, comptime D: type, src0_d: ?*const anyopaque, src1_d: ?*const anyopaque, dst_d: ?*anyopaque, a: Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const block_dims: ggml.cuda.kernels.Dim3 = .{ .x = block_size };
 
@@ -203,7 +203,7 @@ fn getRowsCudaFloat(comptime S: type, comptime D: type, src0_d: ?*const anyopaqu
     });
 }
 
-/// Ports `ggml_cuda_get_rows_switch_src0_type` (getrows.cu:296 @171527522).
+/// Ports `ggml_cuda_get_rows_switch_src0_type` (getrows.cu:296 @1579b0254).
 /// `F8_E4M3` is included.
 fn switchSrc0Type(comptime D: type, src0_d: ?*const anyopaque, src0_type: ggml.impl.ggml_c.ggml_type, src1_d: ?*const anyopaque, dst_d: ?*anyopaque, a: Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (src0_type) {
@@ -238,7 +238,7 @@ fn switchSrc0Type(comptime D: type, src0_d: ?*const anyopaque, src0_type: ggml.i
     }
 }
 
-/// Ports `get_rows_cuda` (getrows.cu:416 @171527522).
+/// Ports `get_rows_cuda` (getrows.cu:416 @1579b0254).
 ///
 /// Parameters:
 /// - `src0_d`, `src0_type`: the rows to gather from.
@@ -295,7 +295,7 @@ fn srcOf(dst: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *const ggml.impl.gg
     return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[i]);
 }
 
-/// Ports `ggml_cuda_op_get_rows` (getrows.cu:444 @171527522).
+/// Ports `ggml_cuda_op_get_rows` (getrows.cu:444 @1579b0254).
 pub fn opGetRows(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = srcOf(dst, 0);
     const src1 = srcOf(dst, 1);
@@ -332,7 +332,7 @@ pub fn opGetRows(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_ten
     );
 }
 
-/// Ports `ggml_cuda_op_get_rows_back` (getrows.cu:463 @171527522).
+/// Ports `ggml_cuda_op_get_rows_back` (getrows.cu:463 @1579b0254).
 pub fn opGetRowsBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = srcOf(dst, 0); // gradients of forward pass output
     const src1 = srcOf(dst, 1); // src1 in forward pass

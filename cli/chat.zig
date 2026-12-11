@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! **Not a port.** Our own code. It covers the ground `common_chat_templates`
-//! does in `llama.cpp/common/chat.cpp` (v1.1.0, `171527522`) -- find the
+//! does in `llama.cpp/common/chat.cpp` (v1.1.1, `1579b0254`) -- find the
 //! model's template, bind the conversation to it, render -- but shares no code
 //! with it, and renders through `jinja` rather than upstream's bundled
 //! Jinja.
@@ -52,7 +52,7 @@
 //! Two bound values *are* control tokens: `bos_token` and `eos_token`, which
 //! templates emit by name. They come from the model, not the user, so
 //! upstream binds them after the input with `ctx.set_val`, unmarked
-//! (`common_chat_template_direct_apply_impl`, chat.cpp:1159 @171527522), and
+//! (`common_chat_template_direct_apply_impl`, chat.cpp:1171 @1579b0254), and
 //! so does this file: they are template text for every propagation rule.
 //! Only their own bytes are trusted -- matching their spelling is not
 //! enough: a message that reads exactly `</s>` stays untrusted.
@@ -179,7 +179,7 @@ fn segment(
 
 /// Upstream's rendering of a non-string `{{ }}` value.
 ///
-/// `gather_string_parts_recursive` (common/jinja/runtime.h:779 @171527522)
+/// `gather_string_parts_recursive` (common/jinja/runtime.h:779 @1579b0254)
 /// writes a boolean as `True`/`False`, a list as its items' renderings run
 /// together, and none, undefined and dicts as nothing. jinja follows its own
 /// conventions there, so the chat path translates. Installed as

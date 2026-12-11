@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/gemma4.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/gemma4.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_gemma4`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, its `graph` and the graph's helpers,
 //! `llm_graph_input_gemma4_prune` and `llm_graph_input_gemma4_ple`.
@@ -16,7 +16,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_gemma4`'s `load_arch_hparams` (models/gemma4.cpp:4 @171527522).
+/// Ports `llama_model_gemma4`'s `load_arch_hparams` (models/gemma4.cpp:4 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -59,12 +59,13 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
         30 => .@"26b_a4b",
         35 => .e2b,
         42 => .e4b,
+        48 => .@"12b",
         60 => .@"31b",
         else => .unknown,
     };
 }
 
-/// Ports `llama_model_gemma4`'s `load_arch_tensors` (models/gemma4.cpp:43 @171527522).
+/// Ports `llama_model_gemma4`'s `load_arch_tensors` (models/gemma4.cpp:44 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -144,7 +145,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
         layer.ffn_post_norm = try self.createTensor(.{ .tensor = .ffn_post_norm, .suffix = "weight", .bid = i }, &.{l.n_embd}, 0, exc);
 
         // The MoE router.
-        layer.ffn_gate_inp = try self.createTensor(.{ .tensor = .ffn_gate_inp, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_expert }, nr, exc);
+        layer.ffn_gate_inp = try self.createTensor(.{ .tensor = .ffn_gate_inp, .suffix = "weight", .bid = i }, &.{ l.n_embd, l.n_expert }, nr | llama.loader.tensor_no_scale, exc);
         const has_expert = layer.ffn_gate_inp != null;
 
         // Norms.
@@ -178,20 +179,20 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_gemma4`'s `build_arch_graph` (models/gemma4.cpp:150 @171527522).
+/// Ports `llama_model_gemma4`'s `build_arch_graph` (models/gemma4.cpp:151 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     const g: Graph = .{ .model = model, .b = b, .n_embd_per_layer = b.hparams.n_embd_per_layer };
     g.build();
 }
 
-/// Ports `gemma4_view_2d_slice` (models/gemma4.cpp:155 @171527522): the 2D
+/// Ports `gemma4_view_2d_slice` (models/gemma4.cpp:156 @1579b0254): the 2D
 /// slice of a 3D tensor at `idx` along its third dimension.
 fn view2dSlice(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor, idx: c_int) *llama.impl.llama_c.ggml_tensor {
-    llama.impl.assert(idx < @as(c_int, @intCast(x.ne[2])), "models/gemma4.cpp", 156, "idx < (int) x->ne[2]");
+    llama.impl.assert(idx < @as(c_int, @intCast(x.ne[2])), "models/gemma4.cpp", 157, "idx < (int) x->ne[2]");
     return llama.impl.llama_c.ggml_view_2d(ctx, x, x.ne[0], x.ne[1], x.nb[1], @as(usize, @intCast(idx)) * x.nb[2]);
 }
 
-/// Ports `llm_graph_input_gemma4_ple` (models/gemma4.cpp:512 @171527522):
+/// Ports `llm_graph_input_gemma4_ple` (models/gemma4.cpp:513 @1579b0254):
 /// the per-layer embeddings' token ids, which also prefetch the rows they
 /// select when the per-layer table may be prefetched.
 const InpPle = struct {
@@ -203,7 +204,7 @@ const InpPle = struct {
     model: *const llama.model.Model,
 
     /// Ports `llm_graph_input_gemma4_ple`'s `set_input`
-    /// (models/gemma4.cpp:516 @171527522).
+    /// (models/gemma4.cpp:517 @1579b0254).
     pub fn setInput(self: *InpPle, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const ple = self.model.per_layer_tok_embd.?;
@@ -226,7 +227,7 @@ const InpPle = struct {
     }
 
     /// Ports `llm_graph_input_gemma4_ple`'s `can_reuse`
-    /// (models/gemma4.cpp:536 @171527522).
+    /// (models/gemma4.cpp:537 @1579b0254).
     pub fn canReuse(self: *InpPle, params: *const llama.graph.Params) bool {
         if (params.ubatch.token != null) {
             const t = self.tokens orelse return false;
@@ -240,7 +241,7 @@ fn oom() noreturn {
     llama.impl.abort("models/gemma4.cpp", 0, "out of memory");
 }
 
-/// Ports `llm_graph_input_gemma4_prune` (models/gemma4.cpp:160 @171527522):
+/// Ports `llm_graph_input_gemma4_prune` (models/gemma4.cpp:161 @1579b0254):
 /// the rows the KV-shared layers keep, per mask slice the slice's output
 /// tokens padded to the most outputs any slice has, and the masks of just
 /// those rows, gathered on the host from the full masks.
@@ -262,7 +263,7 @@ const InpPrune = struct {
     inp_prune_keep: ?*llama.impl.llama_c.ggml_tensor = null,
 
     /// Ports `llm_graph_input_gemma4_prune`'s `set_input`
-    /// (models/gemma4.cpp:607 @171527522).
+    /// (models/gemma4.cpp:608 @1579b0254).
     pub fn setInput(self: *InpPrune, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const n_slices: usize = @intCast(self.n_slices);
@@ -296,7 +297,7 @@ const InpPrune = struct {
         }
 
         const prune_ids = self.inp_prune_ids.?;
-        llama.impl.assert(take.items.len == @as(usize, @intCast(prune_ids.ne[0])), "models/gemma4.cpp", 632, "take.size() == size_t(inp_prune_ids->ne[0])");
+        llama.impl.assert(take.items.len == @as(usize, @intCast(prune_ids.ne[0])), "models/gemma4.cpp", 633, "take.size() == size_t(inp_prune_ids->ne[0])");
         if (take.items.len != 0) {
             llama.impl.llama_c.ggml_backend_tensor_set(prune_ids, take.items.ptr, 0, take.items.len * @sizeOf(i32));
         }
@@ -316,7 +317,7 @@ const InpPrune = struct {
             return;
         }
 
-        llama.impl.assert(full.buffer != null and llama.impl.llama_c.ggml_backend_buffer_is_host(full.buffer), "models/gemma4.cpp", 643, "full->buffer && ggml_backend_buffer_is_host(full->buffer)");
+        llama.impl.assert(full.buffer != null and llama.impl.llama_c.ggml_backend_buffer_is_host(full.buffer), "models/gemma4.cpp", 644, "full->buffer && ggml_backend_buffer_is_host(full->buffer)");
         const row_bytes: usize = @as(usize, @intCast(full.ne[0])) * llama.impl.llama_c.ggml_element_size(full);
         const src: [*]const u8 = @ptrCast(full.data.?);
         const packed_ = std.heap.c_allocator.alloc(u8, take.len * row_bytes) catch oom();
@@ -330,7 +331,7 @@ const InpPrune = struct {
     }
 
     /// Ports `llm_graph_input_gemma4_prune`'s `can_reuse`
-    /// (models/gemma4.cpp:667 @171527522).
+    /// (models/gemma4.cpp:668 @1579b0254).
     pub fn canReuse(self: *InpPrune, params: *const llama.graph.Params) bool {
         const ubatch = &params.ubatch;
 
@@ -342,7 +343,7 @@ const InpPrune = struct {
     }
 
     /// Ports `llm_graph_input_gemma4_prune`'s `max_outputs_per_slice`
-    /// (models/gemma4.cpp:677 @171527522).
+    /// (models/gemma4.cpp:678 @1579b0254).
     ///
     /// Parameters:
     /// - `ubatch`: the ubatch whose output flags are counted.
@@ -368,14 +369,14 @@ const InpPrune = struct {
     }
 };
 
-/// Ports `llama_model_gemma4`'s `graph` (src/models/models.h:995 @171527522).
+/// Ports `llama_model_gemma4`'s `graph` (src/models/models.h:997 @1579b0254).
 const Graph = struct {
     model: *const llama.model.Model,
     b: *const llama.graph.Builder,
     n_embd_per_layer: i64,
 
     /// Ports the constructor of `llama_model_gemma4`'s `graph`
-    /// (models/gemma4.cpp:183 @171527522).
+    /// (models/gemma4.cpp:184 @1579b0254).
     fn build(self: *const Graph) void {
         const model = self.model;
         const b = self.b;
@@ -480,7 +481,7 @@ const Graph = struct {
             const layer = &model.layers[@intCast(il)];
             const ilu: u32 = @intCast(il);
             const n_embd_head: i64 = hp.nEmbdHeadK(ilu);
-            llama.impl.assert(n_embd_head == hp.nEmbdHeadV(ilu), "models/gemma4.cpp", 274, "n_embd_head == hparams.n_embd_head_v(il)");
+            llama.impl.assert(n_embd_head == hp.nEmbdHeadV(ilu), "models/gemma4.cpp", 275, "n_embd_head == hparams.n_embd_head_v(il)");
 
             const n_head: i64 = hp.nHead(ilu);
             const n_head_kv: i64 = hp.nHeadKv(ilu);
@@ -496,13 +497,13 @@ const Graph = struct {
             var qkv_fused: ?*llama.impl.llama_c.ggml_tensor = null;
             var Qcur: *llama.impl.llama_c.ggml_tensor = undefined;
             if (layer.wqkv) |wqkv| {
-                const f = b.buildLoraMm(wqkv, cur, layer.wqkv_s);
+                const f = b.buildLoraMm(wqkv, cur);
                 qkv_fused = f;
                 b.cb(f, "wqkv", il);
                 const q_dim = n_embd_head * n_head;
                 Qcur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, f, q_dim, n_rows, f.nb[1], 0));
             } else {
-                Qcur = b.buildLoraMm(layer.wq.?, cur, layer.wq_s);
+                Qcur = b.buildLoraMm(layer.wq.?, cur);
             }
             {
                 b.cb(Qcur, "Qcur", il);
@@ -528,9 +529,9 @@ const Graph = struct {
                     Kcur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, f, k_dim, n_tokens, f.nb[1], @as(usize, @intCast(q_dim)) * esize));
                     Vcur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, f, v_dim, n_tokens, f.nb[1], @as(usize, @intCast(q_dim + k_dim)) * esize));
                 } else {
-                    Kcur = b.buildLoraMm(layer.wk.?, cur, layer.wk_s);
+                    Kcur = b.buildLoraMm(layer.wk.?, cur);
                     // Without a v_proj, Kcur is Vcur.
-                    Vcur = if (layer.wv) |wv| b.buildLoraMm(wv, cur, layer.wv_s) else Kcur;
+                    Vcur = if (layer.wv) |wv| b.buildLoraMm(wv, cur) else Kcur;
                 }
                 b.cb(Kcur, "Kcur", il);
                 b.cb(Vcur, "Vcur", il);
@@ -548,10 +549,10 @@ const Graph = struct {
 
                 b.cb(Kcur, "Kcur_pos", il);
 
-                cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, hp.f_attention_scale, il);
+                cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, hp.f_attention_scale, il);
             } else {
                 // Reuse the KV cache of earlier layers.
-                cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, null, null, null, null, null, hp.f_attention_scale, il);
+                cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, null, null, null, null, null, hp.f_attention_scale, il);
             }
 
             // Keep all rows when extracting unmasked nextn embeddings: the
@@ -573,7 +574,7 @@ const Graph = struct {
                 var cur_mlp = b.buildNorm(attn_out, layer.ffn_norm, null, .rms, il);
                 b.cb(cur_mlp, "ffn_norm_1", il);
 
-                cur_mlp = b.buildFfn(cur_mlp, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .gelu, .par, il);
+                cur_mlp = b.buildFfn(cur_mlp, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .gelu, .par, il);
                 cur_mlp = b.buildNorm(cur_mlp, layer.ffn_post_norm_1, null, .rms, il);
                 b.cb(cur_mlp, "ffn_mlp", il);
 
@@ -585,7 +586,7 @@ const Graph = struct {
                 var tmp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_rms_norm(ctx, attn_out, hp.f_norm_rms_eps);
                 tmp = llama.impl.llama_c.ggml_scale(ctx, tmp, 1.0 / stdlib.libm.sqrtfInt(b.n_embd));
                 tmp = llama.impl.llama_c.ggml_mul(ctx, tmp, layer.ffn_gate_inp_s);
-                const logits = b.buildLoraMm(layer.ffn_gate_inp.?, tmp, null); // [n_expert, n_rows]
+                const logits = b.buildLoraMm(layer.ffn_gate_inp.?, tmp); // [n_expert, n_rows]
                 b.cb(logits, "ffn_moe_logits", il);
 
                 cur_moe = b.buildMoeFfn(cur_moe, .{
@@ -612,7 +613,7 @@ const Graph = struct {
                 cur = b.buildNorm(attn_out, layer.ffn_norm, null, .rms, il);
                 b.cb(cur, "ffn_norm", il);
 
-                cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .gelu, .par, il);
+                cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .gelu, .par, il);
                 b.cb(cur, "ffn_out", il);
             }
             cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, -1);
@@ -626,7 +627,7 @@ const Graph = struct {
                 const pe_in = cur;
                 b.cb(cur, "pe_in", il);
 
-                cur = b.buildLoraMm(layer.per_layer_inp_gate.?, cur, null); // [n_embd_per_layer, n_rows]
+                cur = b.buildLoraMm(layer.per_layer_inp_gate.?, cur); // [n_embd_per_layer, n_rows]
                 cur = llama.impl.llama_c.ggml_gelu(ctx, cur);
 
                 var inp_this_layer = view2dSlice(ctx, ipl, il); // [n_embd_per_layer, n_tokens]
@@ -638,7 +639,7 @@ const Graph = struct {
                 }
 
                 cur = llama.impl.llama_c.ggml_mul(ctx, cur, inp_this_layer);
-                cur = b.buildLoraMm(layer.per_layer_proj.?, cur, null); // [n_embd, n_rows]
+                cur = b.buildLoraMm(layer.per_layer_proj.?, cur); // [n_embd, n_rows]
                 cur = b.buildNorm(cur, layer.per_layer_post_norm, null, .rms, il);
                 b.cb(cur, "per_layer_embd_out", il);
 
@@ -681,7 +682,7 @@ const Graph = struct {
         b.res.t_embd = cur;
 
         // The LM head.
-        cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+        cur = b.buildLoraMm(model.output.?, cur);
 
         if (hp.f_final_logit_softcapping != 0.0) {
             cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
@@ -694,7 +695,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma4`'s `graph`'s `build_inp_per_layer`
-    /// (models/gemma4.cpp:548 @171527522): equivalent to the Python code's
+    /// (models/gemma4.cpp:549 @1579b0254): equivalent to the Python code's
     /// `get_per_layer_inputs()`. In a mixed ubatch the embedding rows carry
     /// token id 0, the padding row the multimodal path below reads.
     ///
@@ -705,7 +706,7 @@ const Graph = struct {
         const ctx = b.ctx0;
         const model = self.model;
 
-        const inp = std.heap.c_allocator.create(InpPle) catch llama.impl.abort("models/gemma4.cpp", 549, "out of memory");
+        const inp = std.heap.c_allocator.create(InpPle) catch llama.impl.abort("models/gemma4.cpp", 550, "out of memory");
         inp.* = .{ .model = model };
 
         var inp_per_layer: *llama.impl.llama_c.ggml_tensor = undefined;
@@ -738,7 +739,7 @@ const Graph = struct {
     }
 
     /// Ports `llama_model_gemma4`'s `graph`'s `project_per_layer_inputs`
-    /// (models/gemma4.cpp:582 @171527522): equivalent to the Python code's
+    /// (models/gemma4.cpp:583 @1579b0254): equivalent to the Python code's
     /// `project_per_layer_inputs()`, the per-layer inputs with `n_layer` as
     /// the last dimension, from `inp_batch` `[n_embd, n_tokens]` and
     /// `build_inp_per_layer`'s `[n_embd_per_layer, n_layer, n_tokens]`.
@@ -756,7 +757,7 @@ const Graph = struct {
         const proj_norm_w: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale(ctx, self.model.per_layer_proj_norm, per_layer_input_scale);
         llama.impl.llama_c.ggml_build_forward_expand(b.gf, proj_norm_w);
 
-        var per_layer_proj: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, self.model.per_layer_model_proj, inp_batch);
+        var per_layer_proj: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(self.model.per_layer_model_proj.?, inp_batch);
         per_layer_proj = llama.impl.llama_c.ggml_reshape_3d(ctx, per_layer_proj, self.n_embd_per_layer, b.n_layer, b.n_tokens);
 
         const proj_eps = b.hparams.f_norm_rms_eps / (per_layer_projection_scale * per_layer_projection_scale);

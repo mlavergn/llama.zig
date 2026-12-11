@@ -14,7 +14,7 @@
 # source model; the three that must fail to load (an unknown type, no
 # template, a temperature <= 0) are small, over the qwen3 arch fixture.
 #
-#   DECOPENJEV DECLEV DECNIMBLE DECKEV DECLAYA DECCLEF   the working models
+#   DECOPENJEV DECLEV DECNIMBLE DECKEV DECLAYA DECCLEF DECCLEFOMNI   the working models
 #   DECPPLX DECVLLM2 DECD3 DECD1 DECD1OMNI              the newer ones, also Qwen3
 #   DECUNKNOWN DECNOTMPL DECBADTEMP                 the failing ones
 #   DECNOMASK DECBADBIAS DECBADBIAS2                the newer failing ones
@@ -465,6 +465,10 @@ working = {
     # the clef type over Qwen3's architecture, which has no joint head: the
     # server's joint path runs whole, and reads row i of the embeddings
     "CLEF": decision("qwen3", "clef", CLEF, {
+        "qwen3.decision.temperature.score": v_f32(0.8),
+    }),
+    # cloudflare-clef-omni: the clef type, its media grouped by kind and no video
+    "CLEFOMNI": decision("qwen3", "cloudflare-clef-omni", CLEF, {
         "qwen3.decision.temperature.score": v_f32(0.8),
     }),
     "LAYA": decision("qwen3", "laya", LAYA, {

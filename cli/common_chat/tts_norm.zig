@@ -7,7 +7,7 @@
 //! # Provenance
 //!
 //! Ports `llama.cpp/common/chat-tts-norm.cpp` and
-//! `llama.cpp/common/chat-tts-norm.h` (llama.cpp v1.1.0, `171527522`):
+//! `llama.cpp/common/chat-tts-norm.h` (llama.cpp v1.1.1, `1579b0254`):
 //! the character classes, the UTF-8 decoder, the pattern parser and
 //! matcher, `common_tts_norm_pattern`, `common_tts_norm_scan`,
 //! `common_tts_norm_sub`, the model's dictionaries (`common_tts_dict`,
@@ -30,13 +30,13 @@ const jinja = @import("zigjinja");
 
 const Range = struct { lo: u32, hi: u32 };
 
-/// Ports `TTS_NORM_SPACE` (chat-tts-norm.cpp:29 @171527522).
+/// Ports `TTS_NORM_SPACE` (chat-tts-norm.cpp:29 @1579b0254).
 const space_ranges = [_]Range{
     .{ .lo = 0x0009, .hi = 0x000D }, .{ .lo = 0x0020, .hi = 0x0020 }, .{ .lo = 0x0085, .hi = 0x0085 }, .{ .lo = 0x00A0, .hi = 0x00A0 }, .{ .lo = 0x1680, .hi = 0x1680 },
     .{ .lo = 0x2000, .hi = 0x200A }, .{ .lo = 0x2028, .hi = 0x2029 }, .{ .lo = 0x202F, .hi = 0x202F }, .{ .lo = 0x205F, .hi = 0x205F }, .{ .lo = 0x3000, .hi = 0x3000 },
 };
 
-/// Ports `TTS_NORM_PUNCT` (chat-tts-norm.cpp:34 @171527522).
+/// Ports `TTS_NORM_PUNCT` (chat-tts-norm.cpp:34 @1579b0254).
 const punct_ranges = [_]Range{
     .{ .lo = 0x0021, .hi = 0x002F }, .{ .lo = 0x003A, .hi = 0x0040 }, .{ .lo = 0x005B, .hi = 0x0060 }, .{ .lo = 0x007B, .hi = 0x007E },
     .{ .lo = 0x00A1, .hi = 0x00A9 }, .{ .lo = 0x00AB, .hi = 0x00B4 }, .{ .lo = 0x00B6, .hi = 0x00B9 }, .{ .lo = 0x00BB, .hi = 0x00BF },
@@ -47,18 +47,18 @@ const punct_ranges = [_]Range{
     .{ .lo = 0xFF1A, .hi = 0xFF20 }, .{ .lo = 0xFF3B, .hi = 0xFF40 }, .{ .lo = 0xFF5B, .hi = 0xFF65 }, .{ .lo = 0x1F000, .hi = 0x1FAFF },
 };
 
-/// Ports `TTS_NORM_CONTROL` (chat-tts-norm.cpp:44 @171527522).
+/// Ports `TTS_NORM_CONTROL` (chat-tts-norm.cpp:44 @1579b0254).
 const control_ranges = [_]Range{
     .{ .lo = 0x0000, .hi = 0x001F }, .{ .lo = 0x007F, .hi = 0x009F }, .{ .lo = 0x200B, .hi = 0x200F }, .{ .lo = 0x2060, .hi = 0x206F }, .{ .lo = 0xFEFF, .hi = 0xFEFF },
 };
 
-/// Ports `TTS_NORM_HAN` (chat-tts-norm.cpp:48 @171527522).
+/// Ports `TTS_NORM_HAN` (chat-tts-norm.cpp:48 @1579b0254).
 const han_ranges = [_]Range{
     .{ .lo = 0x2E80, .hi = 0x2FDF }, .{ .lo = 0x3005, .hi = 0x3005 }, .{ .lo = 0x3007, .hi = 0x3007 }, .{ .lo = 0x3021, .hi = 0x3029 },   .{ .lo = 0x3038, .hi = 0x303B },
     .{ .lo = 0x3400, .hi = 0x4DBF }, .{ .lo = 0x4E00, .hi = 0x9FFF }, .{ .lo = 0xF900, .hi = 0xFAFF }, .{ .lo = 0x20000, .hi = 0x323AF },
 };
 
-/// Ports `tts_norm_in` (chat-tts-norm.cpp:54 @171527522).
+/// Ports `tts_norm_in` (chat-tts-norm.cpp:54 @1579b0254).
 fn in(ranges: []const Range, c: u32) bool {
     for (ranges) |r| {
         if (c >= r.lo and c <= r.hi) return true;
@@ -66,14 +66,14 @@ fn in(ranges: []const Range, c: u32) bool {
     return false;
 }
 
-/// Ports `tts_norm_is_alpha` (chat-tts-norm.cpp:63 @171527522).
+/// Ports `tts_norm_is_alpha` (chat-tts-norm.cpp:63 @1579b0254).
 fn isAlpha(c: u32) bool {
     if ((c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z')) return true;
     if (c == 0xAA or c == 0xB5 or c == 0xBA) return true;
     return c >= 0xC0 and !in(&space_ranges, c) and !in(&punct_ranges, c) and !in(&control_ranges, c);
 }
 
-/// Ports `tts_norm_class_match` (chat-tts-norm.cpp:74 @171527522): `kind`
+/// Ports `tts_norm_class_match` (chat-tts-norm.cpp:74 @1579b0254): `kind`
 /// is one of "dspawulhc".
 fn classMatch(kind: u8, c: u32) bool {
     return switch (kind) {
@@ -90,26 +90,26 @@ fn classMatch(kind: u8, c: u32) bool {
     };
 }
 
-/// Ports `tts_norm_is_class_letter` (chat-tts-norm.cpp:89 @171527522).
+/// Ports `tts_norm_is_class_letter` (chat-tts-norm.cpp:89 @1579b0254).
 fn isClassLetter(c_in: u32) bool {
     var c = c_in;
     if (c >= 'A' and c <= 'Z') c += 'a' - 'A';
     return c < 0x80 and std.mem.indexOfScalar(u8, "dspawulhc", @intCast(c)) != null;
 }
 
-/// Ports `tts_norm_ascii_lower` (chat-tts-norm.cpp:96 @171527522).
+/// Ports `tts_norm_ascii_lower` (chat-tts-norm.cpp:96 @1579b0254).
 fn asciiLower(c: u32) u32 {
     return if (c >= 'A' and c <= 'Z') c + ('a' - 'A') else c;
 }
 
-/// Ports `tts_norm_ascii_swapcase` (chat-tts-norm.cpp:100 @171527522).
+/// Ports `tts_norm_ascii_swapcase` (chat-tts-norm.cpp:100 @1579b0254).
 fn asciiSwapcase(c: u32) u32 {
     if (c >= 'A' and c <= 'Z') return c + ('a' - 'A');
     if (c >= 'a' and c <= 'z') return c - ('a' - 'A');
     return c;
 }
 
-/// Ports `tts_norm_is_ascii_alnum` (chat-tts-norm.cpp:106 @171527522).
+/// Ports `tts_norm_is_ascii_alnum` (chat-tts-norm.cpp:106 @1579b0254).
 fn isAsciiAlnum(c: u32) bool {
     return (c >= '0' and c <= '9') or (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z');
 }
@@ -121,7 +121,7 @@ pub const Decoded = struct {
     offs: []usize,
 };
 
-/// Ports `tts_norm_decode_utf8` (chat-tts-norm.cpp:111 @171527522): invalid
+/// Ports `tts_norm_decode_utf8` (chat-tts-norm.cpp:111 @1579b0254): invalid
 /// bytes are decoded as U+FFFD, one per byte.
 pub fn decodeUtf8(a: std.mem.Allocator, s: []const u8) mod.exception.Error!Decoded {
     var cpts: std.ArrayList(u32) = .empty;
@@ -171,7 +171,7 @@ pub fn decodeUtf8(a: std.mem.Allocator, s: []const u8) mod.exception.Error!Decod
 // -----------------------------------------------------------------------------
 // AST
 
-/// Ports `tts_norm_op` (chat-tts-norm.cpp:154 @171527522).
+/// Ports `tts_norm_op` (chat-tts-norm.cpp:154 @1579b0254).
 const Op = enum {
     /// one codepoint
     literal,
@@ -193,10 +193,10 @@ const Op = enum {
     lookbehind,
 };
 
-/// Ports `tts_norm_class` (chat-tts-norm.cpp:166 @171527522).
+/// Ports `tts_norm_class` (chat-tts-norm.cpp:166 @1579b0254).
 const Class = struct { kind: u8, neg: bool };
 
-/// Ports `tts_norm_set` (chat-tts-norm.cpp:171 @171527522).
+/// Ports `tts_norm_set` (chat-tts-norm.cpp:171 @1579b0254).
 const Set = struct {
     neg: bool = false,
     ranges: std.ArrayList(Range) = .empty,
@@ -205,7 +205,7 @@ const Set = struct {
 
 const Seq = []Item;
 
-/// Ports `tts_norm_pattern_node` (chat-tts-norm.cpp:180 @171527522).
+/// Ports `tts_norm_pattern_node` (chat-tts-norm.cpp:180 @1579b0254).
 const PatternNode = struct {
     op: Op = .group,
     /// literal
@@ -220,21 +220,21 @@ const PatternNode = struct {
     neg: bool = false,
 };
 
-/// Ports `TTS_NORM_INF` (chat-tts-norm.cpp:189 @171527522).
+/// Ports `TTS_NORM_INF` (chat-tts-norm.cpp:189 @1579b0254).
 const inf: c_int = std.math.maxInt(c_int);
-/// Ports `TTS_NORM_MAX_REPEAT` (chat-tts-norm.cpp:190 @171527522).
+/// Ports `TTS_NORM_MAX_REPEAT` (chat-tts-norm.cpp:190 @1579b0254).
 const max_repeat: c_int = 1000;
-/// Ports `TTS_NORM_MAX_PATTERN_LEN` (chat-tts-norm.cpp:191 @171527522).
+/// Ports `TTS_NORM_MAX_PATTERN_LEN` (chat-tts-norm.cpp:191 @1579b0254).
 const max_pattern_len: usize = 4096;
 
-/// Ports `tts_norm_item` (chat-tts-norm.cpp:193 @171527522).
+/// Ports `tts_norm_item` (chat-tts-norm.cpp:193 @1579b0254).
 const Item = struct {
     atom: PatternNode,
     min: c_int = 1,
     max: c_int = 1,
 };
 
-/// Ports `tts_norm_is_zero_width` (chat-tts-norm.cpp:199 @171527522).
+/// Ports `tts_norm_is_zero_width` (chat-tts-norm.cpp:199 @1579b0254).
 fn isZeroWidth(op: Op) bool {
     return op == .start or op == .end or op == .boundary or op == .lookahead or op == .lookbehind;
 }
@@ -242,14 +242,14 @@ fn isZeroWidth(op: Op) bool {
 // -----------------------------------------------------------------------------
 // parser
 
-/// Ports `tts_norm_parser` (chat-tts-norm.cpp:208 @171527522).
+/// Ports `tts_norm_parser` (chat-tts-norm.cpp:208 @1579b0254).
 const Parser = struct {
     a: std.mem.Allocator,
     s: []const u32,
     p: usize = 0,
     n_caps: *usize,
 
-    /// Ports `fail` (chat-tts-norm.cpp:215 @171527522).
+    /// Ports `fail` (chat-tts-norm.cpp:215 @1579b0254).
     fn fail(self: *const Parser, msg: []const u8) mod.exception.Error {
         return mod.exception.throw(error.RuntimeError, "invalid TTS norm pattern: {s} at position {d}", .{ msg, self.p });
     }
@@ -266,7 +266,7 @@ const Parser = struct {
         return !self.eof() and self.s[self.p] == c;
     }
 
-    /// Ports `expect` (chat-tts-norm.cpp:223 @171527522).
+    /// Ports `expect` (chat-tts-norm.cpp:223 @1579b0254).
     fn expect(self: *Parser, c: u32, what: []const u8) mod.exception.Error!void {
         if (!self.peekIs(c)) {
             return self.fail(try std.mem.concat(self.a, u8, &.{ "expected ", what }));
@@ -274,7 +274,7 @@ const Parser = struct {
         self.p += 1;
     }
 
-    /// Ports `parse_alts` (chat-tts-norm.cpp:230 @171527522).
+    /// Ports `parse_alts` (chat-tts-norm.cpp:230 @1579b0254).
     fn parseAlts(self: *Parser) mod.exception.Error![]Seq {
         var alts: std.ArrayList(Seq) = .empty;
         try alts.append(self.a, try self.parseSeq());
@@ -285,7 +285,7 @@ const Parser = struct {
         return alts.items;
     }
 
-    /// Ports `parse_seq` (chat-tts-norm.cpp:240 @171527522).
+    /// Ports `parse_seq` (chat-tts-norm.cpp:240 @1579b0254).
     fn parseSeq(self: *Parser) mod.exception.Error!Seq {
         var seq: std.ArrayList(Item) = .empty;
         while (!self.eof() and self.peek() != '|' and self.peek() != ')') {
@@ -296,7 +296,7 @@ const Parser = struct {
         return seq.items;
     }
 
-    /// Ports `parse_int` (chat-tts-norm.cpp:251 @171527522).
+    /// Ports `parse_int` (chat-tts-norm.cpp:251 @1579b0254).
     fn parseInt(self: *Parser) mod.exception.Error!c_int {
         if (self.eof() or self.peek() < '0' or self.peek() > '9') {
             return self.fail("expected number in quantifier");
@@ -312,7 +312,7 @@ const Parser = struct {
         return v;
     }
 
-    /// Ports `parse_quantifier` (chat-tts-norm.cpp:266 @171527522).
+    /// Ports `parse_quantifier` (chat-tts-norm.cpp:266 @1579b0254).
     fn parseQuantifier(self: *Parser, item: *Item) mod.exception.Error!void {
         if (self.eof()) return;
         const c = self.peek();
@@ -347,7 +347,7 @@ const Parser = struct {
         }
     }
 
-    /// Ports `parse_group` (chat-tts-norm.cpp:301 @171527522); '(' already
+    /// Ports `parse_group` (chat-tts-norm.cpp:301 @1579b0254); '(' already
     /// consumed.
     fn parseGroup(self: *Parser) mod.exception.Error!PatternNode {
         var node: PatternNode = .{ .op = .group };
@@ -398,7 +398,7 @@ const Parser = struct {
 
     const Escape = union(enum) { class: Class, literal: u32, boundary };
 
-    /// Ports `parse_escape` (chat-tts-norm.cpp:351 @171527522): after '%'
+    /// Ports `parse_escape` (chat-tts-norm.cpp:351 @1579b0254): after '%'
     /// inside or outside of a set.
     fn parseEscape(self: *Parser, in_set: bool) mod.exception.Error!Escape {
         if (self.eof()) return self.fail("dangling '%'");
@@ -415,7 +415,7 @@ const Parser = struct {
         return .{ .literal = e };
     }
 
-    /// Ports `parse_set` (chat-tts-norm.cpp:374 @171527522); '[' already
+    /// Ports `parse_set` (chat-tts-norm.cpp:374 @1579b0254); '[' already
     /// consumed.
     fn parseSet(self: *Parser) mod.exception.Error!PatternNode {
         var node: PatternNode = .{ .op = .set };
@@ -468,7 +468,7 @@ const Parser = struct {
         return node;
     }
 
-    /// Ports `parse_atom` (chat-tts-norm.cpp:429 @171527522).
+    /// Ports `parse_atom` (chat-tts-norm.cpp:429 @1579b0254).
     fn parseAtom(self: *Parser) mod.exception.Error!PatternNode {
         const c = self.s[self.p];
         self.p += 1;
@@ -512,7 +512,7 @@ const Parser = struct {
 
 const Cap = struct { start: i64, end: i64 };
 
-/// Ports `tts_norm_matcher` (chat-tts-norm.cpp:485 @171527522): PEG-style,
+/// Ports `tts_norm_matcher` (chat-tts-norm.cpp:485 @1579b0254): PEG-style,
 /// alternatives are ordered (the first one that matches wins) and
 /// quantifiers are greedy and possessive (they never give back what they
 /// consumed), so there is no backtracking.
@@ -530,7 +530,7 @@ const Matcher = struct {
         @memcpy(self.caps, saved);
     }
 
-    /// Ports `is_w` (chat-tts-norm.cpp:490 @171527522).
+    /// Ports `is_w` (chat-tts-norm.cpp:490 @1579b0254).
     fn isW(self: *const Matcher, i: usize) bool {
         return i < self.t.len and classMatch('w', self.t[i]);
     }
@@ -545,7 +545,7 @@ const Matcher = struct {
         return false;
     }
 
-    /// Ports `set_match` (chat-tts-norm.cpp:494 @171527522).
+    /// Ports `set_match` (chat-tts-norm.cpp:494 @1579b0254).
     fn setMatch(self: *const Matcher, st: *const Set, c: u32) bool {
         var m = setTest(st, c);
         if (!m and self.icase) {
@@ -555,7 +555,7 @@ const Matcher = struct {
         return m != st.neg;
     }
 
-    /// Ports `match_alts` (chat-tts-norm.cpp:518 @171527522).
+    /// Ports `match_alts` (chat-tts-norm.cpp:518 @1579b0254).
     fn matchAlts(self: *Matcher, alts: []const Seq, i: usize, end: *usize) mod.exception.Error!bool {
         for (alts) |seq| {
             const saved = try self.saveCaps();
@@ -565,7 +565,7 @@ const Matcher = struct {
         return false;
     }
 
-    /// Ports `match_seq` (chat-tts-norm.cpp:529 @171527522).
+    /// Ports `match_seq` (chat-tts-norm.cpp:529 @1579b0254).
     fn matchSeq(self: *Matcher, seq: Seq, i: usize, end: *usize) mod.exception.Error!bool {
         var pos = i;
         for (seq) |*it| {
@@ -593,7 +593,7 @@ const Matcher = struct {
         return true;
     }
 
-    /// Ports `match_once` (chat-tts-norm.cpp:562 @171527522).
+    /// Ports `match_once` (chat-tts-norm.cpp:562 @1579b0254).
     fn matchOnce(self: *Matcher, node: *const PatternNode, i: usize, end: *usize) mod.exception.Error!bool {
         const n = self.t.len;
         switch (node.op) {
@@ -661,14 +661,14 @@ const Matcher = struct {
 // -----------------------------------------------------------------------------
 // common_tts_norm_pattern
 
-/// Ports `common_tts_norm_pattern` (chat-tts-norm.h:27 @171527522).
+/// Ports `common_tts_norm_pattern` (chat-tts-norm.h:27 @1579b0254).
 pub const Pattern = struct {
     root: PatternNode,
     n_caps: usize = 0,
     icase: bool = false,
 
     /// Ports `common_tts_norm_pattern`'s constructor (chat-tts-norm.cpp:627
-    /// @171527522).
+    /// @1579b0254).
     ///
     /// Return: the pattern, in `a`; `error.RuntimeError` on an invalid one.
     pub fn init(a: std.mem.Allocator, src: []const u8) mod.exception.Error!Pattern {
@@ -688,7 +688,7 @@ pub const Pattern = struct {
         return self;
     }
 
-    /// Ports `match_at` (chat-tts-norm.cpp:654 @171527522): a match anchored
+    /// Ports `match_at` (chat-tts-norm.cpp:654 @1579b0254): a match anchored
     /// at code point index `pos`.
     ///
     /// Parameters:
@@ -710,7 +710,7 @@ pub const Pattern = struct {
 // -----------------------------------------------------------------------------
 // scan / sub
 
-/// Ports `common_tts_norm_segment` (chat-tts-norm.h:48 @171527522): byte
+/// Ports `common_tts_norm_segment` (chat-tts-norm.h:48 @1579b0254): byte
 /// offsets into the input text.
 pub const Segment = struct {
     /// index of the matched rule, -1 for unmatched text
@@ -721,7 +721,7 @@ pub const Segment = struct {
     groups: []?[2]usize = &.{},
 };
 
-/// Ports `common_tts_norm_scan` (chat-tts-norm.cpp:673 @171527522): the text
+/// Ports `common_tts_norm_scan` (chat-tts-norm.cpp:673 @1579b0254): the text
 /// split into matched and unmatched segments. At each position the rules
 /// are tried in order and the first non-empty match wins; otherwise one
 /// code point is skipped.
@@ -758,14 +758,14 @@ pub fn scan(a: std.mem.Allocator, text: []const u8, rules: []const *const Patter
     return out.items;
 }
 
-/// Ports `tts_norm_repl_piece` (chat-tts-norm.cpp:720 @171527522).
+/// Ports `tts_norm_repl_piece` (chat-tts-norm.cpp:720 @1579b0254).
 const ReplPiece = struct {
     literal: []const u8 = "",
     /// 0 = whole match, 1.. = groups, -1 a literal
     group: c_int = -1,
 };
 
-/// Ports `tts_norm_parse_repl` (chat-tts-norm.cpp:725 @171527522).
+/// Ports `tts_norm_parse_repl` (chat-tts-norm.cpp:725 @1579b0254).
 fn parseRepl(a: std.mem.Allocator, repl: []const u8, pattern: *const Pattern) mod.exception.Error![]ReplPiece {
     var pieces: std.ArrayList(ReplPiece) = .empty;
     var lit: std.ArrayList(u8) = .empty;
@@ -800,7 +800,7 @@ fn parseRepl(a: std.mem.Allocator, repl: []const u8, pattern: *const Pattern) mo
     return pieces.items;
 }
 
-/// Ports `common_tts_norm_sub` (chat-tts-norm.cpp:760 @171527522): every
+/// Ports `common_tts_norm_sub` (chat-tts-norm.cpp:760 @1579b0254): every
 /// non-overlapping match of `pattern` replaced by `repl`, whose references
 /// are %0 (the whole match), %1..%9 (the groups) and %% (a percent).
 pub fn sub(a: std.mem.Allocator, text: []const u8, pattern: *const Pattern, repl: []const u8) mod.exception.Error![]u8 {
@@ -829,7 +829,7 @@ pub fn sub(a: std.mem.Allocator, text: []const u8, pattern: *const Pattern, repl
 
 const Rule = struct { name: []const u8, pattern: []const u8 };
 
-/// Ports `tts_norm_rules_from_value` (chat-tts-norm.cpp:789 @171527522): a
+/// Ports `tts_norm_rules_from_value` (chat-tts-norm.cpp:789 @1579b0254): a
 /// pattern string (rule name "match"), a dict {name: pattern}, or a list of
 /// [name, pattern] pairs.
 fn rulesFromValue(a: std.mem.Allocator, v: jinja.Value) mod.exception.Error![]Rule {
@@ -869,7 +869,9 @@ fn mkStr(a: std.mem.Allocator, s: []const u8, is_input: bool) jinja.value.CallEr
     return .{ .string = try a.dupe(u8, s) };
 }
 
-/// `all_parts_are_input()` of a bound string.
+/// Whether a bound string's `common_mark` (string.cpp:116 @1579b0254) is
+/// non-zero: every part input, and at least one part -- a string of no parts
+/// has no mark.
 fn allInput(s: []const u8) bool {
     const record = jinja.provenance.active orelse return false;
     return record.allInput(s);
@@ -880,7 +882,7 @@ fn callFailure(e: mod.exception.Error) jinja.value.CallError {
     return if (e == error.OutOfMemory) error.OutOfMemory else error.RuntimeError;
 }
 
-/// Ports `tts_norm_builtin_scan` (chat-tts-norm.cpp:814 @171527522).
+/// Ports `tts_norm_builtin_scan` (chat-tts-norm.cpp:814 @1579b0254).
 fn builtinScan(allocator: std.mem.Allocator, args: []jinja.Value, ctx: ?*anyopaque, env: ?*anyopaque) jinja.value.CallError!jinja.Value {
     _ = ctx;
     _ = env;
@@ -920,7 +922,7 @@ fn builtinScan(allocator: std.mem.Allocator, args: []jinja.Value, ctx: ?*anyopaq
     return .{ .list = out };
 }
 
-/// Ports `tts_norm_builtin_sub` (chat-tts-norm.cpp:852 @171527522).
+/// Ports `tts_norm_builtin_sub` (chat-tts-norm.cpp:852 @1579b0254).
 fn builtinSub(allocator: std.mem.Allocator, args: []jinja.Value, ctx: ?*anyopaque, env: ?*anyopaque) jinja.value.CallError!jinja.Value {
     _ = ctx;
     _ = env;
@@ -935,7 +937,7 @@ fn builtinSub(allocator: std.mem.Allocator, args: []jinja.Value, ctx: ?*anyopaqu
     return mkStr(allocator, res, allInput(text));
 }
 
-/// Ports `common_tts_dict` (chat-tts-norm.h:64 @171527522): a dictionary
+/// Ports `common_tts_dict` (chat-tts-norm.h:64 @1579b0254): a dictionary
 /// of the model, e.g. a pronunciation lexicon.
 pub const TtsDict = struct {
     /// sorted by their bytes
@@ -944,7 +946,7 @@ pub const TtsDict = struct {
     values: []const []const u8 = &.{},
 };
 
-/// Ports `common_tts_dicts` (chat-tts-norm.h:69 @171527522): the
+/// Ports `common_tts_dicts` (chat-tts-norm.h:69 @1579b0254): the
 /// dictionaries by name, a `std::map` kept sorted by name.
 pub const TtsDicts = struct {
     pub const Entry = struct { name: []const u8, dict: TtsDict };
@@ -958,7 +960,7 @@ pub const TtsDicts = struct {
     }
 };
 
-/// Ports `common_tts_g2p` (chat-tts-norm.h:76 @171527522): the
+/// Ports `common_tts_g2p` (chat-tts-norm.h:76 @1579b0254): the
 /// pronunciation of a word by a letter-to-sound model, phonemes separated
 /// by spaces, empty when there is none.
 pub const G2p = struct {
@@ -966,7 +968,7 @@ pub const G2p = struct {
     func: *const fn (ctx: ?*anyopaque, a: std.mem.Allocator, word: []const u8) mod.exception.Error![]const u8,
 };
 
-/// Ports `common_tts_dict_find` (chat-tts-norm.cpp:861 @171527522): a
+/// Ports `common_tts_dict_find` (chat-tts-norm.cpp:861 @1579b0254): a
 /// binary search of `key` in `dict`.
 ///
 /// Return: the key's JSON document, borrowed from `dict`; null when the
@@ -1010,7 +1012,7 @@ pub const Scope = struct {
 };
 
 /// The `tts_dict` lambda of `common_chat_tts_norm_add_builtins`
-/// (chat-tts-norm.cpp:874 @171527522): the value of a key in a dictionary
+/// (chat-tts-norm.cpp:874 @1579b0254): the value of a key in a dictionary
 /// of the model, or none.
 fn builtinDict(allocator: std.mem.Allocator, args: []jinja.Value, ctx: ?*anyopaque, env: ?*anyopaque) jinja.value.CallError!jinja.Value {
     _ = ctx;
@@ -1028,7 +1030,7 @@ fn builtinDict(allocator: std.mem.Allocator, args: []jinja.Value, ctx: ?*anyopaq
 }
 
 /// The `tts_g2p` lambda of `common_chat_tts_norm_add_builtins`
-/// (chat-tts-norm.cpp:874 @171527522): none when the caller gave no
+/// (chat-tts-norm.cpp:874 @1579b0254): none when the caller gave no
 /// letter-to-sound model, or the model has no pronunciation.
 fn builtinG2p(allocator: std.mem.Allocator, args: []jinja.Value, ctx: ?*anyopaque, env: ?*anyopaque) jinja.value.CallError!jinja.Value {
     _ = ctx;
@@ -1042,7 +1044,7 @@ fn builtinG2p(allocator: std.mem.Allocator, args: []jinja.Value, ctx: ?*anyopaqu
 }
 
 /// Ports `common_chat_tts_norm_add_builtins` (chat-tts-norm.cpp:874
-/// @171527522): `tts_norm_scan()`, `tts_norm_sub()`, `tts_dict()` and
+/// @1579b0254): `tts_norm_scan()`, `tts_norm_sub()`, `tts_dict()` and
 /// `tts_g2p()` added to the context of a task template. They are not global
 /// builtins on purpose: chat templates are not affected. The dictionaries
 /// and the letter-to-sound model they see are a `Scope`'s.

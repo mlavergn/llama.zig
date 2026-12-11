@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.0 (`171527522`).
+//! Ported from `llama.cpp/ggml/src/ggml-cpu/ops.cpp` at v1.1.1 (`1579b0254`).
 //! Each declaration below names the C++ it replaces and the line it began at.
 //!
 //! # `assert` versus `GGML_ASSERT`
@@ -32,7 +32,7 @@ const RowKind = enum { q, f16, bf16, f32 };
 
 /// Ports `ggml_compute_forward_get_rows_q`, `ggml_compute_forward_get_rows_f16`,
 /// `ggml_compute_forward_get_rows_bf16` and `ggml_compute_forward_get_rows_f32`
-/// (ops.cpp:5388, 5432, 5473, 5514 @171527522).
+/// (ops.cpp:5388, 5432, 5473, 5514 @1579b0254).
 ///
 /// The four are the same loop with a different row conversion, so they are
 /// one function over a comptime kind. The `f32` variant also serves `I32`
@@ -89,7 +89,7 @@ fn getRows(comptime kind: RowKind, params: *const ggml.cpu.defs.ComputeParams, d
     }
 }
 
-/// Ports `ggml_compute_forward_get_rows` (ops.cpp:5555 @171527522).
+/// Ports `ggml_compute_forward_get_rows` (ops.cpp:5555 @1579b0254).
 pub fn ggml_compute_forward_get_rows(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -132,7 +132,7 @@ pub fn ggml_compute_forward_get_rows(params: *const ggml.cpu.defs.ComputeParams,
 // -----------------------------------------------------------------------------
 // set_rows
 
-/// Ports `ggml_compute_forward_set_rows_impl` (ops.cpp:5631 @171527522).
+/// Ports `ggml_compute_forward_set_rows_impl` (ops.cpp:5631 @1579b0254).
 ///
 /// Parameters:
 /// - `SrcT`: `f32`, `ggml_fp16_t` or `ggml_bf16_t`, the source row type.
@@ -212,7 +212,7 @@ fn setRowsImpl(comptime SrcT: type, comptime IdxT: type, params: *const ggml.cpu
     }
 }
 
-/// Ports `ggml_compute_forward_set_rows` (ops.cpp:5715 @171527522).
+/// Ports `ggml_compute_forward_set_rows` (ops.cpp:5715 @1579b0254).
 pub fn ggml_compute_forward_set_rows(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -252,7 +252,7 @@ pub fn ggml_compute_forward_set_rows(params: *const ggml.cpu.defs.ComputeParams,
 // -----------------------------------------------------------------------------
 // get_rows_back
 
-/// Ports `ggml_compute_forward_get_rows_back_f32_f16` (ops.cpp:5762 @171527522).
+/// Ports `ggml_compute_forward_get_rows_back_f32_f16` (ops.cpp:5762 @1579b0254).
 fn getRowsBackF32F16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -289,7 +289,7 @@ fn getRowsBackF32F16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl
     }
 }
 
-/// Ports `ggml_compute_forward_get_rows_back_f32` (ops.cpp:5797 @171527522).
+/// Ports `ggml_compute_forward_get_rows_back_f32` (ops.cpp:5797 @1579b0254).
 fn getRowsBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
@@ -321,7 +321,7 @@ fn getRowsBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.gg
     }
 }
 
-/// Ports `ggml_compute_forward_get_rows_back` (ops.cpp:5832 @171527522).
+/// Ports `ggml_compute_forward_get_rows_back` (ops.cpp:5832 @1579b0254).
 pub fn ggml_compute_forward_get_rows_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 
@@ -335,7 +335,7 @@ pub fn ggml_compute_forward_get_rows_back(params: *const ggml.cpu.defs.ComputePa
 // -----------------------------------------------------------------------------
 // diag
 
-/// Ports `ggml_compute_forward_diag_t` (ops.cpp:5875 @171527522).
+/// Ports `ggml_compute_forward_diag_t` (ops.cpp:5875 @1579b0254).
 ///
 /// `T` is an unsigned integer of the element's width: the C copies bits.
 fn diagT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
@@ -375,7 +375,7 @@ fn diagT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggm
     }
 }
 
-/// Ports `ggml_compute_forward_diag` (ops.cpp:5915 @171527522).
+/// Ports `ggml_compute_forward_diag` (ops.cpp:5915 @1579b0254).
 pub fn ggml_compute_forward_diag(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
 

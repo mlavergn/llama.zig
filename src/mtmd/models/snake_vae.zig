@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/snake-vae.cpp` at v1.1.0
-//! (`171527522`) and the `mtmd_graph_snake_vae` declaration in
+//! Ports `llama.cpp/tools/mtmd/models/snake-vae.cpp` at v1.1.1
+//! (`1579b0254`) and the `mtmd_graph_snake_vae` declaration in
 //! `llama.cpp/tools/mtmd/models/models.h`. Each declaration names what it
 //! ports and the line it began at.
 //!
@@ -18,7 +18,7 @@ const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
 
-/// Ports `snake` (snake-vae.cpp:5 @171527522), a member of
+/// Ports `snake` (snake-vae.cpp:5 @1579b0254), a member of
 /// `mtmd_graph_snake_vae`: SnakeBeta, alpha and beta folded at conversion,
 /// `x + beta * sin(alpha * x)^2`.
 ///
@@ -37,7 +37,7 @@ pub fn snake(g: *const mtmd.graph.Graph, x: mtmd.graph.T, s: *const mtmd.model.S
     return llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_mul(ctx0, y, b));
 }
 
-/// Ports `conv1d` (snake-vae.cpp:19 @171527522), a member of
+/// Ports `conv1d` (snake-vae.cpp:19 @1579b0254), a member of
 /// `mtmd_graph_snake_vae`: a same-length conv, stride 1, im2col in F32 (the
 /// reference decoders run in FP32).
 ///
@@ -58,11 +58,11 @@ pub fn conv1d(g: *const mtmd.graph.Graph, x: mtmd.graph.T, w: mtmd.graph.T, b: m
     return y;
 }
 
-/// `build_snake_vae`'s `dilations` (snake-vae.cpp:32 @171527522): the
+/// `build_snake_vae`'s `dilations` (snake-vae.cpp:32 @1579b0254): the
 /// residual units' dilations.
 const dilations = [3]c_int{ 1, 3, 9 };
 
-/// Ports `build_snake_vae` (snake-vae.cpp:31 @171527522), a member of
+/// Ports `build_snake_vae` (snake-vae.cpp:31 @1579b0254), a member of
 /// `mtmd_graph_snake_vae`.
 ///
 /// Parameters: `x` [T, n_latent]; `vae` the decoder's weights.

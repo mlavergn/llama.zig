@@ -2,7 +2,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `common_chat_template` (llama.cpp v1.1.0, `171527522`,
+//! Ports `common_chat_template` (llama.cpp v1.1.1, `1579b0254`,
 //! `llama.cpp/common/chat.h`), the rendering half of
 //! `llama.cpp/common/chat.cpp` -- `format_time`,
 //! `common_chat_template_direct_apply_impl`,
@@ -20,7 +20,7 @@
 //! `jinja`, set up as `cli/chat.zig` sets it up -- both block options on,
 //! `upstreamOutput` as the finalizer, the AST path -- which is what `make
 //! jinja-diff` holds to upstream, and with every bound string marked input,
-//! as `global_from_json(ctx, json, true)` marks it: jinja follows
+//! as `global_from_json(ctx, json, MARK_INPUT)` marks it: jinja follows
 //! llama.cpp's builtins for a marked string, so marking is part of getting
 //! the same text, not only of trusting it. The marks reach the result as
 //! `common_chat_prompt`'s parts, as upstream's do.
@@ -54,7 +54,7 @@ pub const jinja_failure_prefix = "jinja: ";
 // generation_params
 
 /// Ports `autoparser`'s `generation_params` (chat-auto-parser.h:54
-/// @171527522): what a template is rendered with and a parser built for.
+/// @1579b0254): what a template is rendered with and a parser built for.
 /// Every JSON value and string is owned by the allocator of the call that
 /// built it, an arena.
 pub const GenerationParams = struct {
@@ -80,7 +80,7 @@ pub const GenerationParams = struct {
     /// none
     specials: ?*const peg.arena.Tokens = null,
 
-    /// Ports `has_continuation` (chat-auto-parser.h:76 @171527522).
+    /// Ports `has_continuation` (chat-auto-parser.h:76 @1579b0254).
     pub fn hasContinuation(self: *const GenerationParams) bool {
         return self.continue_final_message != .none and !self.continue_msg.empty();
     }
@@ -101,7 +101,7 @@ pub const GenerationParams = struct {
 // common_chat_template
 
 /// Ports `lexer`'s `tokenize`'s source normalisation (lexer.cpp:34
-/// @171527522): `\r\n` and `\r` as `\n`, then one trailing newline of the
+/// @1579b0254): `\r\n` and `\r` as `\n`, then one trailing newline of the
 /// original dropped. This is `common_chat_template::source()`, which every
 /// template-detection `find` reads.
 ///
@@ -121,12 +121,12 @@ pub fn normalizeSource(a: std.mem.Allocator, source: []const u8) mod.exception.E
     return out.toOwnedSlice(a);
 }
 
-/// Ports `common_chat_params_init_fn` (chat.h:32 @171527522): builds the
+/// Ports `common_chat_params_init_fn` (chat.h:32 @1579b0254): builds the
 /// prompt and parser for a template that has a dedicated handler (see
 /// `parsers/`).
 pub const ParamsInitFn = *const fn (a: std.mem.Allocator, tmpl: *const Template, inputs: *const GenerationParams) mod.exception.Error!mod.params.ChatParams;
 
-/// Ports `common_chat_template` (chat.h:60 @171527522): a template's source
+/// Ports `common_chat_template` (chat.h:60 @1579b0254): a template's source
 /// parsed, its BOS and EOS spellings, the capabilities `caps_get` reads off
 /// it, and how it is applied -- a dedicated handler, or the differential
 /// analysis run once here.
@@ -149,8 +149,8 @@ pub const Template = struct {
     analysis_error: []u8 = &.{},
     analysis_arena: ?*std.heap.ArenaAllocator = null,
 
-    /// Ports `common_chat_template`'s constructor (chat.cpp:1536
-    /// @171527522): parses the source, failing as upstream's lexer and
+    /// Ports `common_chat_template`'s constructor (chat.cpp:1561
+    /// @1579b0254): parses the source, failing as upstream's lexer and
     /// parser fail, runs `caps_get` over it, picks the dedicated handler,
     /// and failing that runs the analysis -- whose failure is kept for
     /// `apply` to report, so a bad template still loads.
@@ -212,22 +212,22 @@ pub const Template = struct {
         self.* = undefined;
     }
 
-    /// Ports `source` (chat.h:81 @171527522).
+    /// Ports `source` (chat.h:81 @1579b0254).
     pub fn source(self: *const Template) []const u8 {
         return self.src;
     }
 
-    /// Ports `bos_token` (chat.h:82 @171527522).
+    /// Ports `bos_token` (chat.h:82 @1579b0254).
     pub fn bosToken(self: *const Template) []const u8 {
         return self.bos_tok;
     }
 
-    /// Ports `eos_token` (chat.h:83 @171527522).
+    /// Ports `eos_token` (chat.h:83 @1579b0254).
     pub fn eosToken(self: *const Template) []const u8 {
         return self.eos_tok;
     }
 
-    /// Ports `original_caps` (chat.h:85 @171527522).
+    /// Ports `original_caps` (chat.h:85 @1579b0254).
     pub fn originalCaps(self: *const Template) mod.caps.Caps {
         return self.caps;
     }
@@ -285,7 +285,7 @@ const NoFree = struct {
 
 /// Upstream's rendering of a non-string `{{ }}` value; `cli/chat.zig`'s
 /// `upstreamOutput`, which `make jinja-diff` holds to
-/// `gather_string_parts_recursive` (runtime.h:779 @171527522); its depth
+/// `gather_string_parts_recursive` (runtime.h:779 @1579b0254); its depth
 /// limit is jinja's, which fails the render where a finalizer cannot.
 fn upstreamOutput(allocator: std.mem.Allocator, val: jinja.Value) jinja.Value {
     return switch (val) {
@@ -328,17 +328,18 @@ fn gather(allocator: std.mem.Allocator, val: jinja.Value, pieces: *std.ArrayList
     }
 }
 
-/// Ports `value_from_json` (value.cpp:1678 @171527522) with `mark_input`
-/// false: a JSON value as the engine's, outside a `Render` -- what a
-/// builtin hands back.
+/// Ports `value_from_json` (value.cpp:1678 @1579b0254) with a `mark` of 0:
+/// a JSON value as the engine's, outside a `Render` -- what a builtin hands
+/// back.
 ///
 /// Return: the value, allocated with `a`.
 pub fn valueFromJson(a: std.mem.Allocator, v: *const json.Value) mod.exception.Error!jinja.Value {
     return fromJsonWith(a, null, v, false, 0);
 }
 
-/// `from_json` (value.cpp:1579 @171527522): `record` marks the strings when
-/// `mark_input`.
+/// `from_json` (value.cpp:1581 @1579b0254): `record` marks the strings when
+/// `mark_input`. Upstream's `mark` is a bit field since v1.1.1; its chat
+/// code passes only `MARK_INPUT` or 0, which `mark_input` is.
 fn fromJsonWith(a: std.mem.Allocator, record: ?*jinja.provenance.Provenance, v: *const json.Value, mark_input: bool, depth: usize) mod.exception.Error!jinja.Value {
     if ((v.isArray() or v.isObject()) and depth >= jinja.llama_repr.recursive_limit) {
         return mod.exception.throw(error.InvalidArgument, "JSON is nested more than 128 levels deep", .{});
@@ -415,8 +416,9 @@ pub const Render = struct {
         return .{ .string = try self.alloc().dupe(u8, try sanitize(self.alloc(), s)) };
     }
 
-    /// Ports `from_json` (value.cpp:1579 @171527522): a JSON value as the
-    /// engine's, every string marked input when `mark_input`. The runtime
+    /// Ports `from_json` (value.cpp:1581 @1579b0254): a JSON value as the
+    /// engine's, every string marked input when `mark_input` (upstream's
+    /// `mark` of `MARK_INPUT`, 0 otherwise). The runtime
     /// walks values with recursion, a deeper input overflows the stack.
     pub fn fromJson(self: *Render, v: *const json.Value, mark_input: bool) mod.exception.Error!jinja.Value {
         return self.fromJsonAt(v, mark_input, 0);
@@ -426,7 +428,7 @@ pub const Render = struct {
         return fromJsonWith(self.alloc(), &self.record, v, mark_input, depth);
     }
 
-    /// Ports `global_from_json` (value.cpp:1683 @171527522): each member of
+    /// Ports `global_from_json` (value.cpp:1706 @1579b0254): each member of
     /// the object bound in order, a later one replacing an earlier binding.
     pub fn bindJson(self: *Render, obj: *const json.Value, mark_input: bool) mod.exception.Error!void {
         if (!obj.isObject()) return mod.exception.throw(error.RuntimeError, "global_from_json: input JSON value must be an object", .{});
@@ -442,8 +444,9 @@ pub const Render = struct {
     }
 
     /// Runs `tmpl` over the bound variables, as `run`, keeping the runs:
-    /// `gather_string_parts` (runtime.h:818 @171527522), its consecutive
-    /// parts of one kind joined.
+    /// `gather_string_parts` (runtime.h:818 @1579b0254), its consecutive
+    /// parts of one mark joined -- input or not, the only marks its chat
+    /// code sets.
     ///
     /// Return: the prompt, its list and texts owned by `out`.
     pub fn runPrompt(self: *Render, tmpl: *const Template, out: std.mem.Allocator) mod.exception.Error!mod.prompt.Prompt {
@@ -522,7 +525,7 @@ fn sanitize(a: std.mem.Allocator, text: []const u8) mod.exception.Error![]const 
     return out.items;
 }
 
-/// Ports `caps_apply_preserve_reasoning` (caps.cpp:24 @171527522).
+/// Ports `caps_apply_preserve_reasoning` (caps.cpp:24 @1579b0254).
 pub fn capsApplyPreserveReasoning(r: *Render, enabled: bool) mod.exception.Error!void {
     try r.set("preserve_thinking", .{ .boolean = enabled });
     try r.set("clear_thinking", .{ .boolean = !enabled });
@@ -530,7 +533,7 @@ pub fn capsApplyPreserveReasoning(r: *Render, enabled: bool) mod.exception.Error
     try r.set("drop_thinking", .{ .boolean = !enabled });
 }
 
-/// Ports `caps_apply_reasoning_effort` (caps.cpp:31 @171527522): one value
+/// Ports `caps_apply_reasoning_effort` (caps.cpp:31 @1579b0254): one value
 /// under both names, so a use of either counts against it.
 ///
 /// Return: the value bound.
@@ -555,7 +558,7 @@ pub fn now() i64 {
 
 const month_abbrev = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
-/// Ports `format_time` (chat.cpp:38 @171527522) for the two formats it is
+/// Ports `format_time` (chat.cpp:38 @1579b0254) for the two formats it is
 /// given, `%b %d %Y` and `%d %b %Y`, in the C locale and local time.
 ///
 /// Return: owned by `a`.
@@ -572,7 +575,7 @@ pub fn formatTime(a: std.mem.Allocator, t: i64, comptime day_first: bool) mod.ex
         std.fmt.allocPrint(a, "{s} {d:0>2} {d}", .{ month, day, year_day.year });
 }
 
-/// Ports `common_chat_extra_context` (chat.cpp:1347 @171527522):
+/// Ports `common_chat_extra_context` (chat.cpp:1359 @1579b0254):
 /// `datetime` and `date_string`, today's date two ways.
 ///
 /// Return: an object owned by `a`.
@@ -584,8 +587,8 @@ pub fn extraContext(a: std.mem.Allocator) mod.exception.Error!json.Value {
     return ctx;
 }
 
-/// Ports `common_chat_template_direct_apply_impl` (chat.cpp:1159
-/// @171527522): `inputs` rendered through `tmpl`, each override replacing
+/// Ports `common_chat_template_direct_apply_impl` (chat.cpp:1171
+/// @1579b0254): `inputs` rendered through `tmpl`, each override replacing
 /// what `inputs` would have bound, `bos_token` and `eos_token` bound last as
 /// template text -- they come from the model, not from the user -- and a
 /// BOS or EOS the vocabulary adds itself cut from a template part at
@@ -664,13 +667,13 @@ pub fn directApplyImpl(
     return result;
 }
 
-/// Ports `common_chat_template_direct_apply` (chat.cpp:1235 @171527522).
+/// Ports `common_chat_template_direct_apply` (chat.cpp:1247 @1579b0254).
 pub fn directApply(a: std.mem.Allocator, tmpl: *const Template, inputs: *const GenerationParams) mod.exception.Error!mod.prompt.Prompt {
     return directApplyImpl(a, tmpl, inputs, null, null, null);
 }
 
-/// Ports `common_chat_template_generation_prompt_impl` (chat.cpp:1241
-/// @171527522): what `add_generation_prompt` appends, as the difference
+/// Ports `common_chat_template_generation_prompt_impl` (chat.cpp:1253
+/// @1579b0254): what `add_generation_prompt` appends, as the difference
 /// between a render without it and one with.
 ///
 /// Return: owned by `a`.
@@ -694,7 +697,7 @@ pub fn generationPromptImpl(
     return gen_prompt[prefix_len..];
 }
 
-/// Ports `common_chat_template_generation_prompt` (chat.cpp:1263 @171527522).
+/// Ports `common_chat_template_generation_prompt` (chat.cpp:1275 @1579b0254).
 pub fn generationPrompt(a: std.mem.Allocator, tmpl: *const Template, inputs: *const GenerationParams) mod.exception.Error![]const u8 {
     return generationPromptImpl(a, tmpl, inputs, null, null, null);
 }

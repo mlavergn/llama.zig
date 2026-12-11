@@ -4,7 +4,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/dflash2.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/dflash2.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_dflash`'s `load_tensors_dflash2`, `load_tensors_dflash2_conv`,
 //! `build_dflash2_conv` and `graph_dflash2`, and `build_dflash2_selector`.
 //! The class is `dflash.zig`'s.
@@ -15,7 +15,7 @@ const llama = @import("../module.zig");
 const src = "models/dflash2.cpp";
 
 /// Ports `llama_model_dflash`'s `load_tensors_dflash2` (models/dflash2.cpp:5
-/// @171527522): the selector's tensors, after checking its metadata, and
+/// @1579b0254): the selector's tensors, after checking its metadata, and
 /// the convs.
 ///
 /// Parameters:
@@ -48,7 +48,7 @@ pub fn loadTensorsDflash2(self: *llama.model.Model, exc: *llama.impl.Exception) 
 }
 
 /// Ports `llama_model_dflash`'s `load_tensors_dflash2_conv`
-/// (models/dflash2.cpp:28 @171527522): every layer's attention and FFN conv
+/// (models/dflash2.cpp:28 @1579b0254): every layer's attention and FFN conv
 /// tensors, when the draft's metadata has a conv.
 ///
 /// Parameters:
@@ -85,7 +85,7 @@ pub fn loadTensorsDflash2Conv(self: *llama.model.Model, exc: *llama.impl.Excepti
 }
 
 /// Ports `llama_model_dflash`'s `build_dflash2_conv` (models/dflash2.cpp:53
-/// @171527522): DFlash2's
+/// @1579b0254): DFlash2's
 /// causal convolution within each block, its `kernel_size` taps weighted by
 /// a static base plus the token's own dynamic coefficients, one weight per
 /// group of `group_size` channels. `side` picks the input (0) or output (1)
@@ -161,7 +161,7 @@ pub fn buildDflash2Conv(b: *const llama.graph.Builder, hidden_: *llama.impl.llam
     return result.?;
 }
 
-/// Ports `build_dflash2_selector` (models/dflash2.cpp:120 @171527522):
+/// Ports `build_dflash2_selector` (models/dflash2.cpp:120 @1579b0254):
 /// DFlash2's selector, the top-k candidates at every block position and
 /// the pairwise transition scores between neighbouring positions' sets,
 /// packed into the nextn output slot for the walk on the CPU.
@@ -188,7 +188,7 @@ fn buildDflash2Selector(b: *const llama.graph.Builder, model: *const llama.model
     const candidates: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_top_k(ctx, t_logits, @intCast(top_k));
     const logits_rows: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, t_logits, 1, t_logits.ne[0], n_tokens);
     const unary: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, logits_rows, candidates), top_k, n_tokens);
-    const gate = b.buildLoraMm(model.dflash_selector_hidden.?, res.t_embd.?, null);
+    const gate = b.buildLoraMm(model.dflash_selector_hidden.?, res.t_embd.?);
 
     // Everything below indexes [.., tokens_per_block, n_blocks]: the block
     // position varies fastest, the sequences are the outer dimension.
@@ -239,7 +239,7 @@ const Selector = struct {
     gate_blk: *llama.impl.llama_c.ggml_tensor,
 
     /// Ports `build_dflash2_selector`'s `score_run` (models/dflash2.cpp:155
-    /// @171527522): a position's score reads only the candidate sets at
+    /// @1579b0254): a position's score reads only the candidate sets at
     /// pos - 1 and pos, so a run of positions has no internal dependency
     /// and scores in one batched matmul.
     fn scoreRun(self: *const Selector, beg_pos: i64, n_pos: i64, pred_ids: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
@@ -269,6 +269,11 @@ const Selector = struct {
         }
         const unary_bcast: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, unary_run, top_k, 1, n_pos, n_blocks);
         score = llama.impl.llama_c.ggml_add(ctx, score, llama.impl.llama_c.ggml_repeat(ctx, unary_bcast, score));
+        const hp = self.b.hparams;
+        if (hp.dflash_softcap_post and hp.f_final_logit_softcapping > 0.0) {
+            const cap = hp.f_final_logit_softcapping;
+            score = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_tanh(ctx, llama.impl.llama_c.ggml_scale(ctx, score, 1.0 / cap)), cap);
+        }
 
         const row: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, llama.impl.llama_c.ggml_cast(ctx, cand_run, llama.impl.llama_c.GGML_TYPE_F32), llama.impl.llama_c.ggml_reshape_3d(ctx, score, top_k * top_k, n_pos, n_blocks), 0);
         return llama.impl.llama_c.ggml_pad(ctx, row, @intCast(self.n_embd - self.row_used), 0, 0, 0);
@@ -276,7 +281,7 @@ const Selector = struct {
 };
 
 /// Ports the constructor of `llama_model_dflash`'s `graph_dflash2`
-/// (models/dflash2.cpp:211 @171527522): the DFlash2 decoder, the cache
+/// (models/dflash2.cpp:215 @1579b0254): the DFlash2 decoder, the cache
 /// injection of an embedding batch, or a token batch through the layers to
 /// the logits and the selector's lattice.
 ///
@@ -287,7 +292,7 @@ const Selector = struct {
 /// Return: nothing; the graph is built into `b`.
 pub fn buildGraphDflash2(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const g = llama.models.dflash.GraphBase.init(model, b);
-    b.ubatch.assertEmbdOrToken(src, 212);
+    b.ubatch.assertEmbdOrToken(src, 216);
     if (b.ubatch.embd != null or b.ubatch.embd_row != null) {
         _ = g.buildInject();
         return;

@@ -7,7 +7,7 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/beam.cpp` at v1.1.0 (`171527522`):
+//! Ported from `llama.cpp/src/models/beam.cpp` at v1.1.1 (`1579b0254`):
 //! `llama_model_beam`'s `load_arch_hparams`, `load_arch_tensors` and
 //! `build_arch_graph`, `beam_residual_add`, and its `graph`.
 
@@ -15,7 +15,7 @@ const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_beam`'s `load_arch_hparams` (models/beam.cpp:3 @171527522).
+/// Ports `llama_model_beam`'s `load_arch_hparams` (models/beam.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -71,7 +71,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     self.type = .unknown;
 }
 
-/// Ports `llama_model_beam`'s `load_arch_tensors` (models/beam.cpp:59 @171527522).
+/// Ports `llama_model_beam`'s `load_arch_tensors` (models/beam.cpp:59 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -122,12 +122,12 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_beam`'s `build_arch_graph` (models/beam.cpp:105 @171527522).
+/// Ports `llama_model_beam`'s `build_arch_graph` (models/beam.cpp:105 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports `beam_residual_add` (models/beam.cpp:109 @171527522): the running
+/// Ports `beam_residual_add` (models/beam.cpp:109 @1579b0254): the running
 /// average of the sublayers' outputs, `i` the sublayer's ordinal.
 fn beamResidualAdd(ctx: *llama.impl.llama_c.ggml_context, h: *llama.impl.llama_c.ggml_tensor, r: *llama.impl.llama_c.ggml_tensor, i: c_int) *llama.impl.llama_c.ggml_tensor {
     const di: f64 = @floatFromInt(i);
@@ -137,7 +137,7 @@ fn beamResidualAdd(ctx: *llama.impl.llama_c.ggml_context, h: *llama.impl.llama_c
 }
 
 /// Ports the constructor of `llama_model_beam`'s `graph`
-/// (models/beam.cpp:115 @171527522).
+/// (models/beam.cpp:115 @1579b0254).
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
     const hp = b.hparams;
@@ -198,10 +198,10 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             }
 
             // The output projection comes after the gate.
-            cur = b.buildAttn(inp_attn, null, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
+            cur = b.buildAttn(inp_attn, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
 
-            var gate = b.buildLoraMm(layer.wqkv_gate.?, attn_inp, null);
+            var gate = b.buildLoraMm(layer.wqkv_gate.?, attn_inp);
             b.cb(gate, "attn_gate_proj", il);
             gate = llama.impl.llama_c.ggml_reshape_3d(ctx, gate, n_embd_head, b.n_head, b.n_tokens);
             gate = llama.impl.llama_c.ggml_add(ctx, gate, llama.impl.llama_c.ggml_reshape_3d(ctx, layer.wqkv_gate_b, 1, b.n_head, 1));
@@ -212,7 +212,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
             b.cb(cur, "attn_gated", il);
 
-            cur = b.buildLoraMm(layer.wo.?, cur, layer.wo_s);
+            cur = b.buildLoraMm(layer.wo.?, cur);
             b.cb(cur, "attn_o_proj", il);
         }
 
@@ -232,7 +232,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "ffn_norm", il);
 
         if (@as(u32, @intCast(il)) < hp.n_layer_dense_lead) {
-            cur = b.buildFfn(cur, layer.ffn_up, null, null, layer.ffn_gate, null, null, layer.ffn_down, null, null, null, .silu, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             cur = b.buildMoeFfn(cur, .{
@@ -268,7 +268,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
 
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
 
     if (hp.f_final_logit_softcapping != 0.0) {
         cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);

@@ -8,7 +8,7 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/tools/mtmd/models/lfm3a-gen.cpp` at v1.1.0 (`171527522`),
+//! Ports `llama.cpp/tools/mtmd/models/lfm3a-gen.cpp` at v1.1.1 (`1579b0254`),
 //! and the `PROJECTOR_TYPE_LFM3A_GEN` arm of `mtmd_get_graph_builder`
 //! (`llama.cpp/tools/mtmd/mtmd-graph.cpp`). Each declaration names what it ports
 //! and the line it began at.
@@ -18,7 +18,7 @@ const llama = @import("llama");
 const mtmd = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `list_lfm3a_gen_state_slots` (lfm3a-gen.cpp:12 @171527522): the
+/// Ports `list_lfm3a_gen_state_slots` (lfm3a-gen.cpp:12 @1579b0254): the
 /// state carried between GEN_WAV calls: rope offset, short-conv taps and
 /// attention window of the codec decoder. The caller frees the slice with
 /// `module.freeSlots`.
@@ -42,7 +42,7 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
     return slots.toOwnedSlice(std.heap.c_allocator);
 }
 
-/// Ports `build_lfm_attn` (lfm3a-gen.cpp:50 @171527522), a member of
+/// Ports `build_lfm_attn` (lfm3a-gen.cpp:50 @1579b0254), a member of
 /// `mtmd_graph_lfm3a_gen`: GQA with q/k RMSNorm, NEOX rope, an optional cached
 /// K/V prefix and the LFM3 per-head sigmoid gate.
 fn buildLfmAttn(g: *const mtmd.graph.Graph, cur: mtmd.graph.T, layer: *const mtmd.model.Layer, n_head: c_int, n_head_kv: c_int, eps: f32, rope_theta: f32, il: c_int, inp_pos: mtmd.graph.T, kq_mask: mtmd.graph.T, k_cache: mtmd.graph.T, v_cache: mtmd.graph.T, k_all: ?*mtmd.graph.T, v_all: ?*mtmd.graph.T) mtmd.graph.T {
@@ -90,7 +90,7 @@ fn buildLfmAttn(g: *const mtmd.graph.Graph, cur: mtmd.graph.T, layer: *const mtm
     return attn;
 }
 
-/// Ports `build_lfm_conv` (lfm3a-gen.cpp:92 @171527522), a member of
+/// Ports `build_lfm_conv` (lfm3a-gen.cpp:92 @1579b0254), a member of
 /// `mtmd_graph_lfm3a_gen`: short conv, in_proj -> b * x -> causal depthwise
 /// conv over [conv_state | x] -> c * conv -> out_proj.
 fn buildLfmConv(g: *const mtmd.graph.Graph, cur_in: mtmd.graph.T, layer: *const mtmd.model.Layer, il: c_int, conv_state: mtmd.graph.T, conv_state_out: *mtmd.graph.T) mtmd.graph.T {
@@ -114,14 +114,14 @@ fn buildLfmConv(g: *const mtmd.graph.Graph, cur_in: mtmd.graph.T, layer: *const 
     return g.buildMm(layer.conv_pw2_w, cur);
 }
 
-/// The first half of `build_lfm_layer` (lfm3a-gen.cpp:32 @171527522), the
+/// The first half of `build_lfm_layer` (lfm3a-gen.cpp:32 @1579b0254), the
 /// pre-norm before its `op`. A `std::function` here splits the method around
 /// the call instead.
 fn lfmLayerPre(g: *const mtmd.graph.Graph, inp_l: mtmd.graph.T, layer: *const mtmd.model.Layer, eps: f32, il: c_int) mtmd.graph.T {
     return g.buildNorm(inp_l, layer.ln_1_w, null, .rms, eps, il);
 }
 
-/// The second half of `build_lfm_layer` (lfm3a-gen.cpp:32 @171527522): the LFM3
+/// The second half of `build_lfm_layer` (lfm3a-gen.cpp:32 @1579b0254): the LFM3
 /// sandwich norms when the layer has them, and the FFN.
 fn lfmLayerPost(g: *const mtmd.graph.Graph, inp_l_in: mtmd.graph.T, cur_in: mtmd.graph.T, layer: *const mtmd.model.Layer, eps: f32, il: c_int) mtmd.graph.T {
     const ctx0 = g.ctx0;
@@ -135,7 +135,7 @@ fn lfmLayerPost(g: *const mtmd.graph.Graph, inp_l_in: mtmd.graph.T, cur_in: mtmd
     return llama.impl.llama_c.ggml_add(ctx0, inp_l, cur);
 }
 
-/// Ports `build_gen_code` (lfm3a-gen.cpp:113 @171527522), a member of
+/// Ports `build_gen_code` (lfm3a-gen.cpp:113 @1579b0254), a member of
 /// `mtmd_graph_lfm3a_gen`.
 fn buildGenCode(g: *mtmd.graph.Graph, all_known: bool) mtmd.graph.T {
     const ctx0 = g.ctx0;
@@ -201,7 +201,7 @@ fn buildGenCode(g: *mtmd.graph.Graph, all_known: bool) mtmd.graph.T {
     return fb;
 }
 
-/// Ports `build_gen_wav` (lfm3a-gen.cpp:172 @171527522), a member of
+/// Ports `build_gen_wav` (lfm3a-gen.cpp:172 @1579b0254), a member of
 /// `mtmd_graph_lfm3a_gen`.
 fn buildGenWav(g: *mtmd.graph.Graph, n_frames: c_int) mtmd.clip.Error!mtmd.graph.T {
     const ctx0 = g.ctx0;
@@ -296,10 +296,10 @@ fn buildGenWav(g: *mtmd.graph.Graph, n_frames: c_int) mtmd.clip.Error!mtmd.graph
     return cur;
 }
 
-/// Ports `build` (lfm3a-gen.cpp:253 @171527522), a member of
+/// Ports `build` (lfm3a-gen.cpp:253 @1579b0254), a member of
 /// `mtmd_graph_lfm3a_gen`, with the builder's parameters derived as
 /// mtmd_get_graph_builder's `PROJECTOR_TYPE_LFM3A_GEN` arm does
-/// (mtmd-graph.cpp:1039 @171527522).
+/// (mtmd-graph.cpp:1039 @1579b0254).
 pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
     const gen_process: mtmd.impl.GenProcessType = if (params) |p| p.gen_process else .gen_code;
     const n_cb = mtmd.graph.ne(g.model.gen_code_embd_w, 2);

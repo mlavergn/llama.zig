@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ports the per-projector `switch` inside `mtmd_model_loader::load_hparams`
-//! of `llama.cpp/tools/mtmd/mtmd-model.cpp` at v1.1.0 (`171527522`). The code before and after the switch is `clip.zig`'s
+//! of `llama.cpp/tools/mtmd/mtmd-model.cpp` at v1.1.1 (`1579b0254`). The code before and after the switch is `clip.zig`'s
 //! `Loader.loadHparams`, which calls `load` here. Each arm keeps upstream's
 //! keys, required flags, defaults, log lines and messages verbatim; a comment
 //! names the `case` labels it covers.
@@ -42,7 +42,7 @@ var wa_ordered: std.ArrayList(i32) = .empty;
 const func = "load_hparams";
 
 /// Ports the model-specific switch of `load_hparams` (mtmd-model.cpp:117
-/// @171527522), a member of `mtmd_model_loader`.
+/// @1579b0254), a member of `mtmd_model_loader`.
 pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.Error!void {
     const hparams = &model.hparams;
     var kb: [256]u8 = undefined;
@@ -518,7 +518,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             }
             hparams.warmup_audio_size = hparams.audioSamplesPerToken();
         },
-        // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd-model.cpp:788 @171527522)
+        // `PROJECTOR_TYPE_VIBEVOICE_ASR` (mtmd-model.cpp:788 @1579b0254)
         .vibevoice_asr => {
             hparams.audio_sample_rate = 24000; // mono waveform, no frontend
             hparams.audio_chunk_len = 30; // in seconds, any length works as the convs are causal
@@ -560,7 +560,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             hparams.audio_n_ctx = @intCast(@divTrunc(rf + hop - 1, hop) * hop);
             hparams.warmup_audio_size = @as(i32, @intCast(@divTrunc(@as(i64, hparams.audio_chunk_len) * hparams.audio_sample_rate, hop) * hop)) + hparams.audio_n_ctx;
         },
-        // `PROJECTOR_TYPE_INKLING2V` (mtmd-model.cpp:828 @171527522)
+        // `PROJECTOR_TYPE_INKLING2V` (mtmd-model.cpp:828 @1579b0254)
         .inkling2v => {
             hparams.ffn_op = .gelu_erf;
             info.log_ffn_op.* = "gelu_erf";
@@ -746,7 +746,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             hparams.audio_window_len = 1024;
             hparams.audio_hop_len = 256;
         },
-        // `PROJECTOR_TYPE_ZONOS3_SPKENC` (mtmd-model.cpp:1018 @171527522)
+        // `PROJECTOR_TYPE_ZONOS3_SPKENC` (mtmd-model.cpp:1018 @1579b0254)
         .zonos3_spkenc => {
             // kaldi fbank front-end
             hparams.audio_sample_rate = 16000;
@@ -755,7 +755,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             hparams.audio_hop_len = 160;
             hparams.warmup_audio_size = 1000;
         },
-        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-model.cpp:1035 @171527522)
+        // `PROJECTOR_TYPE_CHATTERBOX_SPKENC` (mtmd-model.cpp:1035 @1579b0254)
         .chatterbox_spkenc => {
             // kaldi fbank front-end of CAMPPlus: 25 ms / 10 ms framing, 512-point spectrum
             hparams.audio_sample_rate = 16000;
@@ -812,7 +812,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             // matches the reference decoder's sliding_window (speech_tokenizer/config.json)
             hparams.wav_tfm_swa = 72;
         },
-        // `PROJECTOR_TYPE_DRAMA3_GEN`, `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-model.cpp:1118, 1119 @171527522)
+        // `PROJECTOR_TYPE_DRAMA3_GEN`, `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-model.cpp:1118, 1119 @1579b0254)
         .drama3_gen, .fish_s2_gen => {
             // fish_s2 fast AR, drama3 hardcodes its tower RoPE in the graph
             hparams.rope_theta = 1000000.0;
@@ -870,7 +870,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             // whole patches, about 10 s like a typical reference clip
             hparams.warmup_audio_size = hparams.audioSamplesPerToken() * 63;
         },
-        // `PROJECTOR_TYPE_FISH_S2_SPKENC` (mtmd-model.cpp:1176 @171527522)
+        // `PROJECTOR_TYPE_FISH_S2_SPKENC` (mtmd-model.cpp:1176 @1579b0254)
         .fish_s2_spkenc => {
             // Fish DAC encoder, codec.pth has no config
             // one row per 2048 samples: encoder strides, then the quantizer downsample
@@ -888,15 +888,15 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             try ld.getStringPtr(mod.names.KEY_GEN_AUDIO_PROJ_TYPE, &gen_proj, false);
             hparams.spkenc_drama3_rows = mod.names.projectorTypeFromString(if (gen_proj) |gp| std.mem.span(gp) else "") == .drama3_gen;
         },
-        // `PROJECTOR_TYPE_ZONOS3_GEN` (mtmd-model.cpp:1100 @171527522)
+        // `PROJECTOR_TYPE_ZONOS3_GEN` (mtmd-model.cpp:1100 @1579b0254)
         .zonos3_gen => {
             hparams.audio_sample_rate = 44100;
         },
-        // `PROJECTOR_TYPE_YUE2_GEN` (mtmd-model.cpp:1104 @171527522)
+        // `PROJECTOR_TYPE_YUE2_GEN` (mtmd-model.cpp:1104 @1579b0254)
         .yue2_gen => {
             hparams.audio_sample_rate = 48000;
         },
-        // `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-model.cpp:1114 @171527522)
+        // `PROJECTOR_TYPE_MINIMAX_MUSIC3_GEN` (mtmd-model.cpp:1114 @1579b0254)
         .minimax_music3_gen => {
             hparams.audio_sample_rate = 44100;
         },
@@ -920,7 +920,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             hparams.audio_sample_rate = 32000;
             hparams.audio_hop_len = 512;
         },
-        // `PROJECTOR_TYPE_KOKORO` (mtmd-model.cpp:1207 @171527522), PROJECTOR_TYPE_TINY_VOCA
+        // `PROJECTOR_TYPE_KOKORO` (mtmd-model.cpp:1207 @1579b0254), PROJECTOR_TYPE_TINY_VOCA
         .kokoro, .tiny_voca => {
             hparams.audio_sample_rate = 24000;
         },
@@ -974,7 +974,7 @@ pub fn load(ld: *mod.clip.Loader, model: *mod.model.Model, info: Info) mod.clip.
             try ld.getU32(mod.names.KEY_IMAGE_MAX_PIXELS, &hparams.image_max_pixels, false);
             hparams.setWarmupNTokens(32 * 32);
         },
-        // `PROJECTOR_TYPE_HY_V4_FLASH` (mtmd-model.cpp:1266 @171527522)
+        // `PROJECTOR_TYPE_HY_V4_FLASH` (mtmd-model.cpp:1266 @1579b0254)
         .hy_v4_flash => {
             hparams.n_merge = 2;
             hparams.setImageResizeAlgo(.bicubic, true); // HF processor replaces lanczos with bicubic

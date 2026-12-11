@@ -10,19 +10,19 @@
 //!
 //! # Provenance
 //!
-//! Ported from `llama.cpp/src/models/minimax-m3.cpp` at v1.1.0
-//! (`171527522`): `llama_model_minimax_m3`'s `load_arch_hparams`,
+//! Ported from `llama.cpp/src/models/minimax-m3.cpp` at v1.1.1
+//! (`1579b0254`): `llama_model_minimax_m3`'s `load_arch_hparams`,
 //! `load_arch_tensors` and `build_arch_graph`, its `graph` with
 //! `build_attn_msa_fa`, and `llm_graph_input_msa`, which upstream defines
-//! in the model's own file. `msa_params` (src/models/models.h:2854
-//! @171527522) is not kept on the model: its three fields are the
+//! in the model's own file. `msa_params` (src/models/models.h:2882
+//! @1579b0254) is not kept on the model: its three fields are the
 //! hyperparameters they are loaded from, read where the graph needs them.
 
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
 
-/// Ports `llama_model_minimax_m3`'s `load_arch_hparams` (src/models/minimax-m3.cpp:13 @171527522).
+/// Ports `llama_model_minimax_m3`'s `load_arch_hparams` (src/models/minimax-m3.cpp:13 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const meta = &ml.meta;
     const hp = &self.hparams;
@@ -57,7 +57,7 @@ pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader,
     };
 }
 
-/// Ports `llama_model_minimax_m3`'s `load_arch_tensors` (src/models/minimax-m3.cpp:47 @171527522).
+/// Ports `llama_model_minimax_m3`'s `load_arch_tensors` (src/models/minimax-m3.cpp:47 @1579b0254).
 pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
     const l = self.loadLocals();
     const hp = &self.hparams;
@@ -112,12 +112,12 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
     }
 }
 
-/// Ports `llama_model_minimax_m3`'s `build_arch_graph` (src/models/minimax-m3.cpp:99 @171527522).
+/// Ports `llama_model_minimax_m3`'s `build_arch_graph` (src/models/minimax-m3.cpp:99 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
     buildGraph(model, b);
 }
 
-/// Ports `llm_graph_input_msa` (src/models/minimax-m3.cpp:103 @171527522): the
+/// Ports `llm_graph_input_msa` (src/models/minimax-m3.cpp:103 @1579b0254): the
 /// per-ubatch maps between positions and cells that MSA's block selection
 /// reads, and the bias that forces the local blocks.
 const InpMsa = struct {
@@ -137,7 +137,7 @@ const InpMsa = struct {
     blk: c_int,
     local: c_int,
 
-    /// Ports `llm_graph_input_msa`'s `set_input` (src/models/minimax-m3.cpp:108 @171527522).
+    /// Ports `llm_graph_input_msa`'s `set_input` (src/models/minimax-m3.cpp:108 @1579b0254).
     pub fn setInput(self: *InpMsa, ubatch_: ?*const llama.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         if (self.pos_slot_i) |t| self.mctx.setInputPosSlot(t, ubatch);
@@ -168,7 +168,7 @@ const InpMsa = struct {
     }
 
     /// Ports `llm_graph_input_msa`'s `can_reuse` (src/models/minimax-m3.cpp:133
-    /// @171527522): valid while the tensors' dimensions still match the new
+    /// @1579b0254): valid while the tensors' dimensions still match the new
     /// ubatch and cache window, and the ubatch is in the same regime --
     /// decode graphs have `pos_slot_f`, batch graphs `cell_blk`.
     pub fn canReuse(self: *InpMsa, params: *const llama.graph.Params) bool {
@@ -213,7 +213,7 @@ const InpMsa = struct {
 };
 
 /// Ports `llama_model_minimax_m3`'s `graph`'s `build_attn_msa_fa`
-/// (src/models/minimax-m3.cpp:183 @171527522): one flash-attention call for
+/// (src/models/minimax-m3.cpp:183 @1579b0254): one flash-attention call for
 /// every GQA group -- and at a multi-stream decode, every stream -- by
 /// mapping them onto its sequence dimension, `ne[3]`.
 ///
@@ -259,7 +259,7 @@ var warned_no_fa = false;
 var warned_unified = false;
 
 /// Ports the constructor of `llama_model_minimax_m3`'s `graph`
-/// (src/models/minimax-m3.cpp:217 @171527522). Partial rotary: the head size
+/// (src/models/minimax-m3.cpp:217 @1579b0254). Partial rotary: the head size
 /// is not `n_rot`, so that is not asserted.
 fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) void {
     const ctx = b.ctx0;
@@ -399,14 +399,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             const is_sparse = msa_enabled and hp.isIndexerFull(@intCast(il));
 
             if (!is_sparse) {
-                cur = b.buildAttn(inp_attn, layer.wo, null, layer.wo_s, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
+                cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
             } else {
                 const m = msa.?;
                 const n_idx_dim: i64 = hp.indexer_head_size;
 
                 // The index branch: project, norm, partial RoPE, cache.
-                var iq = b.buildLoraMm(layer.index_q_proj.?, cur, null);
-                var ik = b.buildLoraMm(layer.index_k_proj.?, cur, null);
+                var iq = b.buildLoraMm(layer.index_q_proj.?, cur);
+                var ik = b.buildLoraMm(layer.index_k_proj.?, cur);
                 iq = llama.impl.llama_c.ggml_reshape_3d(ctx, iq, n_idx_dim, Hd, n_tokens);
                 ik = llama.impl.llama_c.ggml_reshape_3d(ctx, ik, n_idx_dim, 1, n_tokens);
                 iq = b.buildNorm(iq, layer.index_q_norm, null, .rms, il); // the +1 is baked in
@@ -584,7 +584,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 }
                 b.cb(cur, "kqv_out", il);
                 if (layer.wo) |wo| {
-                    cur = b.buildLoraMm(wo, cur, layer.wo_s);
+                    cur = b.buildLoraMm(wo, cur);
                 }
             }
         }
@@ -602,7 +602,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
         if (@as(u32, @bitCast(il)) < hp.n_layer_dense_lead) {
             // The leading dense FFN (swigluoai).
-            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_up_s, layer.ffn_gate, null, layer.ffn_gate_s, layer.ffn_down, null, layer.ffn_down_s, null, .swiglu_oai_moe, .par, il);
+            cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .swiglu_oai_moe, .par, il);
             b.cb(cur, "ffn_out", il);
         } else {
             // The routed experts (swigluoai MoE).
@@ -622,7 +622,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(moe_out, "ffn_moe_out", il);
 
             // The shared expert (swigluoai).
-            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_up_shexp_s, layer.ffn_gate_shexp, null, layer.ffn_gate_shexp_s, layer.ffn_down_shexp, null, layer.ffn_down_shexp_s, null, .swiglu_oai_moe, .par, il);
+            const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .swiglu_oai_moe, .par, il);
             b.cb(ffn_shexp, "ffn_shexp", il);
 
             cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
@@ -650,13 +650,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_embd = cur;
 
     // The LM head.
-    cur = b.buildLoraMm(model.output.?, cur, model.output_s);
+    cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
 
-/// Ports `llama_model_minimax_m3`'s `graph_nodes_per_tensor` (src/models/models.h:2864
-/// @171527522): the graph size budget, in nodes per model tensor.
+/// Ports `llama_model_minimax_m3`'s `graph_nodes_per_tensor` (src/models/models.h:2892
+/// @1579b0254): the graph size budget, in nodes per model tensor.
 ///
 /// Return: 32.
 pub fn graphNodesPerTensor(_: *const llama.model.Model) u32 {

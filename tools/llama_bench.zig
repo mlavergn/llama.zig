@@ -4,7 +4,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/tools/llama-bench/llama-bench.cpp` and
-//! `tools/llama-bench/main.cpp` at v1.1.0 (`171527522`). Each declaration
+//! `tools/llama-bench/main.cpp` at v1.1.1 (`1579b0254`). Each declaration
 //! names the C++ it replaces and the line it began at.
 //!
 //! # Its own command line
@@ -33,12 +33,12 @@ fn ggmlAssert(ok: bool, comptime line: c_int, comptime expr: [*:0]const u8) void
     tools_common.ggml.ggmlAssert(ok, "llama-bench.cpp", line, expr);
 }
 
-/// Ports `get_time_ns` (llama-bench.cpp:40 @171527522).
+/// Ports `get_time_ns` (llama-bench.cpp:40 @1579b0254).
 fn getTimeNs() u64 {
     return @intCast(stdlib.clock.steadyNs());
 }
 
-/// Ports `tensor_buft_override_equal` (llama-bench.cpp:45 @171527522).
+/// Ports `tensor_buft_override_equal` (llama-bench.cpp:45 @1579b0254).
 fn overrideEqual(a: llama.impl.llama_c.llama_model_tensor_buft_override, b: llama.impl.llama_c.llama_model_tensor_buft_override) bool {
     if (a.pattern != b.pattern) {
         // cString comparison that may be null
@@ -48,7 +48,7 @@ fn overrideEqual(a: llama.impl.llama_c.llama_model_tensor_buft_override, b: llam
     return a.buft == b.buft;
 }
 
-/// Ports `vec_tensor_buft_override_equal` (llama-bench.cpp:61 @171527522).
+/// Ports `vec_tensor_buft_override_equal` (llama-bench.cpp:61 @1579b0254).
 fn overridesEqual(a: []const llama.impl.llama_c.llama_model_tensor_buft_override, b: []const llama.impl.llama_c.llama_model_tensor_buft_override) bool {
     if (a.len != b.len) return false;
     for (a, b) |x, y| {
@@ -57,7 +57,7 @@ fn overridesEqual(a: []const llama.impl.llama_c.llama_model_tensor_buft_override
     return true;
 }
 
-/// Ports `vec_vec_tensor_buft_override_equal` (llama-bench.cpp:73 @171527522).
+/// Ports `vec_vec_tensor_buft_override_equal` (llama-bench.cpp:73 @1579b0254).
 fn overrideListsEqual(a: []const []const llama.impl.llama_c.llama_model_tensor_buft_override, b: []const []const llama.impl.llama_c.llama_model_tensor_buft_override) bool {
     if (a.len != b.len) return false;
     for (a, b) |x, y| {
@@ -66,7 +66,7 @@ fn overrideListsEqual(a: []const []const llama.impl.llama_c.llama_model_tensor_b
     return true;
 }
 
-/// `join` (llama-bench.cpp:85 @171527522): each value as
+/// `join` (llama-bench.cpp:85 @1579b0254): each value as
 /// `std::ostream <<` writes it -- a `double` as `%g`, a `bool` as `0` or `1`.
 fn join(a: std.mem.Allocator, comptime T: type, values: []const T, delim: []const u8) ![:0]u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -87,7 +87,7 @@ fn join(a: std.mem.Allocator, comptime T: type, values: []const T, delim: []cons
     return a.dupeSentinel(u8, out.items, 0);
 }
 
-/// Ports `avg` (llama-bench.cpp:102 @171527522).
+/// Ports `avg` (llama-bench.cpp:102 @1579b0254).
 fn avgU64(v: []const u64) u64 {
     if (v.len == 0) return 0;
     var sum: u64 = 0;
@@ -102,7 +102,7 @@ fn avgF64(v: []const f64) f64 {
     return sum / @as(f64, @floatFromInt(v.len));
 }
 
-/// Ports `stdev` (llama-bench.cpp:110 @171527522), over `uint64_t`:
+/// Ports `stdev` (llama-bench.cpp:110 @1579b0254), over `uint64_t`:
 /// integer arithmetic throughout, as the template instantiates it.
 fn stdevU64(v: []const u64) u64 {
     if (v.len <= 1) return 0;
@@ -123,7 +123,7 @@ fn stdevF64(v: []const f64) f64 {
     return @sqrt(sq_sum / (n - 1) - mean * mean * n / (n - 1));
 }
 
-/// Ports `get_cpu_info` and `get_gpu_info` (llama-bench.cpp:120, 132 @171527522).
+/// Ports `get_cpu_info` and `get_gpu_info` (llama-bench.cpp:120, 132 @1579b0254).
 fn devInfo(a: std.mem.Allocator, gpu: bool) ![:0]u8 {
     var list: std.ArrayList([*:0]const u8) = .empty;
     var i: usize = 0;
@@ -142,7 +142,7 @@ fn devInfo(a: std.mem.Allocator, gpu: bool) ![:0]u8 {
 /// What a thrown `std::invalid_argument` carries out of a parser here.
 const Thrown = error{Throw};
 
-/// Ports `parse_devices_arg` (llama-bench.cpp:144 @171527522).
+/// Ports `parse_devices_arg` (llama-bench.cpp:144 @1579b0254).
 fn parseDevicesArg(a: std.mem.Allocator, value: []const u8) !std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) {
     var devices: std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) = .empty;
     const trimmed = stdlib.strings.strip(value);
@@ -170,7 +170,7 @@ fn parseDevicesArg(a: std.mem.Allocator, value: []const u8) !std.ArrayList(llama
     return devices;
 }
 
-/// Ports `devices_to_string` (llama-bench.cpp:198 @171527522).
+/// Ports `devices_to_string` (llama-bench.cpp:198 @1579b0254).
 fn devicesToString(a: std.mem.Allocator, devices: []const llama.impl.llama_c.ggml_backend_dev_t) ![:0]const u8 {
     if (devices.len == 0) return "auto";
     if (devices.len == 1 and devices[0] == null) return "none";
@@ -182,10 +182,10 @@ fn devicesToString(a: std.mem.Allocator, devices: []const llama.impl.llama_c.ggm
     return join(a, [*:0]const u8, names.items, "/");
 }
 
-/// Ports `output_formats` (llama-bench.cpp:219 @171527522).
+/// Ports `output_formats` (llama-bench.cpp:219 @1579b0254).
 const OutputFormat = enum { none, csv, json, jsonl, markdown, sql };
 
-/// Ports `output_format_str` (llama-bench.cpp:221 @171527522).
+/// Ports `output_format_str` (llama-bench.cpp:221 @1579b0254).
 fn outputFormatStr(f: OutputFormat) [*:0]const u8 {
     return switch (f) {
         .none => "none",
@@ -197,7 +197,7 @@ fn outputFormatStr(f: OutputFormat) [*:0]const u8 {
     };
 }
 
-/// Ports `output_format_from_str` (llama-bench.cpp:240 @171527522).
+/// Ports `output_format_from_str` (llama-bench.cpp:240 @1579b0254).
 fn outputFormatFromStr(s: []const u8) ?OutputFormat {
     const map = [_]struct { []const u8, OutputFormat }{ .{ "none", .none }, .{ "csv", .csv }, .{ "json", .json }, .{ "jsonl", .jsonl }, .{ "md", .markdown }, .{ "sql", .sql } };
     for (map) |m| {
@@ -206,7 +206,7 @@ fn outputFormatFromStr(s: []const u8) ?OutputFormat {
     return null;
 }
 
-/// Ports `split_mode_str` (llama-bench.cpp:259 @171527522).
+/// Ports `split_mode_str` (llama-bench.cpp:259 @1579b0254).
 fn splitModeStr(mode: llama.impl.llama_c.llama_split_mode) [*:0]const u8 {
     return switch (mode) {
         llama.impl.llama_c.LLAMA_SPLIT_MODE_NONE => "none",
@@ -220,7 +220,7 @@ fn splitModeStr(mode: llama.impl.llama_c.llama_split_mode) [*:0]const u8 {
     };
 }
 
-/// Ports `lazy_mode_str` (llama-bench.cpp:274 @171527522).
+/// Ports `lazy_mode_str` (llama-bench.cpp:274 @1579b0254).
 fn lazyModeStr(mode: llama.impl.llama_c.llama_lazy_mode) [*:0]const u8 {
     return switch (mode) {
         llama.impl.llama_c.LLAMA_LAZY_MODE_OFF => "off",
@@ -239,7 +239,7 @@ fn stoiDigits(a: std.mem.Allocator, s: []const u8) !c_int {
     return tools_common.arg.stoi(try a.dupeSentinel(u8, s, 0));
 }
 
-/// Ports `parse_int_range` (llama-bench.cpp:293 @171527522): repeated
+/// Ports `parse_int_range` (llama-bench.cpp:293 @1579b0254): repeated
 /// `regex_search` of `^(-?\d+)(?:-(\d+)(?:([\+|\*])(\d+))?)?(?:,|$)` from
 /// where the last match ended. Each attempt takes the longest form whose
 /// end is followed by `,` or the end, as the backtracking regex does; the
@@ -325,7 +325,7 @@ fn parseIntRange(a: std.mem.Allocator, s: []const u8, allow_negative: bool) !std
     return result;
 }
 
-/// `string_split` (common/common.h:848 @171527522): each token through
+/// `string_split` (common/common.h:849 @1579b0254): each token through
 /// `std::istringstream >> bool` without `boolalpha`, which throws
 /// `invalid value: "<token>"` when the read fails. libc++ reads a `long`
 /// (whitespace skipped, an optional sign, then digits; what follows is left
@@ -374,7 +374,7 @@ fn splitSemiSlash(a: std.mem.Allocator, s: []const u8) !std.ArrayList([]const u8
     return out;
 }
 
-/// Ports `cmd_params` (llama-bench.cpp:335 @171527522).
+/// Ports `cmd_params` (llama-bench.cpp:335 @1579b0254).
 const CmdParams = struct {
     model: std.ArrayList([]const u8) = .empty,
     hf_repo: std.ArrayList([]const u8) = .empty,
@@ -421,7 +421,7 @@ const CmdParams = struct {
     output_format_stderr: OutputFormat = .none,
 };
 
-/// Ports `cmd_params_defaults` (llama-bench.cpp:381 @171527522).
+/// Ports `cmd_params_defaults` (llama-bench.cpp:381 @1579b0254).
 const Defaults = struct {
     model: []const []const u8,
     n_prompt: []const c_int,
@@ -515,7 +515,7 @@ fn typeNames(a: std.mem.Allocator, types: []const llama.impl.llama_c.ggml_type) 
     return join(a, [*:0]const u8, names.items, ",");
 }
 
-/// Ports `print_usage` (llama-bench.cpp:427 @171527522).
+/// Ports `print_usage` (llama-bench.cpp:427 @1579b0254).
 fn printUsage(a: std.mem.Allocator, argv0: [*:0]const u8) !void {
     const d = &defaults;
     tools_common.io.printf("usage: %s [options]\n", .{argv0});
@@ -585,19 +585,6 @@ fn printUsage(a: std.mem.Allocator, argv0: [*:0]const u8) !void {
         "'first-last' or 'first-last+step' or 'first-last*mult'.\n", .{});
 }
 
-/// Ports `ggml_type_from_name` (llama-bench.cpp:496 @171527522).
-fn typeFromName(s: []const u8) ?llama.impl.llama_c.ggml_type {
-    const map = [_]struct { []const u8, llama.impl.llama_c.ggml_type }{
-        .{ "f16", llama.impl.llama_c.GGML_TYPE_F16 },       .{ "bf16", llama.impl.llama_c.GGML_TYPE_BF16 }, .{ "f8_e4m3", llama.impl.llama_c.GGML_TYPE_F8_E4M3 }, .{ "q8_0", llama.impl.llama_c.GGML_TYPE_Q8_0 },
-        .{ "q4_0", llama.impl.llama_c.GGML_TYPE_Q4_0 },     .{ "q4_1", llama.impl.llama_c.GGML_TYPE_Q4_1 }, .{ "q5_0", llama.impl.llama_c.GGML_TYPE_Q5_0 },       .{ "q5_1", llama.impl.llama_c.GGML_TYPE_Q5_1 },
-        .{ "iq4_nl", llama.impl.llama_c.GGML_TYPE_IQ4_NL },
-    };
-    for (map) |m| {
-        if (std.mem.eql(u8, s, m[0])) return m[1];
-    }
-    return null;
-}
-
 const eql = struct {
     fn f(x: []const u8, ys: []const []const u8) bool {
         for (ys) |y| {
@@ -615,7 +602,7 @@ const NextVal = struct {
     }
 };
 
-/// One option of `parse_cmd_params` (llama-bench.cpp:528 @171527522):
+/// One option of `parse_cmd_params` (llama-bench.cpp:496 @1579b0254):
 /// `error.Invalid` where upstream sets `invalid_param` and breaks, and
 /// `error.Throw` where a parse throws into the loop's `catch`.
 fn parseArg(a: std.mem.Allocator, argv: []const [:0]const u8, i: *usize, cur: []const u8, params: *CmdParams, invalid_param: *bool) !void {
@@ -666,7 +653,9 @@ fn parseArg(a: std.mem.Allocator, argv: []const [:0]const u8, i: *usize, cur: []
         const v = NextVal.get(argv, i) orelse return error.Invalid;
         var types: std.ArrayList(llama.impl.llama_c.ggml_type) = .empty;
         for ((try stdlib.strings.split(a, v, split_delim)).items) |t| {
-            try types.append(a, typeFromName(t) orelse return error.Invalid);
+            const gt = tools_common.arg_options2.parseKvCacheType(t);
+            if (gt == llama.impl.llama_c.GGML_TYPE_COUNT) return error.Invalid;
+            try types.append(a, gt);
         }
         const is_k = eql(cur, &.{ "-ctk", "--cache-type-k" });
         try (if (is_k) &params.type_k else &params.type_v).appendSlice(a, types.items);
@@ -800,7 +789,7 @@ fn parseArg(a: std.mem.Allocator, argv: []const [:0]const u8, i: *usize, cur: []
         for ((try stdlib.strings.split(a, v, split_delim)).items) |ts| {
             // split string by ; and /
             const split_arg = try splitSemiSlash(a, ts);
-            ggmlAssert(split_arg.items.len <= llama.api.llama.llama_max_devices(), 932, "split_arg.size() <= llama_max_devices()");
+            ggmlAssert(split_arg.items.len <= llama.api.llama.llama_max_devices(), 900, "split_arg.size() <= llama_max_devices()");
 
             const tensor_split = try a.alloc(f32, llama.api.llama.llama_max_devices());
             for (tensor_split, 0..) |*t, k| {
@@ -856,7 +845,7 @@ fn parseArg(a: std.mem.Allocator, argv: []const [:0]const u8, i: *usize, cur: []
     }
 }
 
-/// Ports `parse_cmd_params` (llama-bench.cpp:528 @171527522).
+/// Ports `parse_cmd_params` (llama-bench.cpp:496 @1579b0254).
 fn parseCmdParams(a: std.mem.Allocator, argv: []const [:0]const u8) !CmdParams {
     var params: CmdParams = .{};
     var argbuf: []const u8 = "";
@@ -910,7 +899,7 @@ fn parseCmdParams(a: std.mem.Allocator, argv: []const [:0]const u8) !CmdParams {
     return params;
 }
 
-/// The `-ot` branch of `parse_cmd_params` (llama-bench.cpp:528 @171527522).
+/// The `-ot` branch of `parse_cmd_params` (llama-bench.cpp:496 @1579b0254).
 ///
 /// Return: whether the value was invalid.
 fn parseOverrides(a: std.mem.Allocator, value_in: []const u8, params: *CmdParams) !bool {
@@ -1000,7 +989,7 @@ fn parseOverrides(a: std.mem.Allocator, value_in: []const u8, params: *CmdParams
     return false;
 }
 
-/// Ports `cmd_params_instance` (llama-bench.cpp:1214 @171527522).
+/// Ports `cmd_params_instance` (llama-bench.cpp:1182 @1579b0254).
 const Instance = struct {
     model: []const u8,
     n_prompt: c_int,
@@ -1036,7 +1025,7 @@ const Instance = struct {
     var merged: std.ArrayList(llama.impl.llama_c.llama_model_tensor_buft_override) = .empty;
     var patterns: std.ArrayList([:0]u8) = .empty;
 
-    /// Ports `to_llama_mparams` (llama-bench.cpp:1245 @171527522), a member of `cmd_params_instance`.
+    /// Ports `to_llama_mparams` (llama-bench.cpp:1213 @1579b0254), a member of `cmd_params_instance`.
     fn toLlamaMparams(self: *const Instance) !llama.impl.llama_c.llama_model_params {
         var mparams = llama.api.model.llama_model_default_params();
 
@@ -1054,7 +1043,7 @@ const Instance = struct {
             if (self.tensor_buft_overrides.len == 0) {
                 mparams.tensor_buft_overrides = null;
             } else {
-                ggmlAssert(self.tensor_buft_overrides[self.tensor_buft_overrides.len - 1].pattern == null, 1264, "tensor_buft_overrides.back().pattern == nullptr && \"Tensor buffer overrides not terminated with empty pattern\"");
+                ggmlAssert(self.tensor_buft_overrides[self.tensor_buft_overrides.len - 1].pattern == null, 1232, "tensor_buft_overrides.back().pattern == nullptr && \"Tensor buffer overrides not terminated with empty pattern\"");
                 mparams.tensor_buft_overrides = self.tensor_buft_overrides.ptr;
             }
         } else {
@@ -1067,7 +1056,7 @@ const Instance = struct {
 
             var i: c_int = 0;
             while (i < self.n_cpu_moe) : (i += 1) {
-                // `llm_ffn_block_regex` over `LLM_FFN_EXPS_REGEX` (common/common.h:1297, 1293 @171527522)
+                // `llm_ffn_block_regex` over `LLM_FFN_EXPS_REGEX` (common/common.h:1300, 1296 @1579b0254)
                 const pat = try std.fmt.allocPrintSentinel(std.heap.c_allocator, "blk\\.{d}{s}", .{ i, "\\.ffn_(up|down|gate|gate_up)_(ch|)exps" }, 0);
                 try patterns.append(std.heap.c_allocator, pat);
                 try merged.append(std.heap.c_allocator, .{ .pattern = pat.ptr, .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() });
@@ -1081,7 +1070,7 @@ const Instance = struct {
         return mparams;
     }
 
-    /// Ports `equal_mparams` (llama-bench.cpp:1299 @171527522), a member of `cmd_params_instance`.
+    /// Ports `equal_mparams` (llama-bench.cpp:1267 @1579b0254), a member of `cmd_params_instance`.
     fn equalMparams(self: *const Instance, other: *const Instance) bool {
         return std.mem.eql(u8, self.model, other.model) and self.n_gpu_layers == other.n_gpu_layers and self.n_cpu_moe == other.n_cpu_moe and
             self.split_mode == other.split_mode and
@@ -1091,7 +1080,7 @@ const Instance = struct {
             overridesEqual(self.tensor_buft_overrides, other.tensor_buft_overrides);
     }
 
-    /// Ports `to_llama_cparams` (llama-bench.cpp:1308 @171527522), a member of `cmd_params_instance`.
+    /// Ports `to_llama_cparams` (llama-bench.cpp:1276 @1579b0254), a member of `cmd_params_instance`.
     fn toLlamaCparams(self: *const Instance) llama.impl.llama_c.llama_context_params {
         var cparams = llama.api.context.llama_context_default_params();
 
@@ -1110,7 +1099,7 @@ const Instance = struct {
     }
 };
 
-/// Ports `get_cmd_params_instances` (llama-bench.cpp:1326 @171527522):
+/// Ports `get_cmd_params_instances` (llama-bench.cpp:1294 @1579b0254):
 /// ordered to minimize the number of times each model is reloaded.
 fn getInstances(a: std.mem.Allocator, p: *const CmdParams) !std.ArrayList(Instance) {
     var instances: std.ArrayList(Instance) = .empty;
@@ -1177,7 +1166,7 @@ fn getInstances(a: std.mem.Allocator, p: *const CmdParams) !std.ArrayList(Instan
     return instances;
 }
 
-/// Ports `test` (llama-bench.cpp:1477 @171527522).
+/// Ports `test` (llama-bench.cpp:1445 @1579b0254).
 const Test = struct {
     cpu_info: [:0]const u8,
     gpu_info: [:0]const u8,
@@ -1214,7 +1203,7 @@ const Test = struct {
         return stdevU64(self.samples_ns.items);
     }
 
-    /// Ports `get_ts` (llama-bench.cpp:1567 @171527522), a member of `test`.
+    /// Ports `get_ts` (llama-bench.cpp:1535 @1579b0254), a member of `test`.
     fn getTs(self: *const Test, a: std.mem.Allocator) ![]f64 {
         const n_tokens: f64 = @floatFromInt(self.inst.n_prompt + self.inst.n_gen);
         const ts = try a.alloc(f64, self.samples_ns.items.len);
@@ -1230,7 +1219,7 @@ const Test = struct {
         return stdevF64(try self.getTs(a));
     }
 
-    /// Ports `get_backend` (llama-bench.cpp:1579 @171527522), a member of `test`.
+    /// Ports `get_backend` (llama-bench.cpp:1547 @1579b0254), a member of `test`.
     fn getBackend(a: std.mem.Allocator) ![:0]const u8 {
         var backends: std.ArrayList([*:0]const u8) = .empty;
         var rpc_used = false;
@@ -1248,7 +1237,7 @@ const Test = struct {
         return if (backends.items.len == 0) "CPU" else join(a, [*:0]const u8, backends.items, ",");
     }
 
-    /// Ports `get_fields` (llama-bench.cpp:1601 @171527522), a member of `test`.
+    /// Ports `get_fields` (llama-bench.cpp:1569 @1579b0254), a member of `test`.
     const fields = [_][]const u8{
         "build_commit",          "build_number",  "cpu_info",     "gpu_info",       "backends",
         "model_filename",        "model_type",    "model_size",   "model_n_params", "n_batch",
@@ -1263,7 +1252,7 @@ const Test = struct {
 
     const FieldType = enum { string, boolean, int, float };
 
-    /// Ports `get_field_type` (llama-bench.cpp:1619 @171527522), a member of `test`;
+    /// Ports `get_field_type` (llama-bench.cpp:1587 @1579b0254), a member of `test`;
     /// `load_mode` and `lazy_mode` fall to its last `STRING` like any other.
     fn getFieldType(field: []const u8) FieldType {
         const ints = [_][]const u8{ "build_number", "n_batch", "n_ubatch", "n_threads", "poll", "model_size", "model_n_params", "n_gpu_layers", "main_gpu", "n_prompt", "n_gen", "n_depth", "avg_ns", "stddev_ns", "no_op_offload", "n_cpu_moe", "fit_target", "fit_min_ctx", "flash_attn" };
@@ -1278,7 +1267,7 @@ const Test = struct {
         return .string;
     }
 
-    /// Ports `get_values` (llama-bench.cpp:1640 @171527522), a member of `test`.
+    /// Ports `get_values` (llama-bench.cpp:1608 @1579b0254), a member of `test`.
     fn getValues(self: *const Test, a: std.mem.Allocator) ![]const []const u8 {
         const in = &self.inst;
         var tensor_split_str: std.ArrayList(u8) = .empty;
@@ -1297,7 +1286,7 @@ const Test = struct {
         if (ots.len == 1) {
             // Last element of tensor_buft_overrides is always a null pattern
             // so if it is only one element long, it must be a null pattern.
-            ggmlAssert(ots[0].pattern == null, 1660, "tensor_buft_overrides[0].pattern == nullptr");
+            ggmlAssert(ots[0].pattern == null, 1628, "tensor_buft_overrides[0].pattern == nullptr");
             try tensor_buft_overrides_str.appendSlice(a, "none");
         } else {
             for (0..ots.len -% 1) |i| {
@@ -1374,7 +1363,7 @@ const Test = struct {
         return values;
     }
 
-    /// `get_map` (llama-bench.cpp:1722 @171527522), a member of `test`, as a lookup.
+    /// `get_map` (llama-bench.cpp:1690 @1579b0254), a member of `test`, as a lookup.
     fn valueOf(values: []const []const u8, field: []const u8) ?[]const u8 {
         for (fields, 0..) |f, i| {
             if (std.mem.eql(u8, f, field)) return values[i];
@@ -1383,7 +1372,7 @@ const Test = struct {
     }
 };
 
-/// Ports `escape_json` (llama-bench.cpp:1773 @171527522). `char` is signed
+/// Ports `escape_json` (llama-bench.cpp:1741 @1579b0254). `char` is signed
 /// on the targets built here but aarch64 Linux, so a byte past 0x7f is
 /// `<= 0x1f` there and prints sign-extended, cut to the buffer.
 fn escapeJson(a: std.mem.Allocator, value: []const u8) ![]const u8 {
@@ -1405,7 +1394,7 @@ fn escapeJson(a: std.mem.Allocator, value: []const u8) ![]const u8 {
     return escaped.items;
 }
 
-/// Ports `format_json_value` (llama-bench.cpp:1791 @171527522).
+/// Ports `format_json_value` (llama-bench.cpp:1759 @1579b0254).
 fn formatJsonValue(a: std.mem.Allocator, field: []const u8, value: []const u8) ![]const u8 {
     return switch (Test.getFieldType(field)) {
         .string => std.mem.concat(a, u8, &.{ "\"", try escapeJson(a, value), "\"" }),
@@ -1414,7 +1403,7 @@ fn formatJsonValue(a: std.mem.Allocator, field: []const u8, value: []const u8) !
     };
 }
 
-/// Ports `get_field_width` (llama-bench.cpp:1856 @171527522), a member of `markdown_printer`.
+/// Ports `get_field_width` (llama-bench.cpp:1824 @1579b0254), a member of `markdown_printer`.
 fn fieldWidth(field: []const u8) c_int {
     const widths = [_]struct { []const u8, c_int }{
         .{ "model", -30 },       .{ "t/s", 20 },       .{ "size", 10 },      .{ "params", 10 },   .{ "n_gpu_layers", 3 },
@@ -1430,7 +1419,7 @@ fn fieldWidth(field: []const u8) c_int {
     return width;
 }
 
-/// Ports `get_field_display_name` (llama-bench.cpp:1914 @171527522), a member of `markdown_printer`.
+/// Ports `get_field_display_name` (llama-bench.cpp:1882 @1579b0254), a member of `markdown_printer`.
 fn fieldDisplayName(field: []const u8) []const u8 {
     const names = [_]struct { []const u8, []const u8 }{
         .{ "n_gpu_layers", "ngl" },         .{ "split_mode", "sm" },   .{ "n_threads", "threads" }, .{ "no_kv_offload", "nkvo" },
@@ -1444,7 +1433,7 @@ fn fieldDisplayName(field: []const u8) []const u8 {
     return field;
 }
 
-/// Ports `printer` (llama-bench.cpp:1735 @171527522) and its five subclasses.
+/// Ports `printer` (llama-bench.cpp:1703 @1579b0254) and its five subclasses.
 const Printer = struct {
     format: OutputFormat,
     fout: *stdlib.stdio.Stream,
@@ -1479,7 +1468,7 @@ const Printer = struct {
         }
     }
 
-    /// Ports `print_header` (llama-bench.cpp:1963 @171527522), a member of `markdown_printer`.
+    /// Ports `print_header` (llama-bench.cpp:1931 @1579b0254), a member of `markdown_printer`.
     fn markdownHeader(self: *Printer, params: *const CmdParams) !void {
         const a = self.a;
         const d = &defaults;
@@ -1566,7 +1555,7 @@ const Printer = struct {
                 const values = try t.getValues(a);
                 var escaped = try a.alloc([]const u8, values.len);
                 for (values, 0..) |v, i| {
-                    // `escape_csv` (llama-bench.cpp:1748 @171527522), a member of `csv_printer`
+                    // `escape_csv` (llama-bench.cpp:1716 @1579b0254), a member of `csv_printer`
                     var e: std.ArrayList(u8) = .empty;
                     try e.append(a, '"');
                     for (v) |ch| {
@@ -1617,7 +1606,7 @@ const Printer = struct {
         }
     }
 
-    /// Ports `print_test` (llama-bench.cpp:2063 @171527522), a member of `markdown_printer`.
+    /// Ports `print_test` (llama-bench.cpp:2031 @1579b0254), a member of `markdown_printer`.
     fn markdownTest(self: *Printer, t: *const Test) !void {
         const a = self.a;
         const f = self.fout;
@@ -1683,13 +1672,13 @@ const Printer = struct {
     }
 };
 
-/// Ports `ctx_state` (llama-bench.cpp:2165 @171527522).
+/// Ports `ctx_state` (llama-bench.cpp:2133 @1579b0254).
 const CtxState = struct {
     depth: c_int = 0, // in tokens
     buf: std.ArrayList(u8) = .empty, // the llama_context state buffer
 };
 
-/// Ports `test_prompt` (llama-bench.cpp:2171 @171527522).
+/// Ports `test_prompt` (llama-bench.cpp:2139 @1579b0254).
 fn testPrompt(ctx: ?*llama.impl.llama_c.llama_context, n_prompt: c_int, n_batch: c_int, n_threads: c_int) !bool {
     llama.api.context.llama_set_n_threads(ctx, n_threads, n_threads);
 
@@ -1722,7 +1711,7 @@ fn testPrompt(ctx: ?*llama.impl.llama_c.llama_context, n_prompt: c_int, n_batch:
     return true;
 }
 
-/// Ports `test_gen` (llama-bench.cpp:2201 @171527522).
+/// Ports `test_gen` (llama-bench.cpp:2169 @1579b0254).
 fn testGen(ctx: ?*llama.impl.llama_c.llama_context, n_gen: c_int, n_threads: c_int) bool {
     llama.api.context.llama_set_n_threads(ctx, n_threads, n_threads);
 
@@ -1752,7 +1741,7 @@ fn testGen(ctx: ?*llama.impl.llama_c.llama_context, n_gen: c_int, n_threads: c_i
     return true;
 }
 
-/// Ports `llama_null_log_callback` (llama-bench.cpp:2227 @171527522).
+/// Ports `llama_null_log_callback` (llama-bench.cpp:2195 @1579b0254).
 /// Errors still reach stderr, so a failed load says why.
 fn nullLogCallback(level: llama.impl.llama_c.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     if (level == llama.impl.llama_c.GGML_LOG_LEVEL_ERROR) {
@@ -1769,7 +1758,7 @@ fn failTest(comptime msg: [*:0]const u8, ctx: ?*llama.impl.llama_c.llama_context
     stdlib.stdio.exit(1);
 }
 
-/// Ports `llama_bench` (llama-bench.cpp:2256 @171527522).
+/// Ports `llama_bench` (llama-bench.cpp:2224 @1579b0254).
 fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8) !u8 {
     const func = "llama_bench";
     _ = stdlib.libc.setlocale(stdlib.libc.LC.NUMERIC, "C");
@@ -2022,7 +2011,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     return 0;
 }
 
-/// Ports `main` (tools/llama-bench/main.cpp:3 @171527522).
+/// Ports `main` (tools/llama-bench/main.cpp:3 @1579b0254).
 pub fn main(init: std.process.Init) !u8 {
     stdlib.stdio.bufferAsC();
     stdlib.env.set(init.environ_map);

@@ -3,7 +3,7 @@
 //! # Provenance
 //!
 //! Ported from `llama.cpp/ggml/src/ggml-cuda/clamp.cu` and
-//! `llama.cpp/ggml/src/ggml-cuda/clamp.cuh` at v1.1.0 (`171527522`). The
+//! `llama.cpp/ggml/src/ggml-cuda/clamp.cuh` at v1.1.1 (`1579b0254`). The
 //! kernel, `op_clamp_kernel`, stays CUDA.
 //!
 //! For `F16` the bounds are converted to `half` on the host, `(half)min`,
@@ -12,7 +12,7 @@
 const std = @import("std");
 const ggml = @import("../module.zig");
 
-/// Ports `CUDA_CLAMP_BLOCK_SIZE` (clamp.cuh:3 @171527522).
+/// Ports `CUDA_CLAMP_BLOCK_SIZE` (clamp.cuh:3 @1579b0254).
 const block_size = 256;
 
 /// `size_t` into a `uint32_t` parameter.
@@ -20,7 +20,7 @@ fn u32Of(x: usize) u32 {
     return @truncate(x);
 }
 
-/// Ports `clamp_cuda` (clamp.cu:30 @171527522), which launches with `<<<>>>`.
+/// Ports `clamp_cuda` (clamp.cu:30 @1579b0254), which launches with `<<<>>>`.
 /// `src0` and `dst` may be views: rows are contiguous, dims
 /// 1..3 follow the strides, in elements, and the kernel divides the flat
 /// index with `fast_div_modulo`.
@@ -44,7 +44,7 @@ fn clampCuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, min: T, m
     });
 }
 
-/// Ports `ggml_cuda_op_clamp` (clamp.cu:46 @171527522).
+/// Ports `ggml_cuda_op_clamp` (clamp.cu:46 @1579b0254).
 pub fn opClamp(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
     const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
     const src0_d: ?*const anyopaque = src0.data;

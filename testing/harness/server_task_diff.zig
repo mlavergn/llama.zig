@@ -260,6 +260,12 @@ fn sessionJson(s: *const common_chat.session.Session) !json.Value {
     }
     var sp: tools_common.params.Sampling = .{};
     try s.applySampling(a, &sp);
+    // a --json-schema grammar already set: kept only when the template does not replace or drop it
+    var sp_schema: tools_common.params.Sampling = .{ .grammar_type = .output_format, .grammar = "root ::= \"x\"" };
+    try s.applySampling(a, &sp_schema);
+    var gs = json.Value.emptyArray();
+    try gs.pushBack(a, try json.Value.from(a, @as(c_int, @backingInt(sp_schema.grammar_type))));
+    try gs.pushBack(a, try json.Value.initString(a, sp_schema.grammar));
     var triggers = json.Value.emptyArray();
     for (sp.grammar_triggers.items) |t| {
         var tr = json.Value.emptyArray();
@@ -291,6 +297,7 @@ fn sessionJson(s: *const common_chat.session.Session) !json.Value {
     try o.put("sp.generation_prompt", sp.generation_prompt);
     try o.put("sp.preserved_tokens", sp.preserved_tokens.items);
     try o.put("sp.grammar_triggers", triggers);
+    try o.put("sp_schema.grammar", gs);
     return o.done();
 }
 
@@ -842,6 +849,7 @@ fn makeChatOpt(j: *const json.Value) !server_data.oaicompat.ServerChatParams {
     opt.reasoning_budget_message = try o.value("reasoning_budget_message", []const u8, "");
     opt.media_path = try o.value("media_path", []const u8, "");
     opt.force_pure_content = try o.value("force_pure_content", bool, false);
+    opt.json_schema = try o.value("json_schema", []const u8, "");
     return opt;
 }
 
@@ -1515,10 +1523,10 @@ fn chatLog(level: common_chat.msg.Level, text: []const u8) void {
 fn showDecisionTask(t: *const server_data.task.Task) !void {
     const d = &t.decision;
     // a packed set's outputs: labels per output, where each is read, each token's question
-    try linef("task {d} labels{s} markers{s} column{d} pointer{d} first{d} order{s} n_scores{d} embd{d} logits{d} no_batching{d} pooled{d} label_groups{s} label_pos{s} group{s}", .{
+    try linef("task {d} labels{s} markers{s} column{d} pointer{d} first{d} span{s} span_types{s} embd{d} logits{d} no_batching{d} pooled{d} label_groups{s} label_pos{s} attn_scope{s}", .{
         t.id,                        try toksStr(d.labels.items), try toksStr(d.markers.items),      d.column,                       d.pointer,
-        d.posFirst(),                try toksStr(d.order.items),  d.n_scores,                        @intFromBool(t.needEmbd()),     @intFromBool(t.needLogits()),
-        @intFromBool(d.no_batching), @intFromBool(d.pooled),      try toksStr(d.label_groups.items), try toksStr(d.label_pos.items), try toksStr(d.group.items),
+        d.posFirst(),                try toksStr(d.span.items),   try toksStr(d.span_types.items),   @intFromBool(t.needEmbd()),     @intFromBool(t.needLogits()),
+        @intFromBool(d.no_batching), @intFromBool(d.pooled),      try toksStr(d.label_groups.items), try toksStr(d.label_pos.items), try toksStr(d.attn_scope.items),
     });
     try showTokens("prompt", &t.tokens);
 }
@@ -1599,11 +1607,12 @@ fn opD(j: *json.Value) !void {
             }
         }
     }
-    // the outputs each task reads: its labels, its markers, or for a joint head one per option
+    // the outputs each task reads: its labels, its markers, or for a joint head one per option span
     var n_out: std.ArrayList(usize) = .empty;
     for (tasks.items) |*t| {
         const d = &t.decision;
-        try n_out.append(a, if (d.labels.items.len != 0) d.labels.items.len else if (d.markers.items.len != 0) d.markers.items.len else @intCast(d.n_scores));
+        const n_scores = std.mem.count(i32, d.span_types.items, &.{@as(i32, @intCast(@backingInt(llama.api.batch.llama_pool_span_type.decision_option)))});
+        try n_out.append(a, if (d.labels.items.len != 0) d.labels.items.len else if (d.markers.items.len != 0) d.markers.items.len else n_scores);
     }
     const pool: []const f32 = if (j.contains("pool")) try (try j.at("pool")).getSlice(a, f32) else &.{};
     var i_pool: usize = 0;

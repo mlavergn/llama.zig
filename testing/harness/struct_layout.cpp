@@ -195,6 +195,7 @@ int main() {
             { "N_MM_SIMD_GROUP_X", (long) N_MM_SIMD_GROUP_X },
             { "N_MM_SIMD_GROUP_Y", (long) N_MM_SIMD_GROUP_Y },
             { "N_ARGMAX_NPART_MAX", (long) N_ARGMAX_NPART_MAX },
+            { "N_SHORT_ROW_NCOLS", (long) N_SHORT_ROW_NCOLS },
             { "N_ARGMAX_CHUNK", (long) N_ARGMAX_CHUNK },
             { "N_SG_CONV_2D", (long) N_SG_CONV_2D },
             { "N_R0_Q1_0", (long) N_R0_Q1_0 },

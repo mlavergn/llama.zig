@@ -5,8 +5,8 @@
 //!
 //! # Provenance
 //!
-//! Ports `llama.cpp/common/parsers/gemma4.cpp` (llama.cpp v1.1.0,
-//! `171527522`): `depth_guard`, `gemma4_value_rules`,
+//! Ports `llama.cpp/common/parsers/gemma4.cpp` (llama.cpp v1.1.1,
+//! `1579b0254`): `depth_guard`, `gemma4_value_rules`,
 //! `gemma4_schema_parser` and `common_chat_params_init_gemma4`. The parser
 //! is built in the order clang evaluates the C++ expressions, left to right,
 //! since a parser's id is its position.
@@ -53,7 +53,7 @@ fn quotedKeyName(b: *peg.Builder, quote: []const u8, cls: []const u8) peg.Error!
     return b.plus(try b.plus(open, name), try b.literal(quote));
 }
 
-/// Ports `gemma4_value_rules` (parsers/gemma4.cpp:25 @171527522): the
+/// Ports `gemma4_value_rules` (parsers/gemma4.cpp:25 @1579b0254): the
 /// rules of Gemma 4's value syntax, its string delimiter a token. The tags
 /// are what `gemma4_to_json` in the mapper reads, the rules may wrap them
 /// freely.
@@ -95,7 +95,7 @@ fn valueRules(b: *peg.Builder) peg.Error!void {
 // -----------------------------------------------------------------------------
 // The schema parser
 
-/// Ports `gemma4_schema_parser` (parsers/gemma4.cpp:77 @171527522): Gemma 4
+/// Ports `gemma4_schema_parser` (parsers/gemma4.cpp:77 @1579b0254): Gemma 4
 /// uses different delimiters and cannot leverage the
 /// json-schema-to-grammar implementation. This implements a subset to
 /// enforce properties.
@@ -111,8 +111,8 @@ const SchemaParser = struct {
         return self.visit(node, self.root);
     }
 
-    /// Ports `visit` (parsers/gemma4.cpp:90 @171527522), the overload taking
-    /// a name; its `depth_guard` (parsers/gemma4.cpp:14 @171527522) throws
+    /// Ports `visit` (parsers/gemma4.cpp:90 @1579b0254), the overload taking
+    /// a name; its `depth_guard` (parsers/gemma4.cpp:14 @1579b0254) throws
     /// past `COMMON_RECURSIVE_LIMIT`.
     fn visit(self: *SchemaParser, node: *const json.schema.Node, name: []const u8) peg.Error!peg.ParserId {
         self.depth += 1;
@@ -131,7 +131,7 @@ const SchemaParser = struct {
         };
     }
 
-    /// Ports `shaped` (parsers/gemma4.cpp:104 @171527522): whether a schema
+    /// Ports `shaped` (parsers/gemma4.cpp:104 @1579b0254): whether a schema
     /// contributes a shape of its own, as opposed to accepting any value.
     fn shaped(node: *const json.schema.Node) bool {
         return switch (node.*) {
@@ -164,7 +164,7 @@ const SchemaParser = struct {
         return self.b.plus(try self.b.plus(open, name), try self.b.token(delim));
     }
 
-    /// Ports `key` (parsers/gemma4.cpp:130 @171527522): the template writes
+    /// Ports `key` (parsers/gemma4.cpp:130 @1579b0254): the template writes
     /// keys bare. Models keep that for identifiers and quote anything else,
     /// with single or double quotes or the string delimiter, so those are
     /// accepted as well.
@@ -204,7 +204,7 @@ const SchemaParser = struct {
         }
     };
 
-    /// Ports `visit_ref` (parsers/gemma4.cpp:159 @171527522): a target
+    /// Ports `visit_ref` (parsers/gemma4.cpp:159 @1579b0254): a target
     /// reached from several places gets one rule, named by the order it was
     /// first seen.
     fn visitRef(self: *SchemaParser, r: *const json.schema.Ref) peg.Error!peg.ParserId {
@@ -216,7 +216,7 @@ const SchemaParser = struct {
         return self.b.ruleFn(rule, &ctx, RefRule.build, false);
     }
 
-    /// Ports `visit_any_of` (parsers/gemma4.cpp:174 @171527522): shaped
+    /// Ports `visit_any_of` (parsers/gemma4.cpp:174 @1579b0254): shaped
     /// alternatives are tried first, then anything else collapses into one
     /// generic value.
     fn visitAnyOf(self: *SchemaParser, node: *const json.schema.Node, children: []const *json.schema.Node, name: []const u8) peg.Error!peg.ParserId {
@@ -236,13 +236,13 @@ const SchemaParser = struct {
         return b.rule(name, alts, false);
     }
 
-    /// Ports `visit_all_of` (parsers/gemma4.cpp:196 @171527522).
+    /// Ports `visit_all_of` (parsers/gemma4.cpp:196 @1579b0254).
     fn visitAllOf(self: *SchemaParser, children: []const *json.schema.Node, name: []const u8) peg.Error!peg.ParserId {
         if (children.len == 1) return self.visit(children[0], name);
         return self.b.ref("gemma4-value");
     }
 
-    /// Ports `visit_array` (parsers/gemma4.cpp:203 @171527522).
+    /// Ports `visit_array` (parsers/gemma4.cpp:203 @1579b0254).
     fn visitArray(self: *SchemaParser, arr: *const json.schema.Array, name: []const u8) peg.Error!peg.ParserId {
         const b = self.b;
         const ws = try b.space();
@@ -257,7 +257,7 @@ const SchemaParser = struct {
         return b.rule(name, try b.tag(common_chat.chat_peg.Mapper.GEMMA4_ARRAY, try b.plus(head, try b.orr(empty, full))), false);
     }
 
-    /// Ports `visit_tuple` (parsers/gemma4.cpp:211 @171527522).
+    /// Ports `visit_tuple` (parsers/gemma4.cpp:211 @1579b0254).
     fn visitTuple(self: *SchemaParser, items: []const *json.schema.Node, name: []const u8) peg.Error!peg.ParserId {
         const b = self.b;
         const ws = try b.space();
@@ -293,7 +293,7 @@ const SchemaParser = struct {
         return std.mem.order(u8, lx, ly) == .lt;
     }
 
-    /// Ports `visit_object` (parsers/gemma4.cpp:223 @171527522).
+    /// Ports `visit_object` (parsers/gemma4.cpp:223 @1579b0254).
     fn visitObject(self: *SchemaParser, obj: *const json.schema.Object, name: []const u8) peg.Error!peg.ParserId {
         const b = self.b;
         const ws = try b.space();
@@ -480,7 +480,7 @@ const Build = struct {
     }
 };
 
-/// Ports `common_chat_params_init_gemma4` (parsers/gemma4.cpp:285 @171527522).
+/// Ports `common_chat_params_init_gemma4` (parsers/gemma4.cpp:285 @1579b0254).
 ///
 /// Return: owned by the arena `a`.
 pub fn init(a: std.mem.Allocator, tmpl: *const common_chat.template.Template, inputs: *const common_chat.template.GenerationParams) common_chat.exception.Error!common_chat.params.ChatParams {

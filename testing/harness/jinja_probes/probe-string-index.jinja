@@ -1,0 +1,4 @@
+{#- negative and out-of-range string indexes, and a multipart string. -#}
+{{ 'abc'[-1] }}{{ 'abc'[-2] }}{{ 'abc'[-3] }}|{{ 'abc'[-4] is undefined }}{{ 'abc'[3] is undefined }}{{ ''[-1] is undefined }}{{ 'abc'[-9223372036854775807] is undefined }}
+{%- set s = 'a' + 'bc' %}{{ s[-1] }}{{ s[-3] }}{{ 'é'[-1]|length }}
+{%- for m in messages %}[{{ (m.content + 'bc')[-1] }}{{ (m.content + 'bc')[0] }}{{ m.content[-1] }}{{ m.content[-1] is defined }}]{% endfor %}
