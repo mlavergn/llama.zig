@@ -1536,9 +1536,11 @@ fn tryFuseShortConv(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.CGra
 
     if (k + 4 > cgraph.n_nodes) return 0;
     const conv = node(cgraph, k);
+    // the C reads w only once the op is SSM_CONV; another op's src[1] may be null
+    if (conv.op != ggml.impl.ggml_c.GGML_OP_SSM_CONV) return 0;
     const w = src(conv, 1);
     var out: *const ggml.impl.ggml_c.ggml_tensor = node(cgraph, k + 1);
-    if (conv.op != ggml.impl.ggml_c.GGML_OP_SSM_CONV or conv.src[0] != cc or w.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(w) or
+    if (conv.src[0] != cc or w.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(w) or
         w.ne[0] != K or w.ne[1] != C or out.op != ggml.impl.ggml_c.GGML_OP_RESHAPE or out.src[0] != conv or out.ne[0] != C or out.ne[1] != Ts * S) return 0;
     sub.add(cgraph, k);
     sub.add(cgraph, k + 1);

@@ -35,7 +35,7 @@ SYNC.md". Re-runnable: it reads its state from "Current state" below.
 The v1.1.1 sync ran on the Mac; its CUDA, Vulkan and Windows gates ran before the commit on the merged tree, shipped as a patch. Every machine's checkout predates the history rewrite of 2026-12-10 (`Co-Authored-By` trailers removed): `git fetch && git reset --hard origin/master` first, then move `llama.cpp/` and zmake's checkout to `1579b0254`, zmake to `db27ea8`, zigjinja to `0962de2`.
 
 - **Mac: clear.** Every Mac gate on the merged tree; the CPU set at `baseline`, `apple_m3`, `generic`, `apple_a7` and `apple_a12`.
-- **GB10 (`spark-dbff`): CUDA and Vulkan clear; the rest open.** CUDA host compiled at B; `cuda-ops-diff` 22,632/22,632 bit-identical (the new Inkling 2, internal-op, indexed-bias and scaled-matmul cases fault-injected), `cuda-node-diff`, `cuda-backend-diff`, `cuda-parity-cli`, `parity-port` (`-Dcuda=false`). Vulkan: `vk-ops-diff` on all four arms plus the Xe and no-halo variants, `vk-node-diff`, `vk-backend-diff` (its `moe_norm_bias` case fault-injected), `vk-push-layout`, `vk-parity-cli` on all four arms. Open: the Linux arm64 CPU set at `baseline` and `generic`, `host-arms-diff`, and every model, libmtmd, chat, tools and server gate -- `server-diff tools` among them, the first Linux run of `stdlib.subproc.spawnJob`'s fork and exec.
+- **GB10 (`spark-dbff`): clear.** CUDA host compiled at B; `cuda-ops-diff` 22,632/22,632 bit-identical (the new Inkling 2, internal-op, indexed-bias and scaled-matmul cases fault-injected), `cuda-node-diff`, `cuda-backend-diff`, `cuda-parity-cli`, `parity-port` (`-Dcuda=false`). Vulkan: `vk-ops-diff` on all four arms plus the Xe and no-halo variants, `vk-node-diff`, `vk-backend-diff` (its `moe_norm_bias` case fault-injected), `vk-push-layout`, `vk-parity-cli` on all four arms. Linux arm64: the CPU set at `baseline` and `generic`, `host-arms-diff`, every model, libmtmd, chat, tools and server gate; `server-diff tools` ran `stdlib.subproc.spawnJob`'s fork and exec on glibc. `parity-cli` (a safe build on CUDA) found the Inkling 2 short-conv fusion narrowing a null `src[1]` before its op check, fixed in v1.1.1+1. `mtmd-decode-diff` ran on the Mac's corpus (`sips` and `afconvert` are macOS only); `tts.cases`' "penalised" case ends at frame 15 on both sides here (upstream's `gen_code` encode fails), identical in every output.
 - **DESKTOP-BR7J5S9: clear.** `x86-gates` at `x86_64_v3` (the tiled `src1` checks among them), `win-host-diffs`, the 1M-deep `json-diff`; `llama-cli.exe` and the tools build.
 - **LAPTOP-7VRPJ0S9: clear.** `arm-win-gates` at `generic` and `oryon_1`, `arm-win-host-diffs`; `llama-cli.exe` and the tools build for `aarch64-windows-gnu`.
 - **JWHLPTOP: excluded** (no access). Carries every AVX-512 item since v0.4.0, now including `ggml_vec_dot_f16_f32` and Q2_0's AVX512-VBMI/VNNI arms.
@@ -44,9 +44,9 @@ The v1.1.1 sync ran on the Mac; its CUDA, Vulkan and Windows gates ran before th
 
 Not port bugs; run `--self` before reading a failure here.
 
-- GB10: `server-diff` `parallel`, `sleep`, and `decision`'s `!parallel` block (CUDA batches concurrent requests by timing; the 1 s idle timeout races startup).
+- GB10: `server-diff` `parallel`, `sleep`, and `decision`'s `!parallel` block (CUDA batches concurrent requests by timing; the 1 s idle timeout races startup); `sched.cases:93` (`loading` or `loaded` after a 2.5 s sleep: 1 of 3 runs, on both sides).
 - GB10: `fit-diff`'s real-device (`metal-*`) cases: device free memory there is the system's, so the reference differs from itself.
-- Mac: `server-diff tools`' startup cases (`tools.cases:319`, `321`, `327`, `329`): the ports are not masked, and `--self` differs the same way.
+- Mac and GB10: `server-diff tools`' startup cases (`tools.cases:319`, `321`, `327`, and `329` on the Mac, `330` on the GB10): the ports are not masked, and `--self` differs the same way.
 - Mac: `server-diff realtime`: hangs, `--self` too.
 
 ---
